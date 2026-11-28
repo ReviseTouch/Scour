@@ -99,9 +99,7 @@ pub(crate) fn wire(wiring: &Wiring) {
             if text.is_empty() {
                 return;
             }
-            w.set_query(text.as_str().into());
-            w.invoke_query_changed(text.into());
-            w.invoke_caret_to_end();
+            crate::qwire::put_query(&w, &text);
         });
     }
 }

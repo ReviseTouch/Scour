@@ -209,12 +209,36 @@ pub fn insert_before(
     None
 }
 
+/// Tab: the empty place at the end of the query, where a new term starts,
+/// wherever the caret was. A space follows the last term, so the caret
+/// stands outside a capsule rather than in its value.
+pub fn empty_end(query: &str) -> (String, usize) {
+    if query.is_empty() || query.ends_with(char::is_whitespace) {
+        return (query.to_owned(), query.len());
+    }
+    (format!("{query} "), query.len() + 1)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn known(t: &Term) -> bool {
         t.field.is_some()
+    }
+
+    /// From the front, from inside a capsule or from the middle of a word,
+    /// Tab lands past the last term, in a space of its own.
+    #[test]
+    fn tab_goes_to_the_empty_place_at_the_end() {
+        assert_eq!(empty_end(""), (String::new(), 0));
+        assert_eq!(empty_end("ext:odt"), ("ext:odt ".to_owned(), 8));
+        assert_eq!(empty_end("ext:odt "), ("ext:odt ".to_owned(), 8));
+        assert_eq!(
+            empty_end("rapor ext:odt dm:today"),
+            ("rapor ext:odt dm:today ".to_owned(), 23)
+        );
+        assert_eq!(empty_end("ğüş"), ("ğüş ".to_owned(), 7));
     }
 
     /// An arrow or End pressed in front of a capsule moves the caret; it is

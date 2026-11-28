@@ -373,9 +373,7 @@ pub(super) fn facet_query(s: &State) -> String {
 pub(super) fn put_term(w: &MainWindow, term: &str) {
     let text = scour_ui::query::toggle(&w.get_query(), term);
     w.set_tab("search".into());
-    w.set_query(text.as_str().into());
-    w.invoke_query_changed(text.into());
-    w.invoke_caret_to_end();
+    crate::qwire::put_query(w, &text);
 }
 
 /// The status bar's word for how every word is read.

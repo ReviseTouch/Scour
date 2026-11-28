@@ -251,6 +251,11 @@ pub static FORMATS: &[Format] = &[
     f("ppt").converts().flows().extractor("ppt"),
     f("pptm").like("pptx").converts().flows().here().zip(),
     f("pptx").converts().flows().here().zip(),
+    // Photoshop's: the flattened picture every file keeps beside its layers,
+    // read by the window itself (`scour-psd`). No browser draws one. Not
+    // marked binary: inside a zip a content search reads it as it did.
+    f("psb").direct(),
+    f("psd").direct(),
     f("pyc").binary(),
     f("rar").flows().binary(),
     f("rlib").binary(),

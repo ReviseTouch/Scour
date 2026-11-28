@@ -560,6 +560,18 @@
     return true;
   }
 
+  /* Tab in the query, lens or not, wherever the caret is: the empty place
+     at the end, for a new term — a space after the last one so the caret is
+     outside its capsule. The window's `frame::empty_end`. */
+  function tabToEnd() {
+    lensClose();
+    dropEmpty(null);
+    const v = q.value;
+    if (v && !/\s$/.test(v)) q.value = v + " ";
+    q.setSelectionRange(q.value.length, q.value.length);
+    render();
+  }
+
   lensBox.addEventListener("mousedown", (e) => {
     e.preventDefault();
     if (!LENS) return;
@@ -668,9 +680,11 @@
       e.stopImmediatePropagation();
       return;
     }
-    // Tab leaves the term, lens or not: the caret goes outside it.
+    // Tab never takes the keyboard out of the query: see `tabToEnd`.
     if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey) {
-      if (lensExit()) { e.preventDefault(); e.stopImmediatePropagation(); }
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      tabToEnd();
       return;
     }
     if (!LENS || lensBox.hidden) return;

@@ -345,6 +345,20 @@ fn show_lens(w: &MainWindow, qb: &mut QueryBar, cat: &Catalogue) {
     w.set_lens_open(true);
 }
 
+/// A whole query put in the field from outside it — the tab it opens on, a
+/// past search, a facet, a menu's search: shown, searched, and the caret in
+/// the empty place at its end, so what is typed next is a term of its own
+/// and not more of the last capsule's value.
+///
+/// **Set, then tell**: writing the two-way bound text does not fire
+/// `edited`, so `query-changed` is what searches.
+pub(crate) fn put_query(w: &MainWindow, text: &str) {
+    let (text, _) = frame::empty_end(text);
+    w.set_query(text.as_str().into());
+    w.invoke_query_changed(text.into());
+    w.invoke_caret_to_end();
+}
+
 /// Put a new query in the field, search it, and put the caret at `caret`.
 pub(crate) fn write(w: &MainWindow, s: &Rc<RefCell<State>>, query: String, caret: usize) {
     {
@@ -924,6 +938,17 @@ fn exit(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
     true
 }
 
+/// Tab in the query: the lens shuts, a filter left empty goes, and the caret
+/// goes to the empty place at the end, whatever it was in. Always taken: Tab
+/// never carries the keyboard out of the field.
+fn tab_to_end(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
+    s.borrow_mut().qb.lenses.close();
+    w.set_lens_open(false);
+    drop_empty(w, s, None);
+    let text = w.get_query().to_string();
+    apply_frame_edit(w, s, frame::empty_end(&text))
+}
+
 fn known_field(spans: &[scour_core::Span], t: &lens::Term) -> bool {
     let inside = |sp: &&scour_core::Span| {
         (sp.start as usize) < t.end && (sp.start + sp.len) as usize > t.start
@@ -1335,7 +1360,7 @@ pub fn wire(
     }
     {
         let (weak, state) = (window.as_weak(), Rc::clone(state));
-        window.on_lens_exit(move || weak.upgrade().is_some_and(|w| exit(&w, &state)));
+        window.on_q_tab(move || weak.upgrade().is_some_and(|w| tab_to_end(&w, &state)));
     }
     {
         let (weak, state) = (window.as_weak(), Rc::clone(state));

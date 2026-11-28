@@ -1661,6 +1661,44 @@ first question, it came back from the service's cache before the answer that
 clears for it, and a drawing asked once for a file was not asked again — so
 a file come back to showed its text. Four runs in four now draw.
 
+## A press on a window not in front, and Photoshop's pictures (2026-11-28)
+
+**The first press on the window is not the window's.** Reported: a press on
+the white of the query field, right of its last capsule, left the caret at
+the start. Synthetic presses (`SCOUR_GUI_CLICKS`, straight into Slint) put it
+at the end every time, at scale 1 and 1.667, the query opened as an argument
+or typed. A real pointer, through Mutter's RemoteDesktop D-Bus API in the
+headless shell (hot corners off, or the overview opens at the pointer's first
+move), told it apart: the window's first press never reached winit — no
+`MouseInput` in its event filter at all — and the second, at the same place,
+did and moved the caret. A press on the desktop first changed nothing; a
+press anywhere in the window first did. The first press activates the
+window and is not handed on; Slint, never told the window was inactive,
+draws the field focused all the while. What the window can do about it is
+not stand the caret at the start: a query it opens with, or a tab it shows,
+now has its caret in the empty place at the end.
+
+**PSD and PSB** (`scour-psd`, no dependencies), the composite every file
+keeps beside its layers, read a channel at a time as it is scaled: each pixel
+shown the average of a box, sampled four rows and four columns across, rows
+not sampled skipped by a seek. Thirty-one files on this machine, 10 × 10 to
+285 MB, at 1,024 pixels a side:
+
+| file | took | shown |
+|---|---|---|
+| 285 MB | 174–182 ms | 683 × 1024 |
+| 72 MB | 49–89 ms | 1024 × 490 |
+| 33 MB | 10 ms | 758 × 908 |
+| 128 × 128 icons, LibreOffice's and Tika's test files | 0.4–2.5 ms | as they are |
+
+Thirty drew; the thirty-first is LibreOffice's CVE-2007-3741 sample, which
+does not start `8BPS`. A negative layer count marks the first alpha channel
+as the composite's transparency: Python's icons and LibreOffice's tdf142629
+(whose test asks for an alpha) come out clear where they are. Every
+truncation and every byte set to 00, 7F, 80 or FF of two small files is an
+error or a picture, never a panic; a header claiming 300,000 × 300,000 over a
+few bytes ends at its first row.
+
 ## Reproducing
 
 ```sh

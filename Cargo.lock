@@ -5367,6 +5367,7 @@ dependencies = [
  "scour-places",
  "scour-preview",
  "scour-proto",
+ "scour-psd",
  "scour-query",
  "scour-sendto",
  "scour-settings",
@@ -5517,6 +5518,10 @@ dependencies = [
  "serde",
  "serde_json",
 ]
+
+[[package]]
+name = "scour-psd"
+version = "0.2.0-alpha.12"
 
 [[package]]
 name = "scour-query"

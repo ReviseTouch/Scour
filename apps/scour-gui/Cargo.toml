@@ -89,6 +89,8 @@ scour-sendto   = { workspace = true }
 image          = { version = "=0.25.10", default-features = false, features = [
     "png", "jpeg", "gif", "webp", "bmp", "ico", "tiff",
 ] }
+# Photoshop's PSD and PSB: their flattened picture, read as it is scaled.
+scour-psd      = { workspace = true }
 anyhow       = { workspace = true }
 # The same two flags the terminal face has, spelled the same way — and an
 # answer to `--version` that is not a window.

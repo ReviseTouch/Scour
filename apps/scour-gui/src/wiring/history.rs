@@ -46,11 +46,7 @@ pub(crate) fn wire(wiring: &Wiring) {
         window.on_past_taken(move |line| {
             let Some(w) = weak.upgrade() else { return };
             w.set_past_open(false);
-            // **Set, then tell**: writing the two-way bound text does not fire
-            // `edited`, so the second line is what searches.
-            w.set_query(line.clone());
-            w.invoke_query_changed(line);
-            w.invoke_caret_to_end();
+            crate::qwire::put_query(&w, &line);
         });
     }
     {

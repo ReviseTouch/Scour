@@ -285,6 +285,7 @@ tests check that it names every extension the code draws.
 | sqlite sqlite3 db | a sheet per table, its columns named by its `CREATE TABLE`, its first 500 rows, read page by page in the service from SQLite's documented file format (no SQLite linked); a `.db` that is not SQLite is refused | — |
 | ttf otf ttc | its family, style and glyphs, and its letters — Turkish ones among them — drawn at five sizes as a picture | — |
 | heic heif avif | the desktop's thumbnail, as for any picture: decoding them takes C libraries Scour does not link | a thumbnailer for them (`glycin-heif` on GNOME) |
+| psd psb | the flattened picture Photoshop keeps beside the layers (`scour-psd`: read as it is scaled, a box of pixels sampled into each one shown, so a 285 MB file is 0.2 s; its transparency where the layers say the first alpha channel is it); ZIP-compressed or multichannel, the JPEG thumbnail among its resources | the window only: no browser and no terminal draws one |
 | RTF | its pages where a converter is; else drawn by Scour (bold, italics, underlining, tables, in its code page) or its text | as Word's |
 | anything else whose first 8 KB has no NUL | text: UTF-8; UTF-16 with its mark; else, with almost no control bytes, Windows-1254 as content search reads it | — |
 | anything else | its facts | — |

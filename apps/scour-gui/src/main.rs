@@ -752,12 +752,12 @@ fn main() -> Result<()> {
     // tab's content line comes back only with the front tab's query.
     let reading = args.query.is_empty()
         && tab_strip::put_content(&window, &mut state.borrow_mut(), &front.content);
+    // The caret at the end of a query the window opens with: typing adds a
+    // term, it does not go in front of the first.
     if !args.query.is_empty() {
-        window.set_query(args.query.clone().into());
-        window.invoke_query_changed(args.query.clone().into());
+        qwire::put_query(&window, &args.query);
     } else if !front.query.is_empty() {
-        window.set_query(front.query.as_str().into());
-        window.invoke_query_changed(front.query.as_str().into());
+        qwire::put_query(&window, &front.query);
     } else if reading {
         grep_ui::trigger(
             &window,

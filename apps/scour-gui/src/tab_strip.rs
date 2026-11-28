@@ -71,8 +71,7 @@ pub(super) fn show_tab(
     if !open {
         grep_ui::trigger(w, &mut state.borrow_mut(), link, cat, false);
     }
-    w.set_query(tab.query.as_str().into());
-    w.invoke_query_changed(tab.query.as_str().into());
+    crate::qwire::put_query(w, &tab.query);
     w.invoke_focus_query();
 }
 

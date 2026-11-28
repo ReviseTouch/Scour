@@ -113,9 +113,7 @@ pub(crate) fn wire(wiring: &Wiring) {
             };
             w.set_tab("search".into());
             // Set, then tell: the field shows what is searched.
-            w.set_query(query.as_str().into());
-            w.invoke_query_changed(query.into());
-            w.invoke_caret_to_end();
+            qwire::put_query(&w, &query);
         });
     }
 

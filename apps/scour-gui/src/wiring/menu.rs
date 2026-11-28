@@ -260,8 +260,7 @@ pub(crate) fn wire(wiring: &Wiring) {
                     } else {
                         w.set_tab("search".into());
                         let q = format!("size:={bytes}");
-                        w.set_query(q.as_str().into());
-                        w.invoke_query_changed(q.into());
+                        crate::qwire::put_query(&w, &q);
                         say(
                             &w,
                             t(&cat_now, "files the size of {name}: any copy of it is here")

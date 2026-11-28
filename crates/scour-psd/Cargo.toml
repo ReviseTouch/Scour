@@ -1,0 +1,16 @@
+[package]
+name        = "scour-psd"
+description = "A Photoshop file's flattened picture, read without Photoshop: the composite every PSD and PSB keeps beside its layers, scaled down as it is read."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# Nothing. The format is a header, four sections with their lengths and
+# PackBits; the JPEG thumbnail it may fall back on is handed out undecoded.
+[dependencies]

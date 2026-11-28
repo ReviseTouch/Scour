@@ -26,9 +26,7 @@ pub(crate) fn wire(wiring: &Wiring) {
         window.on_facet_clicked(move |token| {
             let Some(w) = weak.upgrade() else { return };
             let text = scour_ui::query::toggle(&w.get_query(), &token);
-            w.set_query(text.as_str().into());
-            w.invoke_query_changed(text.into());
-            w.invoke_caret_to_end();
+            crate::qwire::put_query(&w, &text);
         });
     }
     window.on_term_on(|text, token| scour_ui::query::has_term(&text, &token));

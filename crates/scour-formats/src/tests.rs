@@ -286,12 +286,13 @@ fn thumbnails_and_the_windows_own_pictures_are_the_same() {
     let exts: Vec<&str> = core.iter().map(|(e, _)| *e).collect();
     assert_eq!(rows(|f| f.thumb), set(&exts));
     // scour-gui `peeking::has_direct_image_ext`; and since 2026-11-28 the
-    // pictures `image` decodes with its features turned on there.
+    // pictures `image` decodes with its features turned on there, and
+    // Photoshop's, which `scour-psd` reads.
     assert_eq!(
         rows(|f| f.direct),
         with(
             &["png", "jpg", "jpeg", "jfif"],
-            &["gif", "webp", "bmp", "ico", "tif", "tiff"]
+            &["gif", "webp", "bmp", "ico", "tif", "tiff", "psd", "psb"]
         )
     );
 }

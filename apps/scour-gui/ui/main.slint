@@ -279,8 +279,8 @@ export component MainWindow inherits Window {
     callback grep-more();
     callback grep-clicked(int);
     callback grep-opened(int);
-    // Leave the term the caret ends: the lens shuts, a space follows it.
-    callback lens-exit() -> bool;
+    // Tab: the lens shuts and the caret goes to the empty place at the end.
+    callback q-tab() -> bool;
     callback lens-escape();
     callback q-backspace() -> bool;
     callback q-delete() -> bool;
@@ -506,6 +506,8 @@ export component MainWindow inherits Window {
     /// starts where the list does.
     // Put away, the rail leaves nothing: Settings → List brings it back.
     out property <length> rail-w: root.rail-shown ? 180px : 0px;
+    /// The query field's widest: three filters and a word on one line.
+    property <length> q-most: 760px;
     /// The rail and the time ribbon, each put away or brought back by a person;
     /// kept in the shared settings.
     in-out property <bool> rail-shown: false;
@@ -1288,6 +1290,28 @@ export component MainWindow inherits Window {
                 padding-left: 12px;
                 padding-right: 6px;
                 spacing: 2px;
+                // The mark at the start of the strip: the desktop's icon and
+                // the name. The query line below is left to the query.
+                HorizontalLayout {
+                    horizontal-stretch: 0;
+                    spacing: 7px;
+                    padding-right: 14px;
+                    VerticalLayout {
+                        alignment: center;
+                        Image {
+                            source: @image-url("../../../assets/scour.svg");
+                            width: 16px;
+                            height: 16px;
+                        }
+                    }
+                    Text {
+                        text: "Scour";
+                        color: Theme.ink;
+                        font-size: 13px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
                 if root.tabs-on && root.tab != "report": HorizontalLayout {
                 spacing: 2px;
                 for label[i] in root.tab-labels: VerticalLayout {
@@ -1472,36 +1496,21 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 // The box's own height, so the line under it moves nothing.
                 height: 66px + (root.q-shown - 1) * root.q-pitch + root.q-inside;
-                padding-left: 16px;
+                padding-left: 12px;
                 padding-right: 12px;
                 padding-top: 10px;
                 padding-bottom: 10px;
                 spacing: 10px;
 
-                // The mark: the desktop's icon, then letter-spaced small capitals.
-                mark := HorizontalLayout {
-                    spacing: 8px;
-                    alignment: start;
-                    width: 180px - 26px;
-                    Image {
-                        source: @image-url("../../../assets/scour.svg");
-                        width: 20px;
-                        height: 20px;
-                        y: (parent.height - self.height) / 2;
-                    }
-                    Text {
-                        text: "Scour";
-                        color: Theme.ink;
-                        font-size: 14px;
-                        font-weight: 600;
-                        vertical-alignment: center;
-                    }
-                }
+                // With the rail out, the field starts where the list's rows do.
+                if root.rail-shown: Rectangle { width: root.rail-w + 1px - 10px; }
 
                 // The field, and under it — inside the same box — the line
-                // that searches what the files hold.
+                // that searches what the files hold. No wider than a long
+                // query needs: past that it was an empty white strip.
                 VerticalLayout {
                 horizontal-stretch: 1;
+                max-width: root.q-most;
                 spacing: 0px;
                 // The box and its placeholder, stacked: Slint's `TextInput` has
                 // no placeholder, so the hint is drawn under it and hidden the
@@ -1958,9 +1967,10 @@ export component MainWindow inherits Window {
                                 && root.q-before-char(e.text)) {
                             return accept;
                         }
-                        // Tab leaves the term, lens or not: the caret goes outside it.
+                        // Tab, lens or not, wherever the caret is: to the empty
+                        // place at the end, for a new term.
                         if (e.text == Key.Tab && !e.modifiers.shift && !e.modifiers.control
-                                && !e.modifiers.alt && root.lens-exit()) {
+                                && !e.modifiers.alt && root.q-tab()) {
                             return accept;
                         }
                         if ((e.text == Key.LeftArrow || e.text == Key.RightArrow) && !e.modifiers.shift
@@ -2754,6 +2764,8 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
+                // What the field leaves of the line.
+                Rectangle { horizontal-stretch: 1; }
             }
 
                 // Under the bar, always one line: what would narrow the list on
