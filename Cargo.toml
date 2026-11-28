@@ -16,6 +16,7 @@ members = [
     "crates/scour-flow",
     "crates/scour-formats",
     "crates/scour-psd",
+    "crates/scour-media",
     "crates/scour-dupes",
     "crates/scour-grep",
     "crates/scour-extract",
@@ -84,6 +85,7 @@ scour-preview       = { path = "crates/scour-preview" }
 scour-flow          = { path = "crates/scour-flow" }
 scour-formats       = { path = "crates/scour-formats" }
 scour-psd           = { path = "crates/scour-psd" }
+scour-media         = { path = "crates/scour-media" }
 scour-dupes        = { path = "crates/scour-dupes" }
 scour-grep          = { path = "crates/scour-grep" }
 scour-extract       = { path = "crates/scour-extract" }

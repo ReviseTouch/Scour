@@ -1728,6 +1728,70 @@ again, by a wider margin. The scene is text on flat rectangles, so a GPU has
 nothing to take off the CPU, and the GPU costs time and memory just to start.
 The two pictures differ in 0.5 % of their pixels, all of them in antialiasing.
 
+## Sound and video in the window (2026-11-29)
+
+`scour-media` plays a file through the system's own player. This machine
+uses GStreamer 1.28, with the libav and VA plugins and NVIDIA's decoders.
+`media_look` (the crate's example) opened each file, played it muted, and
+sought to the middle:
+
+| file | opened | first picture | pictures in 2 s |
+|---|---|---|---|
+| 4K x265 10-bit MKV, 1 h 45 min | 668 ms | 648 ms | 44 (24 fps), 640 × 268 |
+| 4K H.264 MOV from a camera, 1.06 GB | 452 ms | 432 ms | 60 (30 fps), 640 × 360 |
+| portrait WebM / MP4 | 431 / 219 ms | 411 / 198 ms | 270 × 360, 162 × 360 |
+| MP3, FLAC, M4A | 71–106 ms | — | — |
+
+The player's CPU while playing, over 8 s:
+
+| file | CPU | Rss |
+|---|---|---|
+| 4K x265 MKV | 465 ms/s | 534 MB |
+| 4K H.264 MOV | 136 ms/s | 285 MB |
+| MP3 / FLAC | 10–11 ms/s | 22–24 MB |
+
+The video decoders run on the GPU. Most of the 4K figures is NVIDIA's
+context and the download to system memory, then the scaling.
+
+The window itself (release, headless GNOME), from its 8th to its 16th second:
+
+| | CPU |
+|---|---|
+| 320 × 240 sample after ▶ | 56–57 ms/s |
+| the same window, ▶ not pressed | 0–1 ms/s |
+
+GStreamer runs inside the window's process, so the playing figure includes
+decoding the picture and the sound.
+
+The sound files cost 1,005 ms/s at first: a full core. Their appsink has no
+stream behind it, so a wait on it returned at once and the loop spun. An
+empty wait now sleeps out the rest of its tick.
+
+**The window hung on its first AAC track, and the cause was not GStreamer.**
+
+- `build.rs` pins `acosf` and `atan2f` to GLIBC_2.2.5 with a C wrapper, so
+  the window runs on older glibc.
+- The wrapper had default visibility, so the window exported both names.
+- libavcodec's `atan2f`, called during the decoder's setup, came to the
+  wrapper. The wrapper's own call to libm resolved back to itself: an
+  endless loop, in a `pthread_once`.
+
+`gdb` on a headless run showed the thread in `atan2f` at an address inside
+the window. Hidden visibility fixed it: the window exports nothing now, and
+still asks only GLIBC_2.39 at most. Any library opened into the window that
+called either function would have hung the same way.
+
+**Windows** (Media Foundation's media engine, its pictures handed into a WIC
+bitmap) was run under Wine 11.22, cross-built with `cargo xwin`:
+
+- the same MP4 opened in 625 ms and gave 59 pictures in 2 s, in the right
+  colours;
+- the MP3 played;
+- seeking worked.
+
+Not yet run on Windows itself. **macOS** (AVPlayer and
+`AVPlayerItemVideoOutput`) is compiled for both targets and has not been run.
+
 ## Reproducing
 
 ```sh

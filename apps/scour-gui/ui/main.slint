@@ -360,6 +360,26 @@ export component MainWindow inherits Window {
     in property <string> peek-path;
     /// The picture, when the file is one and it could be read.
     in property <image> peek-shot;
+    // Sound and video, played in the preview by the system's own player:
+    // "audio", "video", or nothing to play.
+    in property <string> peek-media;
+    in property <bool> peek-playing;
+    // How far it has played, 0 to 1, and the clock that says it.
+    in property <float> peek-media-at;
+    in property <string> peek-media-clock;
+    // Why it does not play, or plays only in part; and whether the desktop
+    // can be asked for the codec.
+    in property <string> peek-media-said;
+    in property <bool> peek-media-install;
+    in-out property <bool> peek-muted;
+    in property <string> word-media-play: "Play";
+    in property <string> word-media-pause: "Pause";
+    in property <string> word-media-mute: "Mute";
+    in property <string> word-media-install: "Install it";
+    callback media-toggle();
+    callback media-seek(float);
+    callback media-mute();
+    callback media-install();
     /// Whether `peek-shot` holds one, as a flag: see `Row::shot`.
     in property <bool> peek-has-shot;
     /// The head of the file, when it is text.
@@ -4682,6 +4702,143 @@ export component MainWindow inherits Window {
                                     label: root.word-peek-native;
                                     horizontal-stretch: 0;
                                     clicked => { root.peek-native-open(); }
+                                }
+                            }
+                        }
+                    }
+
+                    // Sound and video, played here by the system's own player.
+                    // ▶ opens it; nothing is opened by arriving on the row. The
+                    // track takes a press, or a drag, to where to go.
+                    if root.peek-media != "": Rectangle {
+                        vertical-stretch: 0;
+                        height: media-col.preferred-height;
+                        background: Theme.panel;
+
+                        Rectangle {
+                            y: 0;
+                            height: 1px;
+                            background: Theme.line;
+                        }
+
+                        media-col := VerticalLayout {
+                            padding-left: 12px;
+                            padding-right: 10px;
+                            padding-top: 9px;
+                            padding-bottom: 9px;
+                            spacing: 6px;
+
+                            HorizontalLayout {
+                                spacing: 10px;
+                                height: 30px;
+                                Rectangle {
+                                    width: 30px;
+                                    height: 30px;
+                                    border-radius: 15px;
+                                    border-width: Theme.hair;
+                                    border-color: Theme.cap-ring;
+                                    background: play-hit.has-hover ? Theme.cap-ring : Theme.cap;
+                                    accessible-role: button;
+                                    accessible-label: root.peek-playing ? root.word-media-pause : root.word-media-play;
+                                    accessible-action-default => { root.media-toggle(); }
+                                    Image {
+                                        // The triangle's weight sits left of its box.
+                                        x: (parent.width - self.width) / 2 + (root.peek-playing ? 0px : 1px);
+                                        y: (parent.height - self.height) / 2;
+                                        width: 16px;
+                                        height: 16px;
+                                        source: root.peek-playing ? @image-url("icons/tools/media-pause.svg")
+                                            : @image-url("icons/tools/media-play.svg");
+                                        colorize: Theme.q-key;
+                                    }
+                                    play-hit := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.media-toggle(); }
+                                    }
+                                }
+                                track := Rectangle {
+                                    horizontal-stretch: 1;
+                                    // Where a drag has reached, until it lets go.
+                                    property <float> held: -1;
+                                    property <float> shown: clamp(self.held >= 0 ? self.held : root.peek-media-at, 0, 1);
+                                    Rectangle {
+                                        y: (parent.height - 4px) / 2;
+                                        height: 4px;
+                                        border-radius: 2px;
+                                        background: Theme.line;
+                                    }
+                                    Rectangle {
+                                        x: 0px;
+                                        y: (parent.height - 4px) / 2;
+                                        width: parent.width * parent.shown;
+                                        height: 4px;
+                                        border-radius: 2px;
+                                        background: Theme.q-key;
+                                    }
+                                    Rectangle {
+                                        x: parent.width * parent.shown - 6px;
+                                        y: (parent.height - 12px) / 2;
+                                        width: 12px;
+                                        height: 12px;
+                                        border-radius: 6px;
+                                        background: Theme.panel;
+                                        border-width: 1.5px;
+                                        border-color: Theme.q-key;
+                                    }
+                                    TouchArea {
+                                        mouse-cursor: pointer;
+                                        pointer-event(e) => {
+                                            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                                                parent.held = clamp(self.mouse-x / max(1px, self.width), 0, 1);
+                                            }
+                                            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up
+                                                    && parent.held >= 0) {
+                                                root.media-seek(parent.held);
+                                                parent.held = -1;
+                                            }
+                                        }
+                                        moved => {
+                                            if (self.pressed && parent.held >= 0) {
+                                                parent.held = clamp(self.mouse-x / max(1px, self.width), 0, 1);
+                                            }
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: root.peek-media-clock;
+                                    color: Theme.ink-3;
+                                    font-family: Fonts.mono;
+                                    font-size: 11.5px;
+                                    vertical-alignment: center;
+                                }
+                                VerticalLayout {
+                                    alignment: center;
+                                    Tool {
+                                        width: 26px;
+                                        height: 26px;
+                                        icon: root.peek-muted ? @image-url("icons/tools/sound-off.svg")
+                                            : @image-url("icons/tools/sound.svg");
+                                        has-icon: true;
+                                        accessible-role: button;
+                                        accessible-label: root.word-media-mute;
+                                        clicked => { root.media-mute(); }
+                                    }
+                                }
+                            }
+                            if root.peek-media-said != "": HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: root.peek-media-said;
+                                    color: Theme.ink-3;
+                                    font-size: 11.5px;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                if root.peek-media-install: PeekButton {
+                                    label: root.word-media-install;
+                                    horizontal-stretch: 0;
+                                    clicked => { root.media-install(); }
                                 }
                             }
                         }

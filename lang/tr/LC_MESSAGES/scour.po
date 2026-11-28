@@ -3439,3 +3439,36 @@ msgstr "yok"
 
 msgid "Text in UTF-8, UTF-16 and Windows-1254"
 msgstr "Metin: UTF-8, UTF-16 ve Windows-1254"
+
+msgid "Play"
+msgstr "Oynat"
+
+msgid "Pause"
+msgstr "Duraklat"
+
+msgid "Mute"
+msgstr "Sesi kapat"
+
+msgid "Install it"
+msgstr "Kur"
+
+msgid "It could not be installed."
+msgstr "Kurulamadı."
+
+msgid "GStreamer is not installed, so nothing here plays sound or video."
+msgstr "GStreamer kurulu değil; burada ses ve video çalınamıyor."
+
+msgid "Nothing here plays sound or video."
+msgstr "Burada ses ve video çalınamıyor."
+
+msgid "This machine has no codec for it."
+msgstr "Bu makinede bunun kod çözücüsü yok."
+
+msgid "This machine has no codec for it: {what}"
+msgstr "Bu makinede bunun kod çözücüsü yok: {what}"
+
+msgid "It could not be played: {why}"
+msgstr "Çalınamadı: {why}"
+
+msgid "Only part of it plays: this machine has no {what}."
+msgstr "Yalnız bir kısmı çalıyor; bu makinede {what} yok."

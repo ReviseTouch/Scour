@@ -5361,6 +5361,7 @@ dependencies = [
  "scour-icon",
  "scour-ipc",
  "scour-launch",
+ "scour-media",
  "scour-name",
  "scour-openers",
  "scour-page",
@@ -5458,6 +5459,16 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+]
+
+[[package]]
+name = "scour-media"
+version = "0.2.0-alpha.12"
+dependencies = [
+ "libc",
+ "objc2 0.6.5",
+ "windows",
+ "windows-core",
 ]
 
 [[package]]

@@ -43,6 +43,7 @@ mod grep_ui;
 mod hotkey;
 mod install;
 mod link;
+mod media;
 mod panelact;
 mod panelwire;
 mod paste;
@@ -741,6 +742,7 @@ fn main() -> Result<()> {
     wiring::picking::wire(&wiring);
     wiring::opening::wire(&wiring);
     wiring::history::wire(&wiring);
+    media::wire(&wiring);
     wiring::menu::wire(&wiring);
     wiring::resources::wire(&wiring);
     // `SCOUR_GUI_PANIC=1` stands on the hook, and leaves a real crash's file.

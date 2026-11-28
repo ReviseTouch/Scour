@@ -33,6 +33,7 @@ pub(super) fn peek(
     if !w.get_peeking() {
         if !state.borrow().peek_path.is_empty() {
             state.borrow_mut().peek_path.clear();
+            media::stop(w);
         }
         return;
     }
@@ -50,6 +51,7 @@ pub(super) fn peek(
                 return;
             }
             state.borrow_mut().peek_path = key;
+            media::offer(w, "", "");
             draw_many(w, cat, &held);
             return;
         }
@@ -71,6 +73,7 @@ pub(super) fn peek(
         s.peek_dir = DirParts::default();
     }
     if path.is_empty() {
+        media::offer(w, "", "");
         blank(w);
         w.set_peek_name(slint::SharedString::new());
         w.set_peek_path(slint::SharedString::new());
@@ -80,6 +83,7 @@ pub(super) fn peek(
     }
     let ktoken = rows.ktoken_at(selected.max(0) as usize).unwrap_or_default();
     head_of(w, cat, &path, is_dir, &ktoken);
+    media::offer(w, &path, &ktoken);
     w.set_peek_found(rows.found_at(selected.max(0) as usize));
     if is_dir {
         // Once the hand has stopped: a folder's answers cost the service a
@@ -740,7 +744,8 @@ pub(super) fn show_peek(
 
     let can_draw = direct_image || paged || scour_thumbs::native::available() || cached || coming;
     if !can_draw {
-        if look.head.is_empty() {
+        // A sound has nothing to draw and is not "cannot": its bar plays it.
+        if look.head.is_empty() && w.get_peek_media().is_empty() {
             w.set_peek_note(t(cat, says::CANNOT));
             w.set_peek_cannot(true);
             w.set_peek_native(scour_preview::quicklook(None).is_some());

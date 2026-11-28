@@ -210,6 +210,10 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
     w.set_word_narrow(t(cat, "Narrow:"));
     w.set_word_filter_button(t(cat, "Filter"));
     w.set_word_grep_button(t(cat, "Search inside files (Ctrl+G)"));
+    w.set_word_media_play(t(cat, "Play"));
+    w.set_word_media_pause(t(cat, "Pause"));
+    w.set_word_media_mute(t(cat, "Mute"));
+    w.set_word_media_install(t(cat, "Install it"));
     w.set_word_narrow_all(t(cat, "All"));
     w.set_word_peek(t(cat, "Preview"));
     w.set_word_tab(t(cat, "Tab"));

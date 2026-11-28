@@ -1,0 +1,36 @@
+[package]
+name        = "scour-media"
+description = "Sound and video played in a preview, by what the system already has: GStreamer on Linux, Media Foundation on Windows, AVFoundation on macOS. No codec of its own."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# **GStreamer is opened when a file is played, not linked**: a window that
+# cannot find it still starts, and shows the still frame it showed before.
+# Its few functions are looked up by name (`dlopen`), so there is nothing to
+# build against and no version of it to require.
+[target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
+libc = { workspace = true }
+
+# The media engine Windows' own players use: the codecs are the system's,
+# including the ones a user added from the Store.
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Imaging",
+    "Win32_Media_MediaFoundation",
+    "Win32_System_Com",
+] }
+# `#[implement]` writes its code against this crate by name.
+windows-core = "0.62"
+
+# AVFoundation through the Objective-C runtime: `objc2` is already in the tree
+# under winit, so this adds no crate.
+[target.'cfg(target_vendor = "apple")'.dependencies]
+objc2 = "0.6"
