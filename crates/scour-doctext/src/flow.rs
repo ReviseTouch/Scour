@@ -48,6 +48,8 @@ pub fn flow(bytes: &[u8], extension: &str) -> Result<Flow, String> {
         "fb2" => return crate::xmlflow::fb2(bytes),
         "nxml" => return crate::xmlflow::jats(bytes),
         "opml" => return crate::xmlflow::opml(bytes),
+        "tex" => return crate::latex::flow(bytes),
+        "bib" => return crate::latex::bibtex(bytes),
         "csv" => return crate::csv::flow(bytes, extension),
         other => return Err(format!("{other} has no drawing here")),
     };

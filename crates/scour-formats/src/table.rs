@@ -134,6 +134,8 @@ pub static FORMATS: &[Format] = &[
     f("asciidoc").like("adoc").flows(),
     f("avi").thumb("video/x-msvideo").binary(),
     f("avif").whole("image/avif").thumbed().binary(),
+    // BibTeX, drawn as its references.
+    f("bib").flows(),
     f("bmp").whole("image/bmp").thumbed().direct().binary(),
     f("bz2").binary(),
     f("class").binary(),
@@ -188,7 +190,9 @@ pub static FORMATS: &[Format] = &[
     f("jpeg").whole("image/jpeg").thumbed().direct().binary(),
     f("jpg").whole("image/jpeg").thumbed().direct().binary(),
     f("jxl").thumb("image/jxl"),
+    f("latex").like("tex").flows(),
     f("lib").binary(),
+    f("ltx").like("tex").flows(),
     f("lz4").binary(),
     f("m4a").streamed("audio/mp4").binary(),
     f("m4v").streamed("video/mp4").thumbed(),
@@ -259,6 +263,8 @@ pub static FORMATS: &[Format] = &[
     f("sqlite3").like("sqlite").flows(),
     f("svg").whole("image/svg+xml").thumbed(),
     f("tar").flows(),
+    // LaTeX, read, not typeset: its sections, words, lists, tables, math as written.
+    f("tex").flows(),
     // A Texinfo manual, drawn as makeinfo lays it out for a reader.
     f("texi").like("texinfo").flows(),
     f("texinfo").flows(),

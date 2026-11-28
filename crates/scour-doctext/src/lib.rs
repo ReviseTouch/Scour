@@ -12,6 +12,7 @@ mod font;
 mod format;
 mod html;
 mod inline;
+mod latex;
 mod mail;
 mod man;
 mod markdown;

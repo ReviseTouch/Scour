@@ -1615,6 +1615,12 @@ XML: pandoc's `docbook-reader.docbook` (38 KB, 10 tables) in 0.86 ms,
 Each XML reader was given 11,679 files — this machine's XML and text — with
 no panic; the slowest, a 1.7 MB `Locations.xml`, 16 ms.
 
+LaTeX and BibTeX: pandoc's `latex-reader.latex` (12,662 bytes) in 0.34 ms;
+20,000 BibTeX entries (1.2 MB) in 2.4 ms, cut at the preview's bound; the 35
+`.tex` and `.bib` files of this machine and 8,150 others read as both, no
+panic, the slowest 5.3 ms. Brace matching has Typst's bound: 200,000 `{`
+that never close take 3.4 ms.
+
 Each reader was given 7,858 files of this machine, its own and others —
 Markdown, text, pandoc's whole test directory — 31,000 readings with no
 panic, the slowest 16 ms (a 500 KB change log, cut at the preview's bound).

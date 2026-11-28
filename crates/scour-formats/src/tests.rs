@@ -171,6 +171,7 @@ fn the_same_documents_are_made_into_pages_and_flow() {
                 ],
                 &["pod", "texi", "texinfo", "txi", "typ"],
                 &["dbk", "docbook", "fb2", "nxml", "opml"],
+                &["tex", "latex", "ltx", "bib"],
             ]
             .concat()
         )
