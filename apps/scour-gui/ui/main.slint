@@ -516,6 +516,10 @@ export component MainWindow inherits Window {
     in property <[Facet]> chips;
     in property <string> word-narrow;
     in property <string> word-filter-button;
+    // The button at the query line's start, and the list at the narrowing
+    // line's end.
+    in property <string> word-grep-button;
+    in property <string> word-narrow-all: "All";
     in property <string> word-peek: "Preview";
     in property <string> word-tab: "Tab";
     callback narrow-taken(string, bool);
@@ -1502,8 +1506,39 @@ export component MainWindow inherits Window {
                 padding-bottom: 10px;
                 spacing: 10px;
 
-                // With the rail out, the field starts where the list's rows do.
-                if root.rail-shown: Rectangle { width: root.rail-w + 1px - 10px; }
+                // The way into what the files hold, at the line's start as the
+                // filters' way is at its end: the line under the field that
+                // Ctrl+G opens, and shut again. With the rail out it stands in
+                // the room over the rail, so the field still starts where the
+                // list's rows do.
+                Rectangle {
+                    width: root.rail-shown ? max(46px, root.rail-w + 1px - 10px) : 46px;
+                    grep-button := Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        width: 46px;
+                        height: 46px;
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: root.grep-open ? Theme.cap-ring : grep-hit.has-hover ? Theme.ink-3 : Theme.line;
+                        background: root.grep-open ? Theme.cap : grep-hit.has-hover ? Theme.hover : Theme.panel;
+                        accessible-role: button;
+                        accessible-label: root.word-grep-button;
+                        accessible-action-default => { root.grep-toggled(); }
+                        Image {
+                            width: 20px;
+                            height: 20px;
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            source: @image-url("icons/tools/lens-content.svg");
+                            colorize: root.grep-open ? Theme.q-key : grep-hit.has-hover ? Theme.ink : Theme.ink-2;
+                        }
+                        grep-hit := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.grep-toggled(); }
+                        }
+                    }
+                }
 
                 // The field, and under it — inside the same box — the line
                 // that searches what the files hold. No wider than a long
@@ -2838,15 +2873,18 @@ export component MainWindow inherits Window {
                                 chip-flick.content-x = clamp(chip-flick.content-x + dx,
                                     min(0px, chip-flick.width - chip-row.preferred-width), 0px);
                             }
+                            // The room above and below is the row's own: a chip
+                            // moved down by `y` is cut off where the row ends.
                             chip-row := HorizontalLayout {
                                 spacing: 6px;
                                 alignment: start;
+                                padding-top: 6px;
+                                padding-bottom: 6px;
                                 // Every chip is one click: the term goes in, with Alt it
                                 // goes in excluded. Where a kind of chip begins, its picture.
                                 for c[ci] in root.chips: Rectangle {
                                     property <bool> lead: ci == 0 || root.chips[ci - 1].icon != c.icon;
                                     property <length> lead-w: self.lead ? (ci == 0 ? 22px : 30px) : 0px;
-                                    y: 6px;
                                     height: 22px;
                                     width: self.lead-w + chip-text.preferred-width + chip-n.preferred-width + 21px;
                                     if self.lead: Rectangle {
@@ -2921,19 +2959,52 @@ export component MainWindow inherits Window {
                         }
                         // In the corner: every way to narrow as a list, the
                         // ones the line has no room for too.
+                        // A chip of its own kind: the same frame, a word and
+                        // a chevron, after a fade that says the line goes on.
                         if root.chips.length > 0: VerticalLayout {
                             alignment: center;
-                            padding-left: 2px;
-                            padding-right: 8px;
-                            more := Tool {
-                                width: 26px;
-                                height: 24px;
-                                glyph: "»";
-                                clicked => { more-list.show(); }
+                            padding-left: 0px;
+                            padding-right: 10px;
+                            more := Rectangle {
+                                width: more-word.preferred-width + 34px;
+                                height: 22px;
+                                border-radius: 6px;
+                                border-width: Theme.hair;
+                                border-color: more-hit.has-hover ? Theme.ink-3 : Theme.line;
+                                background: more-hit.has-hover ? Theme.hover : Theme.panel;
+                                accessible-role: button;
+                                accessible-label: root.word-narrow-all;
+                                accessible-action-default => { more-list.show(); }
+                                // Drawn after the chips, so over their end.
+                                Rectangle {
+                                    x: -28px;
+                                    width: 28px;
+                                    background: @linear-gradient(90deg, Theme.ground.with-alpha(0) 0%, Theme.ground 100%);
+                                }
+                                more-word := Text {
+                                    x: 10px;
+                                    text: root.word-narrow-all;
+                                    color: more-hit.has-hover ? Theme.ink : Theme.ink-2;
+                                    font-size: 12px;
+                                    font-weight: 500;
+                                    vertical-alignment: center;
+                                }
+                                Image {
+                                    x: parent.width - 21px;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 14px;
+                                    height: 14px;
+                                    source: @image-url("icons/tools/chevron.svg");
+                                    colorize: more-hit.has-hover ? Theme.ink : Theme.ink-3;
+                                }
+                                more-hit := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { more-list.show(); }
+                                }
                             }
                             more-list := PopupWindow {
-                                x: more.width - 260px;
-                                y: more.height + 4px;
+                                x: more.x + more.width - 260px;
+                                y: more.y + more.height + 4px;
                                 width: 260px;
                                 height: min(360px, root.chips.length * 28px + 12px);
                                 Rectangle {

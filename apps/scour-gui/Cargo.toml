@@ -113,6 +113,10 @@ clap         = { workspace = true }
 # be had — a virtual machine, a remote session, a broken driver — which for a
 # file search tool is the difference between running and not.
 #
+# Vello, Slint's experimental GPU renderer since 1.18, was measured the same
+# way on 2026-11-28 and lost by more: first rows 39 → 93 ms, Pss 40 → 122 MB,
+# startup CPU ×2.5 (docs/MEASUREMENTS.md).
+#
 # **And the fallback everyone assumes is there is not there.** Compiling both
 # renderers in does not buy a safety net: femtovg is preferred, its
 # `new_suspended` cannot fail, and the GL context is created much later at

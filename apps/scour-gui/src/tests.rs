@@ -529,3 +529,20 @@ fn only_two_positive_numbers_count_as_a_remembered_size() {
         assert_eq!(read(junk), None, "{junk}");
     }
 }
+
+/// The bar writes out the shortcuts the service reads: one table each, for
+/// `scour-ui` knows nothing of the parser, and they have to say the same.
+#[test]
+fn the_bar_spells_out_the_types_the_service_reads() {
+    assert_eq!(scour_ui::frame::SHORT_KINDS, scour_query::SHORT_KINDS);
+    for (c, kind) in scour_query::SHORT_KINDS {
+        let short = format!("{c}:");
+        assert_eq!(scour_query::short_kind(&short), Some(*kind));
+        let long = scour_ui::frame::short_kind(&short).unwrap();
+        assert_eq!(
+            scour_query::parse_at(&short, 0),
+            scour_query::parse_at(&long, 0),
+            "{short}"
+        );
+    }
+}

@@ -2623,3 +2623,20 @@ test('terms joined by | are framed, unless one capsule draws them already', () =
   assert.deepEqual(J(M.orRuns('a | b', [])), [{ start: 0, end: 5, members: [0, 4] }]);
   assert.deepEqual(J(M.orRuns('ext:pdf ; odt', [])), [], 'a list is one term');
 });
+
+// a_letter_and_a_colon_is_written_out_when_it_is_left (frame.rs), with the
+// terms split at spaces as the colouring splits these.
+test('a letter and a colon is written out as its type when it is left', () => {
+  const c = context();
+  c.terms = (text) => [...text.matchAll(/\S+/g)].map((m) => [m.index, m.index + m[0].length]);
+  vm.runInContext(section('  const SHORT_KINDS = {', '\n  /* Terms and the whitespace between'), c);
+  const run = (src) => vm.runInContext(src, c);
+  const at = (q, caret) => JSON.parse(JSON.stringify(run(`spellAt(${JSON.stringify(q)}, ${caret})`)));
+  assert.deepEqual(at('v:', 2), ['kind:video ', 11]);
+  assert.deepEqual(at('rapor !d:', 9), ['rapor !kind:doc ', 16]);
+  assert.deepEqual(at('İ: rapor', 2), ['kind:image  rapor', 11]);
+  assert.equal(at('rapor v:', 5), null);
+  for (const q of ['d:\\x', 'v:x', 'q:', 'vv:', 'v']) assert.equal(at(q, q.length), null, q);
+  assert.equal(run('spellOut("v: rapor Z: !a:")'), 'kind:video rapor kind:archive !kind:audio');
+  assert.equal(run('spellOut("d:\\\\proje")'), 'd:\\proje');
+});

@@ -124,6 +124,7 @@ reads the expansion back — nothing happens that cannot be seen.
 | `dm:2026-01-01..2026-02-01` | the same, for dates |
 | `<a\|b> c` | grouping, as `(a\|b) c` |
 | `pic:` `audio:` `video:` `doc:` `exe:` `zip:` | `kind:image`, `kind:audio`, … |
+| `v:` `i:` `d:` `z:` `a:` `e:` | the same in two keystrokes: video, image, doc, archive, audio, exec. The window and the page write it out as the `kind:` capsule when it is left |
 | `empty:` | a file of no bytes |
 | `startwith:IMG_` | `IMG_*` |
 | `endwith:.pdf` | `*.pdf` |

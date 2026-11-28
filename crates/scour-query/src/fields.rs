@@ -312,6 +312,36 @@ pub const FIELDS: &[Field] = &[
     },
 ];
 
+/// A type in two keystrokes: a letter and a colon, and nothing after it. A
+/// field name is otherwise two letters at least, so `d:\x` stays a path on
+/// Windows; a bare `d:` found nothing there, since no name holds a colon.
+pub const SHORT_KINDS: &[(char, &str)] = &[
+    ('v', "video"),
+    ('i', "image"),
+    ('d', "doc"),
+    ('z', "archive"),
+    ('a', "audio"),
+    ('e', "exec"),
+];
+
+/// The kind `term` (`!` already off) stands for when it is one of
+/// [`SHORT_KINDS`]: `v:` or `V:`, and `İ:` or `I:` for pictures.
+pub fn short_kind(term: &str) -> Option<&'static str> {
+    let mut chars = term.chars();
+    let (letter, colon, rest) = (chars.next()?, chars.next()?, chars.next());
+    if colon != ':' || rest.is_some() {
+        return None;
+    }
+    let letter = match letter {
+        'İ' | 'I' | 'ı' => 'i',
+        c => c.to_lowercase().next()?,
+    };
+    SHORT_KINDS
+        .iter()
+        .find(|(c, _)| *c == letter)
+        .map(|(_, kind)| *kind)
+}
+
 /// The values `kind:` accepts, in display order, spelled as [`Kind::from_name`]
 /// wants them and not as [`Kind::msgid`] does, so a completion always parses.
 /// `media` still parses but is not offered.

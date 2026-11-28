@@ -353,7 +353,7 @@ fn show_lens(w: &MainWindow, qb: &mut QueryBar, cat: &Catalogue) {
 /// **Set, then tell**: writing the two-way bound text does not fire
 /// `edited`, so `query-changed` is what searches.
 pub(crate) fn put_query(w: &MainWindow, text: &str) {
-    let (text, _) = frame::empty_end(text);
+    let (text, _) = frame::empty_end(&frame::spell_out(text));
     w.set_query(text.as_str().into());
     w.invoke_query_changed(text.into());
     w.invoke_caret_to_end();
@@ -945,8 +945,18 @@ fn tab_to_end(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
     s.borrow_mut().qb.lenses.close();
     w.set_lens_open(false);
     drop_empty(w, s, None);
-    let text = w.get_query().to_string();
+    let text = frame::spell_out(&w.get_query());
     apply_frame_edit(w, s, frame::empty_end(&text))
+}
+
+/// A space right after `v:`: the `kind:` capsule it stands for, written out.
+fn spell_short(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
+    let text = w.get_query().to_string();
+    let (anchor, c) = {
+        let st = s.borrow();
+        (st.qb.anchor, st.qb.cursor.min(text.len()))
+    };
+    anchor == c && frame::spell_at(&text, c).is_some_and(|next| apply_frame_edit(w, s, next))
 }
 
 fn known_field(spans: &[scour_core::Span], t: &lens::Term) -> bool {
@@ -1388,7 +1398,8 @@ pub fn wire(
                     lens::term_at(&text, c).is_some_and(|t| {
                         c == t.end && t.field.is_some() && t.value.trim().is_empty()
                     }) && drop_empty(&w, &state, None)
-                }) || frame_before_char(&w, &state, ch.as_str())
+                }) || (ch.as_str() == " " && spell_short(&w, &state))
+                    || frame_before_char(&w, &state, ch.as_str())
             })
         });
     }

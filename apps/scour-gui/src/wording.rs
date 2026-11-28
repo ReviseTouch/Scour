@@ -209,6 +209,8 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
     w.set_set_typos(t(cat, "Typing mistakes"));
     w.set_word_narrow(t(cat, "Narrow:"));
     w.set_word_filter_button(t(cat, "Filter"));
+    w.set_word_grep_button(t(cat, "Search inside files (Ctrl+G)"));
+    w.set_word_narrow_all(t(cat, "All"));
     w.set_word_peek(t(cat, "Preview"));
     w.set_word_tab(t(cat, "Tab"));
     w.set_word_add_filter(t(cat, "Add a filter"));

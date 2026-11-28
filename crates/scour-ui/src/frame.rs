@@ -219,12 +219,91 @@ pub fn empty_end(query: &str) -> (String, usize) {
     (format!("{query} "), query.len() + 1)
 }
 
+/// The types in two keystrokes, as the service reads them
+/// (`scour_query::SHORT_KINDS`; the window's tests keep the two alike).
+pub const SHORT_KINDS: &[(char, &str)] = &[
+    ('v', "video"),
+    ('i', "image"),
+    ('d', "doc"),
+    ('z', "archive"),
+    ('a', "audio"),
+    ('e', "exec"),
+];
+
+/// `v:` as the capsule it stands for, `kind:video`, its `!` kept; `None`
+/// for any other term.
+pub fn short_kind(raw: &str) -> Option<String> {
+    let (not, bare) = match raw.strip_prefix('!') {
+        Some(b) => ("!", b),
+        None => ("", raw),
+    };
+    let mut chars = bare.chars();
+    let (letter, colon, rest) = (chars.next()?, chars.next()?, chars.next());
+    if colon != ':' || rest.is_some() {
+        return None;
+    }
+    let letter = match letter {
+        'İ' | 'I' | 'ı' => 'i',
+        c => c.to_lowercase().next()?,
+    };
+    SHORT_KINDS
+        .iter()
+        .find(|(c, _)| *c == letter)
+        .map(|(_, kind)| format!("{not}kind:{kind}"))
+}
+
+/// A space typed right after `v:`: the shortcut written out, the space after
+/// it, and the caret past the space, where the next term starts.
+pub fn spell_at(query: &str, caret: usize) -> Option<(String, usize)> {
+    let c = clamp_boundary(query, caret);
+    let t = lens::terms(query).into_iter().find(|t| t.end == c)?;
+    let long = short_kind(&query[t.start..t.end])?;
+    let out = format!("{}{long} {}", &query[..t.start], &query[c..]);
+    Some((out, t.start + long.len() + 1))
+}
+
+/// Every shortcut in `query` written out: what Tab does before it goes to
+/// the end, and what a query put in whole is shown as.
+pub fn spell_out(query: &str) -> String {
+    let mut out = query.to_owned();
+    for t in lens::terms(query).into_iter().rev() {
+        if let Some(long) = short_kind(&query[t.start..t.end]) {
+            out.replace_range(t.start..t.end, &long);
+        }
+    }
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
 
     fn known(t: &Term) -> bool {
         t.field.is_some()
+    }
+
+    /// `v:` and a space is the type capsule and room for the next term;
+    /// anything longer, or a letter that names no type, is left as typed.
+    #[test]
+    fn a_letter_and_a_colon_is_written_out_when_it_is_left() {
+        assert_eq!(spell_at("v:", 2), Some(("kind:video ".into(), 11)));
+        assert_eq!(
+            spell_at("rapor !d:", 9),
+            Some(("rapor !kind:doc ".into(), 16))
+        );
+        assert_eq!(
+            spell_at("İ: rapor", "İ:".len()),
+            Some(("kind:image  rapor".into(), 11))
+        );
+        assert_eq!(spell_at("rapor v:", 5), None);
+        for q in ["d:\\x", "v:x", "q:", "vv:", "v"] {
+            assert_eq!(spell_at(q, q.len()), None, "{q}");
+        }
+        assert_eq!(
+            spell_out("v: rapor Z: !a:"),
+            "kind:video rapor kind:archive !kind:audio"
+        );
+        assert_eq!(spell_out("d:\\proje"), "d:\\proje");
     }
 
     /// From the front, from inside a capsule or from the middle of a word,

@@ -433,6 +433,38 @@ fn a_negated_shorthand_is_negated_as_a_whole() {
     );
 }
 
+/// `v:` is `kind:video` and `!d:` is `!kind:doc`; a letter with something
+/// after its colon is not one, so `d:\x` and `v:x` read as they always did.
+#[test]
+fn a_type_is_a_letter_and_a_colon() {
+    for (short, long) in [
+        ("v:", "kind:video"),
+        ("i:", "kind:image"),
+        ("İ:", "kind:image"),
+        ("I:", "kind:image"),
+        ("D:", "kind:doc"),
+        ("z:", "kind:archive"),
+        ("a:", "kind:audio"),
+        ("e:", "kind:exec"),
+        ("rapor !d:", "rapor !kind:doc"),
+        ("v:|i:", "kind:video|kind:image"),
+    ] {
+        assert_eq!(parse_at(short, NOW), parse_at(long, NOW), "{short}");
+    }
+    for q in ["d:\\x", "v:x", "q:", "vv:", "\"v:\""] {
+        let kinds = parse_at(q, NOW)
+            .groups
+            .iter()
+            .flat_map(|g| &g.alts)
+            .any(|(_, m)| matches!(m, Match::Kind(_)));
+        assert!(!kinds, "{q}");
+    }
+    assert_eq!(
+        describe(&parse_at("v:", NOW)),
+        describe(&parse_at("kind:video", NOW))
+    );
+}
+
 #[test]
 fn a_relative_bound_keeps_its_exact_instant() {
     let week = 7 * 86_400;

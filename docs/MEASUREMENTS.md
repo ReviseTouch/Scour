@@ -1699,6 +1699,35 @@ truncation and every byte set to 00, 7F, 80 or FF of two small files is an
 error or a picture, never a panic; a header claiming 300,000 × 300,000 over a
 few bytes ends at its first row.
 
+## Vello against the software renderer (2026-11-28)
+
+Slint 1.18 brought an experimental GPU renderer, Vello (`renderer-vello`,
+`SLINT_BACKEND=winit-vello`). It was built into a copy of the release window
+for this alone and taken out again. The feature cannot stay in as an
+unused flag, because Cargo resolves its dependencies into the lock file.
+Vello brings wgpu 30 and its tree, and wgpu needs a newer `js-sys` than the
+pinned one.
+
+How it was measured:
+
+- Four rounds alternating, software then Vello.
+- Each run in a headless GNOME of its own, 1500 × 860, against a test
+  service over `/var/tmp/peekscroll/src`, with the query `a`.
+- Vello held four `/dev/dri` descriptors, so the GPU was in use. The software
+  window held none.
+
+| | software | Vello |
+|---|---|---|
+| first rows on screen | 36.9–41.7 ms | 83.8–99.3 ms |
+| CPU, first 8 s | 100 ms | 250–260 ms |
+| CPU, 10 idle s after | 20–30 ms | 40–50 ms |
+| Rss / Pss | 51 / 39–40 MB | 132–133 / 122–123 MB, GPU memory besides |
+
+Software won on every count in all four rounds. This is the femtovg finding
+again, by a wider margin. The scene is text on flat rectangles, so a GPU has
+nothing to take off the CPU, and the GPU costs time and memory just to start.
+The two pictures differ in 0.5 % of their pixels, all of them in antialiasing.
+
 ## Reproducing
 
 ```sh

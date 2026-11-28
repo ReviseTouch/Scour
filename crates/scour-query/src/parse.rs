@@ -361,6 +361,12 @@ fn parse_alt(raw: &str, now: i64, home: Option<&str>) -> Option<(bool, Match)> {
     if is_launcher(rest) {
         return None;
     }
+    // `v:`, a type in two keystrokes, one alternative at a time so `v:|i:`
+    // is videos or pictures.
+    if let Some(k) = crate::fields::short_kind(rest) {
+        let not = if negated { "!" } else { "" };
+        return parse_alt(&format!("{not}kind:{k}"), now, home);
+    }
 
     if let Some((field, value)) = split_field(rest) {
         let raw = unquote(value);

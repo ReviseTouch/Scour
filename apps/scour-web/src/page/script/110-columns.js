@@ -692,11 +692,22 @@
   document.querySelector("thead").addEventListener("pointerup", endMove);
   document.querySelector("thead").addEventListener("pointercancel", endMove);
   /* The box never edits what is being typed: a caret that moves reads as a
-   * fault, and the engine reads both spellings alike. */
+   * fault, and the engine reads both spellings alike. A type left with a
+   * space, `v: `, is the one exception: written out, it is a capsule. */
   q.addEventListener("beforeinput", (e) => {
-    if (e.inputType !== "insertText" || !e.data || /\s$/.test(e.data)) return;
+    if (e.inputType !== "insertText" || !e.data) return;
     if (q.selectionStart !== q.selectionEnd) return;
     const c = q.selectionStart ?? 0, v = q.value;
+    const spelt = e.data === " " && spellAt(v, c);
+    if (spelt) {
+      e.preventDefault();
+      q.value = spelt[0];
+      q.setSelectionRange(spelt[1], spelt[1]);
+      lastQueryCaret = spelt[1];
+      render();
+      return;
+    }
+    if (/\s$/.test(e.data)) return;
     const after = placeCapType(e.data);
     if (after) {
       e.preventDefault();

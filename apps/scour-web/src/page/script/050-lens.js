@@ -566,7 +566,7 @@
   function tabToEnd() {
     lensClose();
     dropEmpty(null);
-    const v = q.value;
+    const v = spellOut(q.value);
     if (v && !/\s$/.test(v)) q.value = v + " ";
     q.setSelectionRange(q.value.length, q.value.length);
     render();

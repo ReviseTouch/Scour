@@ -7,6 +7,36 @@
     return [name, t.slice(i + 1)];
   }
 
+  /* A type in two keystrokes, `v:`, written out as its capsule when it is
+     left: the window's `frame::SHORT_KINDS`, and the service's table. */
+  const SHORT_KINDS = { v: "video", i: "image", d: "doc", z: "archive", a: "audio", e: "exec" };
+  function shortKind(raw) {
+    const not = raw.startsWith("!") ? "!" : "";
+    const m = /^(.):$/u.exec(raw.slice(not.length));
+    if (!m) return null;
+    const letter = /[\u0130I\u0131]/.test(m[1]) ? "i" : m[1].toLowerCase();
+    return Object.hasOwn(SHORT_KINDS, letter) ? `${not}kind:${SHORT_KINDS[letter]}` : null;
+  }
+  /* A space typed right after one: written out, the space after it, the
+     caret past the space. `frame::spell_at`. */
+  function spellAt(text, caret) {
+    for (const [ta, tb] of terms(text)) {
+      if (tb !== caret) continue;
+      const long = shortKind(text.slice(ta, tb));
+      return long ? [text.slice(0, ta) + long + " " + text.slice(tb), ta + long.length + 1] : null;
+    }
+    return null;
+  }
+  /* Every one written out: Tab. `frame::spell_out`. */
+  function spellOut(text) {
+    let out = text;
+    for (const [ta, tb] of terms(text).reverse()) {
+      const long = shortKind(text.slice(ta, tb));
+      if (long) out = out.slice(0, ta) + long + out.slice(tb);
+    }
+    return out;
+  }
+
   /* Terms and the whitespace between, without splitting a quoted run. */
   function tokenise(text) {
     const out = [];

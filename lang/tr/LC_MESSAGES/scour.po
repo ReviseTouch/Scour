@@ -2732,6 +2732,9 @@ msgstr "Pz"
 msgid "Narrow:"
 msgstr "Daralt:"
 
+msgid "All"
+msgstr "Tümü"
+
 msgid "tab"
 msgstr "sekme"
 
