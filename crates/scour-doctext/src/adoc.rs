@@ -523,7 +523,7 @@ fn special(
             "image" => {
                 let alt = shown(attrs, true);
                 (
-                    format!("🖼 {}", if alt.is_empty() { &target } else { &alt }),
+                    format!("▣ {}", if alt.is_empty() { &target } else { &alt }),
                     false,
                 )
             }
@@ -965,10 +965,10 @@ impl Doc {
                 let said = match name {
                     "image" => {
                         let alt = shown(attrs, true);
-                        Some(format!("🖼 {}", if alt.is_empty() { target } else { &alt }))
+                        Some(format!("▣ {}", if alt.is_empty() { target } else { &alt }))
                     }
-                    "video" => Some(format!("🎞 {target}")),
-                    "audio" => Some(format!("🔊 {target}")),
+                    "video" => Some(format!("▶ {target}")),
+                    "audio" => Some(format!("♪ {target}")),
                     "include" => Some(format!("include: {target}")),
                     _ => None,
                 };

@@ -333,3 +333,51 @@ fn the_finds_are_marked_and_the_first_is_where_the_address_goes() {
     assert!(page.contains("&lt;talebimizdir&gt;"));
     assert_eq!(page.matches("id=f").count(), 1);
 }
+
+#[test]
+fn a_flow_as_plain_text_for_the_clipboard() {
+    let item = |mark: &str, text: &str| {
+        Block::Para(Para {
+            mark: mark.into(),
+            ..para(text)
+        })
+    };
+    let flow = Flow {
+        blocks: vec![
+            Block::Para(para("Başlık")),
+            item("•", "bir"),
+            item("•", "iki"),
+            Block::Picture(Picture {
+                mime: "image/png".into(),
+                data: String::new(),
+                width: 0.0,
+                height: 0.0,
+            }),
+            Block::Table(Table {
+                widths: vec![0.5, 0.5],
+                rows: vec![Row {
+                    cells: vec![
+                        Cell {
+                            paras: vec![para("ad")],
+                            span: 1,
+                            shade: None,
+                        },
+                        Cell {
+                            paras: vec![para("3")],
+                            span: 1,
+                            shade: None,
+                        },
+                    ],
+                    head: false,
+                }],
+                ruled: true,
+            }),
+            Block::Para(para("Son.")),
+        ],
+        cut: false,
+    };
+    assert_eq!(
+        flow.plain_text(&Locale::of("tr")),
+        "Başlık\n\n• bir\n• iki\n\nad\t3\n\nSon."
+    );
+}

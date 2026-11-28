@@ -13,13 +13,33 @@
 //! Wayland the pointer leaving while the button is down means it went onto
 //! the frame. The press is let go of then, at the last place Slint saw.
 
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use i_slint_backend_winit::winit::event::{ElementState, MouseButton, WindowEvent};
 use i_slint_backend_winit::{EventResult, WinitWindowAccessor};
 
-/// Attach once. A no-op off Wayland, where the release is not lost.
+type RightPress = Box<dyn Fn(slint::LogicalPosition) -> bool>;
+
+thread_local! {
+    /// Who takes a right press before Slint does, and says whether it did.
+    static RIGHT: RefCell<Option<RightPress>> = const { RefCell::new(None) };
+}
+
+/// Take a right press, at its place, before the item under it can: a
+/// drawing's text takes every press for itself, and the preview's menu would
+/// never open over it. `taken` says whether the press was its.
+pub fn on_right_press(taken: impl Fn(slint::LogicalPosition) -> bool + 'static) {
+    RIGHT.with(|r| *r.borrow_mut() = Some(Box::new(taken)));
+}
+
+/// A right press here: whether it was taken. A synthetic press asks too.
+pub fn right_press(at: slint::LogicalPosition) -> bool {
+    RIGHT.with(|r| r.borrow().as_ref().is_some_and(|f| f(at)))
+}
+
+/// Attach once. The frame's part is a no-op off Wayland, where the release
+/// is not lost; the right press is everywhere's.
 pub fn let_go_on_the_frame(w: &slint::Window) {
     // Asked at the first event rather than here: the winit window may not
     // exist yet when this is attached.
@@ -32,6 +52,21 @@ pub fn let_go_on_the_frame(w: &slint::Window) {
         #[cfg(windows)]
         if matches!(event, WindowEvent::Focused(true)) {
             slint::Timer::single_shot(std::time::Duration::ZERO, crate::start::still_motion);
+        }
+        if let WindowEvent::CursorMoved { position, .. } = event {
+            at.set(slint::LogicalPosition::from_physical(
+                slint::PhysicalPosition::new(position.x as i32, position.y as i32),
+                w.scale_factor(),
+            ));
+        }
+        if let WindowEvent::MouseInput {
+            state: ElementState::Pressed,
+            button: MouseButton::Right,
+            ..
+        } = event
+            && right_press(at.get())
+        {
+            return EventResult::PreventDefault;
         }
         let on = wayland.get().unwrap_or_else(|| {
             let on = on_wayland(w);
@@ -47,12 +82,6 @@ pub fn let_go_on_the_frame(w: &slint::Window) {
                 button: MouseButton::Left,
                 ..
             } => held.set(*state == ElementState::Pressed),
-            WindowEvent::CursorMoved { position, .. } => {
-                at.set(slint::LogicalPosition::from_physical(
-                    slint::PhysicalPosition::new(position.x as i32, position.y as i32),
-                    w.scale_factor(),
-                ));
-            }
             WindowEvent::CursorLeft { .. } if held.get() => {
                 held.set(false);
                 crate::trace("frame: a press left for the frame, let go");

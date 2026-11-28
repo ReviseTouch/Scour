@@ -127,6 +127,33 @@ pub(crate) fn wire(wiring: &Wiring) {
         });
     }
 
+    // The preview's right-click menu: what of its words to copy. Taken from
+    // the window's event filter over the preview, before a drawing's text
+    // takes the press for its selection.
+    {
+        let weak = window.as_weak();
+        let cat = Rc::clone(cat);
+        window.on_peek_menu_at(move |x, y| {
+            trace(&format!("preview menu at {x},{y}"));
+            let Some(w) = weak.upgrade() else { return };
+            open_peek_menu(&w, &cat.borrow(), x, y);
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let cat = Rc::clone(cat);
+        crate::frame::on_right_press(move |at| {
+            let Some(w) = weak.upgrade() else {
+                return false;
+            };
+            if !w.get_peek_hovered() || w.get_menu_open() {
+                return false;
+            }
+            trace(&format!("preview menu at {},{} (right press)", at.x, at.y));
+            open_peek_menu(&w, &cat.borrow(), at.x, at.y)
+        });
+    }
+
     // The rail and the ribbon, put away or back: kept for every face.
     {
         let weak = window.as_weak();
@@ -1081,4 +1108,52 @@ pub(crate) fn wire(wiring: &Wiring) {
             }
         });
     }
+}
+
+/// Open the preview's menu at `x`, `y`: what it holds of words to copy.
+/// False, and nothing opened, where it holds none — a picture, pages.
+fn open_peek_menu(w: &MainWindow, cat: &Catalogue, x: f32, y: f32) -> bool {
+    let item = |id: &str, msgid: &str, key: &str, off: bool| MenuItem {
+        id: format!("peek:{id}").into(),
+        label: t(cat, msgid),
+        key: key.into(),
+        off,
+        ..Default::default()
+    };
+    let drawn = w.get_peek_flowing();
+    let text = !drawn
+        && w.get_peek_pages().row_count() == 0
+        && !w.get_peek_has_shot()
+        && !w.get_peek_text().is_empty();
+    let model = if drawn {
+        let mut m = vec![
+            item("copy", "Copy", "Ctrl+C", !w.get_flow_selected()),
+            item("copy-all", "Copy all", "", false),
+        ];
+        if w.get_peek_can_flow() {
+            m.push(item("as-text", "Show as text", "", false));
+        }
+        m
+    } else if text {
+        vec![
+            item(
+                "copy",
+                "Copy",
+                "Ctrl+C",
+                w.get_peek_from() == w.get_peek_to(),
+            ),
+            item("select-all", "Select all", "Ctrl+A", false),
+            item("copy-all", "Copy all", "", false),
+        ]
+    } else {
+        return false;
+    };
+    w.set_menu_strip(ModelRc::default());
+    w.set_menu_title("".into());
+    w.set_menu_columns(false);
+    w.set_menu(ModelRc::new(VecModel::from(model)));
+    w.set_menu_x(x);
+    w.set_menu_y(y);
+    w.set_menu_open(true);
+    true
 }

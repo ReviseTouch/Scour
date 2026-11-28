@@ -165,7 +165,7 @@ fn open(
                 .is_some_and(|data| b.picture(&data, size(tag)));
             if !shown && let Some(alt) = tag.attr("alt").filter(|a| !a.trim().is_empty()) {
                 b.look.quiet += 1;
-                b.words(&format!("🖼 {} ", decode(alt).trim()), false);
+                b.words(&format!("▣ {} ", decode(alt).trim()), false);
                 b.look.quiet -= 1;
             }
         }

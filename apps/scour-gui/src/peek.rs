@@ -369,6 +369,20 @@ impl ClonedModel for Option<&DocUi> {
 /// Clear any active multi-page document session on the UI thread.
 pub fn clear(w: &MainWindow) {
     crate::flowing::clear(w);
+    clear_pages(w);
+}
+
+/// The same, but for `path`'s drawing when it is already on show: it is
+/// asked with the preview's first question and may come back before the
+/// answer that clears for it — and a drawing asked once is not asked again.
+pub fn clear_for(w: &MainWindow, path: &str) {
+    if !crate::flowing::on_show(path) {
+        crate::flowing::clear(w);
+    }
+    clear_pages(w);
+}
+
+fn clear_pages(w: &MainWindow) {
     DOC.with(|cell| *cell.borrow_mut() = None);
     if w.get_peek_pages().row_count() > 0 {
         w.set_peek_pages(ModelRc::default());

@@ -15,6 +15,16 @@ global Paper {
     out property <color> grid: #e1e4e8;
 }
 
+// The drawing's selection, which one paragraph or cell holds at a time: a
+// press takes the focus and clears the one before. Rust asks for a copy by
+// changing `copy-ask`; the item holding the selection answers it.
+export global FlowSelect {
+    in-out property <int> copy-ask;
+    in-out property <bool> selected;
+    // The selection's highlight, as the window's own.
+    in-out property <color> highlight: #b6d7ff;
+}
+
 component FlowLine {
     in property <FlowRow> line;
     in property <length> em;
@@ -57,6 +67,12 @@ component FlowLine {
                             text: root.line.text;
                             default-color: root.ink;
                             default-font-size: root.line.size * root.em;
+                            selectable: true;
+                            selection-background-color: FlowSelect.highlight;
+                            selection-foreground-color: root.ink;
+                            changed has-selection => { FlowSelect.selected = self.has-selection; }
+                            property <int> ask: FlowSelect.copy-ask;
+                            changed ask => { if (self.has-selection) { self.copy(); } }
                             horizontal-alignment: root.line.align == 1 ? center : root.line.align == 2 ? right : left;
                             // An empty paragraph is a line of space, as it is in the document.
                             min-height: root.line.size * root.em * 1.35;
@@ -82,6 +98,12 @@ component FlowLine {
                                     text: cell.text;
                                     default-color: root.ink;
                                     default-font-size: 0.95 * root.em;
+                                    selectable: true;
+                                    selection-background-color: FlowSelect.highlight;
+                                    selection-foreground-color: root.ink;
+                                    changed has-selection => { FlowSelect.selected = self.has-selection; }
+                                    property <int> ask: FlowSelect.copy-ask;
+                                    changed ask => { if (self.has-selection) { self.copy(); } }
                                 }
                             }
                             if root.line.ruled: Rectangle {

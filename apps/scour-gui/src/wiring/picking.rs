@@ -126,6 +126,49 @@ pub(crate) fn wire(wiring: &Wiring) {
             w.invoke_focus_query();
         });
     }
+    // Ctrl+A with the query all selected already, or empty: every row in
+    // hand, as the page's list selects on Ctrl+A.
+    {
+        let picks = Rc::clone(picks);
+        let rows = Rc::clone(rows);
+        let cat = Rc::clone(cat);
+        let weak = window.as_weak();
+        window.on_rows_select_all(move |text, anchor, cursor| {
+            let Some(w) = weak.upgrade() else {
+                return false;
+            };
+            let (lo, hi) = (
+                anchor.min(cursor).max(0) as usize,
+                anchor.max(cursor).max(0) as usize,
+            );
+            if !(text.is_empty() || (lo == 0 && hi >= text.len())) {
+                return false;
+            }
+            let all = rows.picks_in_hand();
+            if all.is_empty() {
+                return false;
+            }
+            let cat = cat.borrow().clone();
+            let mut held = picks.borrow_mut();
+            held.rows.clear();
+            held.at.clear();
+            if let Some((at, first)) = all.first() {
+                held.anchor_row = *at as i32;
+                held.anchor_path = Some(first.path.clone());
+                if held.focused.is_none() {
+                    held.focused = Some(first.path.clone());
+                }
+            }
+            held.pinned = true;
+            held.chasing = 0;
+            for (at, pick) in all {
+                held.at.insert(pick.path.clone(), at);
+                held.rows.insert(pick.path.clone(), pick);
+            }
+            show_picks(&w, &cat, &rows, &held, false);
+            true
+        });
+    }
     {
         let picks = Rc::clone(picks);
         let rows = Rc::clone(rows);

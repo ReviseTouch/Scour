@@ -11,6 +11,11 @@ use crate::flow::LINK;
 /// picture.
 pub(crate) const CODE_GROUND: [u8; 3] = [0xf6, 0xf8, 0xfa];
 pub(crate) const QUIET: [u8; 3] = [0x57, 0x60, 0x6a];
+/// What stands for what a drawing does not draw — a picture ▣, a video ▶,
+/// a sound ♪, an attachment ▸ — is never an emoji: the window's first emoji
+/// loads a colour emoji font of ten megabytes, and the preview stopped for
+/// 55–150 ms where one scrolled into view (measured 2026-11-28). These
+/// marks come from the symbol font the window's own arrows have loaded.
 /// Ems a list's level and a quote indent by.
 const STEP_EM: f32 = 1.6;
 
@@ -506,5 +511,24 @@ fn table(mut rows: Vec<Row>) -> Table {
         widths: want.iter().map(|w| w / total).collect(),
         rows,
         ruled: true,
+    }
+}
+
+#[cfg(test)]
+mod no_emoji {
+    /// No reader writes an emoji into a drawing: see the note on [`STEP_EM`].
+    #[test]
+    fn no_reader_draws_an_emoji() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src");
+        for entry in std::fs::read_dir(dir).unwrap() {
+            let path = entry.unwrap().path();
+            let text = std::fs::read_to_string(&path).unwrap();
+            for (n, line) in text.lines().enumerate() {
+                let emoji = line
+                    .chars()
+                    .find(|c| ('\u{1F300}'..='\u{1FAFF}').contains(c));
+                assert!(emoji.is_none(), "{}:{}: {emoji:?}", path.display(), n + 1);
+            }
+        }
     }
 }

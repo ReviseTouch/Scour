@@ -609,7 +609,7 @@ fn directive(lines: &[&str], i: usize, b: &mut Builder, st: &mut State) -> usize
         "image" | "figure" => {
             b.flush();
             b.look.quiet += 1;
-            b.words(&format!("🖼 {arg}"), false);
+            b.words(&format!("▣ {arg}"), false);
             b.look.quiet -= 1;
             b.flush();
             if name == "figure" {

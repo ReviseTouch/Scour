@@ -2094,6 +2094,12 @@ msgstr "Yapıştır"
 msgid "Select all"
 msgstr "Tümünü seç"
 
+msgid "Copy all"
+msgstr "Tümünü kopyala"
+
+msgid "Show as text"
+msgstr "Metin olarak göster"
+
 msgid "Clear"
 msgstr "Temizle"
 

@@ -289,6 +289,17 @@ tests check that it names every extension the code draws.
 | anything else whose first 8 KB has no NUL | text: UTF-8; UTF-16 with its mark; else, with almost no control bytes, Windows-1254 as content search reads it | — |
 | anything else | its facts | — |
 
+**Copying from the preview, in the window.** Its text is a field that cannot
+be typed into: a drag selects, Ctrl+C and Ctrl+A work, Caps Lock or not. A
+drawing's paragraphs and cells are Slint's selectable styled text, a
+selection one paragraph or cell at a time (a press takes the focus from the
+last). A right press over the preview opens its menu — Copy, Select all, Copy
+all, and for a drawing Show as text — taken in the window's own event filter
+(`frame::on_right_press`), because a drawing's text takes every press for
+itself. "Copy all" copies a drawing as `Flow::plain_text` writes it. In the
+list, Ctrl+A with the query already all selected, or empty, selects every row
+in hand, as the page's list does.
+
 Space opens the desktop's own preview where there is one: `qlmanage`,
 `sushi`, `gnome-sushi`, `nemo-preview`, `gloobus-preview`, `QuickLook.exe`, or
 `scour-web --quicklook CMD`. The settings show, under the list's section, what

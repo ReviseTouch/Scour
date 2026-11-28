@@ -12,7 +12,7 @@ import { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow, GrepInk, GrepPill, GrepMen
 export { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow }
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Cell, HeadInfo, Found, PeekCrumb, PeekAct, PeekHeavy, PeekNew, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, FlowRow, GridRowView, GridCellView } from "types.slint";
-import { FlowView, SheetView } from "flow.slint";
+import { FlowView, SheetView, FlowSelect } from "flow.slint";
 // Re-exported for the generated Rust API.
 export { Cell, HeadInfo, Found, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced }
 import { SettingsPage } from "settings.slint";
@@ -371,6 +371,20 @@ export component MainWindow inherits Window {
     /// Copy this much of a text, by byte offsets, through the desktop's own
     /// clipboard helper.
     callback copy-span(string, int, int);
+    /// The preview was right-clicked, here: its menu of copying.
+    callback peek-menu-at(length, length);
+    /// Each change asks the preview's text to select all of itself.
+    in-out property <int> peek-select-all-ask;
+    /// The pointer is over the preview's body: a right press there is its
+    /// menu's, whatever under it would take the press.
+    out property <bool> peek-hovered;
+    /// A drawing's selection: whether one is held, and a copy of it asked.
+    out property <bool> flow-selected: FlowSelect.selected;
+    in-out property <int> flow-copy-ask <=> FlowSelect.copy-ask;
+    /// Ctrl+A in the query field with all of the query already selected, or
+    /// none to select: the list's rows in hand, every one, as the page's list
+    /// takes Ctrl+A. True when it took them.
+    callback rows-select-all(string, int, int) -> bool;
     /// Said instead of either, when there is neither.
     in property <string> peek-note;
     in property <[PeekPage]> peek-pages;
@@ -1988,6 +2002,14 @@ export component MainWindow inherits Window {
                                 && self.anchor-position-byte-offset == self.cursor-position-byte-offset
                                 && root.peek-from != root.peek-to) {
                             root.copy-span(root.peek-text, root.peek-from, root.peek-to);
+                            return accept;
+                        }
+                        // Ctrl+A again, all of the query already selected, or
+                        // with nothing in it: the list's rows, every one in hand.
+                        if (e.modifiers.control && !e.modifiers.shift && !e.modifiers.alt
+                                && (e.text == "a" || e.text == "A")
+                                && root.rows-select-all(self.text, self.anchor-position-byte-offset,
+                                    self.cursor-position-byte-offset)) {
                             return accept;
                         }
                         // Caps Lock: Slint takes its editing keys in lower case
@@ -4154,9 +4176,20 @@ export component MainWindow inherits Window {
                     }
 
                     // What can be shown of the file: pages, picture, text, or note.
-                    Rectangle {
+                    // A right press anywhere in it opens its menu; what is in it
+                    // takes a left press and the wheel first.
+                    TouchArea {
                         vertical-stretch: 1;
                         min-height: 80px;
+                        // Set before what is under the pointer takes the event, so
+                        // it is true over a drawing's text too.
+                        changed has-hover => { root.peek-hovered = self.has-hover; }
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                                root.peek-menu-at(self.absolute-position.x + self.mouse-x,
+                                    self.absolute-position.y + self.mouse-y);
+                            }
+                        }
 
                         if root.peek-pages.length > 0: doc-box := Rectangle {
                             width: parent.width;
@@ -4319,6 +4352,12 @@ export component MainWindow inherits Window {
                                     TextInput {
                                         text: root.peek-text;
                                         read-only: true;
+                                        // The menu's "Select all", from outside the `if`.
+                                        property <int> all-ask: root.peek-select-all-ask;
+                                        changed all-ask => {
+                                            self.focus();
+                                            self.select-all();
+                                        }
                                         // Read as the caret moves, not on change: a
                                         // `changed` handler missed the last step of a drag.
                                         cursor-position-changed(p) => {
@@ -4335,6 +4374,11 @@ export component MainWindow inherits Window {
                                             if (e.modifiers.control && (e.text == "c" || e.text == "C")) {
                                                 root.copy-span(self.text, self.anchor-position-byte-offset,
                                                     self.cursor-position-byte-offset);
+                                                return accept;
+                                            }
+                                            // Upper case too: Slint reads no Caps Lock.
+                                            if (e.modifiers.control && (e.text == "a" || e.text == "A")) {
+                                                self.select-all();
                                                 return accept;
                                             }
                                             return reject;

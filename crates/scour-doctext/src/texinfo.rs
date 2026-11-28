@@ -469,7 +469,7 @@ impl Texinfo {
                 let v = self.values.get(inner.trim()).cloned().unwrap_or_default();
                 self.inline(&v, b);
             }
-            "image" => b.folded(&format!("🖼 {first}")),
+            "image" => b.folded(&format!("▣ {first}")),
             "abbr" | "acronym" => self.inline(&first, b),
             "w" => self.inline(&inner.replace(' ', "\u{a0}"), b),
             "anchor" | "cindex" | "findex" | "vindex" | "kindex" | "pindex" | "tindex"

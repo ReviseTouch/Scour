@@ -1629,6 +1629,38 @@ than the last took 7.8 s: each level dedents and reads again all the lines
 under it. Past 32 blocks deep, what is deeper is drawn as plain words, and
 the same file takes 270 ms.
 
+## The window at the desktop's scale, and one emoji's cost (2026-11-28)
+
+The window in a headless GNOME, against a test service, release builds, its
+scale forced with `SLINT_SCALE_FACTOR` (which the window now honours rather
+than putting the desktop's back). At 1.667 — this machine's — it draws
+2600×1433 pixels against 1500×860 at 1.0, 2.9 times as many. A notch of the
+wheel every 50 ms over the preview, five seconds, rounds alternated:
+
+| preview | scale 1.0: busy, longest | scale 1.667: busy, longest |
+|---|---|---|
+| Word document, 1,100 rows | 23–35 ms/s, 4.8 ms | 40–44 ms/s, 6.0 ms |
+| PDF, 352 pages | 17 ms/s, 3.3 ms | 29 ms/s, 5.1 ms |
+
+Busy grows by a third to two thirds, not with the pixels, and no frame
+passed 6 ms. A one-pixel line at 1.667 is two device pixels at full ink, its
+neighbours untouched: the software renderer puts rectangles on whole pixels,
+and nothing is blurred.
+
+**What did stop the window was an emoji.** Scrolling a drawn
+reStructuredText document stalled once, 56–154 ms, where the first `🖼`
+(a picture's place) came into view: the first emoji loads Noto Color Emoji,
+ten megabytes. One emoji after 120 paragraphs: 55–61 ms; the same place
+marked `▣`, `▶`, `♪`, `▸` — from the symbol font the window's arrows have
+loaded — 3.6–3.8 ms. No reader writes an emoji now, and a test holds them to
+it. Selectable text costs nothing measurable: the stall was there with it
+off as well.
+
+A drawing could also be cleared by its own preview: asked with the preview's
+first question, it came back from the service's cache before the answer that
+clears for it, and a drawing asked once for a file was not asked again — so
+a file come back to showed its text. Four runs in four now draw.
+
 ## Reproducing
 
 ```sh

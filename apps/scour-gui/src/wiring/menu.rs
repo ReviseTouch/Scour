@@ -150,6 +150,40 @@ pub(crate) fn wire(wiring: &Wiring) {
                 w.invoke_query_edit(what.into());
                 return;
             }
+            // The preview's: its words.
+            if let Some(what) = id.strip_prefix("peek:") {
+                match what {
+                    // A drawing's selection is its paragraph's, which copies it.
+                    "copy" if w.get_peek_flowing() => {
+                        w.set_flow_copy_ask(w.get_flow_copy_ask().wrapping_add(1));
+                        told(&w, t(&cat.borrow(), "text copied"));
+                    }
+                    "copy" => {
+                        w.invoke_copy_span(w.get_peek_text(), w.get_peek_from(), w.get_peek_to())
+                    }
+                    "select-all" => {
+                        w.set_peek_select_all_ask(w.get_peek_select_all_ask().wrapping_add(1))
+                    }
+                    "copy-all" => {
+                        let all = if w.get_peek_flowing() {
+                            crate::flowing::text()
+                        } else {
+                            w.get_peek_text().to_string()
+                        };
+                        let cat_now = cat.borrow().clone();
+                        match scour_clip::text(&all) {
+                            Ok(()) => told(&w, t(&cat_now, "text copied")),
+                            Err(e) => told(&w, format!("{e}").into()),
+                        }
+                    }
+                    "as-text" => {
+                        w.set_peek_office_text(true);
+                        w.invoke_peek_office_text_picked(true);
+                    }
+                    _ => {}
+                }
+                return;
+            }
             let cat_now = cat.borrow().clone();
             let here = w.get_selected();
             // A path set aside by the report names one file and nothing else;

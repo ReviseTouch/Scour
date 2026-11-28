@@ -108,6 +108,9 @@ pub(super) fn peek(
             .collect();
         let first = found.first().copied().unwrap_or_default();
         finds(found);
+        // A preview begun again — the list refreshed, the row came back —
+        // asks for its drawing again: the one before was cleared with it.
+        FLOW_ASKED.with(|f| *f.borrow_mut() = None);
         link.send(Ask::Peek {
             path: path.clone(),
             at: first.1,
@@ -184,7 +187,7 @@ thread_local! {
     static FLOW_ASKED: RefCell<Option<(String, std::time::Instant)>> = const { RefCell::new(None) };
 }
 
-/// Ask for `path`'s drawing, once.
+/// Ask for `path`'s drawing, once a preview of it.
 pub(super) fn ask_flow(link: &Link, path: &str) {
     let asked = FLOW_ASKED.with(|f| {
         let mut f = f.borrow_mut();
@@ -698,7 +701,7 @@ pub(super) fn show_peek(
     path: &str,
     look: &scour_preview::Look,
 ) -> bool {
-    peek::clear(w);
+    peek::clear_for(w, path);
     let shown = peek_head(&look.head, w.window().scale_factor());
     w.set_peek_text(shown.as_str().into());
     w.set_peek_line_said(slint::SharedString::new());

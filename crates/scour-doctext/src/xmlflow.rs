@@ -556,12 +556,12 @@ impl<'a> Walk<'a> {
                     Some(bytes) if !self.inline_only => {
                         let bytes = bytes.clone();
                         if !b.picture(&bytes, None) {
-                            b.folded(&format!(" 🖼 {id} "));
+                            b.folded(&format!(" ▣ {id} "));
                         }
                     }
                     _ => {
                         let alt = el.attr("alt").or_else(|| el.attr("title")).unwrap_or(id);
-                        b.folded(&format!(" 🖼 {alt} "));
+                        b.folded(&format!(" ▣ {alt} "));
                     }
                 }
             }

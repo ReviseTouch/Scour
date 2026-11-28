@@ -80,7 +80,7 @@ pub(crate) fn attached<'a>(b: &mut Builder, files: impl Iterator<Item = (&'a str
     b.list(None);
     for (name, bytes) in files {
         b.item();
-        b.words(&format!("📎 {name} — {}", size(bytes)), false);
+        b.words(&format!("▸ {name} — {}", size(bytes)), false);
     }
     b.end_list();
 }
@@ -170,7 +170,7 @@ mod tests {
                 "Merhaba,\nyarın.",
                 "Ada",
                 "---",
-                "📎 rapor.pdf — 8 B",
+                "▸ rapor.pdf — 8 B",
             ]
         );
     }

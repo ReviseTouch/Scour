@@ -591,7 +591,7 @@ impl Typst {
         };
         b.flush();
         b.look.quiet += 1;
-        b.words(&format!("🖼 {path}"), false);
+        b.words(&format!("▣ {path}"), false);
         b.look.quiet -= 1;
         b.flush();
     }
@@ -748,7 +748,7 @@ impl Typst {
             }
             "image" => {
                 if let Some(Val::Str(p)) = c.positional().next() {
-                    b.folded(&format!("🖼 {p}"));
+                    b.folded(&format!("▣ {p}"));
                 }
             }
             "raw" => {
@@ -1107,7 +1107,7 @@ mod tests {
         assert_eq!(all[8], "Tanım.");
         assert_eq!(all[9], "rust");
         assert!(p[10].runs[0].code && all[10] == "fn main() {}");
-        assert_eq!(all[11], "🖼 x.png");
+        assert_eq!(all[11], "▣ x.png");
         assert_eq!(all[12], "Şekil.");
         let table = flow
             .blocks

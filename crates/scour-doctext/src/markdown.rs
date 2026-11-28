@@ -85,7 +85,7 @@ pub(crate) fn read(text: &str, b: &mut Builder) {
                 // all a reader is given, and the picture is beside them.
                 Tag::Image { .. } => {
                     b.look.quiet += 1;
-                    b.words("🖼 ", false);
+                    b.words("▣ ", false);
                 }
                 _ => {}
             },
@@ -182,7 +182,7 @@ mod tests {
             "<p align=\"center\"><img src=\"a.svg\" alt=\"logo\"></p>\n\nBas <kbd>Ctrl</kbd>.\n";
         let flow = flow(md.as_bytes()).unwrap();
         let p = paras(&flow);
-        assert_eq!(p[0].text(), "🖼 logo");
+        assert_eq!(p[0].text(), "▣ logo");
         assert_eq!(p[1].text(), "Bas Ctrl.");
         assert!(p[1].runs.iter().any(|r| r.code && r.text == "Ctrl"));
     }

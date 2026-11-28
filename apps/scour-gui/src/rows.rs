@@ -963,6 +963,29 @@ impl Rows {
         pages.at(row).map(|k| k.row.ktoken.to_string())
     }
 
+    /// Every row in hand, in order, as a selection takes it: what "select
+    /// all" selects, as the page's does — rows nobody has fetched are not.
+    pub fn picks_in_hand(&self) -> Vec<(usize, Pick)> {
+        let held: Vec<usize> = {
+            let pages = self.pages.borrow();
+            let mut held: Vec<usize> = pages.pages().collect();
+            held.sort_unstable();
+            held
+        };
+        let mut out = Vec::new();
+        for page in held {
+            for i in 0..SPAN {
+                let at = page * SPAN + i;
+                match self.pick_at(at) {
+                    Some(pick) => out.push((at, pick)),
+                    None if self.pages.borrow().at(at).is_none() => break,
+                    None => {}
+                }
+            }
+        }
+        out
+    }
+
     /// Find which row index holds `path` among the pages currently in hand.
     pub fn find_path(&self, path: &str) -> Option<usize> {
         if path.is_empty() {

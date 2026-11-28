@@ -860,7 +860,7 @@ impl Tex {
                 let (_, a, n) = args(after, 1);
                 b.flush();
                 b.look.quiet += 1;
-                b.folded(&format!("🖼 {}", a.first().copied().unwrap_or("")));
+                b.folded(&format!("▣ {}", a.first().copied().unwrap_or("")));
                 b.look.quiet -= 1;
                 b.flush();
                 i + n
@@ -1010,7 +1010,7 @@ impl Tex {
             {
                 if base != "comment" && base != "filecontents" {
                     b.look.quiet += 1;
-                    b.folded("🖼 (drawing)");
+                    b.folded("▣ (drawing)");
                     b.look.quiet -= 1;
                     b.flush();
                 }

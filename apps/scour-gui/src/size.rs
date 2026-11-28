@@ -131,9 +131,18 @@ pub(super) fn kept_zoom(view: Option<&serde_json::Value>) -> f32 {
         .clamp(ZOOM_RANGE.0, ZOOM_RANGE.1)
 }
 
-/// The scale the desktop gives this window, whatever the zoom made of it.
+/// The scale the desktop gives this window, whatever the zoom made of it —
+/// or the one `SLINT_SCALE_FACTOR` forces, as Slint itself honours it: the
+/// zoom put the desktop's back ten times a second and undid it.
 fn native_scale(win: &slint::Window) -> f32 {
     use i_slint_backend_winit::WinitWindowAccessor;
+    if let Some(forced) = std::env::var("SLINT_SCALE_FACTOR")
+        .ok()
+        .and_then(|s| s.trim().parse::<f32>().ok())
+        .filter(|s| s.is_finite() && *s > 0.0)
+    {
+        return forced;
+    }
     win.with_winit_window(|ww| ww.scale_factor() as f32)
         .filter(|s| s.is_finite() && *s > 0.0)
         .unwrap_or_else(|| win.scale_factor())

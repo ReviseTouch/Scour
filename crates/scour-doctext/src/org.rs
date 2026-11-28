@@ -254,7 +254,7 @@ fn special(text: &str, edge: bool, doc: &Doc) -> Option<(usize, String, bool)> {
             .any(|e| target.to_ascii_lowercase().ends_with(e));
         let shown = match words {
             Some(w) => w.to_owned(),
-            None if picture => format!("🖼 {target}"),
+            None if picture => format!("▣ {target}"),
             None => target.trim_start_matches(['*', '#']).to_owned(),
         };
         return Some((end + 4, shown, !picture || words.is_some()));
@@ -783,7 +783,7 @@ mod tests {
         assert_eq!(all[3], "SCHEDULED: <2026-11-28 Cmt>");
         assert_eq!(
             all[4],
-            "Bir kalın eğik altı çizik kod kod2 bağ 🖼 resim.png ve usr/bin yolu.[1] satır\nkırılır"
+            "Bir kalın eğik altı çizik kod kod2 bağ ▣ resim.png ve usr/bin yolu.[1] satır\nkırılır"
         );
         let runs = &p[4].runs;
         assert!(runs.iter().any(|r| r.bold && r.text == "kalın"));

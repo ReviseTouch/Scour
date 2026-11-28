@@ -20,6 +20,20 @@ thread_local! {
     static BOOK: RefCell<Option<(Vec<Sheet>, Locale)>> = const { RefCell::new(None) };
     /// The words a search found in the file on show.
     static MARKS: RefCell<Marks> = RefCell::new(Marks::default());
+    /// The drawing's words as plain text, for "Copy all".
+    static TEXT: RefCell<String> = const { RefCell::new(String::new()) };
+    /// Whose drawing is on show.
+    static DRAWN: RefCell<String> = const { RefCell::new(String::new()) };
+}
+
+/// The drawing on show is `path`'s.
+pub fn on_show(path: &str) -> bool {
+    DRAWN.with(|d| !path.is_empty() && *d.borrow() == path)
+}
+
+/// The words of the drawing on show, as plain text; empty with none.
+pub fn text() -> String {
+    TEXT.with(|t| t.borrow().clone())
 }
 
 /// Rows as shares of `total`, each at its middle: a rail's ticks, for a list
@@ -89,6 +103,8 @@ pub fn show(w: &MainWindow, path: &str, flow: Flow, language: &str) {
 }
 
 fn draw(w: &MainWindow, path: &str, flow: Flow, language: &str) {
+    TEXT.with(|t| *t.borrow_mut() = flow.plain_text(&Locale::of(language)));
+    DRAWN.with(|d| *d.borrow_mut() = path.to_owned());
     let marks = found_words(w);
     MARKS.with(|m| *m.borrow_mut() = marks.clone());
     let sheets: Vec<Sheet> = flow.sheets().cloned().collect();
@@ -215,6 +231,8 @@ impl Card {
 
 /// Back to nothing: another file, or none.
 pub fn clear(w: &MainWindow) {
+    TEXT.with(|t| t.borrow_mut().clear());
+    DRAWN.with(|d| d.borrow_mut().clear());
     if w.get_peek_flow_marks().row_count() > 0 {
         w.set_peek_flow_marks(ModelRc::default());
     }

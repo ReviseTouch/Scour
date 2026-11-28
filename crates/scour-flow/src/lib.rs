@@ -310,6 +310,79 @@ impl Flow {
             _ => None,
         })
     }
+
+    /// Its words as plain text, for the clipboard: a paragraph a line with
+    /// a blank line between, a list item with its mark, a table's and a
+    /// sheet's rows a line each with tabs between their cells, numbers
+    /// punctuated for `locale`. Pictures are left out.
+    pub fn plain_text(&self, locale: &Locale) -> String {
+        let mut out = Vec::new();
+        plain(&self.blocks, locale, &mut out);
+        out.join("\n\n")
+    }
+}
+
+fn plain(blocks: &[Block], locale: &Locale, out: &mut Vec<String>) {
+    let para = |p: &Para| {
+        let text = p.text();
+        if p.mark.is_empty() {
+            text
+        } else {
+            format!("{} {text}", p.mark)
+        }
+    };
+    // The last block was a list's item: the next one joins it, line by line.
+    let mut in_list = false;
+    for block in blocks {
+        let item = matches!(block, Block::Para(p) if !p.mark.is_empty());
+        match block {
+            Block::Para(p) => {
+                let text = para(p);
+                if text.trim().is_empty() {
+                    continue;
+                }
+                match out.last_mut() {
+                    Some(last) if item && in_list => {
+                        last.push('\n');
+                        last.push_str(&text);
+                    }
+                    _ => out.push(text),
+                }
+            }
+            Block::Table(t) => out.push(
+                t.rows
+                    .iter()
+                    .map(|r| {
+                        r.cells
+                            .iter()
+                            .map(|c| c.paras.iter().map(Para::text).collect::<Vec<_>>().join(" "))
+                            .collect::<Vec<_>>()
+                            .join("\t")
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n"),
+            ),
+            Block::Sheet(s) => {
+                let rows: Vec<String> = s
+                    .rows
+                    .iter()
+                    .map(|r| {
+                        r.cells
+                            .iter()
+                            .map(|c| c.shown(locale))
+                            .collect::<Vec<_>>()
+                            .join("\t")
+                            .trim_end()
+                            .to_owned()
+                    })
+                    .collect();
+                out.push(format!("{}\n{}", s.name, rows.join("\n")).trim().to_owned());
+            }
+            Block::Slide(s) => plain(&s.blocks, locale, out),
+            Block::Picture(_) | Block::Break => {}
+        }
+        in_list = item;
+    }
 }
 
 pub(crate) struct Budget {
