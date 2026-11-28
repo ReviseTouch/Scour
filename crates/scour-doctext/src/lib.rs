@@ -24,6 +24,7 @@ mod rst;
 mod rtf;
 mod texinfo;
 mod text;
+mod typst;
 
 pub use flow::flow;
 

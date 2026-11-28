@@ -260,6 +260,8 @@ pub static FORMATS: &[Format] = &[
     f("ttc").like("ttf").flows(),
     f("ttf").flows().binary(),
     f("txi").like("texinfo").flows(),
+    // Typst, its markup and elements drawn; its code is not run.
+    f("typ").flows(),
     f("udf").here().zip(),
     f("wasm").binary(),
     f("wav").streamed("audio/wav").binary(),

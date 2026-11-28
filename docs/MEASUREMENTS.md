@@ -1602,6 +1602,13 @@ bound allows — four billion expansions at 32 — so a document's own macros an
 strings (man's `.de` and `\*`, Texinfo's `@macro`) are expanded 20,000 times
 at most: such a page takes 1.3 ms in Texinfo, 18.5 ms in roff.
 
+Typst: pandoc's `typst-reader.typ` in 0.12 ms, `undergradmath.typ` (16 KB)
+in 0.71 ms, `tables.typst` with its 7 tables in 0.19 ms. Its code is not run.
+Two bounds keep it linear: bracket matching reads at most 16 times the
+document (a `[` that never closes was read to the end from every `#` before
+it), and calls nest 32 deep at most (100,000 nested `#a(` overflowed the
+stack); such files take 4–8 ms.
+
 Each reader was given 7,858 files of this machine, its own and others —
 Markdown, text, pandoc's whole test directory — 31,000 readings with no
 panic, the slowest 16 ms (a 500 KB change log, cut at the preview's bound).
