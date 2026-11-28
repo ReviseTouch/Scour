@@ -141,10 +141,13 @@ pub static FORMATS: &[Format] = &[
     f("csv").flows(),
     // A SQLite database, drawn as its tables; a `.db` that is not one is refused.
     f("db").like("sqlite").flows().binary(),
+    // DocBook, drawn by its elements: sections, lists, code, tables, notes.
+    f("dbk").like("docbook").flows(),
     f("dex").binary(),
     f("dll").binary(),
     f("dmg").binary(),
     f("doc").converts().flows().extractor("doc"),
+    f("docbook").flows(),
     // A macro-enabled document and the templates are a document's container.
     f("docm").like("docx").converts().flows().here().zip(),
     f("docx").converts().flows().here().zip(),
@@ -160,6 +163,8 @@ pub static FORMATS: &[Format] = &[
     // An e-book, drawn chapter by chapter in its reading order.
     f("epub").flows().zip(),
     f("exe").binary(),
+    // FictionBook: its sections, poems, and the pictures it carries.
+    f("fb2").flows(),
     f("flac").streamed("audio/flac").binary(),
     // OpenDocument as one XML file, no zip: its words between its tags.
     f("fodp").like("fodt").converts().flows().here(),
@@ -201,6 +206,8 @@ pub static FORMATS: &[Format] = &[
     // An Outlook message: drawn as an e-mail is, its words handed over.
     f("msg").flows().extractor("msg"),
     f("ncx").markup(),
+    // JATS, a journal article, as PubMed Central keeps it.
+    f("nxml").flows(),
     f("o").binary(),
     f("obj").binary(),
     f("odp").converts().flows().here().zip(),
@@ -210,6 +217,8 @@ pub static FORMATS: &[Format] = &[
     f("ogg").streamed("audio/ogg").binary(),
     f("ogv").streamed("video/ogg"),
     f("opf").markup(),
+    // An outline, its items nested, each with its note.
+    f("opml").flows(),
     f("opus").streamed("audio/ogg").binary(),
     // A font, drawn as its letters.
     // Org, drawn as Org mode lays it out: headlines, lists, tables, blocks.

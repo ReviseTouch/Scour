@@ -25,6 +25,7 @@ mod rtf;
 mod texinfo;
 mod text;
 mod typst;
+mod xmlflow;
 
 pub use flow::flow;
 

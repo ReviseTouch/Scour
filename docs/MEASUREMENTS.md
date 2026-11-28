@@ -1609,6 +1609,12 @@ document (a `[` that never closes was read to the end from every `#` before
 it), and calls nest 32 deep at most (100,000 nested `#a(` overflowed the
 stack); such files take 4–8 ms.
 
+XML: pandoc's `docbook-reader.docbook` (38 KB, 10 tables) in 0.86 ms,
+`jats-reader.xml` (39 KB, 16 tables) in 0.72 ms, `opml-reader.opml` in
+0.17 ms, its FictionBook files with their embedded pictures in under 0.15 ms.
+Each XML reader was given 11,679 files — this machine's XML and text — with
+no panic; the slowest, a 1.7 MB `Locations.xml`, 16 ms.
+
 Each reader was given 7,858 files of this machine, its own and others —
 Markdown, text, pandoc's whole test directory — 31,000 readings with no
 panic, the slowest 16 ms (a 500 KB change log, cut at the preview's bound).

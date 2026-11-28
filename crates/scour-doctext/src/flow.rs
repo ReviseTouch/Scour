@@ -44,6 +44,10 @@ pub fn flow(bytes: &[u8], extension: &str) -> Result<Flow, String> {
         "pod" => return crate::pod::flow(bytes),
         "texinfo" => return crate::texinfo::flow(bytes),
         "typ" => return crate::typst::flow(bytes),
+        "docbook" => return crate::xmlflow::docbook(bytes),
+        "fb2" => return crate::xmlflow::fb2(bytes),
+        "nxml" => return crate::xmlflow::jats(bytes),
+        "opml" => return crate::xmlflow::opml(bytes),
         "csv" => return crate::csv::flow(bytes, extension),
         other => return Err(format!("{other} has no drawing here")),
     };

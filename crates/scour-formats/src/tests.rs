@@ -170,6 +170,7 @@ fn the_same_documents_are_made_into_pages_and_flow() {
                     "1", "1p", "2", "3", "3p", "3pm", "4", "5", "6", "7", "8", "9", "man", "mdoc"
                 ],
                 &["pod", "texi", "texinfo", "txi", "typ"],
+                &["dbk", "docbook", "fb2", "nxml", "opml"],
             ]
             .concat()
         )
