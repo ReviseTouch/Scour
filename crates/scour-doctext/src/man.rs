@@ -10,7 +10,7 @@ use std::collections::HashMap;
 use scour_flow::Flow;
 
 use crate::build::Builder;
-use crate::inline::MOST_DEPTH;
+use crate::inline::{MOST_DEPTH, MOST_EXPANSIONS};
 
 /// The page in `bytes`.
 pub fn flow(bytes: &[u8]) -> Result<Flow, String> {
@@ -94,6 +94,8 @@ struct Man {
     macros: HashMap<String, Vec<String>>,
     strings: HashMap<String, String>,
     depth: usize,
+    /// Macros and strings expanded so far.
+    expansions: usize,
     /// `.ie` said no: its `.el` runs.
     else_runs: bool,
     // mdoc.
@@ -399,7 +401,9 @@ impl Man {
                     };
                     if let Some(said) = said
                         && self.depth < MOST_DEPTH
+                        && self.expansions < MOST_EXPANSIONS
                     {
+                        self.expansions += 1;
                         self.depth += 1;
                         let inner = self.pieces(&said);
                         self.depth -= 1;
@@ -583,7 +587,10 @@ impl Man {
             "if" | "ie" | "el" => return self.condition(name, rest, lines, i, b),
             _ => {}
         }
-        if let Some(body) = self.macros.get(name).cloned() {
+        if self.expansions < MOST_EXPANSIONS
+            && let Some(body) = self.macros.get(name).cloned()
+        {
+            self.expansions += 1;
             let args = arguments(rest);
             let expanded: Vec<String> = body
                 .iter()

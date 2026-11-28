@@ -19,8 +19,10 @@ mod msg;
 mod notebook;
 mod odf;
 mod org;
+mod pod;
 mod rst;
 mod rtf;
+mod texinfo;
 mod text;
 
 pub use flow::flow;

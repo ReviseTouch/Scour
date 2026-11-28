@@ -11,6 +11,11 @@ use crate::build::Builder;
 /// seconds, each level reading all the lines under it again.
 pub(crate) const MOST_DEPTH: usize = 32;
 
+/// How many times a document's own macros and strings are expanded at
+/// most: one that calls itself twice doubles at each of [`MOST_DEPTH`]'s
+/// levels, and four billion expansions are no preview.
+pub(crate) const MOST_EXPANSIONS: usize = 20_000;
+
 /// `lines` as plain paragraphs, unread: what lies past [`MOST_DEPTH`].
 pub(crate) fn flat(lines: &[&str], b: &mut Builder) {
     b.flush();

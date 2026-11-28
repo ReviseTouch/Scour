@@ -1594,6 +1594,14 @@ Manual pages are roff, read with the `man` macros or BSD's `mdoc`: pandoc's
 `/usr/share/man`, unpacked, with no panic and none refused, the slowest 2.9 ms
 (`calibredb.1`, 55 KB); `ls.1` 0.25 ms, OpenSSH's `ssh.1` (mdoc) 1.09 ms.
 
+POD and Texinfo: pandoc's `pod-reader.pod` in 0.12 ms, Perl's `perlapi.pod`
+(1 MB) in 7.4 ms, cut at the preview's bound; pandoc's `writer.texinfo`
+(13,821 bytes) in 0.28 ms. The machine's 257 POD files, none refused, no
+panic. **A macro that calls itself twice** doubles at each level the depth
+bound allows — four billion expansions at 32 — so a document's own macros and
+strings (man's `.de` and `\*`, Texinfo's `@macro`) are expanded 20,000 times
+at most: such a page takes 1.3 ms in Texinfo, 18.5 ms in roff.
+
 Each reader was given 7,858 files of this machine, its own and others —
 Markdown, text, pandoc's whole test directory — 31,000 readings with no
 panic, the slowest 16 ms (a 500 KB change log, cut at the preview's bound).

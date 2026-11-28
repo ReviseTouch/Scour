@@ -227,6 +227,8 @@ pub static FORMATS: &[Format] = &[
         .extractor("pdf")
         .binary(),
     f("png").whole("image/png").thumbed().direct().binary(),
+    // Perl's documentation, drawn as perlpod lays it out.
+    f("pod").flows(),
     f("pot").extractor("ppt"),
     f("potm").like("pptx").converts().flows().here().zip(),
     f("potx").like("pptx").converts().flows().here().zip(),
@@ -248,12 +250,16 @@ pub static FORMATS: &[Format] = &[
     f("sqlite3").like("sqlite").flows(),
     f("svg").whole("image/svg+xml").thumbed(),
     f("tar").flows(),
+    // A Texinfo manual, drawn as makeinfo lays it out for a reader.
+    f("texi").like("texinfo").flows(),
+    f("texinfo").flows(),
     f("tgz").like("tar").flows(),
     f("tif").thumb("image/tiff").direct().binary(),
     f("tiff").thumb("image/tiff").direct().binary(),
     f("tsv").like("csv").flows(),
     f("ttc").like("ttf").flows(),
     f("ttf").flows().binary(),
+    f("txi").like("texinfo").flows(),
     f("udf").here().zip(),
     f("wasm").binary(),
     f("wav").streamed("audio/wav").binary(),
