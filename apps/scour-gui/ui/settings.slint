@@ -896,6 +896,7 @@ export component SettingsPage inherits Rectangle {
                                         alignment: center;
                                         Push {
                                             label: "↻";
+                                            icon: @image-url("icons/tools/refresh.svg");
                                             enabled: !f.walking;
                                             clicked => { root.rescan-root(f.path); }
                                         }

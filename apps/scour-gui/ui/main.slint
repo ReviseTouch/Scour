@@ -2474,7 +2474,8 @@ export component MainWindow inherits Window {
                                 pressed => { root.term-act("neg"); }
                             }
                             pair-drop := PairButton {
-                                label: "✕";
+                                // `×`: Windows' fonts have no `✕`.
+                                label: "×";
                                 kind: 2;
                                 pressed => {
                                     field.pair-keep = false;
@@ -4787,7 +4788,7 @@ export component MainWindow inherits Window {
                             VerticalLayout {
                                 alignment: start;
                                 PeekIcon {
-                                    glyph: "⋯";
+                                    glyph: "…";
                                     clicked => {
                                         if (root.grep-active) {
                                             root.big-menu-at(root.peek-path,
@@ -5635,7 +5636,7 @@ export component MainWindow inherits Window {
                                 border-width: 1px;
                                 border-color: moretouch.has-hover ? Theme.line : transparent;
                                 more-said := Text {
-                                    text: root.word-details + (root.peek-details ? " ▾" : " ▸");
+                                    text: root.word-details + (root.peek-details ? " ˅" : " ›");
                                     color: moretouch.has-hover ? Theme.ink : Theme.ink-3;
                                     font-size: 11.5px;
                                     vertical-alignment: center;
@@ -6132,7 +6133,15 @@ export component MainWindow inherits Window {
                                                 font-weight: 600;
                                                 overflow: elide;
                                             }
-                                            Text {
+                                            // A choice already in the query: a picture,
+                                            // since Windows' fonts have no `✓`.
+                                            if row.hint == "✓": Image {
+                                                width: 11px;
+                                                height: 11px;
+                                                source: @image-url("icons/tools/check.svg");
+                                                colorize: Theme.ink-3;
+                                            }
+                                            if row.hint != "✓": Text {
                                                 text: row.hint;
                                                 color: Theme.ink-3;
                                                 font-size: 11.5px;
@@ -6263,7 +6272,8 @@ export component MainWindow inherits Window {
                                 horizontal-stretch: 1;
                             }
                             Push {
-                                label: root.typos-choice == "always" ? "✓" : "≈";
+                                label: "≈";
+                                icon: root.typos-choice == "always" ? @image-url("icons/tools/check.svg") : @image-url("");
                                 plain: true;
                                 clicked => {
                                     root.typos-picked(root.typos-choice == "" ? "always"

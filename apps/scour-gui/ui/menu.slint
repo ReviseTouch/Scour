@@ -200,12 +200,17 @@ export component RowMenu inherits Rectangle {
 
                         // A lane for the tick, kept even when empty, so a
                         // label does not shuffle sideways when switched on.
-                        if root.menu-columns: Text {
-                            text: it.on ? "✓" : "";
-                            color: Theme.focus;
-                            font-size: 13px;
-                            vertical-alignment: center;
+                        // A picture: Windows' fonts have no `✓`.
+                        if root.menu-columns: Rectangle {
                             width: 14px;
+                            if it.on: Image {
+                                x: 1px;
+                                y: (parent.height - self.height) / 2;
+                                width: 12px;
+                                height: 12px;
+                                source: @image-url("icons/tools/check.svg");
+                                colorize: Theme.focus;
+                            }
                         }
 
                         // Signal in the ink: the drawing goes to full ink

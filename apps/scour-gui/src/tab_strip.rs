@@ -40,7 +40,8 @@ pub(super) fn draw_tabs(w: &MainWindow, tabs: &tabs::Tabs, cat: &Catalogue) {
                 .iter()
                 .find(|c| c.sort == key.name())
                 .map_or_else(|| key.name().to_owned(), |c| t(cat, c.msgid).to_string());
-            format!("{name} · {column} {}", if down { "▾" } else { "▴" }).into()
+            // `˅ ˄`: Windows' fonts have no `▾ ▴`.
+            format!("{name} · {column} {}", if down { "˅" } else { "˄" }).into()
         })
         .collect();
     w.set_tab_labels(ModelRc::new(VecModel::from(labels)));

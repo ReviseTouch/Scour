@@ -195,7 +195,8 @@ export component GrepPill inherits Rectangle {
             pressed => { root.act("neg"); }
         }
         drop := PairButton {
-            label: "✕";
+            // `×`, which Windows' fonts have; `✕` they do not.
+            label: "×";
             kind: 2;
             pressed => {
                 root.keep = false;
@@ -257,8 +258,9 @@ export component GrepMenu inherits Rectangle {
                             if r.icon != "approx": Text {
                                 width: parent.width;
                                 height: parent.height;
-                                text: r.icon == "quote" ? "\u{201c}\u{201d}" : r.icon == "or" ? "∨"
-                                    : r.icon == "not" ? "⊘" : "Aa";
+                                // What is typed for each, and in every font.
+                                text: r.icon == "quote" ? "\u{201c}\u{201d}" : r.icon == "or" ? "|"
+                                    : r.icon == "not" ? "!" : "Aa";
                                 color: Theme.q-bad;
                                 font-size: r.icon == "case" ? 11px : 15px;
                                 font-weight: 700;

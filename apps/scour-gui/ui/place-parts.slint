@@ -119,13 +119,14 @@ export component TileCard inherits Rectangle {
         border-width: 1.5px;
         border-color: root.t.selected ? DiskInk.of(root.t.kind) : Theme.line;
         background: root.t.selected ? DiskInk.of(root.t.kind) : transparent;
-        Text {
-            text: "✓";
-            color: root.t.selected ? Theme.panel : transparent;
-            font-size: 11px;
-            font-weight: 700;
-            horizontal-alignment: center;
-            vertical-alignment: center;
+        // A picture: Windows' fonts have no `✓`.
+        if root.t.selected: Image {
+            x: (parent.width - self.width) / 2;
+            y: (parent.height - self.height) / 2;
+            width: 11px;
+            height: 11px;
+            source: @image-url("icons/tools/check.svg");
+            colorize: Theme.panel;
         }
     }
     badge := Rectangle {

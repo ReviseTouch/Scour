@@ -134,7 +134,8 @@ export component PeekButton inherits Rectangle {
         key := Text {
             visible: root.enter;
             width: root.enter ? self.preferred-width : 0px;
-            text: "↵";
+            // `↵` is in no Windows font; the key's name is.
+            text: "Enter";
             color: Theme.ink-3;
             font-size: 10.5px;
             vertical-alignment: center;
@@ -400,6 +401,10 @@ export component SearchTabChip inherits Rectangle {
 /// turns the colour of a question while `asking`.
 export component Push inherits Rectangle {
     in property <string> label;
+    /// Drawn in place of the label when given: for a sign no Windows font
+    /// has (`↻`, `✓`), which would otherwise be an empty button there.
+    in property <image> icon;
+    property <bool> pictured: root.icon.width > 0;
     in property <bool> asking;
     /// Shown but not pressable: what it would do is out of reach just now.
     in property <bool> enabled: true;
@@ -407,7 +412,7 @@ export component Push inherits Rectangle {
     in property <bool> plain;
     callback clicked();
 
-    width: text.preferred-width + 24px;
+    width: root.pictured ? 30px : text.preferred-width + 24px;
     height: 26px;
     border-width: root.plain ? 0px : Theme.hair;
     border-radius: 3px;
@@ -422,8 +427,17 @@ export component Push inherits Rectangle {
         }
     }
 
+    if root.pictured: Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 14px;
+        height: 14px;
+        source: root.icon;
+        colorize: root.asking ? Theme.q-key : touch.has-hover ? Theme.ink : Theme.ink-2;
+    }
+
     text := Text {
-        text: root.label;
+        text: root.pictured ? "" : root.label;
         color: root.asking ? Theme.q-key : touch.has-hover ? Theme.ink : Theme.ink-2;
         font-size: Fonts.small;
         vertical-alignment: center;
@@ -548,15 +562,13 @@ export component RuleRow inherits Rectangle {
                 border-color: root.off ? Theme.line : Theme.q-key;
                 background: root.off ? transparent : Theme.q-key;
 
-                Text {
-                    text: root.off ? "" : "✓";
-                    color: Theme.panel;
-                    font-size: 9px;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    width: parent.width;
-                    height: parent.height;
+                if !root.off: Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 9px;
+                    height: 9px;
+                    source: @image-url("icons/tools/check.svg");
+                    colorize: Theme.panel;
                 }
             }
         }
@@ -641,15 +653,13 @@ export component DiskRow inherits Rectangle {
                 border-color: !root.on ? Theme.line : root.fixed ? Theme.ink-3 : Theme.q-key;
                 background: !root.on ? transparent : root.fixed ? Theme.ink-3 : Theme.q-key;
 
-                Text {
-                    text: root.on ? "✓" : "";
-                    color: Theme.panel;
-                    font-size: 9px;
-                    font-weight: 700;
-                    horizontal-alignment: center;
-                    vertical-alignment: center;
-                    width: parent.width;
-                    height: parent.height;
+                if root.on: Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 9px;
+                    height: 9px;
+                    source: @image-url("icons/tools/check.svg");
+                    colorize: Theme.panel;
                 }
             }
         }
@@ -690,6 +700,7 @@ export component DiskRow inherits Rectangle {
             alignment: center;
             Push {
                 label: "↻";
+                icon: @image-url("icons/tools/refresh.svg");
                 enabled: !root.walking;
                 clicked => { root.refresh(); }
             }
