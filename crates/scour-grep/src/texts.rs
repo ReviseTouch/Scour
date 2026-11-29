@@ -42,6 +42,12 @@ pub trait Texts: Send + Sync {
     fn place(&self, _path: &Path) -> Option<(u32, u32)> {
         None
     }
+    /// For each of these, whether its kept text, unchanged, is known without
+    /// being read not to hold any of `alternatives`. None when nothing is
+    /// known; a document said to lack them is not searched.
+    fn lacking(&self, _docs: &[Doc<'_>], _alternatives: &[String]) -> Option<Vec<bool>> {
+        None
+    }
     /// [`Texts::kept`] for each of these, given to `each` with its index.
     fn kept_each(&self, docs: &[Doc<'_>], each: &mut dyn FnMut(usize, Option<DocText>)) {
         for (i, doc) in docs.iter().enumerate() {

@@ -7,6 +7,8 @@ mod block;
 mod key;
 mod store;
 mod table;
+mod words;
 
 pub use key::{Kept, Key};
 pub use store::{Stats, Store};
+pub use words::WordsStats;

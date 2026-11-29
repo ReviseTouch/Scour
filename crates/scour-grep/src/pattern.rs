@@ -105,6 +105,9 @@ pub struct Pattern {
     /// What a buffer must hold for a misspelling to be in it: the expression
     /// itself has no literal to look for first.
     pieces: Option<Arc<Pattern>>,
+    /// Its alternatives as typed, when each is a plain text: what a kept
+    /// text's words can be asked for before the text is read.
+    literals: Option<Arc<[String]>>,
 }
 
 /// One alternative of a text pattern.
@@ -195,6 +198,7 @@ impl Pattern {
                 at_start: false,
                 bodies: None,
                 pieces: None,
+                literals: None,
             }),
             Needle::Wild { bytes, at_start } => {
                 let mut expr = String::from(if *at_start { "\\A" } else { "" });
@@ -213,6 +217,7 @@ impl Pattern {
                     at_start: *at_start,
                     bodies: None,
                     pieces: None,
+                    literals: None,
                 })
             }
             Needle::Regex(text) => RegexBuilder::new(text)
@@ -228,6 +233,7 @@ impl Pattern {
                     at_start: false,
                     bodies: None,
                     pieces: None,
+                    literals: None,
                 })
                 .map_err(|e| BadPattern::Regex(e.to_string())),
         }
@@ -322,6 +328,14 @@ impl Pattern {
             at_start: false,
             bodies,
             pieces,
+            literals: alts
+                .iter()
+                .map(|t| match t {
+                    Term::Plain(text) => Some(text.clone()),
+                    Term::Near(..) => None,
+                })
+                .collect::<Option<Vec<String>>>()
+                .map(Arc::from),
         })
     }
 
@@ -333,6 +347,10 @@ impl Pattern {
             pieces: self.pieces.as_ref().map(|p| Arc::new(p.for_words())),
             ..self.clone()
         }
+    }
+
+    pub(crate) fn literals(&self) -> Option<&[String]> {
+        self.literals.as_deref()
     }
 
     pub(crate) fn is_raw_bytes(&self) -> bool {

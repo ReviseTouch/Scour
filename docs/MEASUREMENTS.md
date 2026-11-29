@@ -1973,6 +1973,74 @@ A 317 MB SQLite file was read through, a page at a time. The service's
 memory rose to 315 MB at the first search: its words, up to 64 MB, and the
 copy kept of them. It was 14 MB idle.
 
+## Which kept texts hold a word, known unread (2026-11-29, branch `exp/word-index`)
+
+**Indexes over the kept texts, compared.** A copy of this machine's kept
+texts: 50,649 documents, 270 MB of text in 69 blocks, 32.8 MB compressed.
+Each index was built from that copy outside the repository; folding was
+case plus every mark.
+
+| | size | build | an answer |
+|---|---:|---:|---|
+| every block opened and scanned, as today | — | — | 103 ms to decompress, 7–15 ms to scan |
+| trigrams → documents | 52 MB | 1.1 s | candidates only; 62–68 of 69 blocks for a common word |
+| trigrams → blocks | 1.4 MB | 8.6 ms a block | `fanotify` passes 13 blocks, in none |
+| **words → documents**, pieces looked for in the dictionary | **3.1 + 16 MB** | 1.6 s | **0.15–0.34 ms, the true count every time** |
+| Tantivy 0.26, text stored (lz4 / zstd 19) | 203 / 121 MB | 2.2 / 12.6 s | `.*x.*` on the terms: 19.5 ms |
+| Tantivy 0.26, index only | 19.4 MB | 0.7 s | 19.2 ms; one document plus a commit: 88–174 ms |
+
+Looking a word up whole misses Turkish endings, so only the dictionary scan
+gives the true count:
+
+| word | lookup whole | dictionary scan = text scan |
+|---|---:|---:|
+| sözleşme | 8,467 | 12,458 |
+| dilekçe | 3,154 | 12,858 |
+| mahkeme | 13,381 | 28,966 |
+
+**In the service.** The words index lives in `scour-textcache` and is kept
+as texts are put, replaced and moved. Content search asks it before a group
+of kept texts is read (`Texts::lacking`), whenever the pattern is plain
+text. It is built at start when `SCOUR_WORDS` is set.
+
+The measurement ran on an isolated service over a copy of the index and of
+the kept texts, warmed with every office document under one archive folder
+(218,381 kept texts, 172 MiB). It searched the 187,497 `.doc` files there,
+all kept, three runs each, debug-profile build:
+
+| word | files found | without, all | with, all | first page, either |
+|---|---:|---:|---:|---:|
+| mahkeme | 138,910 | 3.65 s | 3.45 s | 0.36 s |
+| sözleşme | 84,655 | 3.25 s | 3.30 s | 0.36–0.40 s |
+| kira | 37,729 | 3.20 s | 2.65 s | 0.37 s |
+| icra dairesi | 16,685 | 3.43 s | 2.87 s | 0.54 s |
+| salihoğlu | 41 | 2.65 s | 1.95 s | = all |
+| invoice, fanotify, zxqvw | 0 | 2.50–2.56 s | 1.87–1.90 s | = all |
+
+The counts were the same with and without the index. For words found
+nowhere, every one of the 187,719 `.doc` texts was passed by unread.
+
+What it cost:
+- Building the index at start took 12.8–15.1 s.
+- It held 903,925 words. RSS just after the build was 252–266 MB, against
+  69 MB for a fresh service without it: about 180 MB, or 0.85 KB per kept
+  text.
+- Its first version recomputed the answer for every group of one search
+  (730 times) and made common words slower (`mahkeme` 4.4 s). The last
+  answer is now kept until a text is added.
+
+**Where the rest goes.** A word found nowhere still takes 1.9 s. The
+service's `took_us` says the same: the search itself, not the client.
+- Stat'ing a sample of 1,000 of the files: 1 µs each warm, about 0.2 s for
+  all of them.
+- Counting the same files: 160 ms.
+- One connection thread spends 1.39 s of CPU serially, before and around the
+  readers: about 7 µs a file of preparation. That is the floor, and an index
+  of words cannot lower it.
+- Over the same folder with `.docx`, `.udf` and `.xlsx` included, a search
+  read 1.36 GiB, of which 1.02 GiB was 31,950 `.docx`/`.udf` files. Their
+  texts are not kept, so they are read again at every search.
+
 ## Reproducing
 
 ```sh

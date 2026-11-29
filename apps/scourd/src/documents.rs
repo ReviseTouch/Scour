@@ -147,7 +147,20 @@ impl Documents {
         let mut keep = self.keep.write();
         *keep = None;
         match Store::open(&dir, u64::from(mb) << 20) {
-            Ok(store) => *keep = Some(Keep { store, dir }),
+            Ok(store) => {
+                // An experiment: which kept texts hold a word, known unread.
+                if std::env::var_os("SCOUR_WORDS").is_some() {
+                    store.index_words_then(|stats, took| {
+                        scour_core::note!(
+                            "scourd: words of {} texts indexed in {took:.2?}: {} words, {} MB",
+                            stats.texts,
+                            stats.words,
+                            stats.memory >> 20
+                        )
+                    });
+                }
+                *keep = Some(Keep { store, dir });
+            }
             Err(e) => scour_core::note!("scourd: documents' text will not be kept: {e}"),
         }
     }
@@ -286,6 +299,12 @@ impl Texts for Documents {
         k.store.get_each(&keys, readers_version(), |i, kept| {
             each(i, kept.map(doc_text))
         });
+    }
+
+    fn lacking(&self, docs: &[Doc<'_>], alternatives: &[String]) -> Option<Vec<bool>> {
+        let keep = self.keep.read();
+        let keys: Vec<Key> = docs.iter().map(key_of).collect();
+        keep.as_ref()?.store.lacking(&keys, alternatives)
     }
 
     fn keep(&self, doc: &Doc<'_>, text: &DocText) {

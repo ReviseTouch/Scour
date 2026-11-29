@@ -520,7 +520,7 @@ impl Scanner {
             }
         }
         if let Some(texts) = texts {
-            let docs: Vec<Doc<'_>> = asked
+            let mut docs: Vec<Doc<'_>> = asked
                 .iter()
                 .map(|(i, size, mtime, extension)| Doc {
                     path: &files[*i].path,
@@ -529,15 +529,31 @@ impl Scanner {
                     extension,
                 })
                 .collect();
-            texts.kept_each(&docs, &mut |k, text| match text {
-                // A sound with no words is passed by as a picture is.
-                Some(DocText::NoText) if files[asked[k].0].class == Some(Class::Tagged) => {
-                    done.push((asked[k].0, Outcome::Skipped(Skip::HeaderOnly)))
+            // Known from the words alone: these texts are not opened.
+            let lacking = self
+                .pattern
+                .literals()
+                .and_then(|alternatives| texts.lacking(&docs, alternatives));
+            let mut ask: Vec<usize> = (0..asked.len()).collect();
+            if let Some(lacking) = lacking {
+                ask.retain(|&k| !lacking[k]);
+                done.extend(
+                    (0..asked.len())
+                        .filter(|&k| lacking[k])
+                        .map(|k| (asked[k].0, Outcome::Clean)),
+                );
+                docs = ask.iter().map(|&k| docs[k]).collect();
+            }
+            texts.kept_each(&docs, &mut |k, text| {
+                let i = asked[ask[k]].0;
+                match text {
+                    // A sound with no words is passed by as a picture is.
+                    Some(DocText::NoText) if files[i].class == Some(Class::Tagged) => {
+                        done.push((i, Outcome::Skipped(Skip::HeaderOnly)))
+                    }
+                    Some(text) => done.push((i, outcome_of(text, &self.pattern, &self.options))),
+                    None => read.push(i),
                 }
-                Some(text) => {
-                    done.push((asked[k].0, outcome_of(text, &self.pattern, &self.options)))
-                }
-                None => read.push(asked[k].0),
             });
         } else {
             read.extend(asked.iter().map(|a| a.0));
@@ -659,6 +675,8 @@ mod tests {
     #[derive(Default)]
     struct Grouped {
         asked: std::sync::Mutex<Vec<Vec<u32>>>,
+        /// Whether it knows, unread, which texts lack the needle.
+        knowing: bool,
     }
 
     fn number(path: &std::path::Path) -> u32 {
@@ -685,6 +703,17 @@ mod tests {
         fn place(&self, path: &std::path::Path) -> Option<(u32, u32)> {
             let n = number(path);
             Some((n % 4, n))
+        }
+        fn lacking(&self, docs: &[Doc<'_>], alternatives: &[String]) -> Option<Vec<bool>> {
+            if !self.knowing {
+                return None;
+            }
+            assert_eq!(alternatives, ["needle"]);
+            Some(
+                docs.iter()
+                    .map(|d| !number(d.path).is_multiple_of(5))
+                    .collect(),
+            )
         }
         fn kept_each(&self, docs: &[Doc<'_>], each: &mut dyn FnMut(usize, Option<DocText>)) {
             let run = docs.iter().map(|d| number(d.path)).collect();
@@ -724,5 +753,37 @@ mod tests {
         asked.sort();
         let group = |g: u32| (0..40).filter(|n| n % 4 == g).collect::<Vec<u32>>();
         assert_eq!(asked, [group(0), group(1), group(2), group(3)]);
+    }
+
+    #[test]
+    fn a_kept_text_known_to_lack_the_needle_is_not_asked_for() {
+        let dir = tempfile::tempdir().unwrap();
+        let files: Vec<File> = (0..40)
+            .map(|n| {
+                let path = dir.path().join(format!("{n:02}.pdf"));
+                std::fs::write(&path, b"%PDF").unwrap();
+                File::at(path)
+            })
+            .collect();
+        let ground = Ground::of([(dir.path().to_path_buf(), Some("nvme".into()), Medium::Solid)]);
+        let pattern = Pattern::new(&crate::Needle::Text("needle".into()), false).unwrap();
+        let texts = Arc::new(Grouped {
+            knowing: true,
+            ..Grouped::default()
+        });
+        let scanner = Scanner::new(pattern, Options::default(), ground)
+            .reading_documents(Some(texts.clone() as Arc<dyn Texts>));
+        let got = scanner.scan(&files, &Budget::unlimited());
+        for (file, outcome) in files.iter().zip(&got) {
+            let n = number(&file.path);
+            if n.is_multiple_of(5) {
+                assert!(matches!(outcome, Outcome::Found { .. }), "{n}: {outcome:?}");
+            } else {
+                assert_eq!(*outcome, Outcome::Clean, "{n}");
+            }
+        }
+        let mut asked = texts.asked.lock().unwrap().concat();
+        asked.sort();
+        assert_eq!(asked, (0..40).step_by(5).collect::<Vec<u32>>());
     }
 }

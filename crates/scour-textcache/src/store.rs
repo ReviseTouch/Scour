@@ -12,6 +12,7 @@ use parking_lot::Mutex;
 use crate::block;
 use crate::key::{Kept, Key};
 use crate::table::{self, Change, Row, State, Table};
+use crate::words::{Words, WordsStats, place};
 
 /// A block is sealed and compressed once it holds this much text: 4 MiB
 /// compresses 6.60x at level 19 where 1 MiB gives 6.06x.
@@ -76,6 +77,9 @@ struct Shared {
     /// The base and the log, one writer at a time, so the log's records land
     /// in the order they were made. Taken before `inner`, never after.
     disk: Mutex<Disk>,
+    /// Which texts hold which words, once [`Store::index_words`] built it.
+    /// Never held with `inner`.
+    words: Mutex<Option<Words>>,
     /// Blocks read from disk, for the tests.
     #[cfg(test)]
     reads: std::sync::atomic::AtomicUsize,
@@ -275,6 +279,7 @@ impl Store {
                     log_len,
                     base_len,
                 }),
+                words: Mutex::new(None),
                 #[cfg(test)]
                 reads: Default::default(),
             }),
@@ -391,7 +396,8 @@ impl Store {
                 inner.pending.extend_from_slice(text.as_bytes());
             }
         }
-        if let Some(old) = inner.table.insert(&key.path, row) {
+        let replaced = inner.table.insert(&key.path, row);
+        if let Some(old) = replaced {
             inner.dead += u64::from(old.len);
         }
         table::record(&mut inner.journal, &Change::Put(key.path.clone(), row));
@@ -408,7 +414,74 @@ impl Store {
                 }
             }
         }
+        drop(inner);
+        if let Some(words) = self.shared.words.lock().as_mut() {
+            if let Some(old) = replaced.filter(|r| r.state == State::Words) {
+                words.forget(place(old.block, old.offset));
+            }
+            if let Kept::Words(text) = kept {
+                words.add(place(row.block, row.offset), text);
+            }
+        }
         Ok(())
+    }
+
+    /// Builds the index of which texts hold which words, and keeps it as
+    /// texts come, go and move. Takes a second and a half and some 40 MB for
+    /// 50,000 texts; until it is built, [`Store::lacking`] knows nothing.
+    pub fn index_words(&self) -> WordsStats {
+        self.shared.index_words()
+    }
+
+    /// [`Store::index_words`] on a thread of its own; `done` is told what it
+    /// built and how long it took.
+    pub fn index_words_then(
+        &self,
+        done: impl FnOnce(WordsStats, std::time::Duration) + Send + 'static,
+    ) {
+        let shared = Arc::clone(&self.shared);
+        let _ = std::thread::Builder::new()
+            .name("textcache-words".into())
+            .spawn(move || {
+                let t = std::time::Instant::now();
+                let stats = shared.index_words();
+                done(stats, t.elapsed());
+            });
+    }
+
+    pub fn words_stats(&self) -> Option<WordsStats> {
+        self.shared.words.lock().as_ref().map(Words::stats)
+    }
+
+    /// For each of these files, whether its text is kept, as the file is now,
+    /// and known not to hold any of `alternatives` — each a text, every run of
+    /// letters and digits of which a text must hold to hold it. None when the
+    /// index is not built or an alternative has nothing to look for.
+    pub fn lacking(&self, keys: &[Key], alternatives: &[String]) -> Option<Vec<bool>> {
+        let holding = self.shared.words.lock().as_mut()?.holding(alternatives)?;
+        let places: Vec<Option<u64>> = {
+            let inner = self.shared.inner.lock();
+            keys.iter()
+                .map(|key| {
+                    let row = inner.table.get(&key.path)?;
+                    let now = Key {
+                        path: key.path.clone(),
+                        size: row.size,
+                        mtime: row.mtime,
+                    };
+                    (row.state == State::Words && now.same_file(key))
+                        .then(|| place(row.block, row.offset))
+                })
+                .collect()
+        };
+        let words = self.shared.words.lock();
+        let words = words.as_ref()?;
+        Some(
+            places
+                .into_iter()
+                .map(|p| p.and_then(|p| words.lacks(p, &holding)).unwrap_or(false))
+                .collect(),
+        )
     }
 
     /// Everything on disk, compressed here: the block being filled, every
@@ -488,6 +561,7 @@ impl Store {
             ));
         }
         let gone: Vec<u32>;
+        let mut renamed = Vec::new();
         {
             let mut inner = self.shared.inner.lock();
             let at = now();
@@ -499,6 +573,7 @@ impl Store {
                 if inner.table.get(&path) == Some(&was) {
                     inner.table.insert(&path, new);
                     table::record(&mut inner.journal, &Change::Put(path, new));
+                    renamed.push((place(was.block, was.offset), place(new.block, new.offset)));
                 }
             }
             // An old block goes once no row points into it.
@@ -518,6 +593,11 @@ impl Store {
             drop(hot);
             inner.dead = kept_dead + inner.dead.saturating_sub(dead_before);
             inner.rewrite = true;
+        }
+        if let Some(words) = self.shared.words.lock().as_mut() {
+            for (from, to) in renamed {
+                words.moved(from, to);
+            }
         }
         // The files only once the table that no longer names them is on disk.
         self.shared.persist()?;
@@ -548,6 +628,9 @@ impl Store {
             inner.refused_text = 0;
             inner.rewrite = true;
             self.shared.hot.lock().clear();
+        }
+        if let Some(words) = self.shared.words.lock().as_mut() {
+            *words = Words::default();
         }
         self.shared.persist()
     }
@@ -661,6 +744,53 @@ enum Work {
 }
 
 impl Shared {
+    fn index_words(&self) -> WordsStats {
+        let snapshot = |known: Option<&Words>| -> Vec<(u64, Row)> {
+            let inner = self.inner.lock();
+            let mut rows: Vec<(u64, Row)> = inner
+                .table
+                .values()
+                .filter(|r| r.state == State::Words)
+                .map(|r| (place(r.block, r.offset), *r))
+                .filter(|(p, _)| known.is_none_or(|w| !w.knows(*p)))
+                .collect();
+            rows.sort_unstable_by_key(|(p, _)| *p);
+            rows
+        };
+        let fill = |words: &mut Words, rows: &[(u64, Row)]| {
+            for group in rows.chunk_by(|a, b| a.1.block == b.1.block) {
+                let n = group[0].1.block;
+                let held = {
+                    let inner = self.inner.lock();
+                    match n {
+                        n if n == inner.pending_block => Some(Arc::new(inner.pending.clone())),
+                        n => inner.sealed.get(&n).cloned(),
+                    }
+                };
+                let Some(text) = held.or_else(|| block::read(&self.dir, n).ok().map(Arc::new))
+                else {
+                    continue;
+                };
+                for (p, row) in group {
+                    if let Some(t) = text_at(&text, row) {
+                        words.add(*p, &t);
+                    }
+                }
+            }
+        };
+        if let Some(words) = self.words.lock().as_ref() {
+            return words.stats();
+        }
+        let mut built = Words::default();
+        fill(&mut built, &snapshot(None));
+        let mut words = self.words.lock();
+        let words = words.get_or_insert(built);
+        // What came while it was built.
+        let late = snapshot(Some(words));
+        fill(words, &late);
+        words.stats()
+    }
+
     /// A block number nothing else takes: the block being filled moves up
     /// one, its rows with it — on disk before the number is written under,
     /// or after a crash its rows would point into the new block.
@@ -926,6 +1056,64 @@ mod tests {
         for i in 0..300 {
             let want = text(i, u8::from(changed.contains(&i)));
             assert_eq!(again.get(&key(i), 0), Some(Kept::Words(want)), "{i}");
+        }
+    }
+
+    #[test]
+    fn texts_known_to_lack_a_word_are_said_to_and_no_other() {
+        let dir = tempfile::tempdir().unwrap();
+        let store = Store::open(dir.path(), 0).unwrap();
+        let words = |i: usize| {
+            let said = if i.is_multiple_of(2) {
+                "Sözleşmenin feshi "
+            } else {
+                "Dilekçe "
+            };
+            format!("dosya{i:03} {said}") + &"Asliye Hukuk ".repeat(1_800)
+        };
+        for i in 0..300 {
+            store.put(&key(i), &Kept::Words(words(i))).unwrap();
+        }
+        store.flush().unwrap();
+        let mut keys: Vec<Key> = (0..300).map(key).collect();
+        let sozlesme = ["SÖZLEŞME".to_string()];
+        assert_eq!(store.lacking(&keys, &sozlesme), None, "not built yet");
+        assert_eq!(store.index_words().texts, 300);
+        let lacking = store.lacking(&keys, &sozlesme).unwrap();
+        assert!((0..300).all(|i| lacking[i] == (i % 2 == 1)));
+
+        // Put after: known at once. Put again: known by its new words.
+        store
+            .put(&key(300), &Kept::Words("sözleşme".into()))
+            .unwrap();
+        store
+            .put(&key(1), &Kept::Words("bir sözleşme daha".into()))
+            .unwrap();
+        keys.push(key(300));
+        let lacking = store.lacking(&keys, &sozlesme).unwrap();
+        assert!(!lacking[300] && !lacking[1] && lacking[3]);
+        // A file changed since: nothing said of it.
+        let changed = Key { size: 2, ..key(3) };
+        assert_eq!(store.lacking(&[changed], &sozlesme), Some(vec![false]));
+
+        // Moved by a compaction: still known where it is now.
+        let first = store.place(&key(0).path).unwrap().0;
+        let stay: Vec<usize> = (2..300)
+            .filter(|&i| store.place(&key(i).path).unwrap().0 == first)
+            .take(20)
+            .collect();
+        for i in (2..300).filter(|i| store.place(&key(*i).path).unwrap().0 == first) {
+            if !stay.contains(&i) {
+                store.put(&key(i), &Kept::Words(words(i))).unwrap();
+            }
+        }
+        store.flush().unwrap();
+        let before = store.place(&key(stay[0]).path);
+        assert!(store.compact().unwrap());
+        assert_ne!(store.place(&key(stay[0]).path), before, "moved");
+        let lacking = store.lacking(&keys, &sozlesme).unwrap();
+        for &i in &stay {
+            assert_eq!(lacking[i], i % 2 == 1, "{i}");
         }
     }
 

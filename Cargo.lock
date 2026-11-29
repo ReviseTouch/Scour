@@ -5580,6 +5580,8 @@ name = "scour-textcache"
 version = "0.2.0-alpha.12"
 dependencies = [
  "hashbrown 0.16.1",
+ "icu_normalizer",
+ "memchr",
  "parking_lot",
  "simdutf8",
  "structured-zstd",
