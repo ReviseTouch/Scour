@@ -1097,6 +1097,9 @@ export component MainWindow inherits Window {
     /// `Yeni sürüm 0.2.0-alpha.13` when the service found one; pressed, its page.
     in property <string> newer;
     in property <string> newer-url;
+    /// The mark at the start of the tab strip. Off where the system's own
+    /// title bar already says the name, beside its icon: Windows.
+    in property <bool> mark-shown: true;
     callback newer-clicked();
     callback settings-picked(string);
     callback theme-picked(string);
@@ -1348,7 +1351,7 @@ export component MainWindow inherits Window {
                 spacing: 2px;
                 // The mark at the start of the strip: the desktop's icon and
                 // the name. The query line below is left to the query.
-                HorizontalLayout {
+                if root.mark-shown: HorizontalLayout {
                     horizontal-stretch: 0;
                     spacing: 7px;
                     padding-right: 14px;
@@ -1563,23 +1566,26 @@ export component MainWindow inherits Window {
                 // Ctrl+G opens, and shut again. With the rail out it stands in
                 // the room over the rail, so the field still starts where the
                 // list's rows do.
+                // A button the size of a capsule, on the first line, drawn only
+                // when pointed at or open: two 46 px boxes either side of the
+                // field were heavier than the field (29 November, the owner).
                 Rectangle {
-                    width: root.rail-shown ? max(46px, root.rail-w + 1px - 10px) : 46px;
+                    width: root.rail-shown ? max(34px, root.rail-w + 1px - 10px) : 34px;
                     grep-button := Rectangle {
                         x: 0px;
-                        y: 0px;
-                        width: 46px;
-                        height: 46px;
-                        border-radius: 8px;
+                        y: 6px;
+                        width: 34px;
+                        height: 34px;
+                        border-radius: 7px;
                         border-width: Theme.hair;
-                        border-color: root.grep-open ? Theme.cap-ring : grep-hit.has-hover ? Theme.ink-3 : Theme.line;
-                        background: root.grep-open ? Theme.cap : grep-hit.has-hover ? Theme.hover : Theme.panel;
+                        border-color: root.grep-open ? Theme.cap-ring : grep-hit.has-hover ? Theme.line : transparent;
+                        background: root.grep-open ? Theme.cap : grep-hit.has-hover ? Theme.hover : transparent;
                         accessible-role: button;
                         accessible-label: root.word-grep-button;
                         accessible-action-default => { root.grep-toggled(); }
                         Image {
-                            width: 20px;
-                            height: 20px;
+                            width: 18px;
+                            height: 18px;
                             x: (parent.width - self.width) / 2;
                             y: (parent.height - self.height) / 2;
                             source: @image-url("icons/tools/lens-content.svg");
@@ -2864,17 +2870,21 @@ export component MainWindow inherits Window {
 
                 // One way into the filters, the same list `:` opens: where,
                 // when, what kind, how big, a letter off, inside the file.
+                Rectangle {
+                width: 34px;
                 filter-button := Rectangle {
-                    height: 46px;
-                    width: 46px;
-                    border-radius: 8px;
+                    x: 0px;
+                    y: 6px;
+                    height: 34px;
+                    width: 34px;
+                    border-radius: 7px;
                     border-width: Theme.hair;
-                    border-color: filter-hit.has-hover ? Theme.ink-3 : Theme.line;
-                    background: filter-hit.has-hover ? Theme.hover : Theme.panel;
+                    border-color: filter-hit.has-hover ? Theme.line : transparent;
+                    background: filter-hit.has-hover ? Theme.hover : transparent;
                     // One picture, the filters' own; `:` and the list say the rest.
                     Image {
-                        width: 20px;
-                        height: 20px;
+                        width: 18px;
+                        height: 18px;
                         x: (parent.width - self.width) / 2;
                         y: (parent.height - self.height) / 2;
                         source: @image-url("icons/tools/filter.svg");
@@ -2889,6 +2899,7 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                }
                 }
                 // What the field leaves of the line.
                 Rectangle { horizontal-stretch: 1; }
