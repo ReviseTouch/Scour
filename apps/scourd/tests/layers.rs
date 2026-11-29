@@ -48,6 +48,7 @@ const LEAVES: &[&str] = &[
     "scour-textcache",
     "scour-thumbs",
     "scour-trash",
+    "scour-update",
     "scour-volumes",
 ];
 const LEAVES_MAY_USE: &[&str] = &["scour-extract", "scour-flow", "scour-formats", "scour-tags"];

@@ -228,7 +228,8 @@ pub enum Got {
     /// The index moved: its revision, how far a walk has got when one is
     /// running, how many disks wait for an answer, and how many writes of the
     /// index have failed in a row.
-    Awake(u64, Option<u64>, u32, u32),
+    /// Revision, a walk's count, disks asking, failed writes, a newer release.
+    Awake(u64, Option<u64>, u32, u32, String),
     /// A spreadsheet is being written, and how much of it so far: the whole
     /// index is 400,000 rows and 100 MB, and a still screen reads as a crash.
     Writing(u64),
@@ -802,6 +803,7 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
                     st.scanning.then_some(st.scanned),
                     st.asking,
                     st.unwritten,
+                    st.newer,
                 ));
             }
             Ok(Response::Preview(look)) => {

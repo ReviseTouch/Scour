@@ -177,6 +177,15 @@
     },
     /* The list stays available with `--no-launch`; starting does not. */
     openers: (path) => SERVICE.get("openers", { path }),
+    /* The newer release's page, the one the service found: nothing else. */
+    openRelease: async () => {
+      const r = await fetch(`/api/open-release?${new URLSearchParams({ t: TOKEN })}`, {
+        method: "POST",
+        cache: "no-store",
+      });
+      if (!r.ok) throw new Error(`open-release: ${r.status}`);
+      return r.json();
+    },
     openWith: async (path, id) => {
       const r = await fetch(`/api/open-with?${new URLSearchParams({ path, id, t: TOKEN })}`, {
         method: "POST",

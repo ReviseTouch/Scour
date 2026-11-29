@@ -1686,6 +1686,16 @@ fn wire_v2(
     crate::panelact::wire(window, state, link, cat, redraw.clone());
     crate::placeact::wire(window, state, link, cat, redraw.clone());
     {
+        let weak = window.as_weak();
+        window.on_newer_clicked(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let url = w.get_newer_url();
+            if url.starts_with("https://github.com/ReviseTouch/Scour/releases/") {
+                let _ = scour_openers::open(std::ffi::OsStr::new(url.as_str()));
+            }
+        });
+    }
+    {
         let (weak, state, link, cat) = (
             window.as_weak(),
             Rc::clone(state),

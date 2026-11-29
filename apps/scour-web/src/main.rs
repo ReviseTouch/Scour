@@ -276,6 +276,7 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         || req.path == "/api/drag"
         || req.path == "/api/rename"
         || req.path == "/api/open-with"
+        || req.path == "/api/open-release"
         || req.path == "/api/face"
         || req.path == "/api/thumb"
         || req.path == "/api/volume"
@@ -375,6 +376,10 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         "/api/face" if doing.launch => api_face(&mut stream, client, &req),
         "/api/face" => http::fail(&mut stream, "403 Forbidden", "opening is off (--no-launch)"),
         "/api/open" if doing.launch => api_open(&mut stream, client, &req, doing.run),
+        "/api/open-release" if doing.launch => status::api_open_release(&mut stream, client),
+        "/api/open-release" => {
+            http::fail(&mut stream, "403 Forbidden", "opening is off (--no-launch)")
+        }
         "/api/open" => http::fail(&mut stream, "403 Forbidden", "opening is off (--no-launch)"),
         "/api/trash" => api_trash(&mut stream, client, &req),
         "/api/delete" => api_delete(&mut stream, client, &req),

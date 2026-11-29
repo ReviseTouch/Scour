@@ -427,6 +427,9 @@ pub fn human(reply: &Response, echo: Option<&str>) -> Result<()> {
                     String::new()
                 }
             );
+            if !s.newer.is_empty() {
+                println!("{}{}  {}", label("new version"), s.newer, s.newer_url);
+            }
             if s.cold {
                 println!("\n{}", t("The index is empty. Run `scour rescan`."));
             }

@@ -4,6 +4,12 @@
   function applyStatus(s) {
     LAST_STATUS = s;
     disksMoved(s.asking || 0);
+    const newer = document.getElementById("m-newer");
+    if (newer) {
+      const said = s.newer ? T("New version {v}", { v: s.newer }) : "";
+      if (newer.textContent !== said) newer.textContent = said;
+      newer.hidden = !said;
+    }
     TOTAL = s.entries;
     TOTAL_KNOWN = true;
     let moved = false;

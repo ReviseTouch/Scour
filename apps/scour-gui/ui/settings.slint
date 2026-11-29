@@ -269,6 +269,9 @@ export component SettingsPage inherits Rectangle {
     callback index-reset();
     in property <string> index-said;
     in property <string> about-body;
+    in property <string> set-check-updates;
+    in property <string> set-check-updates-note;
+    in property <bool> check-updates-on;
 
     background: #00000066;
 
@@ -1456,6 +1459,17 @@ export component SettingsPage inherits Rectangle {
                         }
 
                         if root.settings-section == "about": VerticalLayout {
+                            spacing: 14px;
+                            SettingRow {
+                                label: root.set-check-updates;
+                                note: root.set-check-updates-note;
+                                Choice {
+                                    labels: root.grid-labels;
+                                    values: ["on", "off"];
+                                    value: root.check-updates-on ? "on" : "off";
+                                    picked(v) => { root.perf-picked("check-updates", v); }
+                                }
+                            }
                             Text {
                                 text: root.about-body;
                                 color: Theme.ink-2;

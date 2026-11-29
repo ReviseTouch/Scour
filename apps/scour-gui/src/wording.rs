@@ -83,6 +83,11 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
     )));
     w.set_set_texts_clear(t(cat, "Clear"));
     w.set_set_texts_move(t(cat, "Move…"));
+    w.set_set_check_updates(t(cat, "Look for new versions"));
+    w.set_set_check_updates_note(t(
+        cat,
+        "Once a day Scour asks GitHub whether a newer release is out, and says so in the status bar. It is the only request Scour makes to the internet; nothing is downloaded or installed.",
+    ));
     w.set_set_texts_ahead(t(cat, "Read ahead while idle"));
     w.set_set_texts_ahead_note(t(
         cat,

@@ -468,6 +468,8 @@ pub struct App {
     pub scanning: Option<u64>,
     /// Writes of the index that have failed in a row; see `scour_ui::UNWRITTEN`.
     pub unwritten: u32,
+    /// A newer release's version, when the service found one.
+    pub newer: String,
     /// Set when a redraw is owed. Nothing is drawn without one: a terminal that
     /// redraws on a timer burns a core doing nothing.
     pub dirty: bool,
@@ -569,6 +571,7 @@ impl Default for App {
             rail_at: 0,
             scanning: None,
             unwritten: 0,
+            newer: String::new(),
             dirty: true,
             leaving: false,
             words: scour_i18n::Catalogue::english(),

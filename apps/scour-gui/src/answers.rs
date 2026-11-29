@@ -686,6 +686,7 @@ pub(super) fn awake(cx: &Cx, got: Got) {
     };
     let Response::Status(st) = *reply else { return };
     disks_moved(state, link, st.asking);
+    newer_said(w, cat, &st);
     if w.get_panel() == "settings" && w.get_settings_section() == "index" {
         link.send(Ask::IndexFacts);
         link.send(Ask::Texts);
@@ -755,6 +756,7 @@ pub(super) fn status(cx: &Cx, got: Got) {
     };
     let Response::Status(st) = *reply else { return };
     disks_moved(state, link, st.asking);
+    newer_said(w, cat, &st);
     // The first revision, and the start of the long poll.
     {
         let mut s = state.borrow_mut();

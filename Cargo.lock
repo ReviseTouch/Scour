@@ -5642,6 +5642,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "scour-update"
+version = "0.2.0-alpha.12"
+dependencies = [
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "scour-volumes"
 version = "0.2.0-alpha.12"
 dependencies = [
@@ -5716,6 +5724,7 @@ dependencies = [
  "scour-source-fs",
  "scour-textcache",
  "scour-thumbs",
+ "scour-update",
  "scour-volumes",
  "serde",
  "serde_json",

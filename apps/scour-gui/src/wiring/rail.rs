@@ -356,6 +356,14 @@ pub(crate) fn wire(wiring: &Wiring) {
                     w.set_texts_ahead_on(on);
                     change.texts_ahead = Some(on);
                 }
+                "check-updates" => {
+                    let on = value == "on";
+                    w.set_check_updates_on(on);
+                    change.check_updates = Some(on);
+                    if !on {
+                        w.set_newer("".into());
+                    }
+                }
                 "texts-max" => {
                     w.set_texts_max_choice(value.clone());
                     change.texts_max_mb = value.parse().ok();

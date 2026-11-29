@@ -107,6 +107,19 @@ pub(super) fn disks_moved(state: &Rc<RefCell<State>>, link: &Link, asking: u32) 
     }
 }
 
+/// `Yeni sürüm 0.2.0-alpha.13` and its page, when the service found one.
+pub(super) fn newer_said(w: &MainWindow, cat: &Catalogue, st: &scour_core::Status) {
+    let said = if st.newer.is_empty() {
+        slint::SharedString::new()
+    } else {
+        t(cat, "New version {v}").replace("{v}", &st.newer).into()
+    };
+    if w.get_newer() != said {
+        w.set_newer(said);
+        w.set_newer_url(st.newer_url.as_str().into());
+    }
+}
+
 /// `taranıyor 1.240.000` while the index is walked, nothing otherwise. The
 /// wording is `scour_ui::SCANNING`, so every face says the same.
 pub(super) fn scanning_note(cat: &Catalogue, st: &scour_core::Status) -> slint::SharedString {

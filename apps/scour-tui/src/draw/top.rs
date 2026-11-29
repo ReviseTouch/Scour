@@ -408,6 +408,13 @@ pub(super) fn counts(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: 
             Style::new().fg(theme.key()),
         ));
     }
+    if !app.newer.is_empty() {
+        parts.push(Span::styled("  ·  ", dim));
+        parts.push(Span::styled(
+            app.say("New version {v}").replace("{v}", &app.newer),
+            Style::new().fg(theme.key()),
+        ));
+    }
     // A disk that came, asked about until somebody answers: the key opens
     // the panel that holds the answers.
     if let Some(question) = app.disk_question() {

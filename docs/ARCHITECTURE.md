@@ -45,6 +45,7 @@ Dependencies flow downwards and **never** upwards.
 | **search** | `scour-engine` | which rows answer, in what order | who is asking |
 | **source** | `scour-source-fs`, `scour-watch` | walking and watching the filesystem | the inside of the index |
 | **formats** | `scour-formats` | what is done with a file, by its extension: shown how, pages made, flowing, words read where, and what it is inside a zip — one row each | everything else: a table with no dependencies |
+| **releases** | `scour-update`, linked by `scourd` alone | whether a newer release is out: GitHub's list asked through the system's `curl`, versions ordered as semantic versioning orders them | everything else: it downloads nothing |
 | **reading files** | `scour-grep`, `scour-extract`, `scour-preview`, `scour-textcache`, `scour-tags` | what is inside a file, under bounds; documents' text kept; what a sound or video says of itself | Scour: paths in, text out |
 | **document readers** | `scour-doctext`, linked by `apps/scour-extractor` alone | PDF, legacy Office, e-mail: bytes in, text out; a word processor's document as it flows | files, the service; it runs in a process the service may kill |
 | **flowing documents** | `scour-flow` | a word processor's document as paragraphs, tables and pictures, a spreadsheet's as sheets with their numbers' formats, a presentation's as slide cards, and their drawing as HTML | files and formats: `serde` alone, filled by the extractor, drawn by the faces |
@@ -197,6 +198,16 @@ correct on the day it is written.
   that question first and leaves to the read-through what it cannot; its
   trait belongs in `scour-core` and its concrete type is named only in
   `scourd/src/wire.rs`. Nothing implements one yet, so no trait is written.
+- **A newer release, when asked for.** With `Settings::check_updates` on (off
+  unless chosen), `scourd/src/update.rs` asks GitHub's list of releases once a
+  day through `scour-update`: by the system's own `curl`, so the system's
+  certificates and proxy apply, with the program's name and version as its
+  only words. The answer is kept in the state folder (`update.json`), so a
+  restarted service does not ask again, and a release newer than the running
+  one goes into `Status::newer` and `newer_url`; every face draws it and
+  opens the page, which is made from the tag and never taken from the
+  answer. Nothing is downloaded or installed. It is the one request Scour
+  makes to the internet.
 
 ---
 

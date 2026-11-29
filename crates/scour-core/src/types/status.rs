@@ -40,6 +40,12 @@ pub struct Status {
     /// service fills it in; the engine knows nothing of disks.
     #[serde(default)]
     pub asking: u32,
+    /// A release newer than this service, when looking for one is on and one
+    /// was found: its version and the page that offers it; empty otherwise.
+    #[serde(default)]
+    pub newer: String,
+    #[serde(default)]
+    pub newer_url: String,
 }
 
 /// How the last whole walk of a source went: what a settings page says beside a

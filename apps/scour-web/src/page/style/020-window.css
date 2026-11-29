@@ -601,6 +601,7 @@
   }
   .meter .mchip:hover { color: var(--ink); border-color: var(--ink-3); }
   .meter .mchip.warn { color: var(--q-bad); border-color: var(--q-bad); }
+  .meter .mchip.new { color: var(--q-key); border-color: var(--q-key); }
   .meter .mchip[hidden] { display: none; }
   .meter .mkeys { font: 500 11.5px var(--sans); color: var(--ink-3); letter-spacing: 0; }
   .meter kbd {

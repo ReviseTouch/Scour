@@ -1091,6 +1091,13 @@ export component MainWindow inherits Window {
     in property <string> folder-error;
     in-out property <string> folder-typed;
     in property <string> about-body;
+    in property <string> set-check-updates;
+    in property <string> set-check-updates-note;
+    in property <bool> check-updates-on;
+    /// `Yeni sürüm 0.2.0-alpha.13` when the service found one; pressed, its page.
+    in property <string> newer;
+    in property <string> newer-url;
+    callback newer-clicked();
     callback settings-picked(string);
     callback theme-picked(string);
     callback face-default-picked(string);
@@ -4529,6 +4536,30 @@ export component MainWindow inherits Window {
 
                 Rectangle { }
 
+                // A newer release, which the person asked to hear of.
+                if root.newer != "": VerticalLayout {
+                    alignment: center;
+                    Rectangle {
+                        height: 20px;
+                        width: newer-text.preferred-width + 16px;
+                        border-radius: 6px;
+                        border-width: Theme.hair;
+                        border-color: Theme.q-key;
+                        background: newer-touch.has-hover ? Theme.cap : transparent;
+                        newer-text := Text {
+                            text: root.newer;
+                            color: Theme.q-key;
+                            font-size: 11.5px;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        newer-touch := TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.newer-clicked(); }
+                        }
+                    }
+                }
+
                 // A disk waiting for an answer, how every word is read, and
                 // the two keys worth knowing. The rail and the ribbon, put
                 // away, come back from Settings → List.
@@ -6534,6 +6565,9 @@ export component MainWindow inherits Window {
         index-reset() => { root.index-reset(); }
         index-said: root.index-said;
         about-body: root.about-body;
+        set-check-updates: root.set-check-updates;
+        set-check-updates-note: root.set-check-updates-note;
+        check-updates-on: root.check-updates-on;
     }
 
     // Elevated Zero-Hit Similar Rescue Card when a search finds nothing.

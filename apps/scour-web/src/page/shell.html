@@ -205,6 +205,8 @@
       <!-- The status bar's right end: a disk waiting for an answer, how words
            are read for every search, and the two keys worth knowing. -->
       <span class="mright">
+        <button type="button" class="mchip new" id="m-newer" hidden
+                data-t-title="Open the page of the new version"></button>
         <button type="button" class="mchip warn" id="m-disk" hidden></button>
         <button type="button" class="mchip" id="m-narrow"
                 data-t-title="Show narrowing suggestions"><span data-t="Narrow"></span></button>
@@ -371,7 +373,10 @@
               <div class="srow"><div class="t"><div class="lab" data-t="Up to date within"></div><div class="desc" data-t="While no window is open, how late a change may reach the index. Sooner writes to the disk more often."></div></div><div class="seg" id="seg-fresh"></div></div>
             </div>
           </section>
-          <section data-sec="about" hidden><pre id="set-about"></pre></section>
+          <section data-sec="about" hidden>
+            <div class="srow"><div class="t"><div class="lab" data-t="Look for new versions"></div><div class="desc" data-t="Once a day Scour asks GitHub whether a newer release is out, and says so in the status bar. It is the only request Scour makes to the internet; nothing is downloaded or installed."></div></div><div class="seg" id="seg-check-updates"></div></div>
+            <pre id="set-about"></pre>
+          </section>
         </div>
       </div>
     </div>

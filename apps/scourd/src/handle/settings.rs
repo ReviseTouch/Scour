@@ -14,6 +14,7 @@ pub(super) fn set_settings(
     let replan = change.moves_sources();
     let tunes = change.tunes();
     let texts = change.moves_texts();
+    let looks = change.check_updates == Some(true);
     let mut held = kept.settings.lock().unwrap_or_else(|p| p.into_inner());
     let before = rules_of(&held);
     // Folded in, not assigned: what it does not name is another
@@ -21,6 +22,9 @@ pub(super) fn set_settings(
     change.apply(&mut held);
     if let Err(e) = held.save(&kept.dir) {
         scour_core::note!("scourd: settings could not be written: {e}");
+    }
+    if looks {
+        crate::update::wake(kept);
     }
     // A rule is the one setting that changes what the index holds, so
     // the engine takes the new set. Compared rather than assumed: this

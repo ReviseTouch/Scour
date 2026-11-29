@@ -291,6 +291,13 @@ enum Command {
         #[arg(long, value_enum)]
         ahead: Option<OnOff>,
     },
+    /// Whether a newer release is out. `on` asks GitHub once a day and says
+    /// so in `status` and in every window; `off` never asks. Nothing is
+    /// downloaded. With nothing after it, whether it is on.
+    Updates {
+        #[arg(value_enum)]
+        set: Option<OnOff>,
+    },
     /// Print the MCP configuration to paste into a client.
     McpConfig {
         /// Which client: `claude-desktop`, `claude-code`, `codex`, `cursor`, `gemini`, `vscode`.
@@ -513,6 +520,12 @@ fn main() -> Result<()> {
         );
         return Ok(());
     }
+    if let (Some(Command::Updates { .. }), scour_proto::Response::Settings(kept)) =
+        (&args.command, &reply)
+    {
+        println!("{}", if kept.check_updates { "on" } else { "off" });
+        return Ok(());
+    }
     render::human(&reply, echo.as_deref())
 }
 
@@ -724,6 +737,13 @@ fn build(args: &Args) -> Result<Request> {
             change: scour_settings::Change {
                 accents_exact: accents.map(|a| a == Accents::Exact),
                 typos: typos.map(|t| t.kept().to_owned()),
+                ..Default::default()
+            },
+        },
+        Some(Command::Updates { set: None }) => Request::Settings {},
+        Some(Command::Updates { set: Some(set) }) => Request::SetSettings {
+            change: scour_settings::Change {
+                check_updates: Some(*set == OnOff::On),
                 ..Default::default()
             },
         },

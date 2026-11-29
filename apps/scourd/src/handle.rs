@@ -33,6 +33,10 @@ pub struct Kept {
     /// Disks put off until the service starts again, by id. Not a setting:
     /// "not now" is forgotten on purpose.
     pub later: Mutex<std::collections::HashSet<String>>,
+    /// A newer release, when the last look found one. See [`crate::update`].
+    pub newer: Mutex<Option<scour_update::Release>>,
+    /// Wakes the look for a newer release when its setting is turned on.
+    pub update_wake: Mutex<Option<std::sync::mpsc::Sender<()>>>,
 }
 
 impl Kept {
@@ -62,6 +66,8 @@ impl Kept {
             maker: scour_thumbs::Maker::default(),
             config,
             later: Mutex::default(),
+            newer: Mutex::default(),
+            update_wake: Mutex::default(),
         }
     }
 }
@@ -321,10 +327,13 @@ fn run(
         Request::Sources {} => Response::Sources {
             sources: engine.sources(),
         },
-        Request::Status {} => Response::Status(scour_core::Status {
-            asking: live.asking(),
-            ..engine.status()
-        }),
+        Request::Status {} => Response::Status(crate::update::told(
+            kept,
+            scour_core::Status {
+                asking: live.asking(),
+                ..engine.status()
+            },
+        )),
         // The only request that blocks, so the ceiling is here: a caller asking
         // to sleep for a day would hold a connection thread for a day.
         Request::Await { since, timeout_ms } => {
@@ -332,10 +341,13 @@ fn run(
                 since,
                 std::time::Duration::from_millis(timeout_ms.min(60_000) as u64),
             );
-            Response::Status(scour_core::Status {
-                asking: live.asking(),
-                ..status
-            })
+            Response::Status(crate::update::told(
+                kept,
+                scour_core::Status {
+                    asking: live.asking(),
+                    ..status
+                },
+            ))
         }
         Request::Stats {} => Response::Stats(engine.stats()?),
         Request::Reread { from_start } => {

@@ -3502,3 +3502,18 @@ msgstr "Çalınamadı: {why}"
 
 msgid "Only part of it plays: this machine has no {what}."
 msgstr "Yalnız bir kısmı çalıyor; bu makinede {what} yok."
+
+msgid "Look for new versions"
+msgstr "Yeni sürümlere bak"
+
+msgid "Once a day Scour asks GitHub whether a newer release is out, and says so in the status bar. It is the only request Scour makes to the internet; nothing is downloaded or installed."
+msgstr "Scour günde bir kez GitHub'a daha yeni bir sürüm çıkıp çıkmadığını sorar, çıktıysa durum çubuğunda söyler. Scour'un internete yaptığı tek istek budur; hiçbir şey indirilmez, kurulmaz."
+
+msgid "New version {v}"
+msgstr "Yeni sürüm {v}"
+
+msgid "Open the page of the new version"
+msgstr "Yeni sürümün sayfasını aç"
+
+msgid "new version"
+msgstr "yeni sürüm"

@@ -31,7 +31,26 @@ fn status_json(s: &scour_core::Status) -> serde_json::Value {
         "rebuild_advised": s.rebuild_advised,
         // Disks waiting for a yes or a no: the page asks for them when this moves.
         "asking": s.asking,
+        // A newer release, when the look for one is on and found one.
+        "newer": s.newer,
     })
+}
+
+/// The page of the newer release the service found, in the person's browser.
+/// Only that page: a request cannot name another.
+pub(super) fn api_open_release(stream: &mut TcpStream, client: &Pool) {
+    const PAGES: &str = "https://github.com/ReviseTouch/Scour/releases/";
+    match call(client, Request::Status {}) {
+        Ok(Response::Status(s)) if s.newer_url.starts_with(PAGES) => {
+            match scour_openers::open(std::ffi::OsStr::new(&s.newer_url)) {
+                Ok(()) => http::json(stream, &serde_json::json!({ "opened": s.newer_url })),
+                Err(e) => http::fail(stream, "500 Internal Server Error", &e.to_string()),
+            }
+        }
+        Ok(Response::Status(_)) => http::fail(stream, "404 Not Found", "no newer release"),
+        Ok(_) => http::fail(stream, "502 Bad Gateway", "unexpected reply"),
+        Err(e) => http::fail(stream, "502 Bad Gateway", &e),
+    }
 }
 
 /// Hold the request open until the index changes. Its own connection: half a

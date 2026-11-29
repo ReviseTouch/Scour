@@ -333,6 +333,9 @@
     // Read again under the new rule once the service has it.
     setTimeout(render, 150);
   });
+  document.getElementById("m-newer").addEventListener("click", () => {
+    SERVICE.openRelease().catch(() => {});
+  });
   document.getElementById("m-disk").addEventListener("click", () => {
     const b = document.querySelector('.set-nav button[data-sec="disks"]');
     document.getElementById("settings-btn").click();

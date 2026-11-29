@@ -85,6 +85,8 @@ pub struct Change {
     pub content_max_mb: Option<u32>,
     /// See [`Settings::database_max_mb`].
     pub database_max_mb: Option<u32>,
+    /// See [`Settings::check_updates`].
+    pub check_updates: Option<bool>,
     /// Whether the preview panel stays open. See [`Settings::preview`].
     pub preview: Option<bool>,
     /// See [`Settings::preview_details`].
@@ -282,6 +284,9 @@ impl Change {
         }
         if let Some(v) = self.database_max_mb {
             to.database_max_mb = v;
+        }
+        if let Some(v) = self.check_updates {
+            to.check_updates = v;
         }
         if let Some(v) = self.folders_unwatched {
             to.folders_unwatched = v;

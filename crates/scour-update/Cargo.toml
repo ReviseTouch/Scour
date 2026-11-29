@@ -1,0 +1,18 @@
+[package]
+name        = "scour-update"
+description = "Whether a newer release is out: the project's releases asked of GitHub, once a day at most, and compared with the running version. Nothing is downloaded or installed."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# The question goes through the system's own curl: its certificates and its
+# proxy settings, which a company's network decides, and no TLS stack here.
+[dependencies]
+serde      = { workspace = true }
+serde_json = { workspace = true }
