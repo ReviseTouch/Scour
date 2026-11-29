@@ -18,9 +18,21 @@ const MOST_UNPACKED: u64 = 256 << 20;
 /// Whether `path` is an archive listed here: the format table's `zip` and
 /// `tar` readers (`scour_formats`).
 pub fn lists(path: &Path) -> bool {
-    scour_formats::of_path(path)
-        .is_some_and(|f| f.flows && matches!(f.like, "zip" | "tar" | "rar" | "7z" | "sqlite"))
-        && scour_formats::gzipped(path).is_none()
+    scour_formats::of_path(path).is_some_and(|f| {
+        f.flows && matches!(f.like, "zip" | "tar" | "rar" | "7z" | "sqlite" | "dbf")
+    }) && scour_formats::gzipped(path).is_none()
+}
+
+/// A dBase table's sheet: its header and the records a sheet shows, read.
+fn dbase(file: File, head: &[u8; 32]) -> Result<Flow, String> {
+    let header = u64::from(u16::from_le_bytes([head[8], head[9]]));
+    let record = u64::from(u16::from_le_bytes([head[10], head[11]]));
+    let want = header + record * (MOST_ROWS as u64 + 1);
+    let mut bytes = head.to_vec();
+    file.take(want.saturating_sub(32))
+        .read_to_end(&mut bytes)
+        .map_err(|e| e.to_string())?;
+    crate::dbase(&bytes, "dBase")
 }
 
 /// A file gzipped whole, unpacked: up to `most` bytes of it, or refused.
@@ -38,8 +50,11 @@ pub fn gunzip(packed: &[u8], most: u64) -> Result<Vec<u8>, String> {
 
 /// The listing of the archive opened as `file`.
 pub fn listing(mut file: File) -> Result<Flow, String> {
-    let mut head = [0u8; 8];
+    let mut head = [0u8; 32];
     let got = file.read(&mut head).map_err(|e| e.to_string())?;
+    if crate::is_dbase(&head[..got]) {
+        return dbase(file, &head);
+    }
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     let mut rows = Vec::new();
     let cut = if head[..got].starts_with(b"PK") {

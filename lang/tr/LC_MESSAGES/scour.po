@@ -3011,6 +3011,15 @@ msgstr "Okunacak en büyük dosya"
 msgid "A content search does not read a larger file: a PDF, a log. A song or a film is read for its tags and subtitles whatever its size."
 msgstr "İçerik araması bundan büyük bir dosyayı okumaz: bir PDF'i, bir günlüğü. Şarkı ve film, boyutu ne olursa olsun etiketleri ve altyazıları için okunur."
 
+msgid "Largest database read"
+msgstr "Okunacak en büyük veritabanı"
+
+msgid "When a content search is asked to read databases (DB): a larger one is passed by. Read through, not held in memory."
+msgstr "İçerik aramasında veritabanları (DB) seçiliyken bundan büyük olan okunmaz. Okuma belleğe alınmadan, baştan sona yapılır."
+
+msgid "Search databases"
+msgstr "Veritabanlarında ara"
+
 msgid "Read ahead while idle"
 msgstr "Boştayken önceden oku"
 

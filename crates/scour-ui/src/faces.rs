@@ -149,6 +149,11 @@ pub const FEATURES: &[Feature] = &[
         ],
     },
     Feature {
+        id: "databases",
+        what: "a content search reads databases when asked (DB): SQLite and dBase by their rows, any other by the text in it",
+        faces: [Has, Has, Has, Has],
+    },
+    Feature {
         id: "rules",
         what: "what the walk skips, in three groups, switchable",
         faces: [Has, Has, Has, Has],

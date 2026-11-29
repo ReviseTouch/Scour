@@ -137,6 +137,14 @@ impl Reader {
                     );
                     return Some((outcome, total + extra));
                 }
+                if opts.databases
+                    && let Some(shape) = crate::database::shape(&extension, hay)
+                {
+                    let (outcome, extra) = self.database(
+                        shape, &mut file, file_len, filled, eof, path, texts, pattern, opts,
+                    );
+                    return Some((outcome, total + extra));
+                }
                 match signature(hay) {
                     Some(Signature::Zip) if self.zip_on => {
                         let disk = match &mut file {
@@ -153,22 +161,6 @@ impl Reader {
                         let (outcome, extra) =
                             self.rtf(&mut file, file_len, filled, eof, pattern, opts);
                         return Some((outcome, total + extra));
-                    }
-                    Some(Signature::Sqlite) => {
-                        let on_disk = match &file {
-                            Src::Disk(f) => Some(&**f),
-                            Src::Whole(_) => None,
-                        };
-                        let (kept, stat) = crate::database::kept(path, on_disk, texts);
-                        if let Some(kept) = kept {
-                            return Some((outcome_of(kept, pattern, opts), total));
-                        }
-                        let (whole, extra) = match self.rest_of(&mut file, file_len, filled, eof) {
-                            Ok(pair) => pair,
-                            Err(kind) => return Some((Outcome::Unreadable(kind), total)),
-                        };
-                        let text = crate::database::read(path, whole, stat, texts);
-                        return Some((outcome_of(text, pattern, opts), total + extra));
                     }
                     Some(Signature::Media) => {
                         return Some((Outcome::Skipped(Skip::HeaderOnly), total));
@@ -283,6 +275,44 @@ impl Reader {
             .read_to_end(&mut whole)
             .map_err(|e| e.kind())?;
         Ok((whole, n as u64))
+    }
+
+    /// A database: its kept words, or its words read now — through the file
+    /// when it is on disk, from its bytes when they are all here.
+    #[allow(clippy::too_many_arguments)]
+    fn database(
+        &mut self,
+        shape: crate::database::Shape,
+        file: &mut Src<'_>,
+        file_len: u64,
+        filled: usize,
+        eof: bool,
+        path: &Path,
+        texts: Option<&dyn Texts>,
+        pattern: &Pattern,
+        opts: &Options,
+    ) -> (Outcome, u64) {
+        use crate::database::{From, kept, read, stat};
+        let text = match file {
+            Src::Disk(f) => {
+                let stat = stat(f);
+                match kept(path, stat, texts) {
+                    Some(kept) => kept,
+                    None => read(shape, path, From::Disk(f), stat, texts),
+                }
+            }
+            Src::Whole(_) => {
+                let (whole, _) = match self.rest_of(&mut *file, file_len, filled, eof) {
+                    Ok(pair) => pair,
+                    Err(kind) => return (Outcome::Unreadable(kind), 0),
+                };
+                read(shape, path, From::Held(&whole), None, texts)
+            }
+        };
+        (
+            outcome_of(text, pattern, opts),
+            file_len.saturating_sub(filled as u64),
+        )
     }
 
     /// An RTF document: the rest of it read, its text taken out and searched.

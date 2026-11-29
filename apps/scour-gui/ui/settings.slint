@@ -254,6 +254,9 @@ export component SettingsPage inherits Rectangle {
     in property <string> set-content-max;
     in property <string> set-content-max-note;
     in property <string> content-max-choice;
+    in property <string> set-database-max;
+    in property <string> set-database-max-note;
+    in property <string> database-max-choice;
     in property <bool> texts-ahead-on;
     in property <string> set-texts-move;
     callback texts-move();
@@ -1383,6 +1386,17 @@ export component SettingsPage inherits Rectangle {
                                         values: ["0", "128", "256", "512"];
                                         value: root.content-max-choice;
                                         picked(v) => { root.perf-picked("content-max", v); }
+                                    }
+                                }
+                                Rectangle { height: Theme.hair; background: Theme.line; }
+                                SettingRow {
+                                    label: root.set-database-max;
+                                    note: root.set-database-max-note;
+                                    Choice {
+                                        labels: ["256 MB", "1 GB", "4 GB", "16 GB"];
+                                        values: ["256", "0", "4096", "16384"];
+                                        value: root.database-max-choice;
+                                        picked(v) => { root.perf-picked("database-max", v); }
                                     }
                                 }
                             }

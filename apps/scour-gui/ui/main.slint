@@ -207,6 +207,9 @@ export component MainWindow inherits Window {
     in property <string> grep-mode: "text";
     in property <bool> grep-case;
     in property <bool> grep-binary;
+    // Databases read for their words: SQLite and dBase by their rows.
+    in property <bool> grep-databases;
+    in property <string> word-grep-databases: "Search databases";
     in property <bool> grep-markup;
     // The content field as drawn: its letters, capsules and what they hold,
     // the selection and the caret, placed by Rust (`grep_field.rs`).
@@ -275,6 +278,7 @@ export component MainWindow inherits Window {
     callback grep-mode-picked(string);
     callback grep-case-toggled();
     callback grep-bin-toggled();
+    callback grep-db-toggled();
     callback grep-markup-toggled();
     callback grep-more();
     callback grep-clicked(int);
@@ -947,6 +951,9 @@ export component MainWindow inherits Window {
     in property <string> set-content-max;
     in property <string> set-content-max-note;
     in-out property <string> content-max-choice: "0";
+    in property <string> set-database-max;
+    in property <string> set-database-max-note;
+    in-out property <string> database-max-choice: "0";
     in property <string> set-texts-move;
     callback texts-move();
     in-out property <string> texts-dir;
@@ -2766,6 +2773,29 @@ export component MainWindow inherits Window {
                                     btouch := TouchArea {
                                         mouse-cursor: pointer;
                                         clicked => { root.grep-bin-toggled(); }
+                                    }
+                                }
+                                Rectangle {
+                                    height: 22px;
+                                    width: 24px;
+                                    border-radius: 5px;
+                                    background: root.grep-databases ? Theme.cap-read-ring : dtouch.has-hover ? Theme.hover : transparent;
+                                    border-width: Theme.hair;
+                                    border-color: Theme.cap-read-ring;
+                                    accessible-role: button;
+                                    accessible-label: root.word-grep-databases;
+                                    Text {
+                                        text: "DB";
+                                        color: root.grep-databases ? Theme.ink : Theme.ink-3;
+                                        font-family: Fonts.mono;
+                                        font-size: 10.5px;
+                                        font-weight: 700;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                    dtouch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => { root.grep-db-toggled(); }
                                     }
                                 }
                                 Rectangle {
@@ -6490,6 +6520,9 @@ export component MainWindow inherits Window {
         set-content-max: root.set-content-max;
         set-content-max-note: root.set-content-max-note;
         content-max-choice: root.content-max-choice;
+        set-database-max: root.set-database-max;
+        set-database-max-note: root.set-database-max-note;
+        database-max-choice: root.database-max-choice;
         set-texts-move: root.set-texts-move;
         texts-move() => { root.texts-move(); }
         set-index-reset: root.set-index-reset;

@@ -47,14 +47,12 @@ impl Kept {
         crate::disks::plan(&self.config, &scour_volumes::look(), &settings, &later)
     }
 
-    /// How queries are read now. See [`crate::wire::reading`].
-    pub fn reading(&self) -> scour_engine::Reading {
-        crate::wire::reading(&self.settings.lock().unwrap_or_else(|p| p.into_inner()))
-    }
-
-    /// See [`crate::wire::largest_read`].
-    pub fn largest_read(&self) -> u64 {
-        crate::wire::largest_read(&self.settings.lock().unwrap_or_else(|p| p.into_inner()))
+    /// See [`crate::wire::apply_reading`].
+    pub fn apply_reading(&self, engine: &scour_engine::Engine) {
+        crate::wire::apply_reading(
+            engine,
+            &self.settings.lock().unwrap_or_else(|p| p.into_inner()),
+        );
     }
 
     pub fn open(dir: PathBuf, config: scour_config::Config) -> Kept {
@@ -157,6 +155,7 @@ fn run(
             mode,
             exact_case,
             binary,
+            databases,
             markup,
             sort,
             descending,
@@ -174,6 +173,8 @@ fn run(
                 exact_case,
                 // Bytes are looked for where bytes are.
                 binary: binary || mode == scour_proto::GrepMode::Hex,
+                databases,
+                database_max_size: 0,
                 markup,
                 sort,
                 descending,

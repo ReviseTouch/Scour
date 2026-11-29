@@ -641,6 +641,7 @@ fn main() -> Result<()> {
     window.set_texts_ahead_on(kept.texts_ahead);
     window.set_texts_max_choice(kept.texts_max_mb.to_string().into());
     window.set_content_max_choice(kept.content_max_mb.to_string().into());
+    window.set_database_max_choice(kept.database_max_mb.to_string().into());
     window.set_threads_choice(kept.search_threads.to_string().into());
     window.set_fresh_choice(kept.fresh_within.to_string().into());
     window.set_every_choice(

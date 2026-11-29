@@ -188,6 +188,16 @@ fn read_machine_memory() -> u64 {
     0
 }
 
+/// What the settings say of how files are read, given to the engine.
+pub fn apply_reading(engine: &scour_engine::Engine, kept: &scour_settings::Settings) {
+    engine.set_reading(reading(kept));
+    engine.read_files_up_to(largest_read(kept));
+    engine.read_databases_up_to(match kept.database_max_mb {
+        0 => scour_engine::LARGEST_DATABASE,
+        mb => u64::from(mb) << 20,
+    });
+}
+
 /// The largest file read for its words, in bytes, as the settings say.
 pub fn largest_read(kept: &scour_settings::Settings) -> u64 {
     match kept.content_max_mb {

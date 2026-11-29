@@ -19,6 +19,7 @@ pub struct GrepUi {
     pub mode: GrepMode,
     pub exact_case: bool,
     pub binary: bool,
+    pub databases: bool,
     pub markup: bool,
     pub generation: u64,
     pub files: Vec<GrepFile>,
@@ -101,6 +102,7 @@ pub fn trigger(w: &MainWindow, s: &mut State, link: &Link, cat: &Catalogue, appe
             mode: s.grep.mode,
             exact_case: s.grep.exact_case,
             binary: s.grep.binary,
+            databases: s.grep.databases,
             markup: s.grep.markup,
             sort: SortKey::named(&s.sort).unwrap_or_default(),
             descending: s.descending,
@@ -454,6 +456,24 @@ pub fn wire(
                 s.grep.binary
             };
             w.set_grep_binary(bin);
+            trigger(&w, &mut state.borrow_mut(), &link, &cat.borrow(), false);
+        });
+    }
+    {
+        let (weak, state, link, cat) = (
+            window.as_weak(),
+            Rc::clone(state),
+            Rc::clone(link),
+            Rc::clone(cat),
+        );
+        window.on_grep_db_toggled(move || {
+            let Some(w) = weak.upgrade() else { return };
+            let db = {
+                let mut s = state.borrow_mut();
+                s.grep.databases = !s.grep.databases;
+                s.grep.databases
+            };
+            w.set_grep_databases(db);
             trigger(&w, &mut state.borrow_mut(), &link, &cat.borrow(), false);
         });
     }

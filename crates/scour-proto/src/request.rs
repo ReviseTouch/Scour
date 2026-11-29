@@ -100,6 +100,10 @@ pub enum Request {
         /// Read what is not text as well, looking for UTF-16 in it too.
         #[serde(default)]
         binary: bool,
+        /// Databases read for their words — SQLite and dBase by their rows,
+        /// any other by the text in it — rather than passed by as binary.
+        #[serde(default)]
+        databases: bool,
         /// Search a DOCX, XLSX, ODT or UDF as the XML it is, tags included,
         /// rather than the text it shows.
         #[serde(default)]

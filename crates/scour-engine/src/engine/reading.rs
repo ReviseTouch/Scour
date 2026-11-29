@@ -68,6 +68,12 @@ impl Engine {
         self.shared.largest_read.store(bytes, Ordering::Relaxed);
     }
 
+    /// Databases larger than `bytes` are not read for their words, when a
+    /// grep asks for databases and leaves the bound to the service.
+    pub fn read_databases_up_to(&self, bytes: u64) {
+        self.shared.largest_database.store(bytes, Ordering::Relaxed);
+    }
+
     /// The reading of a `content:` query goes on from where it stopped, or
     /// begins again: every face waiting is told to ask once more.
     pub fn reread(&self, from_start: bool) {
@@ -117,6 +123,9 @@ impl Engine {
         let mut ask = ask.clone();
         if ask.max_size == 0 {
             ask.max_size = self.shared.largest_read.load(Ordering::Relaxed);
+        }
+        if ask.database_max_size == 0 {
+            ask.database_max_size = self.shared.largest_database.load(Ordering::Relaxed);
         }
         crate::grep::run(index, &roots, ast, CANDIDATES, &ask, enter, texts)
     }

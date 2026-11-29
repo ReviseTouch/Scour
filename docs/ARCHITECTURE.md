@@ -144,14 +144,18 @@ correct on the day it is written.
   the file's size is no bound, its body never being read. Pictures and disk
   images are still passed by. Nothing of a song is read while the index is
   walked: a millisecond a file is seconds on a walk.
-- **A SQLite database is searched by its rows.** Its first bytes say what it
-  is; `scour_extract::database_words` reads every row of every table from
-  the file's bytes — no SQLite library, the documented file format — one row
-  a line, `table · column: value · column: value`, so a find is shown with
-  where it is. A table that does not read is passed over and the rest kept.
-  The words are kept as a document's are, and a file named as a database in
-  the format table is looked for among them before it is opened. Other
-  database formats are still binary files.
+- **Databases are read when a search asks for them** (`databases`, the DB
+  flag; off, they are the binary files they are). The format table names
+  them (`database`); a SQLite file is known by its first bytes whatever its
+  name. SQLite and dBase are read by their rows
+  (`scour_extract::database_words_of_file`, `dbase_words`) — no library, the
+  documented formats — one row a line, `table · column: value`, so a find is
+  shown with where it is; any other kind (Access, MySQL's files, Berkeley DB,
+  LevelDB, SQL Server, …) by the runs of text in it, UTF-8, Windows-1254 and
+  UTF-16 (`scour_extract::strings`). A database is read through, a page or a
+  chunk at a time, never held, up to `Settings::database_max_mb` (1 GB unless
+  chosen). Their words are kept as a document's are, and looked for before
+  the file is opened. The preview draws SQLite and dBase tables as sheets.
 - **A film's subtitles are read where its cues point, once.** A Matroska
   muxer indexes every subtitle block: its time, its cluster, its place in the
   cluster. `scour_tags::subtitles` reads those places and not the film — a

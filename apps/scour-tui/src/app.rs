@@ -260,6 +260,7 @@ pub enum Want {
         mode: scour_proto::GrepMode,
         exact_case: bool,
         binary: bool,
+        databases: bool,
         markup: bool,
         sort: SortKey,
         descending: bool,

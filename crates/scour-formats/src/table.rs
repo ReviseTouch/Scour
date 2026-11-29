@@ -19,6 +19,7 @@ const fn f(ext: &'static str) -> Format {
         markup: false,
         binary: false,
         text_only: false,
+        database: false,
     }
 }
 
@@ -102,6 +103,12 @@ impl Format {
             ..self
         }
     }
+    const fn database(self) -> Format {
+        Format {
+            database: true,
+            ..self
+        }
+    }
     const fn binary(self) -> Format {
         Format {
             binary: true,
@@ -129,6 +136,7 @@ pub static FORMATS: &[Format] = &[
     f("9").like("man").flows().text_only(),
     f("a").binary(),
     f("aac").streamed("audio/aac"),
+    f("accdb").database().binary(),
     // AsciiDoc, drawn as Asciidoctor lays it out.
     f("adoc").flows(),
     f("asciidoc").like("adoc").flows(),
@@ -142,7 +150,10 @@ pub static FORMATS: &[Format] = &[
     // Separated values, drawn as a sheet.
     f("csv").flows(),
     // A SQLite database, drawn as its tables; a `.db` that is not one is refused.
-    f("db").like("sqlite").flows().binary(),
+    f("db").like("sqlite").flows().database().binary(),
+    f("db3").like("sqlite").flows().database(),
+    // A dBase table, drawn as a sheet and searched by its rows.
+    f("dbf").flows().database().binary(),
     // DocBook, drawn by its elements: sections, lists, code, tables, notes.
     f("dbk").like("docbook").flows(),
     f("dex").binary(),
@@ -159,6 +170,7 @@ pub static FORMATS: &[Format] = &[
     f("dotm").like("docx").converts().flows().here().zip(),
     f("dotx").like("docx").converts().flows().here().zip(),
     f("dylib").binary(),
+    f("edb").database().binary(),
     // A message, drawn: who to whom, its body as a page, what is attached.
     f("eml").flows().extractor("eml"),
     f("eot").binary(),
@@ -167,6 +179,7 @@ pub static FORMATS: &[Format] = &[
     f("exe").binary(),
     // FictionBook: its sections, poems, and the pictures it carries.
     f("fb2").flows(),
+    f("fdb").database().binary(),
     f("flac").streamed("audio/flac").binary(),
     // OpenDocument as one XML file, no zip: its words between its tags.
     f("fodp").like("fodt").converts().flows().here(),
@@ -180,6 +193,7 @@ pub static FORMATS: &[Format] = &[
     // A page, drawn as its words: never its own markup, never its scripts.
     f("htm").like("html").flows().markup(),
     f("html").flows().markup(),
+    f("ibd").database().binary(),
     f("ico").whole("image/x-icon").direct().binary(),
     f("img").binary(),
     // A notebook: its cells, and what they printed.
@@ -191,6 +205,7 @@ pub static FORMATS: &[Format] = &[
     f("jpg").whole("image/jpeg").thumbed().direct().binary(),
     f("jxl").thumb("image/jxl"),
     f("latex").like("tex").flows(),
+    f("ldb").database().binary(),
     f("lib").binary(),
     f("ltx").like("tex").flows(),
     f("lz4").binary(),
@@ -200,6 +215,8 @@ pub static FORMATS: &[Format] = &[
     f("markdown").like("md").flows(),
     // Markdown, drawn as it reads: headings, lists, tables, code.
     f("md").flows(),
+    f("mdb").database().binary(),
+    f("mdf").database().binary(),
     f("mdoc").like("man").flows().text_only(),
     f("mkv").streamed("video/x-matroska").thumbed().binary(),
     f("mov").streamed("video/quicktime").thumbed().binary(),
@@ -209,7 +226,11 @@ pub static FORMATS: &[Format] = &[
     f("mpg").thumb("video/mpeg"),
     // An Outlook message: drawn as an e-mail is, its words handed over.
     f("msg").flows().extractor("msg"),
+    f("myd").database().binary(),
+    f("myi").database().binary(),
     f("ncx").markup(),
+    f("ndf").database().binary(),
+    f("nsf").database().binary(),
     // JATS, a journal article, as PubMed Central keeps it.
     f("nxml").flows(),
     f("o").binary(),
@@ -258,14 +279,16 @@ pub static FORMATS: &[Format] = &[
     f("psd").direct(),
     f("pyc").binary(),
     f("rar").flows().binary(),
+    f("realm").database().binary(),
     f("rlib").binary(),
     f("rmeta").binary(),
     // reStructuredText, drawn as it reads: titles, lists, tables, directives.
     f("rst").flows(),
     f("rtf").converts().flows().here(),
+    f("sdf").database().binary(),
     f("so").binary(),
-    f("sqlite").flows().binary(),
-    f("sqlite3").like("sqlite").flows(),
+    f("sqlite").flows().database().binary(),
+    f("sqlite3").like("sqlite").flows().database(),
     f("svg").whole("image/svg+xml").thumbed(),
     f("tar").flows(),
     // LaTeX, read, not typeset: its sections, words, lists, tables, math as written.

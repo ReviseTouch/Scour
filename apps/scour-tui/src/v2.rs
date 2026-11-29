@@ -27,6 +27,8 @@ pub struct V2 {
     pub grep_mode: GrepMode,
     pub grep_exact: bool,
     pub grep_binary: bool,
+    /// Databases read for their words.
+    pub grep_databases: bool,
     pub grep_markup: bool,
     pub grep_gen: u64,
     pub grep_files: Vec<GrepFile>,
@@ -450,6 +452,7 @@ impl App {
             mode: self.v2.grep_mode,
             exact_case: self.v2.grep_exact,
             binary: self.v2.grep_binary,
+            databases: self.v2.grep_databases,
             markup: self.v2.grep_markup,
             sort: self.sort,
             descending: self.descending,

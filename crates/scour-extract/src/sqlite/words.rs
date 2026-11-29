@@ -10,7 +10,16 @@ const MOST_PAGES: usize = 1 << 22;
 
 /// The words of the database in `bytes`, at most `cap` bytes of them.
 pub fn words(bytes: Vec<u8>, cap: usize) -> Result<String, String> {
-    let mut db = Db::held(bytes)?;
+    from(Db::held(bytes)?, cap)
+}
+
+/// The same, read through `file` a page at a time: a database larger than
+/// would be held in memory.
+pub fn words_of_file(file: std::fs::File, cap: usize) -> Result<String, String> {
+    from(Db::through(file)?, cap)
+}
+
+fn from(mut db: Db, cap: usize) -> Result<String, String> {
     let schema = db.rows(1, usize::MAX)?;
     let mut out = String::new();
     for (_, row) in schema {
@@ -53,7 +62,13 @@ pub fn words(bytes: Vec<u8>, cap: usize) -> Result<String, String> {
 }
 
 /// One row as a line: its values with words in them, each after its column.
-fn line(out: &mut String, table: &str, names: &[String], alias: Option<usize>, values: &[Value]) {
+pub(crate) fn line(
+    out: &mut String,
+    table: &str,
+    names: &[String],
+    alias: Option<usize>,
+    values: &[Value],
+) {
     let mut said = false;
     for (i, v) in values.iter().enumerate() {
         let text = match v {

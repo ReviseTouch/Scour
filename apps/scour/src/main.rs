@@ -149,6 +149,10 @@ enum Command {
         /// and look for the text as UTF-16 in it.
         #[arg(long, short = 'b')]
         binary: bool,
+        /// Read databases for their words: SQLite and dBase by their rows,
+        /// Access, MySQL and the rest by the text in them.
+        #[arg(long, short = 'd')]
+        databases: bool,
         /// Search a DOCX, XLSX, ODT or UDF as the XML it is — tags,
         /// attributes, styles — rather than the text it shows.
         #[arg(long)]
@@ -643,6 +647,7 @@ fn build(args: &Args) -> Result<Request> {
             hex,
             case,
             binary,
+            databases,
             markup,
             top,
             lines,
@@ -661,6 +666,7 @@ fn build(args: &Args) -> Result<Request> {
             },
             exact_case: *case,
             binary: *binary,
+            databases: *databases,
             markup: *markup,
             sort: SortKey::Modified,
             descending: true,

@@ -68,6 +68,8 @@ fn round(engine: &scour_engine::Engine, from: u32) -> u32 {
         exact_case: true,
         binary: false,
         markup: false,
+        databases: false,
+        database_max_size: 0,
         sort: scour_core::SortKey::Modified,
         descending: true,
         offset: from,

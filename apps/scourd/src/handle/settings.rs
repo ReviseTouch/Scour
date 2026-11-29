@@ -28,8 +28,7 @@ pub(super) fn set_settings(
     let after = rules_of(&held);
     // How words are read is the engine's to know: every question
     // that takes a query parses it there.
-    engine.set_reading(crate::wire::reading(&held));
-    engine.read_files_up_to(crate::wire::largest_read(&held));
+    crate::wire::apply_reading(engine, &held);
     if tunes {
         crate::wire::tune(&held);
     }

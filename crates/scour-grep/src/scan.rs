@@ -59,6 +59,11 @@ pub struct Options {
     /// Search a ZIP-based document's XML as it is, tags and attributes too,
     /// rather than the text it shows: for markup, not for words.
     pub markup: bool,
+    /// Read databases for their words (`database`); otherwise they are the
+    /// binary files they are.
+    pub databases: bool,
+    /// A database larger than this is not read. Zero is no limit.
+    pub database_max_size: u64,
 }
 
 impl Default for Options {
@@ -70,6 +75,8 @@ impl Default for Options {
             excerpt: 160,
             quiet: false,
             markup: false,
+            databases: false,
+            database_max_size: 1 << 30,
         }
     }
 }
@@ -330,11 +337,15 @@ impl Scanner {
     fn unopened(&self, file: &File) -> Option<Outcome> {
         // A sound's or a film's body is not read for its words: its size is no bound.
         let tags_only = file.class == Some(Class::Tagged) && !self.pattern.is_raw_bytes();
+        // A database asked for has a bound of its own.
+        let bound = if self.database_asked(&file.path) {
+            self.options.database_max_size
+        } else {
+            self.options.max_size
+        };
         match file.size {
             Some(0) => return Some(Outcome::Clean),
-            Some(size)
-                if self.options.max_size != 0 && size > self.options.max_size && !tags_only =>
-            {
+            Some(size) if bound != 0 && size > bound && !tags_only => {
                 return Some(Outcome::Skipped(Skip::TooBig));
             }
             _ => {}
@@ -359,9 +370,16 @@ impl Scanner {
         })
     }
 
+    /// A file named as a database, when databases are asked for.
+    fn database_asked(&self, path: &std::path::Path) -> bool {
+        self.options.databases && crate::database::named(&extension_of(path))
+    }
+
     /// Read apart from a raw volume read: by another reader, or for its tags.
     fn read_apart(&self, file: &File) -> bool {
-        self.handed_over(file) || file.class == Some(Class::Tagged)
+        self.handed_over(file)
+            || file.class == Some(Class::Tagged)
+            || self.database_asked(&file.path)
     }
 
     /// Whether the disk under `path` answers many small reads quickly: not
@@ -413,7 +431,7 @@ impl Scanner {
             let path = &files[i].path;
             let extension = extension_of(path);
             let kept_kind = handed_over(&extension)
-                || crate::database::named(&extension)
+                || self.database_asked(path)
                 || files[i].class == Some(Class::Tagged);
             let place = texts
                 .filter(|_| kept_kind)
@@ -544,7 +562,7 @@ impl Scanner {
         let texts = self.texts.as_deref()?;
         let extension = extension_of(&file.path);
         if self.pattern.is_raw_bytes()
-            || !(handed_over(&extension) || crate::database::named(&extension))
+            || !(handed_over(&extension) || self.database_asked(&file.path))
         {
             return None;
         }

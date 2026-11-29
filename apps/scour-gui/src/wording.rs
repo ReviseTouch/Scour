@@ -93,6 +93,12 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         cat,
         "A content search does not read a larger file: a PDF, a log. A song or a film is read for its tags and subtitles whatever its size.",
     ));
+    w.set_set_database_max(t(cat, "Largest database read"));
+    w.set_set_database_max_note(t(
+        cat,
+        "When a content search is asked to read databases (DB): a larger one is passed by. Read through, not held in memory.",
+    ));
+    w.set_word_grep_databases(t(cat, "Search databases"));
     w.set_set_index_reset(t(cat, "Reset and scan again"));
     w.set_set_index_reset_note(t(
         cat,

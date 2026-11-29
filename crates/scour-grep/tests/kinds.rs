@@ -620,7 +620,7 @@ fn sqlite(dir: &std::path::Path, script: &str) -> Option<Vec<u8>> {
 }
 
 #[test]
-fn a_database_is_searched_by_its_rows_and_kept() {
+fn a_database_is_searched_by_its_rows_when_asked_and_kept() {
     let dir = tempfile::tempdir().unwrap();
     let Some(db) = sqlite(
         dir.path(),
@@ -631,18 +631,27 @@ fn a_database_is_searched_by_its_rows_and_kept() {
     };
     let file = put(dir.path(), "chat.sqlite", &db);
     let kept = std::sync::Arc::new(Kept::default());
-    let scan = || {
-        scanner(text("gönderdim"), Options::default(), dir.path())
+    let scan = |databases: bool| {
+        let options = Options {
+            databases,
+            ..Options::default()
+        };
+        scanner(text("gönderdim"), options, dir.path())
             .reading_documents(Some(kept.clone()))
             .scan(std::slice::from_ref(&file), &Budget::unlimited())
             .remove(0)
     };
     assert_eq!(
-        found_text(&scan()),
+        scan(false),
+        Outcome::Skipped(Skip::Binary),
+        "not asked for: a binary file"
+    );
+    assert_eq!(
+        found_text(&scan(true)),
         "mesaj · kimden: Ayşe · metin: dosyayı gönderdim"
     );
     assert_eq!(
-        found_text(&scan()),
+        found_text(&scan(true)),
         "mesaj · kimden: Ayşe · metin: dosyayı gönderdim"
     );
     assert_eq!(
@@ -650,4 +659,22 @@ fn a_database_is_searched_by_its_rows_and_kept() {
         1,
         "the second time from what was kept"
     );
+}
+
+#[test]
+fn any_other_database_is_searched_by_the_text_in_it() {
+    let dir = tempfile::tempdir().unwrap();
+    // Access writes its text as UTF-16, among bytes that are not text.
+    let mut bytes = vec![0u8, 1, 0, 0];
+    bytes.extend(b"Standard Jet DB\0\0\x01\x02\x03");
+    bytes.extend("Müşteri Adı".encode_utf16().flat_map(u16::to_le_bytes));
+    bytes.extend([0, 0, 7, 9, 0, 0]);
+    let file = put(dir.path(), "kayit.mdb", &bytes);
+    let options = Options {
+        databases: true,
+        ..Options::default()
+    };
+    let got = scanner(text("müşteri"), options, dir.path())
+        .scan(std::slice::from_ref(&file), &Budget::unlimited());
+    assert_eq!(found_text(&got[0]), "Müşteri Adı");
 }

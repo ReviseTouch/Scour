@@ -113,6 +113,10 @@ pub struct GrepArgs {
     /// text as UTF-16 in them. Default false.
     #[serde(default)]
     pub binary: bool,
+    /// Also read databases for their words: SQLite and dBase by their rows,
+    /// any other by the text in it. Default false.
+    #[serde(default)]
+    pub databases: bool,
     /// Search a DOCX, XLSX, ODT or UDF as the XML it is — tags, attributes,
     /// styles — rather than the text it shows. Default false.
     #[serde(default)]
@@ -272,6 +276,7 @@ impl Scour {
             },
             exact_case: a.exact_case,
             binary: a.binary,
+            databases: a.databases,
             markup: a.markup,
             sort: scour_core::SortKey::Modified,
             descending: true,

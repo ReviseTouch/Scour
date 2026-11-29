@@ -170,8 +170,7 @@ impl Live {
             &plan.sources,
             revision,
         ));
-        new.set_reading(kept.reading());
-        new.read_files_up_to(kept.largest_read());
+        kept.apply_reading(&new);
         *self.engine.write().unwrap_or_else(|p| p.into_inner()) = Arc::clone(&new);
         scour_core::note!(
             "scourd: the disks changed · {} sources now",
@@ -200,8 +199,7 @@ impl Live {
             &plan.sources,
             revision,
         ));
-        new.set_reading(kept.reading());
-        new.read_files_up_to(kept.largest_read());
+        kept.apply_reading(&new);
         *self.engine.write().unwrap_or_else(|p| p.into_inner()) = Arc::clone(&new);
         start(new, Walk::All);
     }

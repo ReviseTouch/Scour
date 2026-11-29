@@ -7,7 +7,8 @@
 
 mod words;
 
-pub use words::words;
+pub(crate) use words::line;
+pub use words::{words, words_of_file};
 
 use std::collections::HashMap;
 use std::fs::File;
@@ -81,7 +82,7 @@ pub fn database(file: File) -> Result<Flow, String> {
 
 /// One stored value.
 #[derive(Debug, Clone, PartialEq)]
-enum Value {
+pub(crate) enum Value {
     Null,
     Int(i64),
     Real(f64),
@@ -89,9 +90,12 @@ enum Value {
     Blob(usize),
 }
 
-/// Where the pages are: a file read a page at a time, or its bytes all here.
+/// Where the pages are: a file read a page at a time, each kept for a
+/// preview's walk to and fro; a file read once through, none kept; or its
+/// bytes all here.
 enum Store {
     Disk(File),
+    Through(File),
     Held(Vec<u8>),
 }
 
@@ -110,6 +114,15 @@ impl Db {
         file.read_exact(&mut head).map_err(|e| e.to_string())?;
         let len = file.metadata().map_err(|e| e.to_string())?.len();
         Db::of(Store::Disk(file), &head, len)
+    }
+
+    /// `file`, read once through for its words: no page is kept, so a
+    /// database of any size takes a page of memory.
+    fn through(mut file: File) -> Result<Db, String> {
+        let mut head = [0u8; 100];
+        file.read_exact(&mut head).map_err(|e| e.to_string())?;
+        let len = file.metadata().map_err(|e| e.to_string())?.len();
+        Db::of(Store::Through(file), &head, len)
     }
 
     fn held(bytes: Vec<u8>) -> Result<Db, String> {
@@ -160,6 +173,12 @@ impl Db {
                     .get(at..at + self.page_size)
                     .ok_or("cut short")?
                     .to_vec());
+            }
+            Store::Through(file) => {
+                let mut buf = vec![0u8; self.page_size];
+                file.seek(SeekFrom::Start(at)).map_err(|e| e.to_string())?;
+                file.read_exact(&mut buf).map_err(|e| e.to_string())?;
+                return Ok(buf);
             }
             Store::Disk(file) => file,
         };
@@ -427,7 +446,7 @@ fn rowid_alias(sql: &str) -> Option<usize> {
     })
 }
 
-fn sheet(name: &str, columns: &[String], rows: Vec<Vec<Value>>) -> Sheet {
+pub(crate) fn sheet(name: &str, columns: &[String], rows: Vec<Vec<Value>>) -> Sheet {
     let cut = rows.len() > ROWS;
     let width = rows
         .iter()

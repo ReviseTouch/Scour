@@ -21,6 +21,8 @@ const BATCH: usize = 2048;
 
 /// The largest file read for its words when the service sets no other bound.
 pub const LARGEST_READ: u64 = 64 << 20;
+/// The largest database read for its words, when databases are asked for.
+pub const LARGEST_DATABASE: u64 = 1 << 30;
 
 /// What to look for and how far to go.
 #[derive(Debug, Clone)]
@@ -30,6 +32,8 @@ pub struct GrepAsk {
     pub binary: bool,
     /// A ZIP-based document's XML searched as it is: see `scour_grep::Options::markup`.
     pub markup: bool,
+    /// Databases read for their words: see `scour_grep::Options::databases`.
+    pub databases: bool,
     pub sort: SortKey,
     pub descending: bool,
     /// Files of the query already read by an earlier call.
@@ -41,6 +45,9 @@ pub struct GrepAsk {
     /// Larger files are not read; zero is the engine's bound
     /// ([`crate::Engine::read_files_up_to`]), `u64::MAX` none.
     pub max_size: u64,
+    /// The same for a database; zero is the engine's
+    /// ([`crate::Engine::read_databases_up_to`]).
+    pub database_max_size: u64,
     pub timeout: Duration,
     /// Bytes a second at most; zero is as fast as the disks go.
     pub rate: u64,
@@ -104,6 +111,8 @@ pub(crate) fn run(
     let mut options = Options {
         binary: ask.binary,
         markup: ask.markup,
+        databases: ask.databases,
+        database_max_size: ask.database_max_size,
         max_size: ask.max_size,
         hits_per_file: ask.hits as usize,
         ..Options::default()

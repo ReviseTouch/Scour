@@ -111,6 +111,10 @@ pub struct Settings {
     /// by it. Zero is the service's own, 64.
     #[serde(default)]
     pub content_max_mb: u32,
+    /// The same for a database, when databases are asked for in a search.
+    /// Zero is the service's own, 1024.
+    #[serde(default)]
+    pub database_max_mb: u32,
     /// Columns to show, in the order they are shown, by id. Empty means "whatever this
     /// frontend calls its default", not "no columns".
     #[serde(default)]

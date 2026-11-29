@@ -29,8 +29,6 @@ pub enum Class {
 pub(crate) enum Signature {
     Zip,
     Rtf,
-    /// Read by its rows: `scour_extract::database_words`.
-    Sqlite,
     /// A document with no reader here yet: PDF, OLE2 (`.doc`, `.xls`, `.ppt`, `.msg`).
     Unread,
     Media,
@@ -42,7 +40,6 @@ pub(crate) enum Signature {
 const AT_START: &[(&[u8], Signature)] = &[
     (b"PK\x03\x04", Signature::Zip),
     (b"{\\rtf", Signature::Rtf),
-    (b"SQLite format 3\0", Signature::Sqlite),
     (b"%PDF-", Signature::Unread),
     (b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1", Signature::Unread),
     (b"\x89PNG\r\n\x1A\n", Signature::Media),

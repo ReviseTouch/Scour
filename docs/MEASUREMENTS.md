@@ -1951,6 +1951,28 @@ database is now looked for among the kept words before it is opened; the
 1.75 MiB left are the 8 `.db` files that are not SQLite, sniffed. A 53.7 MB
 database is read and turned into its rows' words in 23 ms.
 
+## Every database, when asked for (2026-11-29)
+
+The DB flag on, over 2,596 files the format table names as databases
+(SQLite, dBase, Access, LevelDB, MySQL's, …) in `~/.config`,
+`~/.local/share`, `~/.codex`, the archive disk, a test corpus and
+LibreOffice's presets:
+
+| | search | read |
+|---|---|---|
+| DB flag off: binary, passed by | 174 ms | 2,570 not text |
+| DB flag on, first: every one read and kept | 1.16 s | 792 MiB |
+| DB flag on, again | 112 ms | 70 KiB |
+
+Found as they are stored:
+- Access (`.mdb`), by its UTF-16 text: `Name="xlstest"`.
+- dBase, by its rows: `biblio · Identifier: GAS00 · Type: 1 · Year: 2011 · ISBN: …`.
+- Chrome's LevelDB tables, by the text between their compressed runs.
+
+A 317 MB SQLite file was read through, a page at a time. The service's
+memory rose to 315 MB at the first search: its words, up to 64 MB, and the
+copy kept of them. It was 14 MB idle.
+
 ## Reproducing
 
 ```sh

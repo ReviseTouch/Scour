@@ -117,6 +117,14 @@
         keep({ content_max_mb: Number(v) });
         drawSettings();
       });
+    seg("seg-database-max",
+      [["256", "256 MB"], ["0", "1 GB"], ["4096", "4 GB"], ["16384", "16 GB"]],
+      String(k.database_max_mb || 0),
+      (v) => {
+        KEPT.database_max_mb = Number(v);
+        keep({ database_max_mb: Number(v) });
+        drawSettings();
+      });
     seg("seg-texts-ahead", [["on", T("On")], ["off", T("Off")]], k.texts_ahead ? "on" : "off", (v) => {
       KEPT.texts_ahead = v === "on";
       keep({ texts_ahead: KEPT.texts_ahead });

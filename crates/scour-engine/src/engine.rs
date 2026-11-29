@@ -97,6 +97,8 @@ struct Shared {
     texts: RwLock<Option<Arc<dyn scour_grep::Texts>>>,
     /// The largest file read for its words, in bytes. See [`Engine::read_files_up_to`].
     largest_read: AtomicU64,
+    /// The same for a database. See [`Engine::read_databases_up_to`].
+    largest_database: AtomicU64,
 }
 
 impl Shared {
@@ -242,6 +244,7 @@ impl Engine {
             enter: RwLock::new(None),
             texts: RwLock::new(None),
             largest_read: AtomicU64::new(crate::LARGEST_READ),
+            largest_database: AtomicU64::new(crate::LARGEST_DATABASE),
             read_as: AtomicU8::new(reading.bits()),
             similar: Mutex::new(None),
             prepared: RwLock::new(None),

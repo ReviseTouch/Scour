@@ -78,6 +78,9 @@ pub struct Format {
     /// Drawn only when its bytes are text: `ls.1` is a manual page, and
     /// `libc.so.6` a library whose name ends the same way.
     pub text_only: bool,
+    /// A database's file: searched for its words only when databases are
+    /// asked for — SQLite and dBase by their rows, any other by the text in it.
+    pub database: bool,
 }
 
 impl Format {

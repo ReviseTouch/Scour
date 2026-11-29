@@ -162,7 +162,7 @@ fn the_same_documents_are_made_into_pages_and_flow() {
                 ],
                 &["zip", "jar", "whl", "tar", "tgz", "gz"],
                 &[
-                    "ipynb", "msg", "rtf", "rar", "7z", "db", "sqlite", "sqlite3"
+                    "ipynb", "msg", "rtf", "rar", "7z", "db", "db3", "dbf", "sqlite", "sqlite3"
                 ],
                 &["ttf", "otf", "ttc"],
                 &["rst", "adoc", "asciidoc", "org"],
@@ -239,7 +239,8 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
             "m4a", "mkv", "avi", "mov", "webm", "wav", "flac", "ogg", "opus", "woff", "woff2",
             "ttf", "otf", "eot", "so", "dll", "dylib", "exe", "o", "obj", "a", "lib", "rlib",
             "rmeta", "pdb", "class", "dex", "pyc", "wasm", "7z", "rar", "gz", "bz2", "xz", "zst",
-            "lz4", "iso", "img", "dmg", "pdf", "db", "sqlite", "parquet",
+            "lz4", "iso", "img", "dmg", "pdf", "db", "sqlite", "parquet", "dbf", "accdb", "edb",
+            "fdb", "ibd", "ldb", "mdb", "mdf", "myd", "myi", "ndf", "nsf", "realm", "sdf",
         ])
     );
     // Each is one of the three at most, so their order did not matter.
@@ -250,6 +251,18 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
             f.ext
         );
     }
+}
+
+#[test]
+fn databases_are_named_once_here() {
+    // scour-grep `database::named`; SQLite's and dBase's are read by their rows.
+    assert_eq!(
+        rows(|f| f.database),
+        set(&[
+            "db", "db3", "sqlite", "sqlite3", "dbf", "accdb", "edb", "fdb", "ibd", "ldb", "mdb",
+            "mdf", "myd", "myi", "ndf", "nsf", "realm", "sdf",
+        ])
+    );
 }
 
 #[test]
