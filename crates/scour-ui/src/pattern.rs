@@ -89,6 +89,13 @@ impl Piece {
     }
 }
 
+/// Whether a text pattern looks for anything: a word in one of its pieces.
+/// `""`, `!` or `~` alone — a capsule picked and nothing typed in it yet —
+/// looks for nothing, and a face does not ask for it.
+pub fn looks_for_anything(input: &str) -> bool {
+    pieces(input).iter().any(|p| !p.is_empty())
+}
+
 /// The piece the caret stands in or at the edge of: the one a face draws as
 /// being written.
 pub fn piece_at(pieces: &[Piece], caret: usize) -> Option<usize> {
@@ -305,6 +312,16 @@ mod tests {
                 )
             })
             .collect()
+    }
+
+    #[test]
+    fn a_capsule_with_nothing_typed_in_it_looks_for_nothing() {
+        for nothing in ["\"\"", "!", "~", "\"\" !", "  "] {
+            assert!(!looks_for_anything(nothing), "{nothing:?}");
+        }
+        for something in ["\"a\"", "!a", "~a", "\"\" a", "a;", "x"] {
+            assert!(looks_for_anything(something), "{something:?}");
+        }
     }
 
     #[test]

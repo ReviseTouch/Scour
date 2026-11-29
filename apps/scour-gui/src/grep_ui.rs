@@ -43,18 +43,30 @@ pub fn listed(w: &MainWindow, s: &mut State, cat: &Catalogue, total: u64, more: 
     meter(w, s, cat);
 }
 
+/// Whether the line has a pattern to read for: in text, a capsule picked and
+/// nothing typed in it yet is none.
+fn asks(g: &GrepUi) -> bool {
+    !g.pattern.is_empty()
+        && (g.mode != GrepMode::Text || scour_ui::pattern::looks_for_anything(&g.pattern))
+}
+
 /// What the line under the field says at its end: how many files a pattern
 /// would be read in, that they are being read, or how many hold it.
 fn meter(w: &MainWindow, s: &State, cat: &Catalogue) {
     let g = &s.grep;
     let said = if !g.open {
         String::new()
-    } else if g.pattern.is_empty() {
+    } else if !asks(g) {
         let more = if g.listed_more { "+" } else { "" };
         cat.get("{n} files to read")
             .replace("{n}", &format!("{}{more}", crate::grouped(g.listed)))
-    } else if g.reading {
+    } else if g.reading && g.listed == 0 {
+        // The count not in yet: how many is not known.
         cat.get("reading…").into_owned()
+    } else if g.reading {
+        let more = if g.listed_more { "+" } else { "" };
+        cat.get("reading {n} files…")
+            .replace("{n}", &format!("{}{more}", crate::grouped(g.listed)))
     } else {
         let more = if g.next.is_some() { "+" } else { "" };
         cat.get("in {n} files").replace(
@@ -63,6 +75,7 @@ fn meter(w: &MainWindow, s: &State, cat: &Catalogue) {
         )
     };
     w.set_grep_meter(said.into());
+    w.set_grep_reading(g.open && g.reading && asks(g));
 }
 
 fn home_form(p: &str) -> String {
@@ -72,7 +85,7 @@ fn home_form(p: &str) -> String {
 
 pub fn trigger(w: &MainWindow, s: &mut State, link: &Link, cat: &Catalogue, append: bool) {
     crate::grep_field::redraw(w, s, cat);
-    if !s.grep.open || s.grep.pattern.is_empty() {
+    if !s.grep.open || !asks(&s.grep) {
         s.grep.generation += 1;
         s.grep.files.clear();
         s.grep.next = None;
@@ -118,6 +131,17 @@ pub fn trigger(w: &MainWindow, s: &mut State, link: &Link, cat: &Catalogue, appe
     });
 }
 
+/// The reading refused, the service saying why: it is not being read any
+/// more, and the line says so rather than "reading…" for good.
+pub fn refused(w: &MainWindow, s: &mut State, cat: &Catalogue, generation: u64, why: &str) {
+    if generation != s.grep.generation {
+        return;
+    }
+    s.grep.reading = false;
+    meter(w, s, cat);
+    w.set_grep_summary(why.into());
+}
+
 pub fn answered(
     w: &MainWindow,
     s: &mut State,
@@ -127,7 +151,7 @@ pub fn answered(
     append: bool,
     reply: Response,
 ) {
-    if generation != s.grep.generation || !s.grep.open || s.grep.pattern.is_empty() {
+    if generation != s.grep.generation || !s.grep.open || !asks(&s.grep) {
         return;
     }
     let Response::Grep(GrepResponse {
@@ -148,6 +172,9 @@ pub fn answered(
         ..
     }) = reply
     else {
+        // Refused, or another answer: nothing is being read any more.
+        s.grep.reading = false;
+        meter(w, s, cat);
         return;
     };
     if append {

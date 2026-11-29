@@ -301,6 +301,8 @@ pub enum Got {
 pub enum ReplyRevision {
     Search(u64),
     Query(u64),
+    /// The content line's reading, by its generation.
+    Grep(u64),
 }
 
 pub struct Link {
@@ -956,6 +958,7 @@ fn spawn_lane(
                     } else {
                         let revision = match facets {
                             Lane::Search => ReplyRevision::Search(revision),
+                            Lane::Grep => ReplyRevision::Grep(revision),
                             Lane::Facets | Lane::Count => ReplyRevision::Query(revision),
                             Lane::Places
                             | Lane::Rules
@@ -972,7 +975,6 @@ fn spawn_lane(
                             | Lane::Warm
                             | Lane::Lens
                             | Lane::Narrow
-                            | Lane::Grep
                             | Lane::Resources
                             | Lane::Press(_)
                             | Lane::Explain => ReplyRevision::Query(revision),

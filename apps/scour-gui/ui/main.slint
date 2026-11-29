@@ -59,6 +59,9 @@ export component MainWindow inherits Window {
     callback q-focus-moved();
     callback q-measured(int, length);
     in property <string> grep-meter;
+    /// The meter says files are being read: drawn as a filled pill, so it is
+    /// seen at a glance and not taken for a count.
+    in property <bool> grep-reading;
     in property <string> word-inside: "Inside";
     in property <[Sel]> sels;
     // Lines the field shows (one to three), and the first of them.
@@ -2834,11 +2837,24 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        Text {
-                            text: root.grep-meter;
-                            color: Theme.q-bad;
-                            font-size: 12px;
-                            vertical-alignment: center;
+                        VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 22px;
+                                width: meter-text.preferred-width + (root.grep-reading ? 18px : 0px);
+                                border-radius: 11px;
+                                border-width: root.grep-reading ? Theme.hair : 0px;
+                                border-color: Theme.cap-read-ring;
+                                background: root.grep-reading ? Theme.cap-read : transparent;
+                                meter-text := Text {
+                                    x: root.grep-reading ? 9px : 0px;
+                                    text: root.grep-meter;
+                                    color: Theme.q-bad;
+                                    font-size: 12px;
+                                    font-weight: root.grep-reading ? 650 : 400;
+                                    vertical-alignment: center;
+                                }
+                            }
                         }
                         // Centred like the ways of reading.
                         VerticalLayout {

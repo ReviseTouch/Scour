@@ -63,6 +63,7 @@
     color: var(--q-bad); font: 600 12px/1 var(--sans);
   }
   .grep-bar .gmeter { flex: none; color: var(--q-bad); font: 400 12px/1 var(--sans); font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .grep-bar .gmeter.reading { font-weight: 650; background: var(--cap-read); box-shadow: inset 0 0 0 1px var(--cap-read-ring); border-radius: 11px; padding: 5px 9px; }
   @media (max-width: 760px) { .grep-bar .gmeter { display: none; } }
   .grep-bar .gp { flex: none; font: 700 13px/1 var(--mono); color: var(--q-bad); user-select: none; }
   .grep-bar .gfield { flex: 1; min-width: 80px; align-self: stretch; position: relative; display: flex; align-items: center; }

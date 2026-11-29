@@ -17,10 +17,14 @@
   function drawGrepMeter(reading) {
     if (grepBar.hidden) return;
     const n = (k) => fmt(k);
-    grepMeter.textContent = !grepInput.value
-      ? T("{n} files to read", { n: n(LIST.total) + (LIST.exact ? "" : "+") })
-      : reading ? T("reading…")
+    const asks = grepAsks(grepInput.value);
+    const listed = n(LIST.total) + (LIST.exact ? "" : "+");
+    grepMeter.textContent = !asks
+      ? T("{n} files to read", { n: listed })
+      : reading ? (LIST.total ? T("reading {n} files…", { n: listed }) : T("reading…"))
       : T("in {n} files", { n: n(GREP.files.length) + (GREP.next != null ? "+" : "") });
+    /* A filled pill while files are read: seen at a glance, not a count. */
+    grepMeter.classList.toggle("reading", asks && reading);
   }
 
   function setGrepOpen(open) {
@@ -58,11 +62,20 @@
     grepSoon(false);
   }
 
+  /* Whether there is anything to read for. In text, `""`, `!` or `~` alone —
+   * a capsule picked and nothing typed in it yet — is nothing, as
+   * `scour_ui::pattern::looks_for_anything` reads it. */
+  function grepAsks(pattern) {
+    if (!pattern) return false;
+    if (GREP.mode !== "text") return true;
+    return !/^[\s!~;|]*("\s*"[\s!~;|]*)*$/.test(pattern);
+  }
+
   function grepSoon(append) {
     clearTimeout(GREP.timer);
     if (grepBar.hidden) return;
     const pattern = grepInput.value;
-    if (!pattern) {
+    if (!grepAsks(pattern)) {
       if (GREP.stop) GREP.stop.abort();
       grepView.hidden = true;
       scrollEl.hidden = false;
@@ -75,7 +88,7 @@
 
   function runGrep(append) {
     const pattern = grepInput.value;
-    if (!pattern || grepBar.hidden) return;
+    if (!grepAsks(pattern) || grepBar.hidden) return;
     const mine = ++GREP.gen;
     if (GREP.stop) GREP.stop.abort();
     GREP.stop = new AbortController();

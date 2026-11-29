@@ -968,6 +968,10 @@ fn apply(
                     rows.forget_asking();
                 }
                 ReplyRevision::Search(_) => return,
+                ReplyRevision::Grep(generation) => {
+                    grep_ui::refused(w, &mut state.borrow_mut(), cat, generation, &why);
+                    return;
+                }
                 ReplyRevision::Query(query_revision) => {
                     if query_revision != state.borrow().query_revision {
                         return;

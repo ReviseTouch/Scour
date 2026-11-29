@@ -3517,3 +3517,6 @@ msgstr "Yeni sürümün sayfasını aç"
 
 msgid "new version"
 msgstr "yeni sürüm"
+
+msgid "reading {n} files…"
+msgstr "{n} dosya okunuyor…"

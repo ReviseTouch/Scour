@@ -426,7 +426,11 @@ impl App {
     }
 
     pub fn dispatch_grep(&mut self, append: bool) -> Want {
-        if !self.v2.grep_open || self.v2.grep_pattern.is_empty() {
+        // A capsule picked and nothing typed in it yet looks for nothing.
+        let asks = !self.v2.grep_pattern.is_empty()
+            && (self.v2.grep_mode != scour_proto::GrepMode::Text
+                || scour_ui::pattern::looks_for_anything(&self.v2.grep_pattern));
+        if !self.v2.grep_open || !asks {
             self.v2.grep_files.clear();
             self.v2.grep_next = None;
             self.v2.grep_summary.clear();

@@ -783,18 +783,30 @@ export component Head inherits Rectangle {
 
     TouchArea {
         clicked => { root.clicked(root.sort); }
-        Text {
+        head-text := Text {
             width: parent.width;
-            // In the text, not beside it: a separate glyph shifts the heading
-            // sideways when it becomes the sort.
-            text: root.sorted-by != root.sort ? root.text
-                : root.sorted-down ? root.text + " ▾" : root.text + " ▴";
+            text: root.text;
             color: root.sorted-by == root.sort ? Theme.ink-2 : Theme.ink-3;
             font-size: 11.5px;
             font-weight: 500;
             horizontal-alignment: root.align-right ? right : left;
             vertical-alignment: center;
             overflow: elide;
+        }
+        // A picture, not `▾` in the text: Windows' fonts have no such
+        // character and Slint falls back to none, so the sort was not shown
+        // there (29 November). After the name, or before it when the column
+        // is right-aligned, so the name stays where it was.
+        if root.sorted-by == root.sort: Image {
+            property <length> name-w: min(head-text.preferred-width, parent.width - 12px);
+            x: root.align-right ? max(0px, parent.width - self.name-w - 12px)
+                : min(self.name-w + 2px, parent.width - 10px);
+            y: (parent.height - self.height) / 2;
+            width: 10px;
+            height: 10px;
+            source: root.sorted-down ? @image-url("icons/tools/chevron.svg")
+                : @image-url("icons/tools/chevron-up.svg");
+            colorize: Theme.ink-2;
         }
     }
 }
