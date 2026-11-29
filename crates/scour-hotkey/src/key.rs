@@ -43,6 +43,14 @@ impl fmt::Display for KeyError {
 
 impl std::error::Error for KeyError {}
 
+/// A key as Windows is told it: a code of its own, or a character the
+/// keyboard layout in use turns into one.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum WinKey {
+    Code(u8),
+    Char(char),
+}
+
 /// Punctuation as a character and as the X keysym GNOME writes.
 const NAMED: &[(char, &str)] = &[
     (' ', "space"),
@@ -367,9 +375,48 @@ impl Key {
         self.codes().map(|(vk, _, _)| u32::from(vk))
     }
 
+    /// What Scour's listener registers on Windows for a key with Ctrl, Alt or
+    /// Shift — one of them is enough, since no shortcut carries it: the
+    /// modifiers as `RegisterHotKey` takes them (Alt 1, Ctrl 2, Shift 4) and
+    /// the key. `ctrl+"` is the key left of 1 on a Turkish keyboard, as on
+    /// Linux; which key makes `"` is the keyboard layout's to say.
+    pub fn windows_hot(&self) -> Option<(u32, WinKey)> {
+        if self.mods.is_empty() || self.mods.contains(&Modifier::Super) {
+            return None;
+        }
+        let mut mods = 0;
+        for m in &self.mods {
+            mods |= match m {
+                Modifier::Alt => 1,
+                Modifier::Ctrl => 2,
+                Modifier::Shift => 4,
+                Modifier::Super => 0,
+            };
+        }
+        let key = match self.codes() {
+            Some((vk, _, _)) => WinKey::Code(vk),
+            None => {
+                // `"` as typed, or `quotedbl` as GNOME spells it.
+                let mut chars = self.key.chars();
+                let c = match (chars.next(), chars.next()) {
+                    (Some(c), None) => Some(c),
+                    _ => NAMED
+                        .iter()
+                        .find(|(_, sym)| *sym == self.key)
+                        .map(|&(c, _)| c),
+                };
+                match c {
+                    Some(c) if c.is_ascii_punctuation() => WinKey::Char(c),
+                    _ => return None,
+                }
+            }
+        };
+        Some((mods, key))
+    }
+
     /// Whether Scour can hold this key on Windows, one way or the other.
     pub fn windows_held(&self) -> bool {
-        self.windows().is_some() || self.windows_hooked().is_some()
+        self.windows_hot().is_some() || self.windows_hooked().is_some()
     }
 
     /// Read a shortcut's word back. `None` for no key, or one not written here.

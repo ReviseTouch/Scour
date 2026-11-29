@@ -6,8 +6,8 @@
 //! was pressed, every time (3,036–3,057 ms on a Windows 11 notebook, 29
 //! November), where the window itself is up in 50–100 ms. A key on the
 //! shortcut is Explorer's to hold, so the listener moves it to the file and
-//! takes it off the shortcut. Two of Ctrl, Alt and Shift are registered as a
-//! hot key. The Windows key with one other — Win+F, as on Linux — Explorer
+//! takes it off the shortcut. Ctrl, Alt and Shift with a key — one of them
+//! is enough, `ctrl+"` among them — are registered as a hot key. The Windows key with one other — Win+F, as on Linux — Explorer
 //! keeps for itself, so the listener catches that with a keyboard hook, as
 //! AutoHotkey does.
 
@@ -316,20 +316,36 @@ pub fn listen(mut open: impl FnMut()) {
                     hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hooked), module, 0).ok();
                     registered = hook.is_some();
                 }
-                if let Some(word) = wanted.as_ref().and_then(Key::windows) {
-                    let flags = word >> 8;
-                    let mut mods = MOD_NOREPEAT;
-                    if flags & 0x04 != 0 {
-                        mods |= MOD_ALT;
+                if let Some((mods, key)) = wanted.as_ref().and_then(Key::windows_hot) {
+                    use windows::Win32::UI::Input::KeyboardAndMouse::VkKeyScanW;
+                    let code = match key {
+                        crate::key::WinKey::Code(vk) => Some((u32::from(vk), 0)),
+                        // The layout in use says which key, and with which shift.
+                        crate::key::WinKey::Char(c) => {
+                            let scan = VkKeyScanW(c as u16);
+                            (scan != -1)
+                                .then_some(((scan & 0xFF) as u32, ((scan >> 8) & 0x07) as u32))
+                        }
+                    };
+                    if let Some((vk, shifts)) = code {
+                        // VkKeyScan's bits are Shift 1, Ctrl 2, Alt 4.
+                        let all = mods
+                            | if shifts & 1 != 0 { 4 } else { 0 }
+                            | if shifts & 2 != 0 { 2 } else { 0 }
+                            | if shifts & 4 != 0 { 1 } else { 0 };
+                        let mut flags = MOD_NOREPEAT;
+                        if all & 1 != 0 {
+                            flags |= MOD_ALT;
+                        }
+                        if all & 2 != 0 {
+                            flags |= MOD_CONTROL;
+                        }
+                        if all & 4 != 0 {
+                            flags |= MOD_SHIFT;
+                        }
+                        let flags: HOT_KEY_MODIFIERS = flags;
+                        registered = RegisterHotKey(None, 1, flags, vk).is_ok();
                     }
-                    if flags & 0x02 != 0 {
-                        mods |= MOD_CONTROL;
-                    }
-                    if flags & 0x01 != 0 {
-                        mods |= MOD_SHIFT;
-                    }
-                    let mods: HOT_KEY_MODIFIERS = mods;
-                    registered = RegisterHotKey(None, 1, mods, u32::from(word & 0xFF)).is_ok();
                 }
                 held = wanted;
             }

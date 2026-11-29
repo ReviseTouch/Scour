@@ -188,4 +188,4 @@ fn windows_clear() -> Result<(), Error> {
 pub const WINDOWS_DEFAULT: &str = "ctrl+alt+f";
 
 /// Why a combination cannot open Scour on Windows. A msgid.
-pub const WINDOWS_REFUSED: &str = "On Windows the key is two of Ctrl, Alt and Shift with a letter, a digit, a function key or a named key, or the Windows key with one of those.";
+pub const WINDOWS_REFUSED: &str = "On Windows the key is Ctrl, Alt or Shift, or the Windows key alone, with a letter, a digit, a punctuation key, a function key or a named key.";

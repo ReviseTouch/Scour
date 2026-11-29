@@ -21,7 +21,7 @@ mod windows;
 pub use desktop::{Desktop, FLATPAK_APP, Os, Tools};
 pub use hotkey::{Applies, Error, Hotkey, Status, WINDOWS_DEFAULT, WINDOWS_REFUSED};
 pub use kept::{MAC_DEFAULT, MAC_REFUSED};
-pub use key::{Key, KeyError, Modifier};
+pub use key::{Key, KeyError, Modifier, WinKey};
 #[cfg(target_os = "macos")]
 pub use mac::listen;
 #[cfg(windows)]

@@ -369,6 +369,19 @@ fn the_windows_key_with_one_other_is_held_by_a_hook_and_nothing_else_is() {
     assert!(key("ctrl+alt+f").windows_held(), "a hot key, not a hook");
     assert!(!key("ctrl+super+f").windows_held());
     assert!(!key("f").windows_held());
+    // One of Ctrl, Alt and Shift is enough once Scour registers the key, and
+    // punctuation is the keyboard layout's to place: `ctrl+"` is the key
+    // left of 1 on a Turkish keyboard.
+    assert_eq!(
+        key("ctrl+quotedbl").windows_hot(),
+        Some((2, scour_hotkey::WinKey::Char('"')))
+    );
+    assert_eq!(
+        key("ctrl+alt+f").windows_hot(),
+        Some((3, scour_hotkey::WinKey::Code(0x46)))
+    );
+    assert_eq!(key("super+f").windows_hot(), None);
+    assert!(key("ctrl+quotedbl").windows_held());
 }
 
 #[test]
