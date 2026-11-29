@@ -1,0 +1,16 @@
+[package]
+name        = "scour-tags"
+description = "What a sound or video file says about itself: title, artist, album, cover, length, and its streams with their codecs and languages. Read from the container, nothing decoded."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# Nothing. ID3, FLAC's blocks, Ogg's pages, MP4's boxes, Matroska's elements
+# and RIFF's chunks are lengths and names; the cover is handed out undecoded.
+[dependencies]

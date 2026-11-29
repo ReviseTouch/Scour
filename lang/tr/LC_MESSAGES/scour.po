@@ -3452,6 +3452,21 @@ msgstr "Sesi kapat"
 msgid "Install it"
 msgstr "Kur"
 
+msgid "Sound: {langs}"
+msgstr "Ses: {langs}"
+
+msgid "Subtitles: {langs}"
+msgstr "Altyazı: {langs}"
+
+msgid "{n} kbit/s"
+msgstr "{n} kbit/sn"
+
+msgid "Full window"
+msgstr "Tam pencere"
+
+msgid "Back to its panel"
+msgstr "Paneline dön"
+
 msgid "It could not be installed."
 msgstr "Kurulamadı."
 

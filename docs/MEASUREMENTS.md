@@ -1792,6 +1792,61 @@ bitmap) was run under Wine 11.22, cross-built with `cargo xwin`:
 Not yet run on Windows itself. **macOS** (AVPlayer and
 `AVPlayerItemVideoOutput`) is compiled for both targets and has not been run.
 
+## What a sound or a film says of itself (2026-11-29)
+
+`scour-tags` reads a file's tags, length, streams and cover from its
+container, nothing decoded. `tags_look` (its example) read the 2,001 sound
+files of a music archive on an NVMe NTFS volume, MP3 most of them, from
+Turkish rips of the 2000s:
+
+| | |
+|---|---|
+| a file read | 0.74 ms median, 1.32 ms p99, 5.4 ms at most |
+| with a title / an artist / a cover | 1,268 / 1,479 / 601 |
+| nothing found | 34, the empty ones among them |
+| a 2 h 16 min 4K MKV: size, codec, length, 7 streams with their languages | 1.6 ms |
+
+The tags' text was where the work was. What came out wrong at first, and
+what mends it now:
+
+- `DEÐÝL` for `DEĞİL`: Turkish read as Latin-1 before it was written,
+  stored as Unicode. The six letters are mended unless the text has one
+  Turkish never writes (`á é í ó ú æ`, or a non-Latin-1 letter but
+  `ğ ı İ ş`): `Guðmundsdóttir` and `Nový čas` stay as they are.
+- `GÃ¼lben`: UTF-8 read as Latin-1 and stored. Re-read as UTF-8 when
+  its characters, as bytes, are UTF-8.
+- `Vurmu` followed by noise: a tagger widened each byte as signed, so `ş`
+  (0xFE) became 0xFFFE, which was read as a byte-order mark. A mark now
+  counts only where a string starts, and a string of such units is read as
+  its bytes.
+
+None of the three is left in the archive's titles, artists or albums.
+
+`content:` searches these tags as a song's words. Over the same archive, on
+a service of its own (debug build):
+
+| pattern | files found | time |
+|---|---|---|
+| `sezen aksu`, the first search, the tags read cold | 41 | 482 ms |
+| `gidemem`, `bengü`, `sevdim sevilmedim` after it | 0, 1, 1 | 21–23 ms |
+
+1,573 of the 2,002 files were read; the other 429 are pictures or have no
+tags at all.
+
+**A sound's waveform**, decoded by the system's player as fast as it goes
+(`playbin` with its sound alone into an appsink that keeps no time; Media
+Foundation's source reader on Windows), the loudness of each 20 ms, then the
+loudest in each of 192 stretches:
+
+| file | Linux | Windows under Wine |
+|---|---|---|
+| 4 min 31 s MP3 at 320 kbit/s | 262 ms | 375 ms |
+| 5 min 20 s M4A | 275 ms | — |
+| 15 s FLAC / WAV | 23 / 7 ms | — / 12 ms |
+
+One core while it runs. The window draws it only after a row has been dwelt
+on for 350 ms, for sounds up to 20 minutes, and keeps the last one drawn.
+
 ## Reproducing
 
 ```sh

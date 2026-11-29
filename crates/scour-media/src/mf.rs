@@ -8,6 +8,10 @@
 //! in its own multithreaded apartment; the engine's events come on its own
 //! threads and are only noted.
 
+mod wave;
+
+pub(crate) use wave::waveform;
+
 use super::{Command, Failure, Link, Missing};
 use std::path::Path;
 use std::sync::Arc;

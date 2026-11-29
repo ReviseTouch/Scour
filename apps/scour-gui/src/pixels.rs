@@ -60,6 +60,18 @@ pub fn load_direct_image(path: &Path, max_px: u32) -> Option<RgbaBuf> {
     to_rgba_buf(scaled)
 }
 
+/// A picture held in memory — a song's cover — no larger than `max_px` a side.
+pub fn from_bytes(bytes: &[u8], max_px: u32) -> Option<RgbaBuf> {
+    let img = image::load_from_memory(bytes).ok()?;
+    let side = max_px.clamp(64, 2048);
+    let scaled = if img.width() > side || img.height() > side {
+        img.resize(side, side, FilterType::Triangle)
+    } else {
+        img
+    };
+    to_rgba_buf(scaled)
+}
+
 /// A Photoshop file's flattened picture, read from the file as it is scaled
 /// (no size cap: it is never held whole); where that is not drawn — ZIP
 /// compressed, a multichannel document — the JPEG thumbnail it keeps.

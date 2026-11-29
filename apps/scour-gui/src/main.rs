@@ -44,6 +44,7 @@ mod hotkey;
 mod install;
 mod link;
 mod media;
+mod media_facts;
 mod panelact;
 mod panelwire;
 mod paste;
@@ -152,6 +153,7 @@ fn named_key(name: &str) -> slint::SharedString {
         "pagedown" => Key::PageDown.into(),
         "space" => " ".into(),
         "f2" => Key::F2.into(),
+        "f11" => Key::F11.into(),
         other => other.into(),
     }
 }

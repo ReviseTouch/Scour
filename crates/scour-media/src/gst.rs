@@ -7,6 +7,10 @@
 //! to an `appsink` behind a converter and a scaler, RGBA and no larger than
 //! asked for, so a frame costs one copy.
 
+mod wave;
+
+pub(crate) use wave::waveform;
+
 use super::{Command, Failure, Link, Missing};
 use std::ffi::{CStr, CString, c_char, c_int, c_uint, c_void};
 use std::path::Path;

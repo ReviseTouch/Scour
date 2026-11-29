@@ -21,6 +21,8 @@ scour-extract = { workspace = true }
 # Which documents are handed over, and what a name inside a zip is: the
 # format table.
 scour-formats = { workspace = true }
+# A song's and a film's words: their tags, read without their bodies.
+scour-tags = { workspace = true }
 regex    = { workspace = true }
 memchr   = { workspace = true }
 simdutf8 = { workspace = true }

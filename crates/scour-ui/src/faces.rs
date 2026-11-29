@@ -204,6 +204,26 @@ pub const FEATURES: &[Feature] = &[
         faces: [Has, Has, Has, Has],
     },
     Feature {
+        id: "media",
+        what: "sound and video in the preview: played, with their tags, cover, length and languages; a sound's waveform",
+        faces: [
+            Part("played by the browser; the tags not yet"),
+            Has,
+            Not("the tags could be text; not yet"),
+            Not("not yet"),
+        ],
+    },
+    Feature {
+        id: "full-preview",
+        what: "the preview over the whole window, the list behind it still moved by the keys",
+        faces: [
+            Not("not yet"),
+            Has,
+            Not("not yet"),
+            Never("no preview to make full"),
+        ],
+    },
+    Feature {
         id: "keyboard",
         what: "everything reachable without a pointer",
         faces: [Has, Has, Has, Has],

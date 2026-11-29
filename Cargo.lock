@@ -5330,6 +5330,7 @@ dependencies = [
  "scour-core",
  "scour-extract",
  "scour-formats",
+ "scour-tags",
  "simdutf8",
  "surefoot",
  "tempfile",
@@ -5372,6 +5373,7 @@ dependencies = [
  "scour-query",
  "scour-sendto",
  "scour-settings",
+ "scour-tags",
  "scour-thumbs",
  "scour-trash",
  "scour-ui",
@@ -5565,6 +5567,10 @@ dependencies = [
  "tempfile",
  "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "scour-tags"
+version = "0.2.0-alpha.12"
 
 [[package]]
 name = "scour-textcache"

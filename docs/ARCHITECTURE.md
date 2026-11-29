@@ -45,7 +45,7 @@ Dependencies flow downwards and **never** upwards.
 | **search** | `scour-engine` | which rows answer, in what order | who is asking |
 | **source** | `scour-source-fs`, `scour-watch` | walking and watching the filesystem | the inside of the index |
 | **formats** | `scour-formats` | what is done with a file, by its extension: shown how, pages made, flowing, words read where, and what it is inside a zip — one row each | everything else: a table with no dependencies |
-| **reading files** | `scour-grep`, `scour-extract`, `scour-preview`, `scour-textcache` | what is inside a file, under bounds; documents' text kept | Scour: paths in, text out |
+| **reading files** | `scour-grep`, `scour-extract`, `scour-preview`, `scour-textcache`, `scour-tags` | what is inside a file, under bounds; documents' text kept; what a sound or video says of itself | Scour: paths in, text out |
 | **document readers** | `scour-doctext`, linked by `apps/scour-extractor` alone | PDF, legacy Office, e-mail: bytes in, text out; a word processor's document as it flows | files, the service; it runs in a process the service may kill |
 | **flowing documents** | `scour-flow` | a word processor's document as paragraphs, tables and pictures, a spreadsheet's as sheets with their numbers' formats, a presentation's as slide cards, and their drawing as HTML | files and formats: `serde` alone, filled by the extractor, drawn by the faces |
 | **transport** | `scour-proto`, `scour-ipc` | the shape of a question and an answer, framing | what either means |
@@ -126,6 +126,14 @@ correct on the day it is written.
   five minutes or during the read left to the normal way, and every file
   found to hold the pattern read again the normal way — the raw read only
   says what is not there.
+- **A sound or a video is read for its tags, not its body.** The index's
+  kind says which files they are; `scour-tags` reads their title, artist,
+  album, genre, comment and lyrics from the container — ID3, FLAC's blocks,
+  Ogg's comments, MP4's items, Matroska's tags, RIFF's INFO — in about a
+  millisecond, and those lines are what `content:` searches. Turkish that
+  went through Latin-1 on its way into a tag is mended there. Pictures and
+  disk images are still passed by. Subtitles inside a film are not read:
+  they lie among its clusters, and finding them is reading the film.
 - **Documents it cannot stream go to another process.** PDF, `.doc`, `.xls`,
   `.ppt` and `.eml` are handed to `scour_grep::Texts`, which `scourd` answers
   (`src/documents.rs`): their text kept in `scour-textcache` (zstd blocks,
@@ -260,6 +268,16 @@ and the page draw the same panel:
 | the facts | the service (`Request::Stat`) — four of them are in no column |
 | whether it is open | `Settings::preview` — a panel pinned in one face opens in the other |
 
+**Made full**, in the window, by its ⤢ or F11: the same panel over the whole
+window, 24 px in from its edges, the rest dimmed; Escape, F11 or a press on
+the dimmed part puts it back. It is one panel drawn from outside the row
+(`peek-slot` holds its place there), so nothing is drawn twice. The keys stay
+with the query, so the arrows still move through the list behind it and the
+preview follows. What is a picture — a photo, a page, a cover, a film's
+frames — is asked for again at the window's size (`peeking::shot_px`, at
+most 2048 a side; a playing film reopened at most 1920 where it was); text
+is not read again.
+
 **What is shown of a file**, decided once, by `scour_preview::shape_of` in the
 service (`Request::Preview`), from the format table (`scour formats` prints
 it), and drawn by each face as it can. This table is the rule; `scour-preview`'s
@@ -270,7 +288,7 @@ tests check that it names every extension the code draws.
 | a folder | its facts | — |
 | png jpg jpeg jfif gif webp avif bmp ico svg | the picture, thumbnail first | the window decodes png jpg jpeg jfif gif webp bmp ico tif tiff itself; others need a thumbnailer |
 | pdf | its pages | the window draws them with CoreGraphics (macOS), `Windows.Data.Pdf` (Windows) or the first of Poppler, MuPDF, Ghostscript on the path (Linux); with none, its text. The page leaves a PDF to the browser |
-| mp3 m4a aac oga ogg opus wav flac · mp4 m4v webm ogv mov mkv | played | the page by the browser, which decides the codec. The window plays every file of the sound and video kinds by the system's own player (`scour-media`): GStreamer on Linux, opened by name when ▶ is first pressed, Media Foundation on Windows, AVFoundation on macOS; no codec is shipped. Paused until pressed, the thumbnail standing; a bar with the time, a track to press or drag, and the sound's switch. A missing codec is named, and on Linux the desktop can be asked to install it |
+| mp3 m4a aac oga ogg opus wav flac · mp4 m4v webm ogv mov mkv | played | the page by the browser, which decides the codec. The window plays every file of the sound and video kinds by the system's own player (`scour-media`): GStreamer on Linux, opened by name when ▶ is first pressed, Media Foundation on Windows, AVFoundation on macOS; no codec is shipped. Paused until pressed (Ctrl+P), the thumbnail standing; a bar with the time, a track to press or drag, and the sound's switch. Above the bar what the file says of itself (`scour-tags`): a song's title, artist, album, year, codec and rate; a film's picture size, codec, length and the languages of its sound and subtitles. A song's cover stands where no thumbnail does, and its track is its waveform, decoded by the same system player after the row has been dwelt on for 350 ms (none past 20 minutes, none on macOS yet). A missing codec is named, and on Linux the desktop can be asked to install it |
 | Word, Excel, PowerPoint (`office::is_office`), their macro-enabled files and templates (docm dotx dotm xlsm xltx xltm pptm potx potm ppsx ppsm) | its pages, where LibreOffice or Microsoft Office turns it into a PDF; else drawn by Scour (`office_view`: drawn) or its text | pages only on Windows and macOS: on Linux LibreOffice is never used, a document's seconds being no preview's |
 | OpenDocument (odt ods odp), its templates (ott ots otp) and its flat XML (fodt fods fodp) | as Word, Excel and PowerPoint: its pages where a converter is, else drawn by Scour (`scour-doctext`'s own reader of `content.xml`) or its text | as Word's |
 | md markdown · html htm xhtml · epub · eml msg · ipynb | drawn by Scour as it reads (`scour-doctext`: pulldown-cmark; its own lenient HTML reader, never the page's markup or scripts nor what it hides; an e-book's chapters in its spine's order with its own pictures; a message's — RFC 822 or Outlook's — sender, recipients, date, body and attachments; a notebook's cells with what they printed), or its text | — |

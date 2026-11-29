@@ -33,7 +33,7 @@ pub(super) fn peek(
     if !w.get_peeking() {
         if !state.borrow().peek_path.is_empty() {
             state.borrow_mut().peek_path.clear();
-            media::stop(w);
+            media::offer(w, cat, "", "");
         }
         return;
     }
@@ -51,7 +51,7 @@ pub(super) fn peek(
                 return;
             }
             state.borrow_mut().peek_path = key;
-            media::offer(w, "", "");
+            media::offer(w, cat, "", "");
             draw_many(w, cat, &held);
             return;
         }
@@ -73,7 +73,7 @@ pub(super) fn peek(
         s.peek_dir = DirParts::default();
     }
     if path.is_empty() {
-        media::offer(w, "", "");
+        media::offer(w, cat, "", "");
         blank(w);
         w.set_peek_name(slint::SharedString::new());
         w.set_peek_path(slint::SharedString::new());
@@ -83,7 +83,7 @@ pub(super) fn peek(
     }
     let ktoken = rows.ktoken_at(selected.max(0) as usize).unwrap_or_default();
     head_of(w, cat, &path, is_dir, &ktoken);
-    media::offer(w, &path, &ktoken);
+    media::offer(w, cat, &path, &ktoken);
     w.set_peek_found(rows.found_at(selected.max(0) as usize));
     if is_dir {
         // Once the hand has stopped: a folder's answers cost the service a
@@ -725,7 +725,7 @@ pub(super) fn show_peek(
     }
 
     doc_marks(w);
-    let px = ((480.0 * w.window().scale_factor()) as u32).clamp(256, 1024);
+    let px = shot_px(w);
     // A picture the window decodes itself, whether or not a browser would.
     let direct_image = has_direct_image_ext(path);
     let paged = scour_preview::doc::is_paged(&scour_core::path::to_path(path));
@@ -767,6 +767,17 @@ pub(super) fn show_peek(
         },
     );
     coming
+}
+
+/// The pixels a preview's picture is asked for at, a side: the panel's, or
+/// the window's when the preview is made full.
+pub(super) fn shot_px(w: &MainWindow) -> u32 {
+    if w.get_peek_full() {
+        let s = w.window().size();
+        s.width.max(s.height).clamp(512, 2048)
+    } else {
+        ((480.0 * w.window().scale_factor()) as u32).clamp(256, 1024)
+    }
 }
 
 /// A picture this window decodes itself: the format table's `direct`.

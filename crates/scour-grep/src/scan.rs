@@ -325,7 +325,8 @@ impl Scanner {
         Some(done)
     }
 
-    /// Said of a file without opening it: empty, over the limit, a picture.
+    /// Said of a file without reading its body: empty, over the limit, a
+    /// picture; a sound or a video by its tags alone.
     fn unopened(&self, file: &File) -> Option<Outcome> {
         match file.size {
             Some(0) => return Some(Outcome::Clean),
@@ -334,8 +335,18 @@ impl Scanner {
             }
             _ => {}
         }
-        (file.class == Some(Class::HeaderOnly) && !self.pattern.is_raw_bytes())
-            .then_some(Outcome::Skipped(Skip::HeaderOnly))
+        if self.pattern.is_raw_bytes() {
+            return None;
+        }
+        match file.class {
+            Some(Class::HeaderOnly) => Some(Outcome::Skipped(Skip::HeaderOnly)),
+            Some(Class::Tagged) => Some(crate::media::tagged(
+                &file.path,
+                &self.pattern,
+                &self.options,
+            )),
+            _ => None,
+        }
     }
 
     /// A document whose text another reader gives: read by its path.

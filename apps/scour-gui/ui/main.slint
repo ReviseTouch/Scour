@@ -356,6 +356,13 @@ export component MainWindow inherits Window {
     // — it stays open and follows the selection. What is drawn in it is what
     // the service says the file is: a picture, some text, or neither.
     in-out property <bool> peeking;
+    // The preview over the whole window, the rest dimmed behind it.
+    in-out property <bool> peek-full;
+    in property <string> word-peek-full: "Full window";
+    in property <string> word-peek-unfull: "Back to its panel";
+    // Made full or back: the pictures are asked for again at the new size.
+    callback peek-refit();
+    changed peek-full => { root.peek-refit(); }
     in property <string> peek-name;
     in property <string> peek-path;
     /// The picture, when the file is one and it could be read.
@@ -372,6 +379,14 @@ export component MainWindow inherits Window {
     in property <string> peek-media-said;
     in property <bool> peek-media-install;
     in-out property <bool> peek-muted;
+    // What the file says of itself, above the bar: its title; who, from what
+    // and when; its length and codec; its sound's and subtitles' languages.
+    in property <string> peek-tag-title;
+    in property <string> peek-tag-line;
+    in property <string> peek-tag-facts;
+    in property <string> peek-tag-langs;
+    // A sound's loudness along its length, 0 to 1 a bar; empty until drawn.
+    in property <[float]> peek-wave;
     in property <string> word-media-play: "Play";
     in property <string> word-media-pause: "Pause";
     in property <string> word-media-mute: "Mute";
@@ -2058,6 +2073,22 @@ export component MainWindow inherits Window {
                         // the filters a query can take.
                         if (e.modifiers.control && e.text == " ") {
                             root.lens-toggle();
+                            return accept;
+                        }
+                        // F11: the preview over the whole window, and back;
+                        // Escape leaves it before anything else.
+                        if (e.text == Key.F11 && root.peeking) {
+                            root.peek-full = !root.peek-full;
+                            return accept;
+                        }
+                        if (e.text == Key.Escape && root.peek-full) {
+                            root.peek-full = false;
+                            return accept;
+                        }
+                        // Ctrl+P plays the sound or video in the preview, or pauses it.
+                        if (e.modifiers.control && !e.modifiers.alt && (e.text == "p" || e.text == "P")
+                                && root.peeking && root.peek-media != "") {
+                            root.media-toggle();
                             return accept;
                         }
                         // Ctrl+C with nothing selected here copies what is
@@ -4115,931 +4146,14 @@ export component MainWindow inherits Window {
                 }
             }
 
-            // The preview panel: 380px, shut by default, and the width and the
-            // bounds are `scour_ui::preview`'s so every face agrees.
-            if root.peeking: Rectangle {
-                // Min and max, not `width`: the list's own minimum is wider than
-                // the window, and a `width` is a preference the layout squeezes.
-                min-width: root.peek-width;
-                max-width: root.peek-width;
+            // Where the preview panel stands in the row. The panel is drawn
+            // over it from outside the row, so that it can be made full.
+            // Min and max, not `width`: the list's own minimum is wider than
+            // the window, and a `width` is a preference the layout squeezes.
+            peek-slot := Rectangle {
+                min-width: root.peek-w;
+                max-width: root.peek-w;
                 horizontal-stretch: 0;
-                background: Theme.panel-2;
-
-                Rectangle {
-                    x: 0;
-                    width: peekgrip.has-hover || peekgrip.pressed ? 2px : 1px;
-                    height: parent.height;
-                    background: peekgrip.has-hover || peekgrip.pressed ? Theme.focus : Theme.line;
-                }
-
-                VerticalLayout {
-                    padding-left: 1px;
-                    spacing: 0px;
-
-                    // What it is, where, and what can be done: the name with
-                    // the menu's own buttons as drawings beside it — named on
-                    // hover — and the way out; under them the folder as parts.
-                    // The name wraps rather than cuts: its end is what tells
-                    // two versions apart.
-                    Rectangle {
-                        background: Theme.panel-2;
-
-                        Rectangle {
-                            y: parent.height - 1px;
-                            height: 1px;
-                            background: Theme.line;
-                        }
-
-                        VerticalLayout {
-                            padding-left: 14px;
-                            padding-right: 6px;
-                            padding-top: 6px;
-                            padding-bottom: 5px;
-                            spacing: 0px;
-
-                            HorizontalLayout {
-                                spacing: 1px;
-
-                                Text {
-                                    text: root.peek-name;
-                                    color: Theme.ink;
-                                    font-size: 12.5px;
-                                    font-weight: 600;
-                                    wrap: word-wrap;
-                                    overflow: elide;
-                                    vertical-alignment: center;
-                                    max-height: 34px;
-                                    horizontal-stretch: 1;
-                                }
-
-                                Rectangle {
-                                    width: 6px;
-                                }
-
-                                for act[i] in root.peek-acts: VerticalLayout {
-                                    alignment: start;
-                                    peek-icon := PeekIcon {
-                                        icon: act.icon;
-                                        clicked => { root.peek-pick(act.id); }
-                                        changed hover => {
-                                            if (self.hover) {
-                                                root.tip-owner = -40 - i;
-                                                root.tip-mono = false;
-                                                root.tip-pending = act.label;
-                                                root.tip-x = self.absolute-position.x;
-                                                root.tip-y = self.absolute-position.y + self.height + 4px;
-                                            } else if (root.tip-owner == -40 - i) {
-                                                root.tip-owner = -1;
-                                                root.tip-pending = "";
-                                                root.tip-text = "";
-                                            }
-                                        }
-                                    }
-                                }
-
-                                VerticalLayout {
-                                    alignment: start;
-                                    PeekIcon {
-                                        glyph: "⋯";
-                                        clicked => {
-                                            if (root.grep-active) {
-                                                root.big-menu-at(root.peek-path,
-                                                    self.absolute-position.x + self.width,
-                                                    self.absolute-position.y + self.height + 4px);
-                                            } else {
-                                                root.menu-at(root.selected,
-                                                    self.absolute-position.x + self.width,
-                                                    self.absolute-position.y + self.height + 4px);
-                                            }
-                                        }
-                                        changed hover => {
-                                            if (self.hover) {
-                                                root.tip-owner = -39;
-                                                root.tip-mono = false;
-                                                root.tip-pending = root.word-peek-menu;
-                                                root.tip-x = self.absolute-position.x;
-                                                root.tip-y = self.absolute-position.y + self.height + 4px;
-                                            } else if (root.tip-owner == -39) {
-                                                root.tip-owner = -1;
-                                                root.tip-pending = "";
-                                                root.tip-text = "";
-                                            }
-                                        }
-                                    }
-                                }
-
-                                VerticalLayout {
-                                    alignment: start;
-                                    Tool {
-                                        glyph: "×";
-                                        width: 26px;
-                                        height: 26px;
-                                        clicked => {
-                                            root.peek-toggled();
-                                        }
-                                    }
-                                }
-                            }
-
-                            // One line: Rust folds its head into `…` to fit.
-                            HorizontalLayout {
-                                alignment: start;
-                                spacing: 0px;
-                                height: 18px;
-                                for c in root.peek-crumbs: HorizontalLayout {
-                                    spacing: 0px;
-                                    if c.apart: Text {
-                                        text: "/";
-                                        color: Theme.ink-3;
-                                        font-family: Fonts.mono;
-                                        font-size: 11.5px;
-                                        vertical-alignment: center;
-                                    }
-                                    Rectangle {
-                                        width: crumb.preferred-width + 4px;
-                                        border-radius: 3px;
-                                        background: c.path != "" && crumbtouch.has-hover ? Theme.cap : transparent;
-                                        crumb := Text {
-                                            text: c.label;
-                                            color: c.path != "" && crumbtouch.has-hover ? Theme.q-key
-                                                : c.path != "" ? Theme.ink-2 : Theme.ink-3;
-                                            font-family: Fonts.mono;
-                                            font-size: 11.5px;
-                                            vertical-alignment: center;
-                                        }
-                                        crumbtouch := TouchArea {
-                                            enabled: c.path != "";
-                                            mouse-cursor: c.path != "" ? pointer : default;
-                                            clicked => { root.peek-crumb(c.path); }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    // What can be shown of the file: pages, picture, text, or note.
-                    // A right press anywhere in it opens its menu; what is in it
-                    // takes a left press and the wheel first.
-                    TouchArea {
-                        vertical-stretch: 1;
-                        min-height: 80px;
-                        // Set before what is under the pointer takes the event, so
-                        // it is true over a drawing's text too.
-                        changed has-hover => { root.peek-hovered = self.has-hover; }
-                        pointer-event(e) => {
-                            if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
-                                root.peek-menu-at(self.absolute-position.x + self.mouse-x,
-                                    self.absolute-position.y + self.mouse-y);
-                            }
-                        }
-
-                        if root.peek-pages.length > 0: doc-box := Rectangle {
-                            width: parent.width;
-                            height: parent.height;
-                            property <length> card-w: max(80px, self.width - 28px);
-                            property <length> slot-h: max(80px, self.card-w * root.peek-aspect) + 12px;
-                            property <int> current-page: clamp(
-                                Math.floor((-doc-view.content-y + doc-view.visible-height * 0.35) / self.slot-h),
-                                0,
-                                max(0, root.peek-pages.length - 1));
-
-                            changed current-page => {
-                                root.peek-page-scrolled(self.current-page);
-                            }
-
-                            // Opened where the first find is, as a share of the
-                            // document: the pages near it are drawn first.
-                            // `changed` does not fire for the place it opens on.
-                            init => {
-                                if (root.peek-doc-at >= 0) {
-                                    doc-view.content-y = -max(0px,
-                                        root.peek-doc-at * root.peek-pages.length * self.slot-h - doc-view.height / 3);
-                                    root.peek-page-scrolled(self.current-page);
-                                }
-                            }
-
-                            // Every page one height, so the list's own reckoning is
-                            // exact; its scrollbar is the rail beside it.
-                            doc-view := ListView {
-                                width: parent.width - 18px;
-                                height: parent.height;
-                                vertical-scrollbar-policy: ScrollBarPolicy.always-off;
-                                for page[idx] in root.peek-pages: Rectangle {
-                                    width: doc-view.visible-width;
-                                    height: doc-box.slot-h;
-
-                                    Rectangle {
-                                        x: 10px;
-                                        y: 6px;
-                                        width: max(60px, parent.width - 20px);
-                                        height: parent.height - 12px;
-                                        background: #ffffff;
-                                        border-width: Theme.hair;
-                                        border-color: Theme.line;
-                                        border-radius: 3px;
-
-                                        if page.ready: Image {
-                                            width: parent.width;
-                                            height: parent.height;
-                                            source: page.shot;
-                                            image-fit: contain;
-                                        }
-
-                                        if !page.ready: Text {
-                                            text: page.number;
-                                            color: #888888;
-                                            font-size: 11.5px;
-                                            horizontal-alignment: center;
-                                            vertical-alignment: center;
-                                        }
-                                    }
-                                }
-                            }
-
-                            // Where the eye is in the document, and the finds by where
-                            // they fall in its text: a page of similar length each,
-                            // near enough.
-                            PeekRail {
-                                x: parent.width - 18px;
-                                height: parent.height;
-                                marks: root.peek-doc-marks;
-                                property <length> tall: max(1px, root.peek-pages.length * doc-box.slot-h);
-                                seen-top: -doc-view.content-y / self.tall;
-                                seen-tall: doc-view.height / self.tall;
-                                go(r, pressed) => {
-                                    doc-view.content-y = -clamp(r * self.tall - doc-view.height / 2,
-                                        0px, max(0px, self.tall - doc-view.height));
-                                }
-                                wheel(dy) => {
-                                    doc-view.content-y = clamp(doc-view.content-y + dy,
-                                        min(0px, doc-view.height - self.tall), 0px);
-                                }
-                            }
-
-                            Rectangle {
-                                x: parent.width - self.width - 18px - 18px;
-                                y: 10px;
-                                width: page-badge.preferred-width + 14px;
-                                height: 22px;
-                                border-radius: 11px;
-                                background: Theme.dark ? #16181dd9 : #ffffffd9;
-                                border-width: Theme.hair;
-                                border-color: Theme.line;
-                                page-badge := Text {
-                                    text: (doc-box.current-page + 1) + " / " + root.peek-pages.length;
-                                    color: Theme.ink;
-                                    font-family: Fonts.mono;
-                                    font-size: 11px;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                            }
-                        }
-
-                        if root.peek-pages.length == 0 && root.peek-has-shot: VerticalLayout {
-                            padding: 12px;
-                            spacing: 8px;
-                            Image {
-                                source: root.peek-shot;
-                                // The whole picture: a crop can remove the part
-                                // being looked for.
-                                image-fit: contain;
-                                vertical-stretch: 1;
-                            }
-                            if root.peek-shot-said != "": Text {
-                                text: root.peek-shot-said;
-                                color: Theme.ink-3;
-                                font-size: 11.5px;
-                                horizontal-alignment: center;
-                            }
-                        }
-
-                        // A word processor's document, as it flows; its text
-                        // stands below until it comes.
-                        if root.peek-flowing && !root.peek-book: FlowView {
-                            rows: root.peek-flow;
-                            deck: root.peek-deck;
-                            goto: root.peek-goto;
-                            marks: root.peek-flow-marks;
-                        }
-                        if root.peek-flowing && root.peek-book: SheetView {
-                            sheets: root.peek-sheets;
-                            current: root.peek-sheet;
-                            rows: root.peek-grid;
-                            head: root.peek-grid-head;
-                            grid-width: root.peek-grid-width;
-                            marks: root.peek-grid-marks;
-                            goto: root.peek-goto;
-                            picked(i) => { root.peek-sheet-picked(i); }
-                        }
-
-                        // The text, its line badge, and beside it the rail.
-                        if root.peek-pages.length == 0 && !root.peek-has-shot && !root.peek-flowing
-                            && root.peek-text != "": Rectangle {
-                            peek-flick := Flickable {
-                                x: 0px;
-                                width: parent.width - 18px;
-                                height: parent.height;
-                                // The wheel scrolls; a drag selects. An interactive
-                                // flickable takes the drag for itself.
-                                interactive: false;
-                                content-width: self.width;
-                                content-height: body.preferred-height;
-
-                                body := VerticalLayout {
-                                    padding: 12px;
-                                    alignment: start;
-                                    // A field that cannot be typed into, so the text
-                                    // can be selected and copied.
-                                    TextInput {
-                                        text: root.peek-text;
-                                        read-only: true;
-                                        // The menu's "Select all", from outside the `if`.
-                                        property <int> all-ask: root.peek-select-all-ask;
-                                        changed all-ask => {
-                                            self.focus();
-                                            self.select-all();
-                                        }
-                                        // Read as the caret moves, not on change: a
-                                        // `changed` handler missed the last step of a drag.
-                                        cursor-position-changed(p) => {
-                                            root.peek-from = self.anchor-position-byte-offset;
-                                            root.peek-to = self.cursor-position-byte-offset;
-                                            // Only a caret a hand put there: since Slint
-                                            // 1.17 new text moves it too, and the badge
-                                            // stood over every file's first line.
-                                            if (self.has-focus) {
-                                                root.peek-caret-moved(self.cursor-position-byte-offset);
-                                            }
-                                        }
-                                        key-pressed(e) => {
-                                            if (e.modifiers.control && (e.text == "c" || e.text == "C")) {
-                                                root.copy-span(self.text, self.anchor-position-byte-offset,
-                                                    self.cursor-position-byte-offset);
-                                                return accept;
-                                            }
-                                            // Upper case too: Slint reads no Caps Lock.
-                                            if (e.modifiers.control && (e.text == "a" || e.text == "A")) {
-                                                self.select-all();
-                                                return accept;
-                                            }
-                                            return reject;
-                                        }
-                                        single-line: false;
-                                        color: Theme.ink-2;
-                                        font-family: Fonts.mono;
-                                        font-size: 11.5px;
-                                        wrap: word-wrap;
-                                        selection-background-color: Theme.selection;
-                                        selection-foreground-color: Theme.ink;
-                                    }
-                                }
-                            }
-
-                            // The caret's line, where the pages' badge stands.
-                            if root.peek-line-said != "": Rectangle {
-                                x: parent.width - 18px - self.width - 10px;
-                                y: 10px;
-                                width: line-badge.preferred-width + 14px;
-                                height: 22px;
-                                border-radius: 11px;
-                                background: Theme.dark ? #16181dd9 : #ffffffd9;
-                                border-width: Theme.hair;
-                                border-color: Theme.line;
-                                line-badge := Text {
-                                    text: root.peek-line-said;
-                                    color: Theme.ink;
-                                    font-family: Fonts.mono;
-                                    font-size: 11px;
-                                    horizontal-alignment: center;
-                                    vertical-alignment: center;
-                                }
-                            }
-
-                            // The rail: a press inside the stretch shown goes there,
-                            // the place in the middle; outside it, that place is read.
-                            PeekRail {
-                                x: parent.width - 18px;
-                                height: parent.height;
-                                marks: root.peek-rail;
-                                far: root.peek-far;
-                                band0: root.peek-band0;
-                                band1: root.peek-band1;
-                                property <float> span: max(0.0001, root.peek-band1 - root.peek-band0);
-                                seen-top: root.peek-band0
-                                    + (-peek-flick.content-y / max(1px, peek-flick.content-height)) * self.span;
-                                seen-tall: (peek-flick.height / max(1px, peek-flick.content-height)) * self.span;
-                                go(r, pressed) => {
-                                    if (r >= root.peek-band0 && r <= root.peek-band1) {
-                                        peek-flick.content-y = clamp(
-                                            -((r - root.peek-band0) / self.span * peek-flick.content-height
-                                                - peek-flick.height / 2),
-                                            min(0px, peek-flick.height - peek-flick.content-height), 0px);
-                                    } else if (pressed) {
-                                        root.peek-reread(r, self.height);
-                                    }
-                                }
-                                wheel(dy) => {
-                                    peek-flick.content-y = clamp(peek-flick.content-y + dy,
-                                        min(0px, peek-flick.height - peek-flick.content-height), 0px);
-                                }
-                            }
-                        }
-
-                        // A folder: what the index knows of it, no file read.
-                        if root.peek-dir && root.peek-dir-said != "": Rectangle {
-                            background: Theme.panel;
-                            VerticalLayout {
-                                padding-left: 14px;
-                                padding-right: 14px;
-                                padding-top: 12px;
-                                padding-bottom: 12px;
-                                spacing: 2px;
-                                alignment: start;
-                                Text {
-                                    text: root.peek-dir-said;
-                                    color: Theme.ink-3;
-                                    font-size: 11.5px;
-                                    height: 20px;
-                                    vertical-alignment: top;
-                                }
-                                for h in root.peek-heavy: Rectangle {
-                                    height: 26px;
-                                    Text {
-                                        x: 0px;
-                                        y: 2px;
-                                        width: parent.width - heavysize.preferred-width - 8px;
-                                        text: h.name;
-                                        color: h.path != "" && heavytouch.has-hover ? Theme.q-key : Theme.ink;
-                                        font-size: 12px;
-                                        overflow: elide;
-                                    }
-                                    heavysize := Text {
-                                        x: parent.width - self.preferred-width;
-                                        y: 2px;
-                                        text: h.size;
-                                        color: Theme.ink-3;
-                                        font-size: 12px;
-                                    }
-                                    Rectangle {
-                                        y: parent.height - 6px;
-                                        height: 3px;
-                                        border-radius: 2px;
-                                        background: Theme.line-soft;
-                                    }
-                                    Rectangle {
-                                        x: 0px;
-                                        y: parent.height - 6px;
-                                        width: parent.width * h.share;
-                                        height: 3px;
-                                        border-radius: 2px;
-                                        background: Theme.q-key;
-                                    }
-                                    heavytouch := TouchArea {
-                                        enabled: h.path != "";
-                                        mouse-cursor: h.path != "" ? pointer : default;
-                                        clicked => { root.peek-crumb(h.path); }
-                                    }
-                                }
-                                if root.peek-newest.length > 0: Rectangle {
-                                    height: 21px;
-                                    Rectangle {
-                                        y: 10px;
-                                        height: 1px;
-                                        background: Theme.line-soft;
-                                    }
-                                }
-                                if root.peek-newest.length > 0: Text {
-                                    text: root.word-newest;
-                                    color: Theme.ink-3;
-                                    font-size: 11.5px;
-                                    height: 20px;
-                                }
-                                for n in root.peek-newest: Rectangle {
-                                    height: 22px;
-                                    Text {
-                                        x: 0px;
-                                        width: parent.width - newwhen.preferred-width - 8px;
-                                        text: n.name;
-                                        color: Theme.ink;
-                                        font-size: 12px;
-                                        overflow: elide;
-                                        vertical-alignment: center;
-                                    }
-                                    newwhen := Text {
-                                        x: parent.width - self.preferred-width;
-                                        text: n.when;
-                                        color: Theme.ink-3;
-                                        font-size: 12px;
-                                        vertical-alignment: center;
-                                    }
-                                }
-                            }
-                        }
-
-                        // Several rows: how many, and what they come to.
-                        if root.peek-many: VerticalLayout {
-                            alignment: center;
-                            spacing: 4px;
-                            Rectangle {
-                                height: 100px;
-                                for i in 3: Rectangle {
-                                    x: (parent.width - 120px) / 2 + (i - 1) * 10px;
-                                    y: 8px - (i - 1) * 4px + 4px;
-                                    width: 120px;
-                                    height: 86px;
-                                    border-radius: 5px;
-                                    border-width: 1px;
-                                    border-color: Theme.line;
-                                    background: Theme.panel;
-                                }
-                            }
-                            Text {
-                                text: root.peek-many-said;
-                                color: Theme.ink;
-                                font-size: 14px;
-                                font-weight: 600;
-                                horizontal-alignment: center;
-                            }
-                            Text {
-                                text: root.peek-many-small;
-                                color: Theme.ink-3;
-                                font-size: 12px;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
-                            }
-                        }
-
-                        // Nothing else: the kind's picture, while the file is
-                        // read or when it cannot be drawn, and what is said of it.
-                        if root.peek-pages.length == 0 && !root.peek-has-shot && !root.peek-flowing
-                            && root.peek-text == ""
-                            && !root.peek-many && !(root.peek-dir && root.peek-dir-said != ""): VerticalLayout {
-                            alignment: center;
-                            spacing: 10px;
-                            padding: 16px;
-                            HorizontalLayout {
-                                alignment: center;
-                                KindIcon {
-                                    ktoken: root.peek-ktoken;
-                                    width: 56px;
-                                    height: 56px;
-                                    colorize: Theme.ink-3;
-                                    opacity: 0.55;
-                                }
-                            }
-                            if root.peek-note != "": Text {
-                                text: root.peek-note;
-                                color: Theme.ink-3;
-                                font-size: 12px;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
-                            }
-                            if root.peek-cannot && root.peek-native: HorizontalLayout {
-                                alignment: center;
-                                PeekButton {
-                                    label: root.word-peek-native;
-                                    horizontal-stretch: 0;
-                                    clicked => { root.peek-native-open(); }
-                                }
-                            }
-                        }
-                    }
-
-                    // Sound and video, played here by the system's own player.
-                    // ▶ opens it; nothing is opened by arriving on the row. The
-                    // track takes a press, or a drag, to where to go.
-                    if root.peek-media != "": Rectangle {
-                        vertical-stretch: 0;
-                        height: media-col.preferred-height;
-                        background: Theme.panel;
-
-                        Rectangle {
-                            y: 0;
-                            height: 1px;
-                            background: Theme.line;
-                        }
-
-                        media-col := VerticalLayout {
-                            padding-left: 12px;
-                            padding-right: 10px;
-                            padding-top: 9px;
-                            padding-bottom: 9px;
-                            spacing: 6px;
-
-                            HorizontalLayout {
-                                spacing: 10px;
-                                height: 30px;
-                                Rectangle {
-                                    width: 30px;
-                                    height: 30px;
-                                    border-radius: 15px;
-                                    border-width: Theme.hair;
-                                    border-color: Theme.cap-ring;
-                                    background: play-hit.has-hover ? Theme.cap-ring : Theme.cap;
-                                    accessible-role: button;
-                                    accessible-label: root.peek-playing ? root.word-media-pause : root.word-media-play;
-                                    accessible-action-default => { root.media-toggle(); }
-                                    Image {
-                                        // The triangle's weight sits left of its box.
-                                        x: (parent.width - self.width) / 2 + (root.peek-playing ? 0px : 1px);
-                                        y: (parent.height - self.height) / 2;
-                                        width: 16px;
-                                        height: 16px;
-                                        source: root.peek-playing ? @image-url("icons/tools/media-pause.svg")
-                                            : @image-url("icons/tools/media-play.svg");
-                                        colorize: Theme.q-key;
-                                    }
-                                    play-hit := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.media-toggle(); }
-                                    }
-                                }
-                                track := Rectangle {
-                                    horizontal-stretch: 1;
-                                    // Where a drag has reached, until it lets go.
-                                    property <float> held: -1;
-                                    property <float> shown: clamp(self.held >= 0 ? self.held : root.peek-media-at, 0, 1);
-                                    Rectangle {
-                                        y: (parent.height - 4px) / 2;
-                                        height: 4px;
-                                        border-radius: 2px;
-                                        background: Theme.line;
-                                    }
-                                    Rectangle {
-                                        x: 0px;
-                                        y: (parent.height - 4px) / 2;
-                                        width: parent.width * parent.shown;
-                                        height: 4px;
-                                        border-radius: 2px;
-                                        background: Theme.q-key;
-                                    }
-                                    Rectangle {
-                                        x: parent.width * parent.shown - 6px;
-                                        y: (parent.height - 12px) / 2;
-                                        width: 12px;
-                                        height: 12px;
-                                        border-radius: 6px;
-                                        background: Theme.panel;
-                                        border-width: 1.5px;
-                                        border-color: Theme.q-key;
-                                    }
-                                    TouchArea {
-                                        mouse-cursor: pointer;
-                                        pointer-event(e) => {
-                                            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
-                                                parent.held = clamp(self.mouse-x / max(1px, self.width), 0, 1);
-                                            }
-                                            if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up
-                                                    && parent.held >= 0) {
-                                                root.media-seek(parent.held);
-                                                parent.held = -1;
-                                            }
-                                        }
-                                        moved => {
-                                            if (self.pressed && parent.held >= 0) {
-                                                parent.held = clamp(self.mouse-x / max(1px, self.width), 0, 1);
-                                            }
-                                        }
-                                    }
-                                }
-                                Text {
-                                    text: root.peek-media-clock;
-                                    color: Theme.ink-3;
-                                    font-family: Fonts.mono;
-                                    font-size: 11.5px;
-                                    vertical-alignment: center;
-                                }
-                                VerticalLayout {
-                                    alignment: center;
-                                    Tool {
-                                        width: 26px;
-                                        height: 26px;
-                                        icon: root.peek-muted ? @image-url("icons/tools/sound-off.svg")
-                                            : @image-url("icons/tools/sound.svg");
-                                        has-icon: true;
-                                        accessible-role: button;
-                                        accessible-label: root.word-media-mute;
-                                        clicked => { root.media-mute(); }
-                                    }
-                                }
-                            }
-                            if root.peek-media-said != "": HorizontalLayout {
-                                spacing: 8px;
-                                Text {
-                                    text: root.peek-media-said;
-                                    color: Theme.ink-3;
-                                    font-size: 11.5px;
-                                    wrap: word-wrap;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                }
-                                if root.peek-media-install: PeekButton {
-                                    label: root.word-media-install;
-                                    horizontal-stretch: 0;
-                                    clicked => { root.media-install(); }
-                                }
-                            }
-                        }
-                    }
-
-                    // Where the file holds the text a `content:` query asked
-                    // for: each place's line number and the line, the find marked.
-                    if root.peek-found.length > 0: Rectangle {
-                        vertical-stretch: 0;
-                        background: Theme.panel;
-
-                        Rectangle {
-                            y: 0;
-                            height: 1px;
-                            background: Theme.line;
-                        }
-
-                        VerticalLayout {
-                            padding-left: 14px;
-                            padding-right: 14px;
-                            padding-top: 9px;
-                            padding-bottom: 9px;
-                            spacing: 2px;
-                            alignment: start;
-
-                            Text {
-                                text: root.word-found;
-                                color: Theme.ink-3;
-                                font-size: 11px;
-                            }
-                            for f in root.peek-found: Rectangle {
-                                height: 20px;
-                                Text {
-                                    x: 0px;
-                                    width: 40px;
-                                    height: parent.height;
-                                    text: f.line;
-                                    color: Theme.ink-3;
-                                    font-family: Fonts.mono;
-                                    font-size: 11px;
-                                    horizontal-alignment: right;
-                                    vertical-alignment: center;
-                                }
-                                Marked {
-                                    x: 48px;
-                                    width: max(0px, parent.width - 48px);
-                                    height: parent.height;
-                                    pre: f.pre;
-                                    hit: f.hit;
-                                    mid: f.mid;
-                                    hit2: f.hit2;
-                                    mid2: f.mid2;
-                                    hit3: f.hit3;
-                                    post: f.post;
-                                    colour: Theme.ink-2;
-                                }
-                            }
-                        }
-                    }
-
-                    // The facts: one line always, the rest behind a press that
-                    // is kept. Its own height, because a path wraps to four
-                    // lines as readily as one; asking a named child for
-                    // `preferred-height` from its parent is a circle.
-                    if !root.peek-many: Rectangle {
-                        vertical-stretch: 0;
-                        background: Theme.panel;
-
-                        Rectangle {
-                            y: 0;
-                            height: 1px;
-                            background: Theme.line;
-                        }
-
-                        VerticalLayout {
-                            padding-left: 14px;
-                            padding-right: 10px;
-                            padding-top: 8px;
-                            padding-bottom: 8px;
-                            spacing: 3px;
-                            alignment: start;
-
-                            HorizontalLayout {
-                                spacing: 0px;
-                                height: 22px;
-                                if root.peek-sum-kind != "": Text {
-                                    text: root.peek-sum-kind;
-                                    color: Theme.ink;
-                                    font-size: 11.5px;
-                                    font-weight: 600;
-                                    vertical-alignment: center;
-                                }
-                                Text {
-                                    text: (root.peek-sum-kind != "" && root.peek-sum-rest != "" ? " · " : "")
-                                        + root.peek-sum-rest;
-                                    color: Theme.ink-2;
-                                    font-size: 11.5px;
-                                    overflow: elide;
-                                    horizontal-stretch: 1;
-                                    vertical-alignment: center;
-                                }
-                                // Drawn or its text: only for a document that can be drawn.
-                                if root.peek-can-flow: HorizontalLayout {
-                                    spacing: 2px;
-                                    padding-right: 6px;
-                                    for opt in [
-                                        { label: root.word-office-drawn, text: false },
-                                        { label: root.word-office-text, text: true },
-                                    ]: Rectangle {
-                                        property <bool> on: opt.text == root.peek-office-text;
-                                        width: opt-said.preferred-width + 12px;
-                                        border-radius: 5px;
-                                        border-width: 1px;
-                                        border-color: self.on || opt-touch.has-hover ? Theme.line : transparent;
-                                        opt-said := Text {
-                                            text: opt.label;
-                                            color: parent.on || opt-touch.has-hover ? Theme.ink : Theme.ink-3;
-                                            font-size: 11.5px;
-                                            font-weight: parent.on ? 600 : 400;
-                                            vertical-alignment: center;
-                                        }
-                                        opt-touch := TouchArea {
-                                            mouse-cursor: pointer;
-                                            clicked => {
-                                                if (!parent.on) {
-                                                    root.peek-office-text = opt.text;
-                                                    root.peek-office-text-picked(opt.text);
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                                Rectangle {
-                                    width: more-said.preferred-width + 12px;
-                                    border-radius: 5px;
-                                    border-width: 1px;
-                                    border-color: moretouch.has-hover ? Theme.line : transparent;
-                                    more-said := Text {
-                                        text: root.word-details + (root.peek-details ? " ▾" : " ▸");
-                                        color: moretouch.has-hover ? Theme.ink : Theme.ink-3;
-                                        font-size: 11.5px;
-                                        vertical-alignment: center;
-                                    }
-                                    moretouch := TouchArea {
-                                        clicked => {
-                                            root.peek-details = !root.peek-details;
-                                            root.peek-details-toggled(root.peek-details);
-                                        }
-                                    }
-                                }
-                            }
-
-                            if root.peek-details: VerticalLayout {
-                                spacing: 3px;
-                                padding-top: 4px;
-                                for fact in root.peek-facts: HorizontalLayout {
-                                    spacing: 8px;
-                                    Text {
-                                        text: fact.label;
-                                        color: Theme.ink-3;
-                                        font-size: 11px;
-                                        width: 74px;
-                                        overflow: elide;
-                                    }
-                                    Text {
-                                        text: fact.value;
-                                        color: Theme.ink-2;
-                                        font-size: 11px;
-                                        wrap: word-wrap;
-                                        horizontal-stretch: 1;
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-
-                // The edge that sets the width, 7px like a column's, and last so
-                // it is above what the panel holds. The panel's edge moves with
-                // the pointer, so each move is measured from where it now is.
-                peekgrip := TouchArea {
-                    x: 0;
-                    width: 7px;
-                    height: parent.height;
-                    mouse-cursor: col-resize;
-                    moved => {
-                        if (self.pressed) {
-                            root.peek-width = max(root.peek-min,
-                                min(root.peek-max, root.peek-width - (self.mouse-x - self.pressed-x)));
-                        }
-                    }
-                    pointer-event(event) => {
-                        if (event.kind == PointerEventKind.up) {
-                            root.peek-resized(root.peek-width / 1px);
-                        }
-                    }
-                    double-clicked => {
-                        root.peek-width = 380px;
-                        root.peek-resized(0);
-                    }
-                }
             }
         }
 
@@ -5481,6 +4595,1020 @@ export component MainWindow inherits Window {
         }
 
     }
+
+        // Full: the panel over the whole window, what is behind it dimmed, and
+        // a press on that the way back. Its button or F11; Escape to leave.
+        if root.peeking && root.peek-full && root.tab != "report": Rectangle {
+            background: Theme.dark ? #000000a6 : #00000073;
+            TouchArea {
+                clicked => { root.peek-full = false; }
+                scroll-event(e) => { return accept; }
+            }
+        }
+
+        // The preview panel: 380px, shut by default, and the width and the
+        // bounds are `scour_ui::preview`'s so every face agrees. Drawn over its
+        // slot in the row — or, made full, over the whole window.
+        if root.peeking: Rectangle {
+            // The row it stands in is put away for the report; so is it.
+            visible: root.tab != "report";
+            property <length> inset: 24px;
+            x: root.peek-full ? self.inset : peek-slot.absolute-position.x - parent.absolute-position.x;
+            y: root.peek-full ? self.inset : peek-slot.absolute-position.y - parent.absolute-position.y;
+            width: root.peek-full ? parent.width - 2 * self.inset : peek-slot.width;
+            height: root.peek-full ? parent.height - 2 * self.inset : peek-slot.height;
+            background: Theme.panel-2;
+            border-width: root.peek-full ? Theme.hair : 0px;
+            border-color: Theme.line;
+
+            Rectangle {
+                x: 0;
+                width: peekgrip.has-hover || peekgrip.pressed ? 2px : 1px;
+                height: parent.height;
+                background: peekgrip.has-hover || peekgrip.pressed ? Theme.focus : Theme.line;
+            }
+
+            VerticalLayout {
+                padding-left: 1px;
+                spacing: 0px;
+
+                // What it is, where, and what can be done: the name with
+                // the menu's own buttons as drawings beside it — named on
+                // hover — and the way out; under them the folder as parts.
+                // The name wraps rather than cuts: its end is what tells
+                // two versions apart.
+                Rectangle {
+                    background: Theme.panel-2;
+
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.line;
+                    }
+
+                    VerticalLayout {
+                        padding-left: 14px;
+                        padding-right: 6px;
+                        padding-top: 6px;
+                        padding-bottom: 5px;
+                        spacing: 0px;
+
+                        HorizontalLayout {
+                            spacing: 1px;
+
+                            Text {
+                                text: root.peek-name;
+                                color: Theme.ink;
+                                font-size: 12.5px;
+                                font-weight: 600;
+                                wrap: word-wrap;
+                                overflow: elide;
+                                vertical-alignment: center;
+                                max-height: 34px;
+                                horizontal-stretch: 1;
+                            }
+
+                            Rectangle {
+                                width: 6px;
+                            }
+
+                            for act[i] in root.peek-acts: VerticalLayout {
+                                alignment: start;
+                                peek-icon := PeekIcon {
+                                    icon: act.icon;
+                                    clicked => { root.peek-pick(act.id); }
+                                    changed hover => {
+                                        if (self.hover) {
+                                            root.tip-owner = -40 - i;
+                                            root.tip-mono = false;
+                                            root.tip-pending = act.label;
+                                            root.tip-x = self.absolute-position.x;
+                                            root.tip-y = self.absolute-position.y + self.height + 4px;
+                                        } else if (root.tip-owner == -40 - i) {
+                                            root.tip-owner = -1;
+                                            root.tip-pending = "";
+                                            root.tip-text = "";
+                                        }
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: start;
+                                PeekIcon {
+                                    glyph: "⋯";
+                                    clicked => {
+                                        if (root.grep-active) {
+                                            root.big-menu-at(root.peek-path,
+                                                self.absolute-position.x + self.width,
+                                                self.absolute-position.y + self.height + 4px);
+                                        } else {
+                                            root.menu-at(root.selected,
+                                                self.absolute-position.x + self.width,
+                                                self.absolute-position.y + self.height + 4px);
+                                        }
+                                    }
+                                    changed hover => {
+                                        if (self.hover) {
+                                            root.tip-owner = -39;
+                                            root.tip-mono = false;
+                                            root.tip-pending = root.word-peek-menu;
+                                            root.tip-x = self.absolute-position.x;
+                                            root.tip-y = self.absolute-position.y + self.height + 4px;
+                                        } else if (root.tip-owner == -39) {
+                                            root.tip-owner = -1;
+                                            root.tip-pending = "";
+                                            root.tip-text = "";
+                                        }
+                                    }
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: start;
+                                Tool {
+                                    width: 26px;
+                                    height: 26px;
+                                    icon: root.peek-full ? @image-url("icons/tools/shrink.svg")
+                                        : @image-url("icons/tools/expand.svg");
+                                    has-icon: true;
+                                    accessible-role: button;
+                                    accessible-label: root.peek-full ? root.word-peek-unfull : root.word-peek-full;
+                                    clicked => { root.peek-full = !root.peek-full; }
+                                }
+                            }
+
+                            VerticalLayout {
+                                alignment: start;
+                                Tool {
+                                    glyph: "×";
+                                    width: 26px;
+                                    height: 26px;
+                                    clicked => {
+                                        root.peek-toggled();
+                                    }
+                                }
+                            }
+                        }
+
+                        // One line: Rust folds its head into `…` to fit.
+                        HorizontalLayout {
+                            alignment: start;
+                            spacing: 0px;
+                            height: 18px;
+                            for c in root.peek-crumbs: HorizontalLayout {
+                                spacing: 0px;
+                                if c.apart: Text {
+                                    text: "/";
+                                    color: Theme.ink-3;
+                                    font-family: Fonts.mono;
+                                    font-size: 11.5px;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    width: crumb.preferred-width + 4px;
+                                    border-radius: 3px;
+                                    background: c.path != "" && crumbtouch.has-hover ? Theme.cap : transparent;
+                                    crumb := Text {
+                                        text: c.label;
+                                        color: c.path != "" && crumbtouch.has-hover ? Theme.q-key
+                                            : c.path != "" ? Theme.ink-2 : Theme.ink-3;
+                                        font-family: Fonts.mono;
+                                        font-size: 11.5px;
+                                        vertical-alignment: center;
+                                    }
+                                    crumbtouch := TouchArea {
+                                        enabled: c.path != "";
+                                        mouse-cursor: c.path != "" ? pointer : default;
+                                        clicked => { root.peek-crumb(c.path); }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // What can be shown of the file: pages, picture, text, or note.
+                // A right press anywhere in it opens its menu; what is in it
+                // takes a left press and the wheel first.
+                TouchArea {
+                    vertical-stretch: 1;
+                    min-height: 80px;
+                    // Set before what is under the pointer takes the event, so
+                    // it is true over a drawing's text too.
+                    changed has-hover => { root.peek-hovered = self.has-hover; }
+                    pointer-event(e) => {
+                        if (e.kind == PointerEventKind.down && e.button == PointerEventButton.right) {
+                            root.peek-menu-at(self.absolute-position.x + self.mouse-x,
+                                self.absolute-position.y + self.mouse-y);
+                        }
+                    }
+
+                    if root.peek-pages.length > 0: doc-box := Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        property <length> card-w: max(80px, self.width - 28px);
+                        property <length> slot-h: max(80px, self.card-w * root.peek-aspect) + 12px;
+                        property <int> current-page: clamp(
+                            Math.floor((-doc-view.content-y + doc-view.visible-height * 0.35) / self.slot-h),
+                            0,
+                            max(0, root.peek-pages.length - 1));
+
+                        changed current-page => {
+                            root.peek-page-scrolled(self.current-page);
+                        }
+
+                        // Opened where the first find is, as a share of the
+                        // document: the pages near it are drawn first.
+                        // `changed` does not fire for the place it opens on.
+                        init => {
+                            if (root.peek-doc-at >= 0) {
+                                doc-view.content-y = -max(0px,
+                                    root.peek-doc-at * root.peek-pages.length * self.slot-h - doc-view.height / 3);
+                                root.peek-page-scrolled(self.current-page);
+                            }
+                        }
+
+                        // Every page one height, so the list's own reckoning is
+                        // exact; its scrollbar is the rail beside it.
+                        doc-view := ListView {
+                            width: parent.width - 18px;
+                            height: parent.height;
+                            vertical-scrollbar-policy: ScrollBarPolicy.always-off;
+                            for page[idx] in root.peek-pages: Rectangle {
+                                width: doc-view.visible-width;
+                                height: doc-box.slot-h;
+
+                                Rectangle {
+                                    x: 10px;
+                                    y: 6px;
+                                    width: max(60px, parent.width - 20px);
+                                    height: parent.height - 12px;
+                                    background: #ffffff;
+                                    border-width: Theme.hair;
+                                    border-color: Theme.line;
+                                    border-radius: 3px;
+
+                                    if page.ready: Image {
+                                        width: parent.width;
+                                        height: parent.height;
+                                        source: page.shot;
+                                        image-fit: contain;
+                                    }
+
+                                    if !page.ready: Text {
+                                        text: page.number;
+                                        color: #888888;
+                                        font-size: 11.5px;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+
+                        // Where the eye is in the document, and the finds by where
+                        // they fall in its text: a page of similar length each,
+                        // near enough.
+                        PeekRail {
+                            x: parent.width - 18px;
+                            height: parent.height;
+                            marks: root.peek-doc-marks;
+                            property <length> tall: max(1px, root.peek-pages.length * doc-box.slot-h);
+                            seen-top: -doc-view.content-y / self.tall;
+                            seen-tall: doc-view.height / self.tall;
+                            go(r, pressed) => {
+                                doc-view.content-y = -clamp(r * self.tall - doc-view.height / 2,
+                                    0px, max(0px, self.tall - doc-view.height));
+                            }
+                            wheel(dy) => {
+                                doc-view.content-y = clamp(doc-view.content-y + dy,
+                                    min(0px, doc-view.height - self.tall), 0px);
+                            }
+                        }
+
+                        Rectangle {
+                            x: parent.width - self.width - 18px - 18px;
+                            y: 10px;
+                            width: page-badge.preferred-width + 14px;
+                            height: 22px;
+                            border-radius: 11px;
+                            background: Theme.dark ? #16181dd9 : #ffffffd9;
+                            border-width: Theme.hair;
+                            border-color: Theme.line;
+                            page-badge := Text {
+                                text: (doc-box.current-page + 1) + " / " + root.peek-pages.length;
+                                color: Theme.ink;
+                                font-family: Fonts.mono;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
+                    if root.peek-pages.length == 0 && root.peek-has-shot: VerticalLayout {
+                        padding: 12px;
+                        spacing: 8px;
+                        Image {
+                            source: root.peek-shot;
+                            // The whole picture: a crop can remove the part
+                            // being looked for.
+                            image-fit: contain;
+                            vertical-stretch: 1;
+                        }
+                        if root.peek-shot-said != "": Text {
+                            text: root.peek-shot-said;
+                            color: Theme.ink-3;
+                            font-size: 11.5px;
+                            horizontal-alignment: center;
+                        }
+                    }
+
+                    // A word processor's document, as it flows; its text
+                    // stands below until it comes.
+                    if root.peek-flowing && !root.peek-book: FlowView {
+                        rows: root.peek-flow;
+                        deck: root.peek-deck;
+                        goto: root.peek-goto;
+                        marks: root.peek-flow-marks;
+                    }
+                    if root.peek-flowing && root.peek-book: SheetView {
+                        sheets: root.peek-sheets;
+                        current: root.peek-sheet;
+                        rows: root.peek-grid;
+                        head: root.peek-grid-head;
+                        grid-width: root.peek-grid-width;
+                        marks: root.peek-grid-marks;
+                        goto: root.peek-goto;
+                        picked(i) => { root.peek-sheet-picked(i); }
+                    }
+
+                    // The text, its line badge, and beside it the rail.
+                    if root.peek-pages.length == 0 && !root.peek-has-shot && !root.peek-flowing
+                        && root.peek-text != "": Rectangle {
+                        peek-flick := Flickable {
+                            x: 0px;
+                            width: parent.width - 18px;
+                            height: parent.height;
+                            // The wheel scrolls; a drag selects. An interactive
+                            // flickable takes the drag for itself.
+                            interactive: false;
+                            content-width: self.width;
+                            content-height: body.preferred-height;
+
+                            body := VerticalLayout {
+                                padding: 12px;
+                                alignment: start;
+                                // A field that cannot be typed into, so the text
+                                // can be selected and copied.
+                                TextInput {
+                                    text: root.peek-text;
+                                    read-only: true;
+                                    // The menu's "Select all", from outside the `if`.
+                                    property <int> all-ask: root.peek-select-all-ask;
+                                    changed all-ask => {
+                                        self.focus();
+                                        self.select-all();
+                                    }
+                                    // Read as the caret moves, not on change: a
+                                    // `changed` handler missed the last step of a drag.
+                                    cursor-position-changed(p) => {
+                                        root.peek-from = self.anchor-position-byte-offset;
+                                        root.peek-to = self.cursor-position-byte-offset;
+                                        // Only a caret a hand put there: since Slint
+                                        // 1.17 new text moves it too, and the badge
+                                        // stood over every file's first line.
+                                        if (self.has-focus) {
+                                            root.peek-caret-moved(self.cursor-position-byte-offset);
+                                        }
+                                    }
+                                    key-pressed(e) => {
+                                        if (e.modifiers.control && (e.text == "c" || e.text == "C")) {
+                                            root.copy-span(self.text, self.anchor-position-byte-offset,
+                                                self.cursor-position-byte-offset);
+                                            return accept;
+                                        }
+                                        // Upper case too: Slint reads no Caps Lock.
+                                        if (e.modifiers.control && (e.text == "a" || e.text == "A")) {
+                                            self.select-all();
+                                            return accept;
+                                        }
+                                        if (e.text == Key.F11 || (e.text == Key.Escape && root.peek-full)) {
+                                            root.peek-full = !root.peek-full;
+                                            return accept;
+                                        }
+                                        return reject;
+                                    }
+                                    single-line: false;
+                                    color: Theme.ink-2;
+                                    font-family: Fonts.mono;
+                                    font-size: 11.5px;
+                                    wrap: word-wrap;
+                                    selection-background-color: Theme.selection;
+                                    selection-foreground-color: Theme.ink;
+                                }
+                            }
+                        }
+
+                        // The caret's line, where the pages' badge stands.
+                        if root.peek-line-said != "": Rectangle {
+                            x: parent.width - 18px - self.width - 10px;
+                            y: 10px;
+                            width: line-badge.preferred-width + 14px;
+                            height: 22px;
+                            border-radius: 11px;
+                            background: Theme.dark ? #16181dd9 : #ffffffd9;
+                            border-width: Theme.hair;
+                            border-color: Theme.line;
+                            line-badge := Text {
+                                text: root.peek-line-said;
+                                color: Theme.ink;
+                                font-family: Fonts.mono;
+                                font-size: 11px;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+
+                        // The rail: a press inside the stretch shown goes there,
+                        // the place in the middle; outside it, that place is read.
+                        PeekRail {
+                            x: parent.width - 18px;
+                            height: parent.height;
+                            marks: root.peek-rail;
+                            far: root.peek-far;
+                            band0: root.peek-band0;
+                            band1: root.peek-band1;
+                            property <float> span: max(0.0001, root.peek-band1 - root.peek-band0);
+                            seen-top: root.peek-band0
+                                + (-peek-flick.content-y / max(1px, peek-flick.content-height)) * self.span;
+                            seen-tall: (peek-flick.height / max(1px, peek-flick.content-height)) * self.span;
+                            go(r, pressed) => {
+                                if (r >= root.peek-band0 && r <= root.peek-band1) {
+                                    peek-flick.content-y = clamp(
+                                        -((r - root.peek-band0) / self.span * peek-flick.content-height
+                                            - peek-flick.height / 2),
+                                        min(0px, peek-flick.height - peek-flick.content-height), 0px);
+                                } else if (pressed) {
+                                    root.peek-reread(r, self.height);
+                                }
+                            }
+                            wheel(dy) => {
+                                peek-flick.content-y = clamp(peek-flick.content-y + dy,
+                                    min(0px, peek-flick.height - peek-flick.content-height), 0px);
+                            }
+                        }
+                    }
+
+                    // A folder: what the index knows of it, no file read.
+                    if root.peek-dir && root.peek-dir-said != "": Rectangle {
+                        background: Theme.panel;
+                        VerticalLayout {
+                            padding-left: 14px;
+                            padding-right: 14px;
+                            padding-top: 12px;
+                            padding-bottom: 12px;
+                            spacing: 2px;
+                            alignment: start;
+                            Text {
+                                text: root.peek-dir-said;
+                                color: Theme.ink-3;
+                                font-size: 11.5px;
+                                height: 20px;
+                                vertical-alignment: top;
+                            }
+                            for h in root.peek-heavy: Rectangle {
+                                height: 26px;
+                                Text {
+                                    x: 0px;
+                                    y: 2px;
+                                    width: parent.width - heavysize.preferred-width - 8px;
+                                    text: h.name;
+                                    color: h.path != "" && heavytouch.has-hover ? Theme.q-key : Theme.ink;
+                                    font-size: 12px;
+                                    overflow: elide;
+                                }
+                                heavysize := Text {
+                                    x: parent.width - self.preferred-width;
+                                    y: 2px;
+                                    text: h.size;
+                                    color: Theme.ink-3;
+                                    font-size: 12px;
+                                }
+                                Rectangle {
+                                    y: parent.height - 6px;
+                                    height: 3px;
+                                    border-radius: 2px;
+                                    background: Theme.line-soft;
+                                }
+                                Rectangle {
+                                    x: 0px;
+                                    y: parent.height - 6px;
+                                    width: parent.width * h.share;
+                                    height: 3px;
+                                    border-radius: 2px;
+                                    background: Theme.q-key;
+                                }
+                                heavytouch := TouchArea {
+                                    enabled: h.path != "";
+                                    mouse-cursor: h.path != "" ? pointer : default;
+                                    clicked => { root.peek-crumb(h.path); }
+                                }
+                            }
+                            if root.peek-newest.length > 0: Rectangle {
+                                height: 21px;
+                                Rectangle {
+                                    y: 10px;
+                                    height: 1px;
+                                    background: Theme.line-soft;
+                                }
+                            }
+                            if root.peek-newest.length > 0: Text {
+                                text: root.word-newest;
+                                color: Theme.ink-3;
+                                font-size: 11.5px;
+                                height: 20px;
+                            }
+                            for n in root.peek-newest: Rectangle {
+                                height: 22px;
+                                Text {
+                                    x: 0px;
+                                    width: parent.width - newwhen.preferred-width - 8px;
+                                    text: n.name;
+                                    color: Theme.ink;
+                                    font-size: 12px;
+                                    overflow: elide;
+                                    vertical-alignment: center;
+                                }
+                                newwhen := Text {
+                                    x: parent.width - self.preferred-width;
+                                    text: n.when;
+                                    color: Theme.ink-3;
+                                    font-size: 12px;
+                                    vertical-alignment: center;
+                                }
+                            }
+                        }
+                    }
+
+                    // Several rows: how many, and what they come to.
+                    if root.peek-many: VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        Rectangle {
+                            height: 100px;
+                            for i in 3: Rectangle {
+                                x: (parent.width - 120px) / 2 + (i - 1) * 10px;
+                                y: 8px - (i - 1) * 4px + 4px;
+                                width: 120px;
+                                height: 86px;
+                                border-radius: 5px;
+                                border-width: 1px;
+                                border-color: Theme.line;
+                                background: Theme.panel;
+                            }
+                        }
+                        Text {
+                            text: root.peek-many-said;
+                            color: Theme.ink;
+                            font-size: 14px;
+                            font-weight: 600;
+                            horizontal-alignment: center;
+                        }
+                        Text {
+                            text: root.peek-many-small;
+                            color: Theme.ink-3;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+
+                    // Nothing else: the kind's picture, while the file is
+                    // read or when it cannot be drawn, and what is said of it.
+                    if root.peek-pages.length == 0 && !root.peek-has-shot && !root.peek-flowing
+                        && root.peek-text == ""
+                        && !root.peek-many && !(root.peek-dir && root.peek-dir-said != ""): VerticalLayout {
+                        alignment: center;
+                        spacing: 10px;
+                        padding: 16px;
+                        HorizontalLayout {
+                            alignment: center;
+                            KindIcon {
+                                ktoken: root.peek-ktoken;
+                                width: 56px;
+                                height: 56px;
+                                colorize: Theme.ink-3;
+                                opacity: 0.55;
+                            }
+                        }
+                        if root.peek-note != "": Text {
+                            text: root.peek-note;
+                            color: Theme.ink-3;
+                            font-size: 12px;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                        if root.peek-cannot && root.peek-native: HorizontalLayout {
+                            alignment: center;
+                            PeekButton {
+                                label: root.word-peek-native;
+                                horizontal-stretch: 0;
+                                clicked => { root.peek-native-open(); }
+                            }
+                        }
+                    }
+                }
+
+                // Sound and video, played here by the system's own player.
+                // ▶ opens it; nothing is opened by arriving on the row. The
+                // track takes a press, or a drag, to where to go.
+                if root.peek-media != "": Rectangle {
+                    vertical-stretch: 0;
+                    height: media-col.preferred-height;
+                    background: Theme.panel;
+
+                    Rectangle {
+                        y: 0;
+                        height: 1px;
+                        background: Theme.line;
+                    }
+
+                    media-col := VerticalLayout {
+                        padding-left: 12px;
+                        padding-right: 10px;
+                        padding-top: 9px;
+                        padding-bottom: 9px;
+                        spacing: 6px;
+
+                        if root.peek-tag-title != "" || root.peek-tag-line != ""
+                            || root.peek-tag-facts != "" || root.peek-tag-langs != "": VerticalLayout {
+                            spacing: 2px;
+                            padding-bottom: 2px;
+                            if root.peek-tag-title != "": Text {
+                                text: root.peek-tag-title;
+                                color: Theme.ink;
+                                font-size: 13px;
+                                font-weight: 600;
+                                overflow: elide;
+                            }
+                            if root.peek-tag-line != "": Text {
+                                text: root.peek-tag-line;
+                                color: Theme.ink-2;
+                                font-size: 12px;
+                                overflow: elide;
+                            }
+                            if root.peek-tag-facts != "": Text {
+                                text: root.peek-tag-facts;
+                                color: Theme.ink-3;
+                                font-size: 11.5px;
+                                overflow: elide;
+                            }
+                            if root.peek-tag-langs != "": Text {
+                                text: root.peek-tag-langs;
+                                color: Theme.ink-3;
+                                font-size: 11.5px;
+                                wrap: word-wrap;
+                            }
+                        }
+
+                        HorizontalLayout {
+                            spacing: 10px;
+                            height: 30px;
+                            Rectangle {
+                                width: 30px;
+                                height: 30px;
+                                border-radius: 15px;
+                                border-width: Theme.hair;
+                                border-color: Theme.cap-ring;
+                                background: play-hit.has-hover ? Theme.cap-ring : Theme.cap;
+                                accessible-role: button;
+                                accessible-label: root.peek-playing ? root.word-media-pause : root.word-media-play;
+                                accessible-action-default => { root.media-toggle(); }
+                                Image {
+                                    // The triangle's weight sits left of its box.
+                                    x: (parent.width - self.width) / 2 + (root.peek-playing ? 0px : 1px);
+                                    y: (parent.height - self.height) / 2;
+                                    width: 16px;
+                                    height: 16px;
+                                    source: root.peek-playing ? @image-url("icons/tools/media-pause.svg")
+                                        : @image-url("icons/tools/media-play.svg");
+                                    colorize: Theme.q-key;
+                                }
+                                play-hit := TouchArea {
+                                    mouse-cursor: pointer;
+                                    clicked => { root.media-toggle(); }
+                                }
+                            }
+                            track := Rectangle {
+                                horizontal-stretch: 1;
+                                // Where a drag has reached, until it lets go.
+                                property <float> held: -1;
+                                property <float> shown: clamp(self.held >= 0 ? self.held : root.peek-media-at, 0, 1);
+                                property <bool> waved: root.peek-wave.length > 0;
+                                // A sound's waveform: bars about the middle, the part
+                                // played in the key colour, and a line where it is.
+                                for v[i] in root.peek-wave: Rectangle {
+                                    property <length> slot: parent.width / root.peek-wave.length;
+                                    width: max(1px, min(self.slot - 1px, self.slot * 0.62));
+                                    x: i * self.slot + (self.slot - self.width) / 2;
+                                    height: max(2px, v * parent.height);
+                                    y: (parent.height - self.height) / 2;
+                                    border-radius: 1px;
+                                    background: (i + 0.5) / root.peek-wave.length <= parent.shown
+                                        ? Theme.q-key : Theme.ink-3;
+                                    opacity: (i + 0.5) / root.peek-wave.length <= parent.shown ? 1 : 0.4;
+                                }
+                                if track.waved: Rectangle {
+                                    x: parent.width * parent.shown - 1px;
+                                    width: 2px;
+                                    background: Theme.q-key;
+                                }
+                                Rectangle {
+                                    visible: !parent.waved;
+                                    y: (parent.height - 4px) / 2;
+                                    height: 4px;
+                                    border-radius: 2px;
+                                    background: Theme.line;
+                                }
+                                Rectangle {
+                                    visible: !parent.waved;
+                                    x: 0px;
+                                    y: (parent.height - 4px) / 2;
+                                    width: parent.width * parent.shown;
+                                    height: 4px;
+                                    border-radius: 2px;
+                                    background: Theme.q-key;
+                                }
+                                Rectangle {
+                                    visible: !parent.waved;
+                                    x: parent.width * parent.shown - 6px;
+                                    y: (parent.height - 12px) / 2;
+                                    width: 12px;
+                                    height: 12px;
+                                    border-radius: 6px;
+                                    background: Theme.panel;
+                                    border-width: 1.5px;
+                                    border-color: Theme.q-key;
+                                }
+                                TouchArea {
+                                    mouse-cursor: pointer;
+                                    pointer-event(e) => {
+                                        if (e.button == PointerEventButton.left && e.kind == PointerEventKind.down) {
+                                            parent.held = clamp(self.mouse-x / max(1px, self.width), 0, 1);
+                                        }
+                                        if (e.button == PointerEventButton.left && e.kind == PointerEventKind.up
+                                                && parent.held >= 0) {
+                                            root.media-seek(parent.held);
+                                            parent.held = -1;
+                                        }
+                                    }
+                                    moved => {
+                                        if (self.pressed && parent.held >= 0) {
+                                            parent.held = clamp(self.mouse-x / max(1px, self.width), 0, 1);
+                                        }
+                                    }
+                                }
+                            }
+                            Text {
+                                text: root.peek-media-clock;
+                                color: Theme.ink-3;
+                                font-family: Fonts.mono;
+                                font-size: 11.5px;
+                                vertical-alignment: center;
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Tool {
+                                    width: 26px;
+                                    height: 26px;
+                                    icon: root.peek-muted ? @image-url("icons/tools/sound-off.svg")
+                                        : @image-url("icons/tools/sound.svg");
+                                    has-icon: true;
+                                    accessible-role: button;
+                                    accessible-label: root.word-media-mute;
+                                    clicked => { root.media-mute(); }
+                                }
+                            }
+                        }
+                        if root.peek-media-said != "": HorizontalLayout {
+                            spacing: 8px;
+                            Text {
+                                text: root.peek-media-said;
+                                color: Theme.ink-3;
+                                font-size: 11.5px;
+                                wrap: word-wrap;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            if root.peek-media-install: PeekButton {
+                                label: root.word-media-install;
+                                horizontal-stretch: 0;
+                                clicked => { root.media-install(); }
+                            }
+                        }
+                    }
+                }
+
+                // Where the file holds the text a `content:` query asked
+                // for: each place's line number and the line, the find marked.
+                if root.peek-found.length > 0: Rectangle {
+                    vertical-stretch: 0;
+                    background: Theme.panel;
+
+                    Rectangle {
+                        y: 0;
+                        height: 1px;
+                        background: Theme.line;
+                    }
+
+                    VerticalLayout {
+                        padding-left: 14px;
+                        padding-right: 14px;
+                        padding-top: 9px;
+                        padding-bottom: 9px;
+                        spacing: 2px;
+                        alignment: start;
+
+                        Text {
+                            text: root.word-found;
+                            color: Theme.ink-3;
+                            font-size: 11px;
+                        }
+                        for f in root.peek-found: Rectangle {
+                            height: 20px;
+                            Text {
+                                x: 0px;
+                                width: 40px;
+                                height: parent.height;
+                                text: f.line;
+                                color: Theme.ink-3;
+                                font-family: Fonts.mono;
+                                font-size: 11px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                            Marked {
+                                x: 48px;
+                                width: max(0px, parent.width - 48px);
+                                height: parent.height;
+                                pre: f.pre;
+                                hit: f.hit;
+                                mid: f.mid;
+                                hit2: f.hit2;
+                                mid2: f.mid2;
+                                hit3: f.hit3;
+                                post: f.post;
+                                colour: Theme.ink-2;
+                            }
+                        }
+                    }
+                }
+
+                // The facts: one line always, the rest behind a press that
+                // is kept. Its own height, because a path wraps to four
+                // lines as readily as one; asking a named child for
+                // `preferred-height` from its parent is a circle.
+                if !root.peek-many: Rectangle {
+                    vertical-stretch: 0;
+                    background: Theme.panel;
+
+                    Rectangle {
+                        y: 0;
+                        height: 1px;
+                        background: Theme.line;
+                    }
+
+                    VerticalLayout {
+                        padding-left: 14px;
+                        padding-right: 10px;
+                        padding-top: 8px;
+                        padding-bottom: 8px;
+                        spacing: 3px;
+                        alignment: start;
+
+                        HorizontalLayout {
+                            spacing: 0px;
+                            height: 22px;
+                            if root.peek-sum-kind != "": Text {
+                                text: root.peek-sum-kind;
+                                color: Theme.ink;
+                                font-size: 11.5px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            Text {
+                                text: (root.peek-sum-kind != "" && root.peek-sum-rest != "" ? " · " : "")
+                                    + root.peek-sum-rest;
+                                color: Theme.ink-2;
+                                font-size: 11.5px;
+                                overflow: elide;
+                                horizontal-stretch: 1;
+                                vertical-alignment: center;
+                            }
+                            // Drawn or its text: only for a document that can be drawn.
+                            if root.peek-can-flow: HorizontalLayout {
+                                spacing: 2px;
+                                padding-right: 6px;
+                                for opt in [
+                                    { label: root.word-office-drawn, text: false },
+                                    { label: root.word-office-text, text: true },
+                                ]: Rectangle {
+                                    property <bool> on: opt.text == root.peek-office-text;
+                                    width: opt-said.preferred-width + 12px;
+                                    border-radius: 5px;
+                                    border-width: 1px;
+                                    border-color: self.on || opt-touch.has-hover ? Theme.line : transparent;
+                                    opt-said := Text {
+                                        text: opt.label;
+                                        color: parent.on || opt-touch.has-hover ? Theme.ink : Theme.ink-3;
+                                        font-size: 11.5px;
+                                        font-weight: parent.on ? 600 : 400;
+                                        vertical-alignment: center;
+                                    }
+                                    opt-touch := TouchArea {
+                                        mouse-cursor: pointer;
+                                        clicked => {
+                                            if (!parent.on) {
+                                                root.peek-office-text = opt.text;
+                                                root.peek-office-text-picked(opt.text);
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                width: more-said.preferred-width + 12px;
+                                border-radius: 5px;
+                                border-width: 1px;
+                                border-color: moretouch.has-hover ? Theme.line : transparent;
+                                more-said := Text {
+                                    text: root.word-details + (root.peek-details ? " ▾" : " ▸");
+                                    color: moretouch.has-hover ? Theme.ink : Theme.ink-3;
+                                    font-size: 11.5px;
+                                    vertical-alignment: center;
+                                }
+                                moretouch := TouchArea {
+                                    clicked => {
+                                        root.peek-details = !root.peek-details;
+                                        root.peek-details-toggled(root.peek-details);
+                                    }
+                                }
+                            }
+                        }
+
+                        if root.peek-details: VerticalLayout {
+                            spacing: 3px;
+                            padding-top: 4px;
+                            for fact in root.peek-facts: HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: fact.label;
+                                    color: Theme.ink-3;
+                                    font-size: 11px;
+                                    width: 74px;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: fact.value;
+                                    color: Theme.ink-2;
+                                    font-size: 11px;
+                                    wrap: word-wrap;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // The edge that sets the width, 7px like a column's, and last so
+            // it is above what the panel holds. The panel's edge moves with
+            // the pointer, so each move is measured from where it now is.
+            peekgrip := TouchArea {
+                enabled: !root.peek-full;
+                x: 0;
+                width: 7px;
+                height: parent.height;
+                mouse-cursor: col-resize;
+                moved => {
+                    if (self.pressed) {
+                        root.peek-width = max(root.peek-min,
+                            min(root.peek-max, root.peek-width - (self.mouse-x - self.pressed-x)));
+                    }
+                }
+                pointer-event(event) => {
+                    if (event.kind == PointerEventKind.up) {
+                        root.peek-resized(root.peek-width / 1px);
+                    }
+                }
+                double-clicked => {
+                    root.peek-width = 380px;
+                    root.peek-resized(0);
+                }
+            }
+        }
 
         // What is selected, flush on top of the status bar at the left edge
         // like a browser's link preview: never hides the status line.

@@ -551,6 +551,7 @@ pub(crate) fn wire(wiring: &Wiring) {
             w.set_peeking(on);
             if !on {
                 peek::clear(&w);
+                w.set_peek_full(false);
             }
             // So the next tick asks about whatever is selected.
             state.borrow_mut().peek_path.clear();
@@ -560,6 +561,22 @@ pub(crate) fn wire(wiring: &Wiring) {
                     ..Default::default()
                 },
             });
+        });
+    }
+
+    // Made full or back: what plays opens again at the new size; a picture is
+    // asked for again; text stays where it is being read.
+    {
+        let (state, weak, cat) = (Rc::clone(state), window.as_weak(), Rc::clone(cat));
+        window.on_peek_refit(move || {
+            let Some(w) = weak.upgrade() else { return };
+            crate::media_facts::refit(&w);
+            if crate::media::refit(&w, &cat) {
+                return;
+            }
+            if w.get_peek_has_shot() || w.get_peek_pages().row_count() > 0 {
+                state.borrow_mut().peek_path.clear();
+            }
         });
     }
 

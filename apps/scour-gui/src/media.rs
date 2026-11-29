@@ -29,18 +29,19 @@ thread_local! {
 const EVERY: Duration = Duration::from_millis(33);
 const SETTLE: Duration = Duration::from_millis(900);
 
-/// The row the preview is on: a sound or a video gets the bar, anything else
-/// none. What was playing for another row stops.
-pub(crate) fn offer(w: &MainWindow, path: &str, ktoken: &str) {
+/// The row the preview is on: a sound or a video gets the bar and what it
+/// says of itself, anything else none. What was playing for another row stops.
+pub(crate) fn offer(w: &MainWindow, cat: &Catalogue, path: &str, ktoken: &str) {
     let here = NOW.with(|n| n.borrow().as_ref().is_some_and(|p| p.path == path));
-    if !here {
-        stop(w);
-    }
     let kind = if matches!(ktoken, "audio" | "video") {
         ktoken
     } else {
         ""
     };
+    if !here {
+        stop(w);
+        media_facts::offer(w, cat, path, kind);
+    }
     w.set_peek_media(kind.into());
 }
 
@@ -97,10 +98,36 @@ pub(crate) fn wire(wiring: &wiring::Wiring<'_>) {
     }
 }
 
-/// The pictures no larger than the panel shows them, at the screen's scale.
+/// The pictures no larger than the panel shows them, at the screen's scale;
+/// a film made full no larger than 1920 a side, which is what is copied.
 fn fit(w: &MainWindow) -> (u32, u32) {
-    let px = ((480.0 * w.window().scale_factor()) as u32).clamp(256, 1280);
+    let px = shot_px(w).min(1920);
     (px, px)
+}
+
+/// Made full or back while a file is open: opened again at the new size,
+/// where it was, playing if it played. `false` when nothing is open.
+pub(crate) fn refit(w: &MainWindow, cat: &Rc<RefCell<Rc<Catalogue>>>) -> bool {
+    let reopened = NOW.with(|n| {
+        let mut n = n.borrow_mut();
+        let Some(p) = n.as_mut() else {
+            return false;
+        };
+        let s = p.player.status();
+        let mut fresh = open(w, &p.path);
+        if let Some(d) = s.duration.filter(|d| !d.is_zero()) {
+            fresh.seek_to = Some((s.position.as_secs_f64() / d.as_secs_f64()) as f32);
+        }
+        if s.playing {
+            fresh.player.play();
+        }
+        *p = fresh;
+        true
+    });
+    if reopened {
+        run(w, cat);
+    }
+    reopened
 }
 
 fn open(w: &MainWindow, path: &str) -> Playing {

@@ -345,3 +345,56 @@ fn a_find_in_a_document_s_body_knows_the_body_s_length() {
     ]);
     assert_eq!(first("karar", &pptx, "a.pptx").text_len, None);
 }
+
+#[test]
+fn a_song_is_searched_by_its_tags_and_not_its_sound() {
+    let frame =
+        |id: &[u8], body: &[u8]| [id, &(body.len() as u32).to_be_bytes(), &[0, 0], body].concat();
+    let frames = [
+        frame(b"TIT2", b"\x00Gidemem"),
+        frame(b"USLT", b"\x00tur\x00bir s\xF6z"),
+    ]
+    .concat();
+    let size = frames.len();
+    let head = [
+        b'I',
+        b'D',
+        b'3',
+        3,
+        0,
+        0,
+        0,
+        0,
+        (size >> 7) as u8 & 0x7F,
+        size as u8 & 0x7F,
+    ];
+    let song = [&head[..], &frames, b"needle in the sound itself"].concat();
+    let dir = tempfile::tempdir().unwrap();
+    let mut file = put(dir.path(), "a.mp3", &song);
+    file.class = Some(Class::Tagged);
+    let scan = |needle| {
+        scanner(needle, Options::default(), dir.path())
+            .scan(std::slice::from_ref(&file), &Budget::unlimited())
+            .remove(0)
+    };
+    assert_eq!(found_text(&scan(text("gidemem"))), "Gidemem");
+    assert_eq!(
+        found_text(&scan(text("söz"))),
+        "bir söz",
+        "lyrics are words too"
+    );
+    assert_eq!(
+        scan(text("needle")),
+        Outcome::Clean,
+        "the sound is not read for words"
+    );
+    let mut bare = put(dir.path(), "b.mp3", b"\xFF\xFB\x90\x00");
+    bare.class = Some(Class::Tagged);
+    let got =
+        scanner(text("x"), Options::default(), dir.path()).scan(&[bare], &Budget::unlimited());
+    assert_eq!(
+        got,
+        [Outcome::Skipped(Skip::HeaderOnly)],
+        "no tags, nothing to read"
+    );
+}

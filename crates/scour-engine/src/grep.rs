@@ -238,7 +238,8 @@ pub(crate) fn files_of(rows: &[scour_core::Hit]) -> (Vec<u32>, Vec<File>) {
 fn class_of(kind: Kind, path: &std::path::Path) -> Option<Class> {
     let ext = path.extension().and_then(|e| e.to_str()).unwrap_or("");
     match kind {
-        Kind::Image | Kind::Audio | Kind::Video | Kind::Media => Some(Class::HeaderOnly),
+        Kind::Audio | Kind::Video => Some(Class::Tagged),
+        Kind::Image | Kind::Media => Some(Class::HeaderOnly),
         Kind::Archive if is_disk_image(ext) => Some(Class::HeaderOnly),
         _ => None,
     }
@@ -285,7 +286,7 @@ mod tests {
         let classes: Vec<_> = files.iter().map(|f| f.class).collect();
         assert_eq!(
             classes,
-            [None, Some(Class::HeaderOnly), Some(Class::HeaderOnly), None]
+            [None, Some(Class::Tagged), Some(Class::HeaderOnly), None]
         );
     }
 }

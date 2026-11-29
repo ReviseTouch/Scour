@@ -1,6 +1,6 @@
-//! Which of five things a file is. What the caller knows comes first, so a
-//! video is refused without being opened; what its first bytes say comes
-//! next, and overrules a name.
+//! Which of six things a file is. What the caller knows comes first, so a
+//! picture is refused without being opened and a song read only for its
+//! tags; what its first bytes say comes next, and overrules a name.
 
 /// How a file is read.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -11,9 +11,13 @@ pub enum Class {
     Document,
     /// Machine code, databases: searched only when binary files are asked for.
     Binary,
-    /// Pictures, sound, video, disk images: their bodies hold no words. Read
-    /// only for a run of bytes.
+    /// Pictures and disk images: their bodies hold no words. Read only for a
+    /// run of bytes.
     HeaderOnly,
+    /// Sound and video: their tags are their words — title, artist, album,
+    /// genre, comment, lyrics (`scour-tags`); their bodies are read only for
+    /// a run of bytes.
+    Tagged,
     /// Compressed or packed files. ZIP is entered; the rest are binary.
     Archive,
 }

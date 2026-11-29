@@ -14,6 +14,7 @@
 //! and never waits for one.
 
 use std::path::Path;
+use std::sync::atomic::AtomicBool;
 use std::sync::mpsc;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -50,6 +51,9 @@ mod system {
 
 #[cfg(test)]
 mod tests;
+// Where a waveform is decoded: not on macOS yet.
+#[cfg(any(windows, all(unix, not(target_vendor = "apple"))))]
+mod wave;
 
 /// One picture of the video, RGBA, within the size asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -240,6 +244,22 @@ pub fn install(detail: &str) -> bool {
     {
         let _ = detail;
         false
+    }
+}
+
+/// A sound's loudness along its length, `buckets` values from 0 to 1, the
+/// file decoded by the system as fast as it goes. `None` when it cannot be
+/// decoded here, when it takes longer than a few seconds, or once `stop` is
+/// set; macOS has none yet. Call it off the UI thread.
+pub fn waveform(path: &Path, buckets: usize, stop: &AtomicBool) -> Option<Vec<f32>> {
+    #[cfg(any(windows, all(unix, not(target_vendor = "apple"))))]
+    {
+        system::waveform(path, buckets, stop)
+    }
+    #[cfg(not(any(windows, all(unix, not(target_vendor = "apple")))))]
+    {
+        let _ = (path, buckets, stop);
+        None
     }
 }
 

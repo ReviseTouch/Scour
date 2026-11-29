@@ -7,6 +7,7 @@ mod class;
 mod excerpt;
 mod expr;
 mod ground;
+mod media;
 mod near;
 mod order;
 mod pattern;
