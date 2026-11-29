@@ -154,6 +154,22 @@ impl Reader {
                             self.rtf(&mut file, file_len, filled, eof, pattern, opts);
                         return Some((outcome, total + extra));
                     }
+                    Some(Signature::Sqlite) => {
+                        let on_disk = match &file {
+                            Src::Disk(f) => Some(&**f),
+                            Src::Whole(_) => None,
+                        };
+                        let (kept, stat) = crate::database::kept(path, on_disk, texts);
+                        if let Some(kept) = kept {
+                            return Some((outcome_of(kept, pattern, opts), total));
+                        }
+                        let (whole, extra) = match self.rest_of(&mut file, file_len, filled, eof) {
+                            Ok(pair) => pair,
+                            Err(kind) => return Some((Outcome::Unreadable(kind), total)),
+                        };
+                        let text = crate::database::read(path, whole, stat, texts);
+                        return Some((outcome_of(text, pattern, opts), total + extra));
+                    }
                     Some(Signature::Media) => {
                         return Some((Outcome::Skipped(Skip::HeaderOnly), total));
                     }

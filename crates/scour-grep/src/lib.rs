@@ -4,6 +4,7 @@
 
 mod budget;
 mod class;
+mod database;
 mod excerpt;
 mod expr;
 mod ground;

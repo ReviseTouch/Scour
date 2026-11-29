@@ -5,6 +5,10 @@
 //! opened in milliseconds. Nothing is written, no journal or WAL is read, and
 //! no SQLite library is linked: the file format is SQLite's documented one.
 
+mod words;
+
+pub use words::words;
+
 use std::collections::HashMap;
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
@@ -85,8 +89,14 @@ enum Value {
     Blob(usize),
 }
 
+/// Where the pages are: a file read a page at a time, or its bytes all here.
+enum Store {
+    Disk(File),
+    Held(Vec<u8>),
+}
+
 struct Db {
-    file: File,
+    store: Store,
     page_size: usize,
     usable: usize,
     pages: u64,
@@ -98,6 +108,21 @@ impl Db {
     fn open(mut file: File) -> Result<Db, String> {
         let mut head = [0u8; 100];
         file.read_exact(&mut head).map_err(|e| e.to_string())?;
+        let len = file.metadata().map_err(|e| e.to_string())?.len();
+        Db::of(Store::Disk(file), &head, len)
+    }
+
+    fn held(bytes: Vec<u8>) -> Result<Db, String> {
+        let head: [u8; 100] = bytes
+            .get(..100)
+            .ok_or("cut short")?
+            .try_into()
+            .map_err(|_| "cut short")?;
+        let len = bytes.len() as u64;
+        Db::of(Store::Held(bytes), &head, len)
+    }
+
+    fn of(store: Store, head: &[u8; 100], len: u64) -> Result<Db, String> {
         if &head[..16] != b"SQLite format 3\0" {
             return Err("not a SQLite database".into());
         }
@@ -107,14 +132,13 @@ impl Db {
             _ => return Err("a page size SQLite does not write".into()),
         };
         let usable = page_size - usize::from(head[20]);
-        let len = file.metadata().map_err(|e| e.to_string())?.len();
         let utf16 = match u32::from_be_bytes([head[56], head[57], head[58], head[59]]) {
             2 => Some(false),
             3 => Some(true),
             _ => None,
         };
         Ok(Db {
-            file,
+            store,
             page_size,
             usable,
             pages: len / page_size as u64,
@@ -123,37 +147,63 @@ impl Db {
         })
     }
 
-    fn page(&mut self, n: u32) -> Result<&[u8], String> {
+    /// Page `n`, from 1. Read from a file each is kept, up to [`MOST_PAGES`].
+    fn page(&mut self, n: u32) -> Result<Vec<u8>, String> {
         if n == 0 || u64::from(n) > self.pages {
             return Err("a page past the end".into());
         }
-        if !self.cache.contains_key(&n) {
-            if self.cache.len() >= MOST_PAGES {
-                return Err("too many pages".into());
+        let at = u64::from(n - 1) * self.page_size as u64;
+        let file = match &mut self.store {
+            Store::Held(bytes) => {
+                let at = at as usize;
+                return Ok(bytes
+                    .get(at..at + self.page_size)
+                    .ok_or("cut short")?
+                    .to_vec());
             }
-            let mut buf = vec![0u8; self.page_size];
-            self.file
-                .seek(SeekFrom::Start(u64::from(n - 1) * self.page_size as u64))
-                .map_err(|e| e.to_string())?;
-            self.file.read_exact(&mut buf).map_err(|e| e.to_string())?;
-            self.cache.insert(n, buf);
+            Store::Disk(file) => file,
+        };
+        if let Some(page) = self.cache.get(&n) {
+            return Ok(page.clone());
         }
-        Ok(&self.cache[&n])
+        if self.cache.len() >= MOST_PAGES {
+            return Err("too many pages".into());
+        }
+        let mut buf = vec![0u8; self.page_size];
+        file.seek(SeekFrom::Start(at)).map_err(|e| e.to_string())?;
+        file.read_exact(&mut buf).map_err(|e| e.to_string())?;
+        self.cache.insert(n, buf.clone());
+        Ok(buf)
     }
 
     /// The first `most` rows of the table B-tree rooted at `root`, in order,
     /// each with its rowid.
     fn rows(&mut self, root: u32, most: usize) -> Result<Vec<(i64, Vec<Value>)>, String> {
         let mut out = Vec::new();
+        self.each_row(root, MOST_PAGES, &mut |rowid, values| {
+            out.push((rowid, values));
+            out.len() < most
+        })?;
+        Ok(out)
+    }
+
+    /// Every row of the table B-tree rooted at `root`, in order, to `each`,
+    /// until it says no more or `most_pages` have been read.
+    fn each_row(
+        &mut self,
+        root: u32,
+        most_pages: usize,
+        each: &mut dyn FnMut(i64, Vec<Value>) -> bool,
+    ) -> Result<(), String> {
         let mut stack = vec![root];
         let mut seen = 0usize;
         // Depth first, children left to right: the order rows are stored in.
         while let Some(n) = stack.pop() {
             seen += 1;
-            if out.len() >= most || seen > MOST_PAGES {
+            if seen > most_pages {
                 break;
             }
-            let page = self.page(n)?.to_vec();
+            let page = self.page(n)?;
             let at = if n == 1 { 100 } else { 0 };
             let kind = *page.get(at).ok_or("cut short")?;
             let cells = usize::from(be16(&page, at + 3)?);
@@ -172,22 +222,21 @@ impl Db {
                 }
                 0x0d => {
                     for i in 0..cells {
-                        if out.len() >= most {
-                            break;
-                        }
                         let mut p = pointer(i)?;
                         let (size, n) = varint(page.get(p..).ok_or("cut short")?);
                         p += n;
                         let (rowid, n) = varint(page.get(p..).ok_or("cut short")?);
                         p += n;
                         let payload = self.payload(&page, p, size as usize)?;
-                        out.push((rowid as i64, self.record(&payload)));
+                        if !each(rowid as i64, self.record(&payload)) {
+                            return Ok(());
+                        }
                     }
                 }
                 _ => return Err("not a table's page".into()),
             }
         }
-        Ok(out)
+        Ok(())
     }
 
     /// A cell's payload of `size` bytes from `at`, its overflow pages
@@ -209,7 +258,7 @@ impl Db {
                 let over = self.page(next)?;
                 let take = (u - 4).min(size - out.len());
                 out.extend_from_slice(over.get(4..4 + take).ok_or("cut short")?);
-                next = be32(over, 0)?;
+                next = be32(&over, 0)?;
             }
         }
         Ok(out)

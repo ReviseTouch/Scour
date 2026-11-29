@@ -20,5 +20,5 @@ pub use inflate::*;
 pub use listing::{gunzip, listing, lists};
 pub use normal::*;
 pub use rtf::*;
-pub use sqlite::database;
+pub use sqlite::{database, words as database_words};
 pub use xml::*;

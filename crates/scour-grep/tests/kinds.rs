@@ -600,3 +600,54 @@ fn a_film_larger_than_the_limit_is_still_read_for_its_words() {
         .scan(std::slice::from_ref(&file), &Budget::unlimited());
     assert_eq!(found_text(&got[0]), "Kimse yok mu?");
 }
+
+/// A database the `sqlite3` program wrote; `None` where it is not installed.
+fn sqlite(dir: &std::path::Path, script: &str) -> Option<Vec<u8>> {
+    let program = std::env::var_os("PATH").and_then(|p| {
+        std::env::split_paths(&p)
+            .map(|d| d.join("sqlite3"))
+            .find(|p| p.is_file())
+    })?;
+    let path = dir.join("made.db");
+    let ok = std::process::Command::new(program)
+        .arg(&path)
+        .arg(script)
+        .status()
+        .is_ok_and(|s| s.success());
+    let bytes = std::fs::read(&path).ok();
+    let _ = std::fs::remove_file(&path);
+    bytes.filter(|_| ok)
+}
+
+#[test]
+fn a_database_is_searched_by_its_rows_and_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let Some(db) = sqlite(
+        dir.path(),
+        "CREATE TABLE mesaj (id INTEGER PRIMARY KEY, kimden TEXT, metin TEXT);\
+         INSERT INTO mesaj VALUES (1, 'Ali', 'yarın görüşürüz'), (2, 'Ayşe', 'dosyayı gönderdim');",
+    ) else {
+        return;
+    };
+    let file = put(dir.path(), "chat.sqlite", &db);
+    let kept = std::sync::Arc::new(Kept::default());
+    let scan = || {
+        scanner(text("gönderdim"), Options::default(), dir.path())
+            .reading_documents(Some(kept.clone()))
+            .scan(std::slice::from_ref(&file), &Budget::unlimited())
+            .remove(0)
+    };
+    assert_eq!(
+        found_text(&scan()),
+        "mesaj · kimden: Ayşe · metin: dosyayı gönderdim"
+    );
+    assert_eq!(
+        found_text(&scan()),
+        "mesaj · kimden: Ayşe · metin: dosyayı gönderdim"
+    );
+    assert_eq!(
+        kept.hits.load(std::sync::atomic::Ordering::Relaxed),
+        1,
+        "the second time from what was kept"
+    );
+}

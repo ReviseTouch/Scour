@@ -411,8 +411,10 @@ impl Scanner {
         let mut rest = Vec::with_capacity(list.len());
         for i in list {
             let path = &files[i].path;
-            let kept_kind =
-                handed_over(&extension_of(path)) || files[i].class == Some(Class::Tagged);
+            let extension = extension_of(path);
+            let kept_kind = handed_over(&extension)
+                || crate::database::named(&extension)
+                || files[i].class == Some(Class::Tagged);
             let place = texts
                 .filter(|_| kept_kind)
                 .and_then(|texts| texts.place(path));
@@ -541,7 +543,9 @@ impl Scanner {
     fn kept(&self, file: &File) -> Option<Outcome> {
         let texts = self.texts.as_deref()?;
         let extension = extension_of(&file.path);
-        if self.pattern.is_raw_bytes() || !handed_over(&extension) {
+        if self.pattern.is_raw_bytes()
+            || !(handed_over(&extension) || crate::database::named(&extension))
+        {
             return None;
         }
         let (size, mtime) = unopened(&file.path)?;

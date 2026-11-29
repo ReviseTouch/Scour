@@ -1932,6 +1932,25 @@ cache held them). Their words are kept now, as a document's are:
 With read-ahead on, after it had run, the first search over three films'
 subtitles took 8 ms and over 83 PDFs 9 ms; what was kept took 5.1 MB.
 
+## Databases searched by their rows (2026-11-29)
+
+This machine holds 3,950 files named as databases: 2,742 SQLite (5.4 GB),
+324 dBase, 80 LevelDB tables, 15 Access, 8 Berkeley DB, 768 other. A service
+of its own over `~/.config`, `~/.local/share`, `~/.codex` and the archive
+disk; `content:` over `ext:sqlite;db;sqlite3;db3`, 2,427 files:
+
+| | search | read |
+|---|---|---|
+| first, every row read and kept | 995 ms | 731 MiB |
+| again, before | 125–155 ms | 173 MiB |
+| again, after | 82–90 ms | 1.75 MiB |
+
+What "before" was: a database's first megabyte was read to learn it was
+one, and only then were its kept words looked for. A file named as a
+database is now looked for among the kept words before it is opened; the
+1.75 MiB left are the 8 `.db` files that are not SQLite, sniffed. A 53.7 MB
+database is read and turned into its rows' words in 23 ms.
+
 ## Reproducing
 
 ```sh

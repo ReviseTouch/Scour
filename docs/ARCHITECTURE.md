@@ -144,6 +144,14 @@ correct on the day it is written.
   the file's size is no bound, its body never being read. Pictures and disk
   images are still passed by. Nothing of a song is read while the index is
   walked: a millisecond a file is seconds on a walk.
+- **A SQLite database is searched by its rows.** Its first bytes say what it
+  is; `scour_extract::database_words` reads every row of every table from
+  the file's bytes — no SQLite library, the documented file format — one row
+  a line, `table · column: value · column: value`, so a find is shown with
+  where it is. A table that does not read is passed over and the rest kept.
+  The words are kept as a document's are, and a file named as a database in
+  the format table is looked for among them before it is opened. Other
+  database formats are still binary files.
 - **A film's subtitles are read where its cues point, once.** A Matroska
   muxer indexes every subtitle block: its time, its cluster, its place in the
   cluster. `scour_tags::subtitles` reads those places and not the film — a
