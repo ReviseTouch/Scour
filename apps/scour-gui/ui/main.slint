@@ -548,8 +548,6 @@ export component MainWindow inherits Window {
     /// starts where the list does.
     // Put away, the rail leaves nothing: Settings → List brings it back.
     out property <length> rail-w: root.rail-shown ? 180px : 0px;
-    /// The query field's widest: three filters and a word on one line.
-    property <length> q-most: 760px;
     /// The rail and the time ribbon, each put away or brought back by a person;
     /// kept in the shared settings.
     in-out property <bool> rail-shown: false;
@@ -1602,11 +1600,11 @@ export component MainWindow inherits Window {
                 }
 
                 // The field, and under it — inside the same box — the line
-                // that searches what the files hold. No wider than a long
-                // query needs: past that it was an empty white strip.
+                // that searches what the files hold. As wide as the window
+                // lets it be: held to 760 px it looked short on a wide one
+                // (29 November, the owner).
                 VerticalLayout {
                 horizontal-stretch: 1;
-                max-width: root.q-most;
                 spacing: 0px;
                 // The box and its placeholder, stacked: Slint's `TextInput` has
                 // no placeholder, so the hint is drawn under it and hidden the
@@ -2918,8 +2916,6 @@ export component MainWindow inherits Window {
                     }
                 }
                 }
-                // What the field leaves of the line.
-                Rectangle { horizontal-stretch: 1; }
             }
 
                 // Under the bar, always one line: what would narrow the list on
