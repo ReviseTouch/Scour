@@ -77,26 +77,53 @@ pub fn raise() -> bool {
     true
 }
 
-/// Mark this window as the one, once it has a native window.
-pub fn mark(w: &slint::Window) {
+/// Mark this window as the one. False while it has no native window yet:
+/// the event loop's first turn comes before winit makes it.
+pub fn mark(w: &slint::Window) -> bool {
     use i_slint_backend_winit::WinitWindowAccessor;
     use i_slint_backend_winit::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
     w.with_winit_window(|ww| {
         let Ok(handle) = ww.window_handle() else {
-            return;
+            return false;
         };
-        if let RawWindowHandle::Win32(h) = handle.as_raw() {
-            let hwnd = HWND(h.hwnd.get() as *mut c_void);
-            // SAFETY: this process's own window, which outlives the property.
-            unsafe {
-                let _ = SetPropW(
-                    hwnd,
-                    &HSTRING::from(MARK),
-                    Some(HANDLE(std::ptr::dangling_mut::<c_void>())),
-                );
-            }
+        let RawWindowHandle::Win32(h) = handle.as_raw() else {
+            return false;
+        };
+        let hwnd = HWND(h.hwnd.get() as *mut c_void);
+        // SAFETY: this process's own window, which outlives the property.
+        unsafe {
+            SetPropW(
+                hwnd,
+                &HSTRING::from(MARK),
+                Some(HANDLE(std::ptr::dangling_mut::<c_void>())),
+            )
+            .is_ok()
         }
-    });
+    })
+    .unwrap_or(false)
+}
+
+/// Mark the window as soon as it has a native one: tried every 100 ms, for
+/// ten seconds at most, and no more once it took. The timer is returned to
+/// be kept alive as long as the window.
+pub fn mark_when_shown(w: &crate::MainWindow) -> std::rc::Rc<slint::Timer> {
+    use slint::ComponentHandle;
+    let timer = std::rc::Rc::new(slint::Timer::default());
+    let weak = w.as_weak();
+    let held = std::rc::Rc::downgrade(&timer);
+    let tries = std::cell::Cell::new(0u32);
+    timer.start(
+        slint::TimerMode::Repeated,
+        std::time::Duration::from_millis(100),
+        move || {
+            tries.set(tries.get() + 1);
+            let done = weak.upgrade().is_none_or(|w| mark(w.window())) || tries.get() >= 100;
+            if done && let Some(t) = held.upgrade() {
+                t.stop();
+            }
+        },
+    );
+    timer
 }
 
 /// The listener started at login from this program, and now if none is

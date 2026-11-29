@@ -904,17 +904,11 @@ fn main() -> Result<()> {
     FIRST.with(|f| f.set(Some(launched)));
     wiring::hooks::wire(&wiring);
     wiring::clicks::wire(&window);
+    // Once the native window is there: a second start finds it by this.
     #[cfg(windows)]
-    {
-        // Once the native window is there: a second start finds it by this.
-        let weak = window.as_weak();
-        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
-            if let Some(w) = weak.upgrade() {
-                keys::mark(w.window());
-            }
-        });
-        keys::ensure_listener();
-    }
+    let _marking = keys::mark_when_shown(&window);
+    #[cfg(windows)]
+    keys::ensure_listener();
     window.run().context("the event loop failed")?;
     #[cfg(unix)]
     drop(claim);
