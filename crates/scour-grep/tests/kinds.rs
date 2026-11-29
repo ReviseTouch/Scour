@@ -494,3 +494,53 @@ fn a_films_subtitles_are_its_words_read_once_and_kept() {
         "the second time from what was kept"
     );
 }
+
+/// Whether the first page of the file at `path` is in the page cache.
+#[cfg(target_os = "linux")]
+fn cached(path: &std::path::Path) -> bool {
+    use std::os::fd::AsRawFd as _;
+    let file = std::fs::File::open(path).unwrap();
+    // SAFETY: one page of a file mapped read-only, asked about, unmapped.
+    unsafe {
+        let at = libc::mmap(
+            std::ptr::null_mut(),
+            4096,
+            libc::PROT_READ,
+            libc::MAP_SHARED,
+            file.as_raw_fd(),
+            0,
+        );
+        let mut seen = [0u8; 1];
+        libc::mincore(at, 4096, seen.as_mut_ptr());
+        libc::munmap(at, 4096);
+        seen[0] & 1 != 0
+    }
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_search_lets_go_of_what_it_brought_into_the_cache_and_no_more() {
+    use std::os::fd::AsRawFd as _;
+    // The target's own folder: /tmp is memory, where pages are never let go.
+    let dir = tempfile::tempdir_in(env!("CARGO_TARGET_TMPDIR")).unwrap();
+    let file = put(dir.path(), "a.txt", &b"line of text\n".repeat(80_000));
+    let evict = || {
+        let f = std::fs::File::open(&file.path).unwrap();
+        f.sync_all().unwrap();
+        // SAFETY: an open descriptor, the whole file, advice only.
+        unsafe { libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) };
+    };
+    evict();
+    if cached(&file.path) {
+        return; // a file system that keeps no pages apart: nothing to show
+    }
+    let scan = || {
+        scanner(text("absent"), Options::default(), dir.path())
+            .scan(std::slice::from_ref(&file), &Budget::unlimited())
+    };
+    assert_eq!(scan(), [Outcome::Clean]);
+    assert!(!cached(&file.path), "read cold, let go");
+    std::fs::read(&file.path).unwrap();
+    assert_eq!(scan(), [Outcome::Clean]);
+    assert!(cached(&file.path), "cached before by somebody else, left");
+}

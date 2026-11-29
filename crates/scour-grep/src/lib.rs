@@ -10,6 +10,7 @@ mod ground;
 mod media;
 mod near;
 mod order;
+mod pages;
 mod pattern;
 mod quiet;
 mod raw;

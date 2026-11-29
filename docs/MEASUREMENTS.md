@@ -1903,6 +1903,23 @@ How the reading was brought to that:
   reading every cluster's header first, did not change the time: the lines'
   reads are the cost.
 
+## What a search leaves in the page cache (2026-11-29)
+
+The same 248 PDFs (1.21 GiB), every one dropped from the page cache first,
+one content search for a pattern in none of them; `fincore` over the PDFs
+after it:
+
+| | left in the page cache | search |
+|---|---|---|
+| before | 572 MB | 5.83 s |
+| after `pages.rs` | 0 MB | 5.93 s |
+
+37 text files, one of them read by somebody else first: after the search the
+36 read cold were let go, and that one's 221 KB were still cached.
+
+The PDFs' text, kept by Scour, takes 3.0 MB on disk (zstd) for the 1.3 GB
+they weigh, and a search answered from it takes 19 ms.
+
 ## Reproducing
 
 ```sh

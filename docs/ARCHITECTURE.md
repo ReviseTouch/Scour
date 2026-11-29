@@ -126,6 +126,14 @@ correct on the day it is written.
   five minutes or during the read left to the normal way, and every file
   found to hold the pattern read again the normal way — the raw read only
   says what is not there.
+- **A search leaves nothing in the page cache that it brought there.** A
+  file read once for a pattern is not read again soon, and a gigabyte of
+  PDFs would push out what the desktop is using. On Linux a file whose first
+  page was not cached when it was opened (`mincore`) has its pages let go
+  when it has been read (`scour-grep/src/pages.rs`); one that was cached is
+  somebody's and is left. Windows opens with `FILE_FLAG_SEQUENTIAL_SCAN`,
+  and the raw NTFS read bypasses the cache. What is kept is Scour's own:
+  a document's text, a film's subtitle lines.
 - **A sound or a video is read for its tags, not its body.** The index's
   kind says which files they are; `scour-tags` reads their title, artist,
   album, genre, comment and lyrics from the container — ID3, FLAC's blocks,

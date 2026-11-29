@@ -38,4 +38,4 @@ mod wav;
 
 pub use info::{Info, Kind, Picture, Stream};
 pub use read::{read, read_from};
-pub use subs::{Line, subtitles};
+pub use subs::{Line, subtitles, subtitles_of};

@@ -70,6 +70,7 @@ impl Reader {
             Err(Refused::Skip(skip)) => return (Outcome::Skipped(skip), 0),
             Err(Refused::Io(kind)) => return (Outcome::Unreadable(kind), 0),
         };
+        let _passing = crate::pages::Passing::new(&file);
         let found = self.search_in(Src::Disk(&mut file), file_len, path, pattern, opts, texts);
         found.expect("a file on disk is always read")
     }
@@ -388,7 +389,7 @@ fn refused(e: std::io::Error) -> Refused {
 }
 
 #[cfg(unix)]
-fn open_quietly(path: &Path) -> std::io::Result<File> {
+pub(crate) fn open_quietly(path: &Path) -> std::io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt as _;
     let with = |flags: i32| File::options().read(true).custom_flags(flags).open(path);
     let base = libc::O_NONBLOCK | libc::O_NOFOLLOW;
@@ -405,7 +406,7 @@ fn open_quietly(path: &Path) -> std::io::Result<File> {
 /// to back, which the cache manager is told, and opened without fetching a
 /// cloud file's data, so that its attributes can say it is not here.
 #[cfg(windows)]
-fn open_quietly(path: &Path) -> std::io::Result<File> {
+pub(crate) fn open_quietly(path: &Path) -> std::io::Result<File> {
     use std::os::windows::fs::OpenOptionsExt as _;
     const FILE_FLAG_SEQUENTIAL_SCAN: u32 = 0x0800_0000;
     const FILE_FLAG_OPEN_NO_RECALL: u32 = 0x0010_0000;
@@ -452,7 +453,7 @@ fn in_the_cloud_before(_path: &Path) -> bool {
 }
 
 #[cfg(not(any(unix, windows)))]
-fn open_quietly(path: &Path) -> std::io::Result<File> {
+pub(crate) fn open_quietly(path: &Path) -> std::io::Result<File> {
     File::open(path)
 }
 

@@ -46,9 +46,13 @@ struct Track {
 /// Matroska and WebM only, and only the lines its cues point to; picture
 /// subtitles, compressed tracks and other files give none.
 pub fn subtitles(path: &Path) -> io::Result<Vec<Line>> {
-    let file = File::open(path)?;
+    subtitles_of(&File::open(path)?)
+}
+
+/// The same, of a file the caller opened as it wanted.
+pub fn subtitles_of(file: &File) -> io::Result<Vec<Line>> {
     let len = file.metadata()?.len();
-    let mut src = Src::new(&file, len);
+    let mut src = Src::new(file, len);
     let Some(segment) = ebml::segment(&mut src, &[INFO, TRACKS, CUES])? else {
         return Ok(Vec::new());
     };
@@ -66,7 +70,7 @@ pub fn subtitles(path: &Path) -> io::Result<Vec<Line>> {
         _ => return Ok(Vec::new()),
     };
     let read = Reading {
-        file: &file,
+        file,
         cues: &cues,
         tracks: &tracks,
         scale,
@@ -76,12 +80,12 @@ pub fn subtitles(path: &Path) -> io::Result<Vec<Line>> {
     // A muxer writes every cluster's size in as many bytes: a few clusters
     // say how many, and a block that does not parse so is read again by its
     // own cluster's header.
-    let left = match shared_header(&file, segment.start, &cues)? {
+    let left = match shared_header(file, segment.start, &cues)? {
         Some(head) => read.lines(&all, |c| Some(segment.start + c + head), &mut lines)?,
         None => all,
     };
     if !left.is_empty() {
-        let bodies = cluster_bodies(&file, segment.start, &cues, &left)?;
+        let bodies = cluster_bodies(file, segment.start, &cues, &left)?;
         let body = |c: u64| {
             let i = bodies.binary_search_by_key(&c, |b| b.0).ok()?;
             Some(bodies[i].1)

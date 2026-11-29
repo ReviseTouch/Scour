@@ -16,11 +16,18 @@ pub(crate) fn tagged(
     texts: Option<&dyn Texts>,
     fresh: bool,
 ) -> Outcome {
-    let mut words = match scour_tags::read(path) {
+    let opened = crate::read::open_quietly(path).and_then(|f| Ok((f.metadata()?.len(), f)));
+    let (len, file) = match opened {
+        Ok(pair) => pair,
+        Err(e) => return Outcome::Unreadable(e.kind()),
+    };
+    // What is read here is let go of after, as any file a search reads.
+    let _passing = crate::pages::Passing::new(&file);
+    let mut words = match scour_tags::read_from(&file, len) {
         Ok(info) => info.words(),
         Err(e) => return Outcome::Unreadable(e.kind()),
     };
-    if let Some(lines) = subtitles(path, texts, fresh) {
+    if let Some(lines) = subtitles(path, &file, texts, fresh) {
         if !words.is_empty() {
             words.push('\n');
         }
@@ -36,7 +43,12 @@ pub(crate) fn tagged(
 /// A Matroska film's subtitle lines: kept, or read through its cues — a few
 /// megabytes in small reads, which only a disk that answers them quickly is
 /// asked for — and kept then, so a film is read once.
-fn subtitles(path: &Path, texts: Option<&dyn Texts>, fresh: bool) -> Option<String> {
+fn subtitles(
+    path: &Path,
+    file: &std::fs::File,
+    texts: Option<&dyn Texts>,
+    fresh: bool,
+) -> Option<String> {
     let extension = extension_of(path);
     if !matches!(extension.as_str(), "mkv" | "webm" | "mk3d") {
         return None;
@@ -54,7 +66,7 @@ fn subtitles(path: &Path, texts: Option<&dyn Texts>, fresh: bool) -> Option<Stri
         None if !fresh => return None,
         None => {}
     }
-    let lines = scour_tags::subtitles(path).ok()?;
+    let lines = scour_tags::subtitles_of(file).ok()?;
     let words: Vec<&str> = lines.iter().map(|l| l.text.as_str()).collect();
     let words = words.join("\n");
     let kept = if words.is_empty() {
