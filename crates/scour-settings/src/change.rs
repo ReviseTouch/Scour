@@ -81,6 +81,8 @@ pub struct Change {
     pub texts_dir: Option<String>,
     /// See [`Settings::texts_ahead`].
     pub texts_ahead: Option<bool>,
+    /// See [`Settings::content_max_mb`].
+    pub content_max_mb: Option<u32>,
     /// Whether the preview panel stays open. See [`Settings::preview`].
     pub preview: Option<bool>,
     /// See [`Settings::preview_details`].
@@ -109,6 +111,7 @@ impl Change {
             || self.texts_max_mb.is_some()
             || self.texts_dir.is_some()
             || self.texts_ahead.is_some()
+            || self.content_max_mb.is_some()
     }
 
     /// Whether this changes what is indexed — the disks asked about, the
@@ -270,6 +273,9 @@ impl Change {
         }
         if let Some(v) = self.texts_ahead {
             to.texts_ahead = v;
+        }
+        if let Some(v) = self.content_max_mb {
+            to.content_max_mb = v;
         }
         if let Some(v) = self.folders_unwatched {
             to.folders_unwatched = v;

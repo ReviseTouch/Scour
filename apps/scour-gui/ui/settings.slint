@@ -251,6 +251,9 @@ export component SettingsPage inherits Rectangle {
     callback texts-forget();
     in property <string> set-texts-ahead;
     in property <string> set-texts-ahead-note;
+    in property <string> set-content-max;
+    in property <string> set-content-max-note;
+    in property <string> content-max-choice;
     in property <bool> texts-ahead-on;
     in property <string> set-texts-move;
     callback texts-move();
@@ -1369,6 +1372,17 @@ export component SettingsPage inherits Rectangle {
                                         values: ["on", "off"];
                                         value: root.texts-ahead-on ? "on" : "off";
                                         picked(v) => { root.perf-picked("texts-ahead", v); }
+                                    }
+                                }
+                                Rectangle { height: Theme.hair; background: Theme.line; }
+                                SettingRow {
+                                    label: root.set-content-max;
+                                    note: root.set-content-max-note;
+                                    Choice {
+                                        labels: ["64 MB", "128 MB", "256 MB", "512 MB"];
+                                        values: ["0", "128", "256", "512"];
+                                        value: root.content-max-choice;
+                                        picked(v) => { root.perf-picked("content-max", v); }
                                     }
                                 }
                             }

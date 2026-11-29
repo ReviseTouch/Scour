@@ -74,7 +74,8 @@ pub fn api_grep(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
             .and_then(|s| s.parse::<u64>().ok())
             .unwrap_or(256)
             .saturating_mul(1024 * 1024),
-        max_size: 64 << 20,
+        // The service's bound: its settings say how large a file is read.
+        max_size: 0,
         timeout_ms: req
             .param("timeout_ms")
             .and_then(|s| s.parse().ok())

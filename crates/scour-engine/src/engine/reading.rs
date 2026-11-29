@@ -62,6 +62,12 @@ impl Engine {
         *self.shared.texts.write() = Some(texts);
     }
 
+    /// Files larger than `bytes` are not read for their words, by `content:`
+    /// nor by a grep that leaves the bound to the service (`max_size` zero).
+    pub fn read_files_up_to(&self, bytes: u64) {
+        self.shared.largest_read.store(bytes, Ordering::Relaxed);
+    }
+
     /// The reading of a `content:` query goes on from where it stopped, or
     /// begins again: every face waiting is told to ask once more.
     pub fn reread(&self, from_start: bool) {
@@ -78,6 +84,7 @@ impl Engine {
             roots: self.roots(),
             enter: self.shared.enter.read().clone(),
             texts: self.shared.texts.read().clone(),
+            max_size: self.shared.largest_read.load(Ordering::Relaxed),
             revision: self.shared.revision.load(Ordering::Acquire),
             touched: Arc::new(move || shared.touched()),
         }
@@ -107,6 +114,10 @@ impl Engine {
         // What reads the rest of the query reads this one too, `content:` aside.
         let ast = crate::content::without(self.shared.ast(query));
         let texts = self.shared.texts.read().clone();
-        crate::grep::run(index, &roots, ast, CANDIDATES, ask, enter, texts)
+        let mut ask = ask.clone();
+        if ask.max_size == 0 {
+            ask.max_size = self.shared.largest_read.load(Ordering::Relaxed);
+        }
+        crate::grep::run(index, &roots, ast, CANDIDATES, &ask, enter, texts)
     }
 }

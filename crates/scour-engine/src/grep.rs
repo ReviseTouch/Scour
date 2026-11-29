@@ -19,6 +19,9 @@ const WIDEST: u32 = 65_536;
 /// Files handed to the readers at once: what is read past the last find wanted.
 const BATCH: usize = 2048;
 
+/// The largest file read for its words when the service sets no other bound.
+pub const LARGEST_READ: u64 = 64 << 20;
+
 /// What to look for and how far to go.
 #[derive(Debug, Clone)]
 pub struct GrepAsk {
@@ -35,6 +38,8 @@ pub struct GrepAsk {
     pub top: u32,
     pub hits: u32,
     pub read_budget: u64,
+    /// Larger files are not read; zero is the engine's bound
+    /// ([`crate::Engine::read_files_up_to`]), `u64::MAX` none.
     pub max_size: u64,
     pub timeout: Duration,
     /// Bytes a second at most; zero is as fast as the disks go.

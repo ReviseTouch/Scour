@@ -88,6 +88,11 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         cat,
         "When nobody has searched for five minutes and the machine is quiet, documents' text, songs' tags and films' subtitles are read and kept before they are asked for: slowly, at the lowest priority.",
     ));
+    w.set_set_content_max(t(cat, "Largest file read"));
+    w.set_set_content_max_note(t(
+        cat,
+        "A content search does not read a larger file: a PDF, a log. A song or a film is read for its tags and subtitles whatever its size.",
+    ));
     w.set_set_index_reset(t(cat, "Reset and scan again"));
     w.set_set_index_reset_note(t(
         cat,

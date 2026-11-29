@@ -188,6 +188,14 @@ fn read_machine_memory() -> u64 {
     0
 }
 
+/// The largest file read for its words, in bytes, as the settings say.
+pub fn largest_read(kept: &scour_settings::Settings) -> u64 {
+    match kept.content_max_mb {
+        0 => scour_engine::LARGEST_READ,
+        mb => u64::from(mb) << 20,
+    }
+}
+
 pub fn reading(kept: &scour_settings::Settings) -> scour_engine::Reading {
     scour_engine::Reading {
         exact_accents: kept.accents_exact,

@@ -121,8 +121,9 @@ pub enum Request {
         /// How many bytes may be read. Zero is no limit but the time.
         #[serde(default = "default_dupe_budget")]
         read_budget: u64,
-        /// Larger files are not opened. Zero is no limit.
-        #[serde(default = "default_grep_max_size")]
+        /// Larger files are not opened. Zero is the service's bound, which
+        /// its settings set; `u64::MAX` is none.
+        #[serde(default)]
         max_size: u64,
         #[serde(default = "default_grep_timeout")]
         timeout_ms: u64,
@@ -310,10 +311,6 @@ fn default_grep_hits() -> u32 {
 
 /// 64 MiB: a megabyte holds 98% of the files this was written against, and
 /// the 1,717 over a hundred hold nearly half the bytes.
-fn default_grep_max_size() -> u64 {
-    64 << 20
-}
-
 fn default_grep_timeout() -> u64 {
     10_000
 }

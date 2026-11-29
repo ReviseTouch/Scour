@@ -944,6 +944,9 @@ export component MainWindow inherits Window {
     in property <string> set-texts-ahead;
     in property <string> set-texts-ahead-note;
     in property <bool> texts-ahead-on;
+    in property <string> set-content-max;
+    in property <string> set-content-max-note;
+    in-out property <string> content-max-choice: "0";
     in property <string> set-texts-move;
     callback texts-move();
     in-out property <string> texts-dir;
@@ -6484,6 +6487,9 @@ export component MainWindow inherits Window {
         set-texts-ahead: root.set-texts-ahead;
         set-texts-ahead-note: root.set-texts-ahead-note;
         texts-ahead-on: root.texts-ahead-on;
+        set-content-max: root.set-content-max;
+        set-content-max-note: root.set-content-max-note;
+        content-max-choice: root.content-max-choice;
         set-texts-move: root.set-texts-move;
         texts-move() => { root.texts-move(); }
         set-index-reset: root.set-index-reset;

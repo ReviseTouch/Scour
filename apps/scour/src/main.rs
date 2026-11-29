@@ -162,9 +162,10 @@ enum Command {
         /// How much may be read, in megabytes. Zero: as much as the time allows.
         #[arg(long, default_value_t = 1024)]
         budget_mb: u64,
-        /// Files larger than this many megabytes are not opened. Zero: none is.
-        #[arg(long, default_value_t = 64)]
-        max_mb: u64,
+        /// Files larger than this many megabytes are not opened; left out, as
+        /// large as the settings say (64 unless changed). Zero: none is.
+        #[arg(long)]
+        max_mb: Option<u64>,
         /// Give up after this many seconds, and say where.
         #[arg(long, default_value_t = 10)]
         seconds: u64,
@@ -667,7 +668,11 @@ fn build(args: &Args) -> Result<Request> {
             top: *top,
             hits: *lines,
             read_budget: budget_mb.saturating_mul(1024 * 1024),
-            max_size: max_mb.saturating_mul(1024 * 1024),
+            max_size: match max_mb {
+                None => 0,
+                Some(0) => u64::MAX,
+                Some(mb) => mb.saturating_mul(1024 * 1024),
+            },
             timeout_ms: seconds.saturating_mul(1000),
             rate_mib: *rate_mb,
         },

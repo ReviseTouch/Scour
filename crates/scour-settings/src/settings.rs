@@ -106,6 +106,11 @@ pub struct Settings {
     /// machine: slowly, at the lowest priority.
     #[serde(default)]
     pub texts_ahead: bool,
+    /// Files larger than this many megabytes are not read for their words —
+    /// a PDF, a log; a song or a film, whose body is not read, is not bound
+    /// by it. Zero is the service's own, 64.
+    #[serde(default)]
+    pub content_max_mb: u32,
     /// Columns to show, in the order they are shown, by id. Empty means "whatever this
     /// frontend calls its default", not "no columns".
     #[serde(default)]

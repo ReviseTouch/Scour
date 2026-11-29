@@ -111,6 +111,8 @@ pub(crate) struct Lent {
     pub roots: Vec<String>,
     pub enter: Option<Enter>,
     pub texts: Option<Arc<dyn Texts>>,
+    /// The largest file read for its words.
+    pub max_size: u64,
     /// Says a repeated search would now answer differently.
     pub touched: Arc<dyn Fn() + Send + Sync>,
     /// The engine's revision, as it stands.
@@ -333,6 +335,7 @@ impl Contents {
         })?;
         let mut options = Options {
             hits_per_file: FOUND_PER_FILE,
+            max_size: lent.max_size,
             ..Options::default()
         };
         let (mut width, mut told) = (FIRST, Instant::now());

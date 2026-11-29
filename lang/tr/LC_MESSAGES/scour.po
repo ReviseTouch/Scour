@@ -3005,6 +3005,12 @@ msgstr "metinli"
 msgid "Move…"
 msgstr "Taşı…"
 
+msgid "Largest file read"
+msgstr "Okunacak en büyük dosya"
+
+msgid "A content search does not read a larger file: a PDF, a log. A song or a film is read for its tags and subtitles whatever its size."
+msgstr "İçerik araması bundan büyük bir dosyayı okumaz: bir PDF'i, bir günlüğü. Şarkı ve film, boyutu ne olursa olsun etiketleri ve altyazıları için okunur."
+
 msgid "Read ahead while idle"
 msgstr "Boştayken önceden oku"
 

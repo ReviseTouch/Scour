@@ -360,6 +360,10 @@ pub(crate) fn wire(wiring: &Wiring) {
                     w.set_texts_max_choice(value.clone());
                     change.texts_max_mb = value.parse().ok();
                 }
+                "content-max" => {
+                    w.set_content_max_choice(value.clone());
+                    change.content_max_mb = value.parse().ok();
+                }
                 _ => {
                     w.set_fresh_choice(value.clone());
                     change.fresh_within = value.parse().ok();

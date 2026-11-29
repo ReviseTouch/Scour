@@ -52,6 +52,11 @@ impl Kept {
         crate::wire::reading(&self.settings.lock().unwrap_or_else(|p| p.into_inner()))
     }
 
+    /// See [`crate::wire::largest_read`].
+    pub fn largest_read(&self) -> u64 {
+        crate::wire::largest_read(&self.settings.lock().unwrap_or_else(|p| p.into_inner()))
+    }
+
     pub fn open(dir: PathBuf, config: scour_config::Config) -> Kept {
         Kept {
             settings: Mutex::new(scour_settings::Settings::load(&dir)),

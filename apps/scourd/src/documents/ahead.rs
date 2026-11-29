@@ -74,7 +74,8 @@ fn round(engine: &scour_engine::Engine, from: u32) -> u32 {
         top: 1,
         hits: 0,
         read_budget: 0,
-        max_size: 64 << 20,
+        // The service's bound, as a search's.
+        max_size: 0,
         timeout: ROUND,
         rate: PACE,
         background: true,

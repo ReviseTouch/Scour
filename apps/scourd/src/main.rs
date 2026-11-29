@@ -251,6 +251,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
     };
     let engine = wire::engine(&config, Arc::clone(&index), &plan.sources, 0);
     engine.set_reading(kept.reading());
+    engine.read_files_up_to(kept.largest_read());
     wire::tune(&kept.settings.lock().unwrap_or_else(|p| p.into_inner()));
 
     #[cfg(feature = "memory-trace")]

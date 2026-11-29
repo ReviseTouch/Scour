@@ -109,6 +109,14 @@
         setTimeout(loadTexts, 300);
         drawSettings();
       });
+    seg("seg-content-max",
+      [["0", "64 MB"], ["128", "128 MB"], ["256", "256 MB"], ["512", "512 MB"]],
+      String(k.content_max_mb || 0),
+      (v) => {
+        KEPT.content_max_mb = Number(v);
+        keep({ content_max_mb: Number(v) });
+        drawSettings();
+      });
     seg("seg-texts-ahead", [["on", T("On")], ["off", T("Off")]], k.texts_ahead ? "on" : "off", (v) => {
       KEPT.texts_ahead = v === "on";
       keep({ texts_ahead: KEPT.texts_ahead });

@@ -650,7 +650,8 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
                 top: 50,
                 hits: 4,
                 read_budget: 256 << 20,
-                max_size: 64 << 20,
+                // The service's bound: its settings say how large a file is read.
+                max_size: 0,
                 timeout_ms: 6_000,
                 rate_mib: 0,
             },

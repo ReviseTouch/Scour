@@ -159,7 +159,11 @@ correct on the day it is written.
   that a folder of somebody's files is never taken for), and read on a miss by `scour-extractor`
   processes — 30 s and 2 GiB each, killed and started again when one dies or
   hangs, ended after 20 s idle. A PDF is read for at most 5 s: the pages
-  read by then are its words, so no one file holds a search. With
+  read by then are its words, so no one file holds a search. A file larger
+  than `Settings::content_max_mb` (64 MB unless chosen; 128, 256 or 512 can
+  be) is not read for its words: the engine holds the bound
+  (`Engine::read_files_up_to`), and a face asks with `max_size` zero to
+  leave it to the service. A song or a film is not bound by it. With
   `Settings::texts_ahead` on (off unless chosen), `scourd/src/documents/ahead.rs`
   reads documents, songs and films ahead while nobody searches and the
   machine is quiet, at the lowest priority, and keeps their words. The reading thread opens the file itself,

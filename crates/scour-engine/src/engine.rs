@@ -95,6 +95,8 @@ struct Shared {
     enter: RwLock<Option<scour_grep::Enter>>,
     /// Who reads PDF, legacy Office and e-mail. See [`Engine::read_documents_with`].
     texts: RwLock<Option<Arc<dyn scour_grep::Texts>>>,
+    /// The largest file read for its words, in bytes. See [`Engine::read_files_up_to`].
+    largest_read: AtomicU64,
 }
 
 impl Shared {
@@ -239,6 +241,7 @@ impl Engine {
             contents: Arc::default(),
             enter: RwLock::new(None),
             texts: RwLock::new(None),
+            largest_read: AtomicU64::new(crate::LARGEST_READ),
             read_as: AtomicU8::new(reading.bits()),
             similar: Mutex::new(None),
             prepared: RwLock::new(None),

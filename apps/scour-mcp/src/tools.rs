@@ -279,7 +279,8 @@ impl Scour {
             top: a.top.unwrap_or(20).min(200),
             hits: 3,
             read_budget: 1 << 30,
-            max_size: 64 << 20,
+            // The service's bound: its settings say how large a file is read.
+            max_size: 0,
             timeout_ms: 10_000,
             rate_mib: 0,
         })

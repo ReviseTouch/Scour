@@ -11,4 +11,4 @@ mod reconcile;
 mod tree;
 
 pub use engine::{Engine, EngineOptions, Explained, Keeping, Reading, Tuning, Typos, tune};
-pub use grep::{GrepAsk, Grepped, GreppedFile};
+pub use grep::{GrepAsk, Grepped, GreppedFile, LARGEST_READ};

@@ -108,7 +108,8 @@ pub fn trigger(w: &MainWindow, s: &mut State, link: &Link, cat: &Catalogue, appe
             top: 50,
             hits: 5,
             read_budget: 256 << 20,
-            max_size: 64 << 20,
+            // The service's bound: its settings say how large a file is read.
+            max_size: 0,
             timeout_ms: 6_000,
             rate_mib: 0,
         },
