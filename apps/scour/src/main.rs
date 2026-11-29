@@ -523,7 +523,7 @@ fn main() -> Result<()> {
     if let (Some(Command::Updates { .. }), scour_proto::Response::Settings(kept)) =
         (&args.command, &reply)
     {
-        println!("{}", if kept.check_updates { "on" } else { "off" });
+        println!("{}", if kept.updates_off { "off" } else { "on" });
         return Ok(());
     }
     render::human(&reply, echo.as_deref())
@@ -743,7 +743,7 @@ fn build(args: &Args) -> Result<Request> {
         Some(Command::Updates { set: None }) => Request::Settings {},
         Some(Command::Updates { set: Some(set) }) => Request::SetSettings {
             change: scour_settings::Change {
-                check_updates: Some(*set == OnOff::On),
+                updates_off: Some(*set == OnOff::Off),
                 ..Default::default()
             },
         },

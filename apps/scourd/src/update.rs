@@ -1,4 +1,4 @@
-//! A newer release, looked for once a day when the person asked for it. The
+//! A newer release, looked for once a day unless the person said not to. The
 //! answer is kept beside the settings, so a service started again does not
 //! ask again, and every face is told in the status.
 
@@ -23,10 +23,11 @@ fn running() -> String {
 }
 
 fn on(kept: &Kept) -> bool {
-    kept.settings
+    !kept
+        .settings
         .lock()
         .unwrap_or_else(|p| p.into_inner())
-        .check_updates
+        .updates_off
 }
 
 /// Runs for the life of the service: one wake an hour, and one request a day

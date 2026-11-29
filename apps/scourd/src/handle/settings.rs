@@ -14,7 +14,7 @@ pub(super) fn set_settings(
     let replan = change.moves_sources();
     let tunes = change.tunes();
     let texts = change.moves_texts();
-    let looks = change.check_updates == Some(true);
+    let looks = change.updates_off == Some(false);
     let mut held = kept.settings.lock().unwrap_or_else(|p| p.into_inner());
     let before = rules_of(&held);
     // Folded in, not assigned: what it does not name is another

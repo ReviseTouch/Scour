@@ -198,8 +198,8 @@ correct on the day it is written.
   that question first and leaves to the read-through what it cannot; its
   trait belongs in `scour-core` and its concrete type is named only in
   `scourd/src/wire.rs`. Nothing implements one yet, so no trait is written.
-- **A newer release, when asked for.** With `Settings::check_updates` on (off
-  unless chosen), `scourd/src/update.rs` asks GitHub's list of releases once a
+- **A newer release.** Unless `Settings::updates_off` says not to,
+  `scourd/src/update.rs` asks GitHub's list of releases once a
   day through `scour-update`: by the system's own `curl`, so the system's
   certificates and proxy apply, with the program's name and version as its
   only words. The answer is kept in the state folder (`update.json`), so a

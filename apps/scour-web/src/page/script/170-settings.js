@@ -125,11 +125,11 @@
         keep({ database_max_mb: Number(v) });
         drawSettings();
       });
-    seg("seg-check-updates", [["on", T("On")], ["off", T("Off")]], k.check_updates ? "on" : "off", (v) => {
-      KEPT.check_updates = v === "on";
-      keep({ check_updates: KEPT.check_updates });
+    seg("seg-check-updates", [["on", T("On")], ["off", T("Off")]], k.updates_off ? "off" : "on", (v) => {
+      KEPT.updates_off = v === "off";
+      keep({ updates_off: KEPT.updates_off });
       /* Off says nothing more at once, not at the next status. */
-      if (!KEPT.check_updates) document.getElementById("m-newer").hidden = true;
+      if (KEPT.updates_off) document.getElementById("m-newer").hidden = true;
       drawSettings();
     });
     seg("seg-texts-ahead", [["on", T("On")], ["off", T("Off")]], k.texts_ahead ? "on" : "off", (v) => {

@@ -115,10 +115,11 @@ pub struct Settings {
     /// Zero is the service's own, 1024.
     #[serde(default)]
     pub database_max_mb: u32,
-    /// Ask GitHub once a day whether a newer release is out, and say so. The
-    /// one request Scour makes to the internet; nothing is downloaded.
+    /// Never ask GitHub whether a newer release is out. Asked once a day
+    /// unless this is set: the one request Scour makes to the internet, and
+    /// nothing is downloaded.
     #[serde(default)]
-    pub check_updates: bool,
+    pub updates_off: bool,
     /// Columns to show, in the order they are shown, by id. Empty means "whatever this
     /// frontend calls its default", not "no columns".
     #[serde(default)]

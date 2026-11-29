@@ -359,7 +359,7 @@ pub(crate) fn wire(wiring: &Wiring) {
                 "check-updates" => {
                     let on = value == "on";
                     w.set_check_updates_on(on);
-                    change.check_updates = Some(on);
+                    change.updates_off = Some(!on);
                     if !on {
                         w.set_newer("".into());
                     }

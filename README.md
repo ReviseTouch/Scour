@@ -389,11 +389,11 @@ Details: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md); the file-kind taxonomy:
 
 ## Privacy
 
-Scour makes no network connections and sends nothing anywhere, with one
-exception you turn on yourself: with "Look for new versions" on (Settings →
-About, or `scour updates on`), the service asks GitHub once a day which
-releases exist, through the system's `curl`, sending only the program's name
-and version, and says so when a newer one is out; nothing is downloaded. The service
+Scour makes one network request, and you can turn it off: once a day the
+service asks GitHub which releases exist, through the system's `curl`,
+sending only the program's name and version, and says so when a newer one is
+out; nothing is downloaded. Settings → About → "Look for new versions", or
+`scour updates off`, stops it. Nothing else is sent anywhere. The service
 listens on a socket in your runtime directory. The browser bridge listens on
 127.0.0.1 only, answers nothing without a token made fresh each run, refuses
 a request whose `Origin` or `Host` is not its own or, on Linux, that comes from
