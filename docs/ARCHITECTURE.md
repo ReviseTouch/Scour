@@ -132,15 +132,23 @@ correct on the day it is written.
   Ogg's comments, MP4's items, Matroska's tags, RIFF's INFO — in about a
   millisecond, and those lines are what `content:` searches. Turkish that
   went through Latin-1 on its way into a tag is mended there. Pictures and
-  disk images are still passed by. Subtitles inside a film are not read:
-  they lie among its clusters, and finding them is reading the film.
+  disk images are still passed by.
+- **A film's subtitles are read where its cues point, once.** A Matroska
+  muxer indexes every subtitle block: its time, its cluster, its place in the
+  cluster. `scour_tags::subtitles` reads those places and not the film — a
+  few thousand small reads, 32 in flight and the near ones merged, a few
+  megabytes of a film's gigabytes — and the lines are kept with the
+  documents' texts (`Texts::keep`), so the next search does not open the
+  film. A film not kept is read only on a disk that answers small reads
+  quickly; on a spinning or a network one, only what is kept is searched.
 - **Documents it cannot stream go to another process.** PDF, `.doc`, `.xls`,
   `.ppt` and `.eml` are handed to `scour_grep::Texts`, which `scourd` answers
   (`src/documents.rs`): their text kept in `scour-textcache` (zstd blocks,
   keyed by path, size and time to the nanosecond, in a folder of its own
   that a folder of somebody's files is never taken for), and read on a miss by `scour-extractor`
   processes — 30 s and 2 GiB each, killed and started again when one dies or
-  hangs, ended after 20 s idle. The reading thread opens the file itself,
+  hangs, ended after 20 s idle. A PDF is read for at most 5 s: the pages
+  read by then are its words, so no one file holds a search. The reading thread opens the file itself,
   under the asker's identity, and pipes its bytes over: the extractor opens
   nothing. A kept text is used only after a `stat` says the file is unchanged
   and `access` says the asker may read it.

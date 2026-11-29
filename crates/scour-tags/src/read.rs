@@ -13,6 +13,10 @@ pub(crate) struct Src<R> {
 }
 
 impl<R: Read + Seek> Src<R> {
+    pub(crate) fn new(r: R, len: u64) -> Src<R> {
+        Src { r, len }
+    }
+
     /// Up to `n` bytes from `at`; fewer at the end.
     pub(crate) fn at(&mut self, at: u64, n: usize) -> io::Result<Vec<u8>> {
         if at >= self.len {

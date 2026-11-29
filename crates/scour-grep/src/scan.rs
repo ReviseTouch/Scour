@@ -344,9 +344,20 @@ impl Scanner {
                 &file.path,
                 &self.pattern,
                 &self.options,
+                self.texts.as_deref(),
+                self.answers_small_reads(&file.path),
             )),
             _ => None,
         }
+    }
+
+    /// Whether the disk under `path` answers many small reads quickly: not
+    /// a spinning disk, where each is a seek, nor a network drive.
+    fn answers_small_reads(&self, path: &std::path::Path) -> bool {
+        !matches!(
+            self.ground.medium(self.ground.lane_of(path)),
+            Medium::Spinning | Medium::Network
+        )
     }
 
     /// A document whose text another reader gives: read by its path.

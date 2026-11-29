@@ -18,7 +18,7 @@ pub enum Text {
 /// The text of `bytes`, read as `format`, at most `cap` bytes.
 pub fn text(bytes: &[u8], format: Format, cap: usize) -> Text {
     let got = match format {
-        Format::Pdf => pdf(bytes, cap),
+        Format::Pdf => crate::pdf::words(bytes, cap),
         Format::Doc | Format::Xls | Format::Ppt => office(bytes, format),
         Format::Mail => mail(bytes, cap),
         Format::Msg => crate::msg::text(bytes),
@@ -34,23 +34,6 @@ pub fn text(bytes: &[u8], format: Format, cap: usize) -> Text {
         }
         Err(why) => Text::Failed(why),
     }
-}
-
-fn pdf(bytes: &[u8], cap: usize) -> Result<String, String> {
-    let doc = pdf_oxide::PdfDocument::from_bytes(bytes.to_vec()).map_err(|e| e.to_string())?;
-    if doc.is_encrypted() {
-        return Err("encrypted".into());
-    }
-    let pages = doc.page_count().map_err(|e| e.to_string())?;
-    let mut out = String::new();
-    for page in 0..pages {
-        out.push_str(&doc.extract_text(page).map_err(|e| e.to_string())?);
-        out.push('\n');
-        if out.len() >= cap {
-            break;
-        }
-    }
-    Ok(out)
 }
 
 fn office(bytes: &[u8], format: Format) -> Result<String, String> {

@@ -398,3 +398,99 @@ fn a_song_is_searched_by_its_tags_and_not_its_sound() {
         "no tags, nothing to read"
     );
 }
+
+/// A Matroska film of one subtitle line, `said`, indexed by its cues.
+fn film(said: &[u8]) -> Vec<u8> {
+    fn el(id: &[u8], body: &[u8]) -> Vec<u8> {
+        [
+            id,
+            &[0x40 | (body.len() >> 8) as u8, body.len() as u8],
+            body,
+        ]
+        .concat()
+    }
+    let four = |id: &[u8], n: usize| el(id, &(n as u32).to_be_bytes());
+    let entry = [
+        el(&[0xD7], &[2]),
+        el(&[0x83], &[0x11]),
+        el(&[0x86], b"S_TEXT/UTF8"),
+    ]
+    .concat();
+    let tracks = el(&[0x16, 0x54, 0xAE, 0x6B], &el(&[0xAE], &entry));
+    let timecode = el(&[0xE7], &[0]);
+    let cues = |cluster: usize| {
+        let place = [
+            four(&[0xF7], 2),
+            four(&[0xF1], cluster),
+            four(&[0xF0], timecode.len()),
+        ]
+        .concat();
+        el(
+            &[0x1C, 0x53, 0xBB, 0x6B],
+            &el(&[0xBB], &[four(&[0xB3], 0), el(&[0xB7], &place)].concat()),
+        )
+    };
+    let at = tracks.len() + cues(0).len();
+    let block = el(&[0xA3], &[&[0x82, 0, 0, 0x80][..], said].concat());
+    let cluster = el(
+        &[0x1F, 0x43, 0xB6, 0x75],
+        &[timecode.clone(), block].concat(),
+    );
+    let open = [
+        0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+    ];
+    let segment = [&open[..], &tracks, &cues(at), &cluster].concat();
+    [
+        el(&[0x1A, 0x45, 0xDF, 0xA3], &el(&[0x42, 0x82], b"matroska")),
+        segment,
+    ]
+    .concat()
+}
+
+/// Texts kept in memory, counting what was kept and what was found kept.
+#[derive(Default)]
+struct Kept {
+    words: std::sync::Mutex<std::collections::HashMap<std::path::PathBuf, scour_grep::DocText>>,
+    hits: std::sync::atomic::AtomicUsize,
+}
+
+impl scour_grep::Texts for Kept {
+    fn kept(&self, doc: &scour_grep::Doc<'_>) -> Option<scour_grep::DocText> {
+        let got = self.words.lock().unwrap().get(doc.path).cloned();
+        if got.is_some() {
+            self.hits.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        }
+        got
+    }
+    fn read(&self, _: &scour_grep::Doc<'_>, _: &[u8]) -> scour_grep::DocText {
+        scour_grep::DocText::Broken
+    }
+    fn keep(&self, doc: &scour_grep::Doc<'_>, text: &scour_grep::DocText) {
+        self.words
+            .lock()
+            .unwrap()
+            .insert(doc.path.to_path_buf(), text.clone());
+    }
+}
+
+#[test]
+fn a_films_subtitles_are_its_words_read_once_and_kept() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut file = put(dir.path(), "film.mkv", &film("Kimse yok mu?".as_bytes()));
+    file.class = Some(Class::Tagged);
+    let kept = std::sync::Arc::new(Kept::default());
+    let scan = || {
+        scanner(text("kimse"), Options::default(), dir.path())
+            .reading_documents(Some(kept.clone()))
+            .scan(std::slice::from_ref(&file), &Budget::unlimited())
+            .remove(0)
+    };
+    assert_eq!(found_text(&scan()), "Kimse yok mu?");
+    assert_eq!(kept.hits.load(std::sync::atomic::Ordering::Relaxed), 0);
+    assert_eq!(found_text(&scan()), "Kimse yok mu?");
+    assert_eq!(
+        kept.hits.load(std::sync::atomic::Ordering::Relaxed),
+        1,
+        "the second time from what was kept"
+    );
+}

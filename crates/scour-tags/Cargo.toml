@@ -14,3 +14,7 @@ workspace = true
 # Nothing. ID3, FLAC's blocks, Ogg's pages, MP4's boxes, Matroska's elements
 # and RIFF's chunks are lengths and names; the cover is handed out undecoded.
 [dependencies]
+
+# The examples drop a file from the page cache, to measure it read cold.
+[target.'cfg(unix)'.dev-dependencies]
+libc = { workspace = true }

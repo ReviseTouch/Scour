@@ -288,6 +288,20 @@ impl Texts for Documents {
         });
     }
 
+    fn keep(&self, doc: &Doc<'_>, text: &DocText) {
+        let kept = match text {
+            DocText::Words(words) => Kept::Words(words.clone()),
+            DocText::NoText => Kept::NoText,
+            DocText::Broken => return,
+        };
+        if let Some(k) = self.keep.read().as_ref()
+            && crypt::may_keep(doc.path, &k.dir)
+            && let Err(e) = k.store.put(&key_of(doc), &kept)
+        {
+            scour_core::note!("scourd: a film's subtitles could not be kept: {e}");
+        }
+    }
+
     fn read(&self, doc: &Doc<'_>, bytes: &[u8]) -> DocText {
         let (text, kept) = match self.pool.extract(doc.extension, bytes) {
             Answer::Words(words) => {

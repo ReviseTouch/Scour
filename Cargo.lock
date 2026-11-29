@@ -5571,6 +5571,9 @@ dependencies = [
 [[package]]
 name = "scour-tags"
 version = "0.2.0-alpha.12"
+dependencies = [
+ "libc",
+]
 
 [[package]]
 name = "scour-textcache"

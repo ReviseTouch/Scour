@@ -33,6 +33,9 @@ pub trait Texts: Send + Sync {
     fn kept(&self, doc: &Doc<'_>) -> Option<DocText>;
     /// Its words, from its bytes. May keep them for next time.
     fn read(&self, doc: &Doc<'_>, bytes: &[u8]) -> DocText;
+    /// Words a reader here took from a file that is never handed over whole —
+    /// a film's subtitles — kept for next time, if anywhere.
+    fn keep(&self, _doc: &Doc<'_>, _text: &DocText) {}
     /// Where a document's text is kept, if anywhere: texts of one group read
     /// together and in this order cost the group once. Asked by path alone;
     /// whether the text still answers is [`Texts::kept`]'s to say.

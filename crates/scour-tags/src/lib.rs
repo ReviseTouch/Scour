@@ -13,10 +13,14 @@
 //! | Matroska, WebM | the segment's info, tracks and tags, where they are |
 //! | WAV | its format, its data's size, an INFO list, an ID3 tag |
 //!
+//! A film's subtitles are read apart ([`subtitles`]): where its cues say each
+//! line lies, a few thousand small reads side by side.
+//!
 //! Text a tag calls Latin-1 is read as UTF-8 when it is that, and as
 //! Windows-1254 otherwise: that is how the programs that wrote it wrote it.
 
 mod bytes;
+mod ebml;
 mod flac;
 mod id3;
 mod info;
@@ -26,9 +30,12 @@ mod mp4;
 mod mpeg;
 mod ogg;
 mod read;
+mod scatter;
+mod subs;
 mod text;
 mod vorbis;
 mod wav;
 
 pub use info::{Info, Kind, Picture, Stream};
 pub use read::{read, read_from};
+pub use subs::{Line, subtitles};

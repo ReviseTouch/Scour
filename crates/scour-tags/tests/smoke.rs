@@ -367,3 +367,104 @@ fn a_file_of_no_kind_read_here_says_nothing() {
     assert!(read(b"%PDF-1.7\n").is_empty());
     assert!(read(b"").is_empty());
 }
+
+/// An unsigned integer element of four bytes, whatever its value.
+fn ebml_u32(id: &[u8], n: usize) -> Vec<u8> {
+    ebml(id, &(n as u32).to_be_bytes())
+}
+
+#[test]
+fn a_films_subtitles_are_read_where_its_cues_say() {
+    let info = ebml(
+        &[0x15, 0x49, 0xA9, 0x66],
+        &ebml(&[0x2A, 0xD7, 0xB1], &[0x0F, 0x42, 0x40]),
+    );
+    let sub = |n: u8, codec: &str, lang: &[u8]| {
+        ebml(
+            &[0xAE],
+            &[
+                ebml(&[0xD7], &[n]),
+                ebml(&[0x83], &[0x11]),
+                ebml(&[0x86], codec.as_bytes()),
+                ebml(&[0x22, 0xB5, 0x9C], lang),
+            ]
+            .concat(),
+        )
+    };
+    let tracks = ebml(
+        &[0x16, 0x54, 0xAE, 0x6B],
+        &[sub(2, "S_TEXT/UTF8", b"tur"), sub(3, "S_TEXT/ASS", b"eng")].concat(),
+    );
+    let block =
+        |track: u8, text: &[u8]| ebml(&[0xA3], &[&[0x80 | track, 0, 0, 0x80][..], text].concat());
+    let timecode = ebml(&[0xE7], &[0]);
+    let first = block(2, b"Merhaba <i>d\xC3\xBCnya</i>");
+    let second = block(3, b"5,0,Default,,0,0,0,,{\\i1}Hello\\Nworld");
+    let cluster_body = [timecode.clone(), first.clone(), second].concat();
+    let point = |time: usize, track: usize, cluster: usize, at: usize| {
+        let place = [
+            ebml_u32(&[0xF7], track),
+            ebml_u32(&[0xF1], cluster),
+            ebml_u32(&[0xF0], at),
+        ]
+        .concat();
+        ebml(
+            &[0xBB],
+            &[ebml_u32(&[0xB3], time), ebml(&[0xB7], &place)].concat(),
+        )
+    };
+    // The cues' length does not hang on their values: four bytes each.
+    let cues_len = ebml(
+        &[0x1C, 0x53, 0xBB, 0x6B],
+        &[point(0, 0, 0, 0), point(0, 0, 0, 0)].concat(),
+    )
+    .len();
+    let cluster_at = info.len() + tracks.len() + cues_len;
+    let cues = ebml(
+        &[0x1C, 0x53, 0xBB, 0x6B],
+        &[
+            point(1500, 2, cluster_at, timecode.len()),
+            point(2000, 3, cluster_at, timecode.len() + first.len()),
+        ]
+        .concat(),
+    );
+    let cluster = ebml(&[0x1F, 0x43, 0xB6, 0x75], &cluster_body);
+    let segment = [
+        &[
+            0x18, 0x53, 0x80, 0x67, 0x01, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF, 0xFF,
+        ][..],
+        &info,
+        &tracks,
+        &cues,
+        &cluster,
+    ]
+    .concat();
+    let film = [
+        ebml(&[0x1A, 0x45, 0xDF, 0xA3], &ebml(&[0x42, 0x82], b"matroska")),
+        segment,
+    ]
+    .concat();
+    let path = std::env::temp_dir().join(format!("scour-tags-subs-{}.mkv", std::process::id()));
+    std::fs::write(&path, &film).unwrap();
+    let lines = scour_tags::subtitles(&path);
+    std::fs::remove_file(&path).unwrap();
+    let lines = lines.unwrap();
+    let said: Vec<(&str, Option<&str>, u64)> = lines
+        .iter()
+        .map(|l| {
+            (
+                l.text.as_str(),
+                l.language.as_deref(),
+                l.at.as_millis() as u64,
+            )
+        })
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("Merhaba dünya", Some("tr"), 1500),
+            ("Hello world", Some("en"), 2000)
+        ]
+    );
+    assert_eq!((lines[0].stream, lines[1].stream), (0, 1));
+}

@@ -1,119 +1,33 @@
-//! Matroska and WebM: EBML elements. The segment's info, tracks and tags
-//! come before the clusters or are pointed to by its seek head; the clusters
-//! themselves are never read.
+//! Matroska and WebM: the segment's info, tracks and tags, wherever they
+//! are (`ebml::segment`); the clusters themselves are never read.
 
+use crate::ebml::{self, INFO, TAGS, TRACKS, elements, string, uint};
 use crate::info::{Found, Kind, Stream, put};
 use crate::lang;
 use crate::read::Src;
 use std::io::{self, Read, Seek};
 use std::time::Duration;
 
-const EBML: u32 = 0x1A45_DFA3;
-const SEGMENT: u32 = 0x1853_8067;
-const SEEK_HEAD: u32 = 0x114D_9B74;
-const INFO: u32 = 0x1549_A966;
-const TRACKS: u32 = 0x1654_AE6B;
-const TAGS: u32 = 0x1254_C367;
-const CLUSTER: u32 = 0x1F43_B675;
-const MAX_ELEMENT: u64 = 16 << 20;
-
-/// An id, its marker kept, and how many bytes it took.
-fn id(b: &[u8]) -> Option<(u32, usize)> {
-    let len = b.first()?.leading_zeros() as usize + 1;
-    if len > 4 {
-        return None;
-    }
-    Some((
-        b.get(..len)?.iter().fold(0, |n, &x| n << 8 | u32::from(x)),
-        len,
-    ))
-}
-
-/// A size, its marker taken off; `None` within for "unknown", all its bits set.
-fn size(b: &[u8]) -> Option<(Option<u64>, usize)> {
-    let first = *b.first()?;
-    let len = first.leading_zeros() as usize + 1;
-    if len > 8 {
-        return None;
-    }
-    let mut v = u64::from(first) & (0xFF >> len);
-    for &x in b.get(1..len)? {
-        v = v << 8 | u64::from(x);
-    }
-    Some(((v != (1u64 << (7 * len)) - 1).then_some(v), len))
-}
-
-/// The elements in a master element's body.
-fn elements(b: &[u8]) -> impl Iterator<Item = (u32, &[u8])> {
-    let mut pos = 0usize;
-    std::iter::from_fn(move || {
-        let (i, il) = id(b.get(pos..)?)?;
-        let (s, sl) = size(b.get(pos + il..)?)?;
-        let start = pos + il + sl;
-        let end = s.map_or(b.len(), |s| start.saturating_add(s as usize).min(b.len()));
-        let body = b.get(start..end)?;
-        pos = end;
-        Some((i, body))
-    })
-}
-
-fn uint(b: &[u8]) -> u64 {
-    b.iter().take(8).fold(0, |n, &x| n << 8 | u64::from(x))
-}
-
-fn string(b: &[u8]) -> String {
-    String::from_utf8_lossy(b).trim_end_matches('\0').to_owned()
-}
-
-fn header_at<R: Read + Seek>(
-    src: &mut Src<R>,
-    pos: u64,
-) -> io::Result<Option<(u32, Option<u64>, u64)>> {
-    let h = src.at(pos, 12)?;
-    let Some((i, il)) = id(&h) else {
-        return Ok(None);
-    };
-    let Some((s, sl)) = h.get(il..).and_then(size) else {
-        return Ok(None);
-    };
-    Ok(Some((i, s, pos + (il + sl) as u64)))
-}
-
 #[derive(Default)]
 struct Walk {
-    seen: Vec<u32>,
-    seeks: Vec<(u32, u64)>,
     scale: Option<u64>,
     length: Option<f64>,
 }
 
 pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::Result<()> {
-    let Some((EBML, Some(len), at)) = header_at(src, 0)? else {
+    let Some(segment) = ebml::segment(src, &[INFO, TRACKS, TAGS])? else {
         return Ok(());
     };
-    let Some((SEGMENT, len, start)) = header_at(src, at + len)? else {
-        return Ok(());
-    };
-    let end = len.map_or(src.len, |l| (start + l).min(src.len));
     let mut walk = Walk::default();
-    let mut pos = start;
-    for _ in 0..256 {
-        // A cluster, or an element of unknown size, ends what can be walked.
-        match header_at(src, pos)? {
-            Some((i, Some(size), data)) if i != CLUSTER && pos < end => {
-                take(src, i, size, data, &mut walk, found)?;
-                pos = data + size;
-            }
-            _ => break,
-        }
-    }
-    for (i, rel) in std::mem::take(&mut walk.seeks) {
-        if matches!(i, INFO | TRACKS | TAGS)
-            && !walk.seen.contains(&i)
-            && let Some((j, Some(size), data)) = header_at(src, start + rel)?
-            && j == i
-        {
-            take(src, i, size, data, &mut walk, found)?;
+    for (i, body) in &segment.parts {
+        match *i {
+            INFO => info(body, &mut walk, found),
+            TRACKS => elements(body)
+                .filter(|(i, _)| *i == 0xAE)
+                .for_each(|(_, t)| track(t, found)),
+            _ => elements(body)
+                .filter(|(i, _)| *i == 0x7373)
+                .for_each(|(_, t)| tag(t, found)),
         }
     }
     if let Some(length) = walk.length.filter(|l| l.is_finite() && *l > 0.0) {
@@ -121,51 +35,6 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
         found.info.duration = Some(Duration::from_secs_f64(ns / 1e9));
     }
     Ok(())
-}
-
-fn take<R: Read + Seek>(
-    src: &mut Src<R>,
-    i: u32,
-    size: u64,
-    data: u64,
-    walk: &mut Walk,
-    found: &mut Found,
-) -> io::Result<()> {
-    if size > MAX_ELEMENT || !matches!(i, SEEK_HEAD | INFO | TRACKS | TAGS) {
-        return Ok(());
-    }
-    let body = src.at(data, size as usize)?;
-    match i {
-        SEEK_HEAD => walk.seeks.extend(seek_head(&body)),
-        INFO => info(&body, walk, found),
-        TRACKS => elements(&body)
-            .filter(|(i, _)| *i == 0xAE)
-            .for_each(|(_, t)| track(t, found)),
-        _ => elements(&body)
-            .filter(|(i, _)| *i == 0x7373)
-            .for_each(|(_, t)| tag(t, found)),
-    }
-    walk.seen.push(i);
-    Ok(())
-}
-
-/// Seek entries: an element's id and where it is from the segment's start.
-fn seek_head(b: &[u8]) -> Vec<(u32, u64)> {
-    elements(b)
-        .filter(|(i, _)| *i == 0x4DBB)
-        .filter_map(|(_, seek)| {
-            let mut id = None;
-            let mut at = None;
-            for (i, v) in elements(seek) {
-                match i {
-                    0x53AB => id = Some(uint(v) as u32),
-                    0x53AC => at = Some(uint(v)),
-                    _ => {}
-                }
-            }
-            id.zip(at)
-        })
-        .collect()
 }
 
 fn info(b: &[u8], walk: &mut Walk, found: &mut Found) {

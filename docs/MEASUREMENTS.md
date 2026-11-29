@@ -1847,6 +1847,62 @@ loudest in each of 192 stretches:
 One core while it runs. The window draws it only after a row has been dwelt
 on for 350 ms, for sounds up to 20 minutes, and keeps the last one drawn.
 
+## What reading contents costs, kind by kind (2026-11-29)
+
+A service of its own (release) over a mixed set: 249 PDFs and 163 Office
+files in `Belgeler` and `İndirilenler`, 2,002 songs, 9 videos (3 MKV films),
+461 Rust files. Every file was dropped from the page cache first, and the
+kept texts were emptied. `scour grep` for a pattern in no file, so every
+candidate is read to its end:
+
+| kind | files | first search | again |
+|---|---|---|---|
+| Rust source | 461 | 16 ms | 6 ms |
+| Office (docx xlsx pptx odt doc xls) | 163 | 207 ms | 19 ms |
+| songs' tags | 2,002 | 455 ms | 19 ms |
+| films' subtitles (3 MKV) | 9 | 49 ms | 5 ms |
+| PDF, before | 249 | 33 s, and stopped at file 240 | — |
+| PDF, after | 249, 1.22 GiB | 5.8 s | 19 ms |
+
+**One PDF held the whole search.**
+- A 1,000-page book took 160 s on its own. The extractor was killed at
+  30 s, so the book was never searchable.
+- `gdb` sampling put the time in `pdf_oxide`'s `annotation_content_spans` →
+  `load_object`.
+- The book carries 11,140 highlight annotations added by a Mac program,
+  whose object headers end in a bare CR. `pdf_oxide` reads a header up to
+  the next LF, which in this file lies about 8 MB on: 8 MB read for each of
+  11,140 objects.
+- The same-length mend (`scour-doctext/src/pdf.rs`) makes that CR a LF,
+  which PDF holds the same: the book now reads in 2.1 s, against 1.4 s for
+  poppler's `pdftotext`.
+- All 249 PDFs, one at a time: 172.8 s before, 15.1 s after, median
+  27.6 ms (`text_cost`).
+- The next slowest are long books (198–591 pages, 0.75–1.5 s), two to five
+  times poppler's time: slower, not broken.
+- A PDF is now read for 5 s at most, against the next such file.
+
+**A film's subtitles, through its cues** (`subs_look`, release, every
+subtitle stream of the film):
+
+| film | lines | streams | cold | warm |
+|---|---|---|---|---|
+| 6.5 GB, 2 h 16 min | 4,051 | 4 | 23 ms | 5 ms |
+| 4.9 GB | 18,215 | 44 | 24 ms | 15 ms |
+| 4.4 GB | 3,064 | 3 | 12 ms | 3 ms |
+
+How the reading was brought to that:
+- A first try in Python, one read at a time, took 0.4–0.8 s a film. Each
+  read waited out the SSD's latency.
+- 32 reads in flight took it to 42–174 ms in Python, and to 15–55 ms in
+  Rust.
+- Merging reads less than 64 KB apart cut the 44-stream film from 18,215
+  reads to 1,399, and from 55 to 24 ms. The languages' lines of one moment
+  lie side by side.
+- Taking the clusters' header length from three of them, rather than
+  reading every cluster's header first, did not change the time: the lines'
+  reads are the cost.
+
 ## Reproducing
 
 ```sh

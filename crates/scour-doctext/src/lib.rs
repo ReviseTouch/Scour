@@ -20,6 +20,7 @@ mod msg;
 mod notebook;
 mod odf;
 mod org;
+mod pdf;
 mod pod;
 mod rst;
 mod rtf;
