@@ -359,6 +359,19 @@ fn kde_is_only_kde_when_the_session_says_so() {
 }
 
 #[test]
+fn the_windows_key_with_one_other_is_held_by_a_hook_and_nothing_else_is() {
+    assert_eq!(key("super+f").windows_hooked(), Some(0x46));
+    assert_eq!(key("super+j").windows_hooked(), Some(0x4a));
+    assert!(key("super+f").windows_held());
+    for not in ["ctrl+super+f", "super+shift+f", "ctrl+alt+f", "f"] {
+        assert_eq!(key(not).windows_hooked(), None, "{not}");
+    }
+    assert!(key("ctrl+alt+f").windows_held(), "a hot key, not a hook");
+    assert!(!key("ctrl+super+f").windows_held());
+    assert!(!key("f").windows_held());
+}
+
+#[test]
 fn a_windows_shortcut_carries_two_of_ctrl_alt_and_shift_and_never_the_windows_key() {
     // The modifiers above the virtual-key code: Shift 1, Ctrl 2, Alt 4, and 8
     // for a key of the cluster beside the letters.
@@ -399,10 +412,12 @@ fn a_windows_shortcut_carries_two_of_ctrl_alt_and_shift_and_never_the_windows_ke
     assert_eq!(windows.tools().os.examples()[0], "ctrl+alt+f");
     if !cfg!(windows) {
         assert_eq!(
-            windows.bind(&key("super+f")),
+            windows.bind(&key("ctrl+super+f")),
             Err(Error::Refused(scour_hotkey::WINDOWS_REFUSED))
         );
         assert_eq!(windows.bind(&key("ctrl+alt+f")), Err(Error::Unsupported));
+        // The Windows key with one other is held by the listener's hook.
+        assert_eq!(windows.bind(&key("super+f")), Err(Error::Unsupported));
     }
 }
 

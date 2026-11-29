@@ -6,8 +6,10 @@
 //! was pressed, every time (3,036–3,057 ms on a Windows 11 notebook, 29
 //! November), where the window itself is up in 50–100 ms. A key on the
 //! shortcut is Explorer's to hold, so the listener moves it to the file and
-//! takes it off the shortcut. Ctrl, Alt and Shift only: the Windows key is
-//! the shell's.
+//! takes it off the shortcut. Two of Ctrl, Alt and Shift are registered as a
+//! hot key. The Windows key with one other — Win+F, as on Linux — Explorer
+//! keeps for itself, so the listener catches that with a keyboard hook, as
+//! AutoHotkey does.
 
 use std::path::{Path, PathBuf};
 
@@ -77,7 +79,7 @@ pub fn current() -> Result<Option<Key>, Error> {
                 return Ok(None);
             }
             return match Key::parse(text) {
-                Ok(key) if key.windows().is_some() => Ok(Some(key)),
+                Ok(key) if key.windows_held() => Ok(Some(key)),
                 _ => Err(Error::Unreadable(text.to_owned())),
             };
         }
@@ -104,8 +106,9 @@ fn on_shortcut() -> Result<Option<Key>, Error> {
 /// Write `key` on the shortcut, making the shortcut — to `target`, the window
 /// beside this program — when a copy unpacked from a zip has none yet.
 pub fn bind(key: &Key, target: &Path) -> Result<(), Error> {
-    key.windows()
-        .ok_or(Error::Refused(crate::hotkey::WINDOWS_REFUSED))?;
+    if !key.windows_held() {
+        return Err(Error::Refused(crate::hotkey::WINDOWS_REFUSED));
+    }
     keep(&key.to_string())?;
     // The shortcut stays, for the Start menu, without a key Explorer would hold.
     set(0, Some(target))?;
@@ -185,6 +188,76 @@ pub fn stop_listening() {
     }
 }
 
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
+
+/// The other key of a Windows-key combination the hook holds; 0 for none.
+static HOOKED: AtomicU32 = AtomicU32::new(0);
+/// Whether a Windows key is down, and the held key with it.
+static WIN_DOWN: AtomicBool = AtomicBool::new(false);
+static KEY_DOWN: AtomicBool = AtomicBool::new(false);
+/// Set by the hook, taken by the listener's loop.
+static PRESSED: AtomicBool = AtomicBool::new(false);
+
+/// Every key passes here: two comparisons, nothing kept, and on to the next
+/// hook — except the held key while a Windows key is down and nothing else
+/// is, which is swallowed and opens Scour.
+unsafe extern "system" fn hooked(
+    code: i32,
+    w: windows::Win32::Foundation::WPARAM,
+    l: windows::Win32::Foundation::LPARAM,
+) -> windows::Win32::Foundation::LRESULT {
+    use windows::Win32::Foundation::LRESULT;
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        GetAsyncKeyState, VK_CONTROL, VK_LWIN, VK_MENU, VK_RWIN, VK_SHIFT,
+    };
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CallNextHookEx, HC_ACTION, KBDLLHOOKSTRUCT, LLKHF_INJECTED, WM_KEYDOWN, WM_SYSKEYDOWN,
+    };
+    // SAFETY: for HC_ACTION, `l` is the KBDLLHOOKSTRUCT the system passes.
+    unsafe {
+        if code == HC_ACTION as i32 {
+            let k = &*(l.0 as *const KBDLLHOOKSTRUCT);
+            if (k.flags & LLKHF_INJECTED).0 == 0 {
+                let down = matches!(w.0 as u32, WM_KEYDOWN | WM_SYSKEYDOWN);
+                let vk = k.vkCode;
+                if vk == u32::from(VK_LWIN.0) || vk == u32::from(VK_RWIN.0) {
+                    WIN_DOWN.store(down, Relaxed);
+                } else if vk != 0 && vk == HOOKED.load(Relaxed) {
+                    let others = [VK_CONTROL, VK_MENU, VK_SHIFT]
+                        .iter()
+                        .any(|m| GetAsyncKeyState(i32::from(m.0)) < 0);
+                    if down && WIN_DOWN.load(Relaxed) && !others {
+                        if !KEY_DOWN.swap(true, Relaxed) {
+                            PRESSED.store(true, Relaxed);
+                            mask();
+                        }
+                        return LRESULT(1);
+                    }
+                    // The release of a press swallowed above.
+                    if !down && KEY_DOWN.swap(false, Relaxed) {
+                        return LRESULT(1);
+                    }
+                }
+            }
+        }
+        CallNextHookEx(None, code, w, l)
+    }
+}
+
+/// A key Windows does nothing with, pressed and released while the Windows
+/// key is down: released after it, the Windows key alone would open the
+/// Start menu. AutoHotkey's "menu mask key".
+fn mask() {
+    use windows::Win32::UI::Input::KeyboardAndMouse::{
+        KEYBD_EVENT_FLAGS, KEYEVENTF_KEYUP, keybd_event,
+    };
+    // SAFETY: two synthetic key events; no pointers.
+    unsafe {
+        keybd_event(0xE8, 0, KEYBD_EVENT_FLAGS(0), 0);
+        keybd_event(0xE8, 0, KEYEVENTF_KEYUP, 0);
+    }
+}
+
 /// Hold the key the file names and call `open` each time it is pressed. The
 /// one listener: a second returns at once. Waits on nothing but the key and
 /// the two events, so idle it costs no wake at all; while a key will not
@@ -220,12 +293,28 @@ pub fn listen(mut open: impl FnMut()) {
         let _ = ResetEvent(quit);
         let mut held: Option<Key> = None;
         let mut registered = false;
+        let mut hook: Option<windows::Win32::UI::WindowsAndMessaging::HHOOK> = None;
         loop {
             let wanted = current().ok().flatten();
             if wanted != held || (!registered && wanted.is_some()) {
                 if registered {
                     let _ = UnregisterHotKey(None, 1);
                     registered = false;
+                }
+                if let Some(h) = hook.take() {
+                    let _ = windows::Win32::UI::WindowsAndMessaging::UnhookWindowsHookEx(h);
+                }
+                HOOKED.store(0, Relaxed);
+                if let Some(vk) = wanted.as_ref().and_then(Key::windows_hooked) {
+                    use windows::Win32::Foundation::HINSTANCE;
+                    use windows::Win32::System::LibraryLoader::GetModuleHandleW;
+                    use windows::Win32::UI::WindowsAndMessaging::{
+                        SetWindowsHookExW, WH_KEYBOARD_LL,
+                    };
+                    HOOKED.store(vk, Relaxed);
+                    let module = GetModuleHandleW(None).ok().map(|m| HINSTANCE(m.0));
+                    hook = SetWindowsHookExW(WH_KEYBOARD_LL, Some(hooked), module, 0).ok();
+                    registered = hook.is_some();
                 }
                 if let Some(word) = wanted.as_ref().and_then(Key::windows) {
                     let flags = word >> 8;
@@ -253,6 +342,7 @@ pub fn listen(mut open: impl FnMut()) {
             if woke.0 == WAIT_OBJECT_0.0 + 1 {
                 return;
             }
+            // A hook's calls are made while messages are read here.
             let mut msg = MSG::default();
             while PeekMessageW(&mut msg, None, 0, 0, PM_REMOVE).as_bool() {
                 match msg.message {
@@ -260,6 +350,9 @@ pub fn listen(mut open: impl FnMut()) {
                     WM_QUIT => return,
                     _ => {}
                 }
+            }
+            if PRESSED.swap(false, Relaxed) {
+                open();
             }
         }
     }

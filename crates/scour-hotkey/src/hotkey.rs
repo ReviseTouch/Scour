@@ -171,11 +171,12 @@ fn windows_current() -> Result<Option<Key>, Error> {
 
 #[cfg(not(windows))]
 fn windows_bind(key: &Key, _target: &std::path::Path) -> Result<(), Error> {
-    // What a shortcut cannot carry is the same question on any system.
-    key.windows()
-        .map(|_| ())
-        .ok_or(Error::Refused(WINDOWS_REFUSED))
-        .and(Err(Error::Unsupported))
+    // What Scour cannot hold is the same question on any system.
+    if key.windows_held() {
+        Err(Error::Unsupported)
+    } else {
+        Err(Error::Refused(WINDOWS_REFUSED))
+    }
 }
 
 #[cfg(not(windows))]
@@ -186,5 +187,5 @@ fn windows_clear() -> Result<(), Error> {
 /// The key the Start menu shortcut is given when Scour is installed.
 pub const WINDOWS_DEFAULT: &str = "ctrl+alt+f";
 
-/// Why a combination cannot be a Windows shortcut's. A msgid.
-pub const WINDOWS_REFUSED: &str = "Windows opens a shortcut on two of Ctrl, Alt and Shift with a letter, a digit, a function key or a named key. The Windows key cannot be used.";
+/// Why a combination cannot open Scour on Windows. A msgid.
+pub const WINDOWS_REFUSED: &str = "On Windows the key is two of Ctrl, Alt and Shift with a letter, a digit, a function key or a named key, or the Windows key with one of those.";

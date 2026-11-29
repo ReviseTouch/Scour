@@ -356,6 +356,22 @@ impl Key {
         Some(flags << 8 | u16::from(vk))
     }
 
+    /// The Windows key with one other, `super+f`: the virtual-key code of the
+    /// other. Explorer keeps these for itself, so neither a shortcut nor
+    /// `RegisterHotKey` can have one; a keyboard hook can, and Scour's
+    /// listener holds it that way.
+    pub fn windows_hooked(&self) -> Option<u32> {
+        if self.mods.len() != 1 || !self.mods.contains(&Modifier::Super) {
+            return None;
+        }
+        self.codes().map(|(vk, _, _)| u32::from(vk))
+    }
+
+    /// Whether Scour can hold this key on Windows, one way or the other.
+    pub fn windows_held(&self) -> bool {
+        self.windows().is_some() || self.windows_hooked().is_some()
+    }
+
     /// Read a shortcut's word back. `None` for no key, or one not written here.
     pub fn from_windows(word: u16) -> Option<Key> {
         let (vk, flags) = ((word & 0xff) as u8, word >> 8);
