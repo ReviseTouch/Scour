@@ -1,9 +1,9 @@
 //! The desktop's key that opens Scour: what it is, setting it, clearing it.
 //!
 //! GNOME keeps custom keybindings in dconf and is spoken to through `gsettings`;
-//! KDE keeps them in `kglobalshortcutsrc`, through `kwriteconfig`. On Windows
-//! the key is the Start menu shortcut's own, which Explorer registers. A Mac
-//! has nowhere to write one, so Scour's service holds it ([`listen`]) and a
+//! KDE keeps them in `kglobalshortcutsrc`, through `kwriteconfig`. A Mac has
+//! nowhere to write one, and Windows started Scour three seconds late through
+//! the Start menu shortcut's, so on both Scour holds it ([`listen`]) and a
 //! file says which. Anywhere else, and inside a Flatpak, a program cannot
 //! bind: it can only say which command to bind, and the face says it.
 
@@ -24,3 +24,5 @@ pub use kept::{MAC_DEFAULT, MAC_REFUSED};
 pub use key::{Key, KeyError, Modifier};
 #[cfg(target_os = "macos")]
 pub use mac::listen;
+#[cfg(windows)]
+pub use windows::{listen, listening, stop_listening};

@@ -222,6 +222,9 @@ mod imp {
     /// From the window: move to the service (`true`) or back to the session.
     /// On success the window to open next has been started; the caller leaves.
     pub fn switch(to_service: bool, config: &scour_config::Config) -> Result<(), String> {
+        // The key's listener runs from the copy about to move; the window
+        // that opens after starts it again from the new one.
+        scour_hotkey::stop_listening();
         let addr = config.socket();
         let index = config.index.dir.display().to_string();
         if to_service {

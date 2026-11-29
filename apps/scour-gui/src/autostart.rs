@@ -7,7 +7,7 @@
 //! packages set up a systemd unit.
 
 #[cfg(windows)]
-const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
+pub(crate) const RUN_KEY: &str = r"HKCU\Software\Microsoft\Windows\CurrentVersion\Run";
 #[cfg(windows)]
 const VALUE: &str = "Scour";
 
@@ -16,7 +16,7 @@ pub const OFFERED: bool = cfg!(windows);
 
 /// `reg.exe`, without the console window a GUI program's child would open.
 #[cfg(windows)]
-fn reg(args: &[&str]) -> std::io::Result<std::process::Output> {
+pub(crate) fn reg(args: &[&str]) -> std::io::Result<std::process::Output> {
     use std::os::windows::process::CommandExt;
     const CREATE_NO_WINDOW: u32 = 0x0800_0000;
     std::process::Command::new("reg")

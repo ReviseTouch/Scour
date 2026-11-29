@@ -42,6 +42,8 @@ mod grep_list;
 mod grep_ui;
 mod hotkey;
 mod install;
+#[cfg(windows)]
+mod keys;
 mod link;
 mod media;
 mod media_facts;
@@ -341,6 +343,10 @@ struct Args {
     // the Run key says at login on Windows. See `autostart`.
     #[arg(long, hide = true)]
     start_service: bool,
+    // Hold the key that opens Scour, and nothing else: what the Run key starts
+    // at login on Windows. See `keys`.
+    #[arg(long, hide = true)]
+    keys: bool,
     // Install for this account, or take that away again: Windows' `install.cmd`
     // and `uninstall.cmd`. See `install`.
     #[arg(long, hide = true)]
@@ -365,6 +371,11 @@ struct Args {
 fn main() -> Result<()> {
     // `--version` and `--help` answer and leave, before any socket or window.
     let args = <Args as clap::Parser>::parse();
+    if args.keys {
+        #[cfg(windows)]
+        keys::run();
+        return Ok(());
+    }
     if args.install || args.uninstall {
         install::run(args.install);
         return Ok(());
@@ -410,6 +421,10 @@ fn main() -> Result<()> {
         Some(claim) => claim,
         None => return Ok(()),
     };
+    #[cfg(windows)]
+    if args.drag.is_empty() && keys::raise() {
+        return Ok(());
+    }
 
     let kept = scour_settings::Settings::load(&config.state_dir()).opened();
     // Behind a cell: picking a language rebuilds it and rewrites every string.
@@ -889,6 +904,17 @@ fn main() -> Result<()> {
     FIRST.with(|f| f.set(Some(launched)));
     wiring::hooks::wire(&wiring);
     wiring::clicks::wire(&window);
+    #[cfg(windows)]
+    {
+        // Once the native window is there: a second start finds it by this.
+        let weak = window.as_weak();
+        slint::Timer::single_shot(std::time::Duration::ZERO, move || {
+            if let Some(w) = weak.upgrade() {
+                keys::mark(w.window());
+            }
+        });
+        keys::ensure_listener();
+    }
     window.run().context("the event loop failed")?;
     #[cfg(unix)]
     drop(claim);

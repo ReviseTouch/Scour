@@ -3,13 +3,15 @@
 //! where a per-user program goes and nowhere else —
 //!
 //! - the files, to `%LOCALAPPDATA%\Programs\Scour`;
-//! - a Start menu shortcut to the window, which carries the key that opens
-//!   Scour from anywhere: Ctrl+Alt+F until somebody chooses another;
+//! - a Start menu shortcut to the window, whose key — Ctrl+Alt+F until
+//!   somebody chooses another — Scour's own listener takes over the first
+//!   time the window opens (see `keys`);
 //! - that folder on the account's PATH, so `scour` answers in a terminal.
 //!
 //! Then the installed window opens, and asks once whether to start with
 //! Windows (see `autostart`). `--uninstall` takes the shortcut, the PATH entry
-//! and the Run value away again; `uninstall.cmd` then removes the folder.
+//! and the Run values away again and stops the listener; `uninstall.cmd` then
+//! removes the folder.
 
 #[cfg(windows)]
 mod imp {
@@ -46,7 +48,8 @@ mod imp {
         let to = home()?;
         if !same(&from, &to) {
             // A running copy holds its files, the service included; whatever
-            // face opens next starts it again.
+            // face opens next starts it again — the key's listener too.
+            scour_hotkey::stop_listening();
             for exe in ["scourd.exe", "scour-web.exe", "scour-tui.exe"] {
                 let _ = quiet("taskkill", &["/f", "/im", exe]);
             }
@@ -81,6 +84,7 @@ mod imp {
     pub fn uninstall() -> Result<(), String> {
         let to = home()?;
         let _ = crate::autostart::set(false);
+        crate::keys::remove_listener();
         if let Ok(lnk) = shortcut() {
             let _ = std::fs::remove_file(lnk);
         }
