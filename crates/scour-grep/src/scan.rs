@@ -268,7 +268,7 @@ impl Scanner {
             let file = &files[i];
             if let Some(outcome) = self.unopened(file) {
                 done.push((i, outcome));
-            } else if raw::letter_of(&file.path) != Some(letter) || self.handed_over(file) {
+            } else if raw::letter_of(&file.path) != Some(letter) || self.read_apart(file) {
                 rest.push(i);
             } else {
                 asked.push((i, file.path.as_path()));
@@ -328,9 +328,13 @@ impl Scanner {
     /// Said of a file without reading its body: empty, over the limit, a
     /// picture; a sound or a video by its tags alone.
     fn unopened(&self, file: &File) -> Option<Outcome> {
+        // A sound's or a film's body is not read for its words: its size is no bound.
+        let tags_only = file.class == Some(Class::Tagged) && !self.pattern.is_raw_bytes();
         match file.size {
             Some(0) => return Some(Outcome::Clean),
-            Some(size) if self.options.max_size != 0 && size > self.options.max_size => {
+            Some(size)
+                if self.options.max_size != 0 && size > self.options.max_size && !tags_only =>
+            {
                 return Some(Outcome::Skipped(Skip::TooBig));
             }
             _ => {}
@@ -338,17 +342,26 @@ impl Scanner {
         if self.pattern.is_raw_bytes() {
             return None;
         }
-        match file.class {
-            Some(Class::HeaderOnly) => Some(Outcome::Skipped(Skip::HeaderOnly)),
-            Some(Class::Tagged) => Some(crate::media::tagged(
+        (file.class == Some(Class::HeaderOnly)).then_some(Outcome::Skipped(Skip::HeaderOnly))
+    }
+
+    /// A sound or a video, by its words kept or read now; `None` for any
+    /// other file, or for bytes looked for, which read a video as any file.
+    fn tagged(&self, file: &File) -> Option<Outcome> {
+        (file.class == Some(Class::Tagged) && !self.pattern.is_raw_bytes()).then(|| {
+            crate::media::tagged(
                 &file.path,
                 &self.pattern,
                 &self.options,
                 self.texts.as_deref(),
                 self.answers_small_reads(&file.path),
-            )),
-            _ => None,
-        }
+            )
+        })
+    }
+
+    /// Read apart from a raw volume read: by another reader, or for its tags.
+    fn read_apart(&self, file: &File) -> bool {
+        self.handed_over(file) || file.class == Some(Class::Tagged)
     }
 
     /// Whether the disk under `path` answers many small reads quickly: not
@@ -398,8 +411,10 @@ impl Scanner {
         let mut rest = Vec::with_capacity(list.len());
         for i in list {
             let path = &files[i].path;
+            let kept_kind =
+                handed_over(&extension_of(path)) || files[i].class == Some(Class::Tagged);
             let place = texts
-                .filter(|_| handed_over(&extension_of(path)))
+                .filter(|_| kept_kind)
                 .and_then(|texts| texts.place(path));
             match place {
                 Some(place) => kept.push((place, i)),
@@ -495,6 +510,10 @@ impl Scanner {
                 })
                 .collect();
             texts.kept_each(&docs, &mut |k, text| match text {
+                // A sound with no words is passed by as a picture is.
+                Some(DocText::NoText) if files[asked[k].0].class == Some(Class::Tagged) => {
+                    done.push((asked[k].0, Outcome::Skipped(Skip::HeaderOnly)))
+                }
                 Some(text) => {
                     done.push((asked[k].0, outcome_of(text, &self.pattern, &self.options)))
                 }
@@ -506,6 +525,8 @@ impl Scanner {
         for i in read {
             let outcome = if budget.exhausted() {
                 Outcome::NotReached
+            } else if let Some(outcome) = self.tagged(&files[i]) {
+                outcome
             } else {
                 let (outcome, bytes) =
                     reader.search(&files[i].path, &self.pattern, &self.options, texts);
@@ -534,7 +555,7 @@ impl Scanner {
     }
 
     fn one(&self, reader: &mut Reader, file: &File, budget: &Budget) -> Outcome {
-        if let Some(outcome) = self.unopened(file) {
+        if let Some(outcome) = self.unopened(file).or_else(|| self.tagged(file)) {
             return outcome;
         }
         if let Some(kept) = self.kept(file) {

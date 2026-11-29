@@ -139,8 +139,11 @@ correct on the day it is written.
   album, genre, comment and lyrics from the container — ID3, FLAC's blocks,
   Ogg's comments, MP4's items, Matroska's tags, RIFF's INFO — in about a
   millisecond, and those lines are what `content:` searches. Turkish that
-  went through Latin-1 on its way into a tag is mended there. Pictures and
-  disk images are still passed by.
+  went through Latin-1 on its way into a tag is mended there. The words are
+  kept with the documents' texts, so the next search does not open the file;
+  the file's size is no bound, its body never being read. Pictures and disk
+  images are still passed by. Nothing of a song is read while the index is
+  walked: a millisecond a file is seconds on a walk.
 - **A film's subtitles are read where its cues point, once.** A Matroska
   muxer indexes every subtitle block: its time, its cluster, its place in the
   cluster. `scour_tags::subtitles` reads those places and not the film — a
@@ -156,7 +159,10 @@ correct on the day it is written.
   that a folder of somebody's files is never taken for), and read on a miss by `scour-extractor`
   processes — 30 s and 2 GiB each, killed and started again when one dies or
   hangs, ended after 20 s idle. A PDF is read for at most 5 s: the pages
-  read by then are its words, so no one file holds a search. The reading thread opens the file itself,
+  read by then are its words, so no one file holds a search. With
+  `Settings::texts_ahead` on (off unless chosen), `scourd/src/documents/ahead.rs`
+  reads documents, songs and films ahead while nobody searches and the
+  machine is quiet, at the lowest priority, and keeps their words. The reading thread opens the file itself,
   under the asker's identity, and pipes its bytes over: the extractor opens
   nothing. A kept text is used only after a `stat` says the file is unchanged
   and `access` says the asker may read it.

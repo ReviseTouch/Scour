@@ -1,6 +1,8 @@
-//! Documents read before anybody asks, when the setting says so: only after
-//! nobody has searched for a while and the machine itself is quiet, through
-//! the same reading a search does, at the lowest priority and a slow pace.
+//! Documents, songs and films read before anybody asks, when the setting says
+//! so: only after nobody has searched for a while and the machine itself is
+//! quiet, through the same reading a search does, at the lowest priority and
+//! a slow pace. A song gives its tags, a film its tags and subtitles; what is
+//! kept already is passed over without opening the file.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -17,8 +19,9 @@ const ROUND: Duration = Duration::from_secs(60);
 /// 4 MiB/s, as with nothing reading, and 13.3 ms at 16; the lowest I/O
 /// priority alone changed nothing there.
 const PACE: u64 = 4 << 20;
-/// The documents it reads ahead: those `scour-grep` hands over.
-const QUERY: &str = "ext:pdf;doc;dot;xls;xlt;ppt;pps;pot;eml";
+/// What it reads ahead: the documents `scour-grep` hands over, and every
+/// sound and video, whose words it keeps.
+const QUERY: &str = "ext:pdf;doc;dot;xls;xlt;ppt;pps;pot;eml|kind:audio;video";
 
 /// `SCOUR_READ_AHEAD_SECS` shortens both waits and reads whatever the load,
 /// for trying it out on a machine that is never quiet.

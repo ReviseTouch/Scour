@@ -3008,8 +3008,8 @@ msgstr "Taşı…"
 msgid "Read ahead while idle"
 msgstr "Boştayken önceden oku"
 
-msgid "When nobody has searched for five minutes and the machine is quiet, documents are read and kept before they are asked for: slowly, at the lowest priority."
-msgstr "Beş dakikadır arama yapılmamışsa ve makine sakinse belgeler sorulmadan önce okunup saklanır: yavaşça, en düşük öncelikle."
+msgid "When nobody has searched for five minutes and the machine is quiet, documents' text, songs' tags and films' subtitles are read and kept before they are asked for: slowly, at the lowest priority."
+msgstr "Beş dakikadır arama yapılmamışsa ve makine sakinse belgelerin metni, şarkıların etiketleri ve filmlerin altyazıları sorulmadan önce okunup saklanır: yavaşça, en düşük öncelikle."
 
 msgid "CD and DVD discs"
 msgstr "CD ve DVD diskleri"

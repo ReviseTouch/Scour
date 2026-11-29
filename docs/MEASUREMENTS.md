@@ -1920,6 +1920,18 @@ after it:
 The PDFs' text, kept by Scour, takes 3.0 MB on disk (zstd) for the 1.3 GB
 they weigh, and a search answered from it takes 19 ms.
 
+Letting the pages go made a song's tags read from the disk at every search
+(the 2,002 songs: 238–291 ms again and again, against 19 ms when the page
+cache held them). Their words are kept now, as a document's are:
+
+| 2,002 songs | first search | next ones |
+|---|---|---|
+| read-ahead off | 490 ms | 14–16 ms |
+| read-ahead on, after it ran | 28 ms | — |
+
+With read-ahead on, after it had run, the first search over three films'
+subtitles took 8 ms and over 83 PDFs 9 ms; what was kept took 5.1 MB.
+
 ## Reproducing
 
 ```sh

@@ -544,3 +544,59 @@ fn a_search_lets_go_of_what_it_brought_into_the_cache_and_no_more() {
     assert_eq!(scan(), [Outcome::Clean]);
     assert!(cached(&file.path), "cached before by somebody else, left");
 }
+
+#[test]
+fn a_songs_tags_are_kept_and_its_file_not_opened_again() {
+    let frame =
+        |id: &[u8], body: &[u8]| [id, &(body.len() as u32).to_be_bytes(), &[0, 0], body].concat();
+    let frames = frame(b"TIT2", b"\x00Gidemem");
+    let size = frames.len();
+    let head = [
+        b'I',
+        b'D',
+        b'3',
+        3,
+        0,
+        0,
+        0,
+        0,
+        (size >> 7) as u8 & 0x7F,
+        size as u8 & 0x7F,
+    ];
+    let dir = tempfile::tempdir().unwrap();
+    let mut file = put(
+        dir.path(),
+        "a.mp3",
+        &[&head[..], &frames, b"sound"].concat(),
+    );
+    file.class = Some(Class::Tagged);
+    let kept = std::sync::Arc::new(Kept::default());
+    let scan = || {
+        scanner(text("gidemem"), Options::default(), dir.path())
+            .reading_documents(Some(kept.clone()))
+            .scan(std::slice::from_ref(&file), &Budget::unlimited())
+            .remove(0)
+    };
+    assert_eq!(found_text(&scan()), "Gidemem");
+    assert_eq!(found_text(&scan()), "Gidemem");
+    assert_eq!(
+        kept.hits.load(std::sync::atomic::Ordering::Relaxed),
+        1,
+        "the second time from what was kept"
+    );
+}
+
+#[test]
+fn a_film_larger_than_the_limit_is_still_read_for_its_words() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut file = put(dir.path(), "film.mkv", &film(b"Kimse yok mu?"));
+    file.class = Some(Class::Tagged);
+    file.size = Some(50 << 30);
+    let options = Options {
+        max_size: 1 << 20,
+        ..Options::default()
+    };
+    let got = scanner(text("kimse"), options, dir.path())
+        .scan(std::slice::from_ref(&file), &Budget::unlimited());
+    assert_eq!(found_text(&got[0]), "Kimse yok mu?");
+}
