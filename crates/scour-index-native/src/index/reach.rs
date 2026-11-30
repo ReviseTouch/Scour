@@ -92,23 +92,44 @@ fn walk_only() -> bool {
 fn reach(
     segments: &[Live],
     views: &[Segment<'_>],
+    hidden: &scour_core::PrefixSet,
     descending: bool,
     offset: usize,
     limit: usize,
     cap: usize,
     started: Instant,
 ) -> Option<SearchResponse> {
+    // **A removal not yet written hides its rows from every page**, and they
+    // are still live in their segment's bitmap. Each segment it reaches gets a
+    // bitmap of its own with them cleared, and the rank, the count and the
+    // merge all read that one. Without this one pending removal — there nearly
+    // always is one on a machine in use — sent every deep page back to the
+    // walk: 329 ms for the millionth row on an i7-3770.
+    let masks: Vec<Option<Vec<u8>>> = if hidden.is_empty() {
+        vec![None; views.len()]
+    } else {
+        segments
+            .iter()
+            .zip(views)
+            .map(|(live, seg)| Doomed::new(seg, hidden).alive_without(seg, live.rows()))
+            .collect()
+    };
+    let alive: Vec<&[u8]> = masks
+        .iter()
+        .zip(views)
+        .map(|(mask, seg)| mask.as_deref().unwrap_or(seg.alive))
+        .collect();
     // Live rows before any given row, per segment. Not kept: a rank one deletion
     // stale returns a page from the wrong place.
     let ranks: Vec<LiveRank> = segments
         .iter()
-        .zip(views)
-        .map(|(live, seg)| LiveRank::build(seg.alive, live.rows()))
+        .zip(&alive)
+        .map(|(live, bits)| LiveRank::build(bits, live.rows()))
         .collect();
     let counted: usize = ranks
         .iter()
-        .zip(views)
-        .map(|(rank, seg)| rank.total(seg.alive))
+        .zip(&alive)
+        .map(|(rank, bits)| rank.total(bits))
         .sum();
     let empty = |visited: u64| SearchResponse {
         hits: Vec::new(),
@@ -133,9 +154,10 @@ fn reach(
             .iter()
             .zip(views)
             .zip(&ranks)
-            .map(|((live, seg), rank)| {
+            .zip(&alive)
+            .map(|(((live, seg), rank), bits)| {
                 let at = first_at_or_below(live.rows(), t, |row| seg.num_of(Field::Mtime, row));
-                rank.upto(seg.alive, at)
+                rank.upto(bits, at)
             })
             .sum()
     };
@@ -207,7 +229,7 @@ fn reach(
         })
         .collect();
     for (i, span) in at.iter_mut().enumerate() {
-        span.settle(views, i, descending);
+        span.settle(views, alive[i], i, descending);
     }
 
     // The merge holds one row a segment, ordered as `sort_hits` orders it: by
@@ -241,7 +263,7 @@ fn reach(
             }
         }
         at[i].row = row + 1;
-        at[i].settle(views, i, descending);
+        at[i].settle(views, alive[i], i, descending);
     }
 
     Some(SearchResponse {
@@ -261,13 +283,26 @@ struct Span {
 }
 
 impl Span {
-    /// On to the next live row, and when this run is spent, newest first, the
-    /// rest of the segment is the run; oldest first, the date stored before.
+    /// On to the next live row — live by `alive`, the segment's bitmap less
+    /// what a pending removal hides — and when this run is spent, newest first,
+    /// the rest of the segment is the run; oldest first, the date stored before.
     /// `row == end` once nothing is left.
-    pub(super) fn settle(&mut self, views: &[Segment<'_>], i: usize, descending: bool) {
+    pub(super) fn settle(
+        &mut self,
+        views: &[Segment<'_>],
+        alive: &[u8],
+        i: usize,
+        descending: bool,
+    ) {
         let seg = &views[i];
+        // An absent bitmap means nothing has been deleted, as in `is_alive`.
+        let live = |row: usize| {
+            alive
+                .get(row / 8)
+                .map_or(alive.is_empty(), |byte| byte & (1 << (row % 8)) != 0)
+        };
         loop {
-            while self.row < self.end && !seg.is_alive(self.row) {
+            while self.row < self.end && !live(self.row) {
                 self.row += 1;
             }
             if self.row < self.end || descending || self.start == 0 {
@@ -377,8 +412,9 @@ impl NativeIndex {
             .collect::<Result<Vec<_>>>()?;
 
         // **A page reached instead of walked to**, for the one shape that allows
-        // it: the stored order, nothing filtering, nothing concealed, deep enough
-        // to be worth it. Everything else falls through to the walk unchanged.
+        // it: the stored order, nothing filtering, deep enough to be worth it;
+        // a pending removal's rows are taken out of the count inside. Everything
+        // else falls through to the walk unchanged.
         // Oldest first is the same order read by date the other way, with the
         // path still breaking a tie forwards: reached too.
         let stored_order = matches!(
@@ -390,10 +426,10 @@ impl NativeIndex {
             && !walk_only()
             && stored_order
             && req.query.groups.is_empty()
-            && inner.hidden_prefixes.is_empty()
             && let Some(found) = reach(
                 &inner.segments,
                 &views,
+                &inner.hidden_prefixes,
                 req.descending,
                 offset,
                 limit,

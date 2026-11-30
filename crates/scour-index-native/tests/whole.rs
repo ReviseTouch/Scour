@@ -4667,6 +4667,98 @@ fn a_reached_page_is_the_page_the_walk_would_have_found() {
     }
 }
 
+/// The same, with removals not yet written: a folder of many rows and one file.
+/// The reach declined whenever any removal was pending, so on a machine in use
+/// every deep page was walked; it now counts the hidden rows out of its rank,
+/// and a hidden row counted in would put every page after it one row off.
+#[test]
+fn a_reached_page_leaves_out_what_a_pending_removal_hides() {
+    let f = Fixture::new(16_000, 2_000);
+    let parent = |p: &str| {
+        p.rsplit_once('/')
+            .map(|(d, _)| d.to_owned())
+            .unwrap_or_default()
+    };
+    let mut sizes: std::collections::HashMap<String, usize> = std::collections::HashMap::new();
+    for e in &f.entries {
+        *sizes.entry(parent(&e.path)).or_default() += 1;
+    }
+    let (folder, held) = sizes
+        .into_iter()
+        .filter(|(d, _)| !d.is_empty())
+        .max_by_key(|&(_, n)| n)
+        .expect("a folder");
+    assert!(held >= 20, "the fixture's fullest folder holds only {held}");
+    let under = |p: &str| p == folder || p.starts_with(&format!("{folder}/"));
+    let file = f
+        .entries
+        .iter()
+        .find(|e| !e.is_dir && !under(&e.path))
+        .expect("a file outside it")
+        .path
+        .clone();
+    f.index
+        .apply(
+            &mut [folder.clone(), file.clone()]
+                .into_iter()
+                .map(|path| Change::RemoveSubtree { path }),
+        )
+        .expect("apply");
+    assert_eq!(f.index.stats().expect("stats").pending_removals, 2);
+    let remaining: Vec<Entry> = f
+        .entries
+        .iter()
+        .filter(|e| !under(&e.path) && e.path != file)
+        .cloned()
+        .collect();
+    let last = remaining.len();
+    for descending in [true, false] {
+        for &(offset, limit) in &[
+            (2_000usize, 100usize),
+            (5_000, 200),
+            (9_999, 37),
+            (last - 150, 200),
+            (last, 50),
+        ] {
+            let whole = brute_force(
+                &remaining,
+                &parse_at("", NOW),
+                SortKey::Modified,
+                descending,
+                offset + limit,
+            );
+            let want: Vec<String> = whole[offset.min(whole.len())..]
+                .iter()
+                .map(|h| h.path.clone())
+                .collect();
+            let got = f
+                .index
+                .search(&SearchRequest {
+                    query: parse_at("", NOW),
+                    sort: SortKey::Modified,
+                    descending,
+                    page: Page {
+                        offset: offset as u32,
+                        limit: limit as u32,
+                        count_cap: 10_000_000,
+                    },
+                })
+                .expect("search");
+            let paths: Vec<String> = got.hits.iter().map(|h| h.path.clone()).collect();
+            assert_eq!(
+                paths, want,
+                "the page at {offset}+{limit} (descending {descending}) with removals pending"
+            );
+            assert_eq!(got.total as usize, last, "the count includes hidden rows");
+            assert!(
+                got.rows_visited < (limit * 4) as u64,
+                "the page at {offset} visited {} rows for {limit} — it was walked to",
+                got.rows_visited
+            );
+        }
+    }
+}
+
 /// A reach over segments whose dates do not overlap. The first bisection
 /// bracketed on the newest date the segments had *in common*, so an index of one
 /// segment from this morning and one from last year searched a window without

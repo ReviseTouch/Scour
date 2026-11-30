@@ -19,6 +19,16 @@ fn main() {
     let index = NativeIndex::open_or_create(std::path::Path::new(&dir)).expect("open");
     let walked = std::env::var_os("SCOUR_NO_REACH").is_some();
     println!("{} — {}", dir, if walked { "walked to" } else { "reached" });
+    // `SCOUR_PENDING=/a/folder`: a removal applied and not written, as a
+    // machine in use nearly always has one. It is never committed here.
+    if let Ok(path) = std::env::var("SCOUR_PENDING") {
+        index
+            .apply(&mut std::iter::once(scour_core::Change::RemoveSubtree {
+                path: path.clone(),
+            }))
+            .expect("apply");
+        println!("with {path} removed, not written");
+    }
     println!(
         "{:>10}  {:>10}  {:>14}  {:>6}  page digest",
         "offset", "median ms", "rows visited", "rows"

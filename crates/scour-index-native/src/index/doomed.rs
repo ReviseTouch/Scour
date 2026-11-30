@@ -81,6 +81,49 @@ impl<'a> Doomed<'a> {
             .any(|&(_, n)| n == name)
     }
 
+    /// The segment's live bitmap with every row this takes cleared, for a page
+    /// reached by rank rather than walked to; `None` when it takes no row here.
+    /// Blocks whose directory numbers miss every prefix are not read, as in a
+    /// removal.
+    pub(super) fn alive_without(&self, seg: &Segment<'_>, rows: usize) -> Option<Vec<u8>> {
+        if self.is_empty() {
+            return None;
+        }
+        let mut out: Option<Vec<u8>> = None;
+        for block in 0..rows.div_ceil(crate::columns::BLOCK) {
+            if let Some((lo, hi)) = seg.cols.block_range(Field::DirId, block)
+                && lo >= 0
+                && !self.touches(lo as u32, hi as u32)
+            {
+                continue;
+            }
+            let from = block * crate::columns::BLOCK;
+            let to = (from + crate::columns::BLOCK).min(rows);
+            for row in from..to {
+                if !seg.is_alive(row) || !self.takes(seg, row, seg.dir_id(row)) {
+                    continue;
+                }
+                let bits = out.get_or_insert_with(|| {
+                    if seg.alive.is_empty() {
+                        // Nothing deleted yet: every row live, and no bit past
+                        // the last row, which a rank would count.
+                        let mut all = vec![0xFFu8; rows.div_ceil(8)];
+                        if !rows.is_multiple_of(8)
+                            && let Some(last) = all.last_mut()
+                        {
+                            *last = (1u8 << (rows % 8)) - 1;
+                        }
+                        all
+                    } else {
+                        seg.alive.to_vec()
+                    }
+                });
+                bits[row / 8] &= !(1u8 << (row % 8));
+            }
+        }
+        out
+    }
+
     /// Could any row in a block of directory numbers `lo..=hi` be taken? **The
     /// zone map, used for a removal the way a search uses it**: scanning every row
     /// to delete one file was 4.58 ms over 250,000 rows and 64.14 ms over four
