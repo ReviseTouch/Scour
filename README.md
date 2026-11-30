@@ -84,8 +84,8 @@ The measurements and the commands that produced them are in
 ### From a release
 
 ```bash
-tar xzf scour-0.2.0-alpha.13-linux-x86_64.tar.gz
-cd scour-0.2.0-alpha.13-linux-x86_64
+tar xzf scour-0.2.0-alpha.14-linux-x86_64.tar.gz
+cd scour-0.2.0-alpha.14-linux-x86_64
 ./install.sh
 ```
 
@@ -112,8 +112,8 @@ run in clean Ubuntu 22.04 and Fedora containers.
 ### Debian, Ubuntu and Fedora packages
 
 ```bash
-sudo apt install ./scour-search_0.2.0.alpha.13-1_amd64.deb      # Debian 11 and later, Ubuntu 22.04 and later
-sudo dnf install ./scour-search-0.2.0.alpha.13-1.x86_64.rpm     # Fedora
+sudo apt install ./scour-search_0.2.0.alpha.14-1_amd64.deb      # Debian 11 and later, Ubuntu 22.04 and later
+sudo dnf install ./scour-search-0.2.0.alpha.14-1.x86_64.rpm     # Fedora
 ```
 
 The package is `scour-search`, because Debian and Ubuntu already have a

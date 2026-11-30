@@ -90,6 +90,12 @@
   <!-- The tags on the repository. Both are marked development: the project
        calls itself alpha and neither release claims otherwise. -->
   <releases>
+    <release version="0.2.0-alpha.14" date="2026-11-30" type="development">
+      <url type="details">https://github.com/ReviseTouch/Scour/releases/tag/v0.2.0-alpha.14</url>
+      <description>
+        <p>The browser page is laid out as the window is: one filter button and one way into the files' text beside the query, a narrowing line that is always there, sizes and dates written the window's way, and each file's extension on a tag in its kind's colour.</p>
+      </description>
+    </release>
     <release version="0.2.0-alpha.13" date="2026-11-30" type="development">
       <url type="details">https://github.com/ReviseTouch/Scour/releases/tag/v0.2.0-alpha.13</url>
       <description>
