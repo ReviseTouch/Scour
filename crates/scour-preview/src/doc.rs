@@ -21,26 +21,38 @@ pub struct PreparedDoc {
     pub info: DocInfo,
 }
 
-/// Whether `path` can be previewed as a scrollable multi-page document.
+/// Whether `path` can be previewed as a scrollable multi-page document: a
+/// PDF, a file a plugin makes into one (`plugins`), an Office document where
+/// a converter is. Reads the plugins folder: for a face, never the service.
 pub fn is_paged(path: &Path) -> bool {
-    if is_pdf(path) {
+    if is_pdf(path) || crate::plugins::for_path(path).is_some() {
         return has_pdf_renderer();
     }
     crate::office::is_office(path) && crate::office::can_convert() && has_pdf_renderer()
 }
 
-/// Prepare a PDF or Office document and return its page count and aspect ratio.
-pub fn prepare(path: &Path) -> Option<PreparedDoc> {
-    let pdf_path = if is_pdf(path) {
-        std::fs::metadata(path)
+/// The PDF whose pages show `path`: itself, a plugin's, or the Office
+/// converter's. May run a program for seconds: off the drawing thread, and
+/// for a face, never the service.
+pub fn pdf_of(path: &Path) -> Option<PathBuf> {
+    if is_pdf(path) {
+        return std::fs::metadata(path)
             .ok()?
             .is_file()
-            .then(|| path.to_path_buf())?
-    } else if crate::office::is_office(path) {
-        crate::office::to_pdf(path)?
-    } else {
-        return None;
-    };
+            .then(|| path.to_path_buf());
+    }
+    if let Some(plugin) = crate::plugins::for_path(path) {
+        return crate::plugins::to_pdf(&plugin, path);
+    }
+    if crate::office::is_office(path) {
+        return crate::office::to_pdf(path);
+    }
+    None
+}
+
+/// Prepare a document's pages and return their count and aspect ratio.
+pub fn prepare(path: &Path) -> Option<PreparedDoc> {
+    let pdf_path = pdf_of(path)?;
     let info = inspect_pdf(&pdf_path)?;
     Some(PreparedDoc { pdf_path, info })
 }

@@ -3449,6 +3449,9 @@ msgstr "Scour'un kendi çizimi"
 msgid "Quick look (Space)"
 msgstr "Hızlı bakış (Boşluk)"
 
+msgid "Plugins"
+msgstr "Eklentiler"
+
 msgid "none"
 msgstr "yok"
 

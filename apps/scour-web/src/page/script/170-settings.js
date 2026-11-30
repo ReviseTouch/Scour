@@ -227,6 +227,7 @@
       el.textContent = `${T("PDF pages")}: ${or(m.pdf_pages, "none")} · ` +
         `${T("Office pages")}: ${or(m.office_pages, "Scour's own drawing")} · ` +
         `${T("Quick look (Space)")}: ${or(m.quick_look, "none")} · ` +
+        (m.plugins ? `${T("Plugins")}: ${m.plugins} · ` : "") +
         T("Text in UTF-8, UTF-16 and Windows-1254");
     };
     if (MEANS) { say(MEANS); return; }

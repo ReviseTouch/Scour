@@ -108,7 +108,7 @@ pub fn look_at(path: &std::path::Path, is_dir: bool) -> Look {
         look.head = head;
         look.cut = !whole;
         look.len = len;
-    } else if office::is_office(path)
+    } else if office::is_document(path)
         && let Ok(file) = open_file(path)
         && let Some((head, cut)) = scour_extract::document_text(path, file, DOCUMENT_TEXT)
     {

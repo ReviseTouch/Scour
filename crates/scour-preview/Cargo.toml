@@ -25,6 +25,10 @@ serde = { workspace = true }
 scour-extract = { workspace = true }
 # Which extensions are drawn and which are made into pages: one table for all.
 scour-formats = { workspace = true }
+# A plugin is a TOML file in the config folder (`plugins`): read with what
+# `scour-config` reads `config.toml` with, found where it finds that.
+toml          = { workspace = true }
+directories   = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

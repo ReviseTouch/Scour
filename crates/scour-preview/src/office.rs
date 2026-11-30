@@ -10,12 +10,19 @@ use std::time::{Duration, Instant, UNIX_EPOCH};
 const TIMEOUT: Duration = Duration::from_secs(25);
 const CACHE_CAP: usize = 64;
 
-static CONVERT_LOCK: Mutex<()> = Mutex::new(());
+pub(crate) static CONVERT_LOCK: Mutex<()> = Mutex::new(());
 
 /// Whether `path` names an Office document convertible to PDF: the table's
 /// `converts` (`scour_formats`).
 pub fn is_office(path: &Path) -> bool {
     scour_formats::of_path(path).is_some_and(|f| f.converts)
+}
+
+/// Whether `path` is a document whose words are shown where its pages are
+/// not: an Office one, or one read in this process — a UYAP `.udf`, which no
+/// converter makes pages of.
+pub fn is_document(path: &Path) -> bool {
+    is_office(path) || scour_extract::reads_document(path)
 }
 
 /// True when LibreOffice or (on Windows) Microsoft Office can render PDFs.
@@ -183,7 +190,7 @@ pub(crate) fn no_window(cmd: &mut Command) {
     let _ = cmd;
 }
 
-fn run_quiet_bounded(mut cmd: Command, timeout: Duration) -> bool {
+pub(crate) fn run_quiet_bounded(mut cmd: Command, timeout: Duration) -> bool {
     no_window(&mut cmd);
     let Ok(mut child) = cmd
         .stdin(Stdio::null())
@@ -216,7 +223,7 @@ fn first_pdf_in(dir: &Path) -> Option<PathBuf> {
         .find(|p| p.extension().is_some_and(|e| e.eq_ignore_ascii_case("pdf")))
 }
 
-fn prune_cache(dir: &Path) {
+pub(crate) fn prune_cache(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
@@ -286,7 +293,7 @@ fn file_uri(path: &Path) -> String {
     out
 }
 
-fn key_of(path: &Path, len: u64, mtime: u64) -> u64 {
+pub(crate) fn key_of(path: &Path, len: u64, mtime: u64) -> u64 {
     let mut h = 0xcbf2_9ce4_8422_2325u64;
     for b in path.to_string_lossy().bytes() {
         h = (h ^ b as u64).wrapping_mul(0x0100_0000_01b3);

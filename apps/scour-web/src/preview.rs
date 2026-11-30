@@ -34,7 +34,20 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
 
     let native = scour_core::path::to_path(&entry.path);
     let p = native.as_path();
-    let shape = scour_preview::shape_of(p, entry.is_dir);
+    // A file a plugin makes pages of is a PDF here, made by this bridge as
+    // the window makes it: the person's own program, as them, never the
+    // service (`scour_preview::plugins`). Made now, at the probe, so a
+    // plugin that makes none leaves the file shown as it was without one —
+    // its words, as the window leaves them.
+    let made = (!entry.is_dir)
+        .then(|| scour_preview::plugins::for_path(p))
+        .flatten()
+        .and_then(|plugin| scour_preview::plugins::to_pdf(&plugin, p));
+    let shape = if made.is_some() {
+        scour_preview::Shape::Streamed("application/pdf")
+    } else {
+        scour_preview::shape_of(p, entry.is_dir)
+    };
 
     // The probe: a page must not learn a file is unshowable by fetching four
     // gigabytes of it. It asks, then points an `<img>` at the same URL.
@@ -58,11 +71,17 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
                 return;
             }
         };
+        // The service, which never runs a plugin, does not know of its pages.
+        let (shape, kind) = if made.is_some() {
+            ("pdf".to_owned(), "application/pdf".to_owned())
+        } else {
+            (look.shape, look.kind)
+        };
         http::json(
             stream,
             &serde_json::json!({
-                "shape": look.shape,
-                "type": look.kind,
+                "shape": shape,
+                "type": kind,
                 "size": entry.meta.size,
                 // The fallback for formats a browser cannot open at all.
                 "thumb": icons::has_thumbnail(&entry.path, entry.kind())
@@ -113,7 +132,9 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
         ),
         scour_preview::Shape::Whole(kind) => send_whole(stream, p, kind),
         scour_preview::Shape::Streamed(kind) => {
-            if scour_preview::office::is_office(p) {
+            if let Some(pdf) = &made {
+                send_stream(stream, pdf, kind, req.header("range"))
+            } else if scour_preview::office::is_office(p) {
                 let Some(pdf) = scour_preview::office::to_pdf(p) else {
                     http::fail(
                         stream,
@@ -127,9 +148,9 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
                 send_stream(stream, p, kind, req.header("range"))
             }
         }
-        // An Office document with no pages: the words the service read of it,
+        // A document with no pages: the words the service read of it,
         // never its bytes.
-        scour_preview::Shape::Nothing if scour_preview::office::is_office(p) => {
+        scour_preview::Shape::Nothing if scour_preview::office::is_document(p) => {
             match call(
                 client,
                 Request::Preview {

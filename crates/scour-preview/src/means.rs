@@ -16,6 +16,11 @@ pub struct Means {
     pub office_pages: String,
     /// The desktop's own preview, opened with Space: the program's name.
     pub quick_look: String,
+    /// The plugins that make pages here, each with its extensions, and each
+    /// file in their folder that is not one, with why (`crate::plugins`).
+    /// Empty where there are none: a face then says nothing of them.
+    #[serde(default)]
+    pub plugins: String,
 }
 
 /// What is here. `quick_look` is the face's own: a command it was given, or
@@ -33,5 +38,21 @@ pub fn means(quick_look: Option<&[String]>) -> Means {
         pdf_pages: crate::doc::pdf_renderer().unwrap_or_default().to_owned(),
         office_pages: crate::office::converter().unwrap_or_default().to_owned(),
         quick_look: program,
+        plugins: plugins_said(&crate::plugins::current()),
     }
+}
+
+/// `UYAP UDF (.udf), CAD (.dwg .dxf), broken.toml: command: …`
+fn plugins_said(loaded: &crate::plugins::Loaded) -> String {
+    let made = loaded.plugins.iter().map(|p| {
+        let exts: Vec<String> = p.extensions.iter().map(|e| format!(".{e}")).collect();
+        format!("{} ({})", p.name, exts.join(" "))
+    });
+    let broken = loaded.problems.iter().map(|(file, why)| {
+        let name = file
+            .file_name()
+            .map_or_else(String::new, |n| n.to_string_lossy().into_owned());
+        format!("{name}: {why}")
+    });
+    made.chain(broken).collect::<Vec<_>>().join(", ")
 }

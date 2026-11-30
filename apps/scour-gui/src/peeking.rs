@@ -718,7 +718,10 @@ pub(super) fn show_peek(
     if look.flow && !w.get_peek_office_text() {
         ask_flow(link, path);
     }
-    if look.shape == "text" && !look.head.is_empty() {
+    // Pages a plugin makes (`scour_preview::plugins`) come in over the words
+    // the service read, which stand until they do — and stay if none come.
+    let paged = scour_preview::doc::is_paged(&scour_core::path::to_path(path));
+    if look.shape == "text" && !look.head.is_empty() && !paged {
         w.set_peek_note(slint::SharedString::new());
         rail(w, look, &shown);
         return false;
@@ -728,7 +731,6 @@ pub(super) fn show_peek(
     let px = shot_px(w);
     // A picture the window decodes itself, whether or not a browser would.
     let direct_image = has_direct_image_ext(path);
-    let paged = scour_preview::doc::is_paged(&scour_core::path::to_path(path));
     let cached = scour_thumbs::cache::existing(path).is_some();
     let coming = !scour_thumbs::native::available()
         && !direct_image

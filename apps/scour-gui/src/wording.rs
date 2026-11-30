@@ -682,14 +682,20 @@ fn peek_means(cat: &Catalogue) -> String {
             s.to_owned()
         }
     };
+    let plugins = if m.plugins.is_empty() {
+        String::new()
+    } else {
+        format!(" · {}: {}", t(cat, "Plugins"), m.plugins)
+    };
     format!(
-        "{}: {} · {}: {} · {}: {} · {}",
+        "{}: {} · {}: {} · {}: {}{} · {}",
         t(cat, "PDF pages"),
         or(&m.pdf_pages, "none"),
         t(cat, "Office pages"),
         or(&m.office_pages, "Scour's own drawing"),
         t(cat, "Quick look (Space)"),
         or(&m.quick_look, "none"),
+        plugins,
         t(cat, "Text in UTF-8, UTF-16 and Windows-1254"),
     )
 }

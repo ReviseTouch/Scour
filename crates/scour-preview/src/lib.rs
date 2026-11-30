@@ -17,6 +17,7 @@ pub mod doc;
 pub mod office;
 mod pdf_macos;
 mod pdf_win;
+pub mod plugins;
 mod ppm;
 
 #[cfg(test)]
