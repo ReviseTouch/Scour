@@ -90,6 +90,12 @@
   <!-- The tags on the repository. Both are marked development: the project
        calls itself alpha and neither release claims otherwise. -->
   <releases>
+    <release version="0.2.0-alpha.13" date="2026-11-30" type="development">
+      <url type="details">https://github.com/ReviseTouch/Scour/releases/tag/v0.2.0-alpha.13</url>
+      <description>
+        <p>A search can look inside files: content: in a query reads the files the rest of it names, text, PDF, Office, e-mail and SQLite among them, and the preview opens each at its find. The query bar draws its filters as capsules, with lenses for place, time, type and size, and searches open in tabs. Names are found without their accents and with a typo forgiven. The preview draws many more formats, from Office and OpenDocument to Markdown, e-books and manual pages, and plays sound and video. A newer release is announced. The Debian and Fedora packages are now called scour-search: the old name belongs to an SVG optimiser, which apt had installed in Scour's place.</p>
+      </description>
+    </release>
     <release version="0.2.0-alpha.12" date="2026-11-03" type="development">
       <url type="details">https://github.com/ReviseTouch/Scour/releases/tag/v0.2.0-alpha.12</url>
       <description>
