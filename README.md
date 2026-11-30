@@ -112,9 +112,17 @@ run in clean Ubuntu 22.04 and Fedora containers.
 ### Debian, Ubuntu and Fedora packages
 
 ```bash
-sudo apt install ./scour_0.2.0.alpha.12-1_amd64.deb      # Debian 11 and later, Ubuntu 22.04 and later
-sudo dnf install ./scour-0.2.0.alpha.12-1.x86_64.rpm     # Fedora
+sudo apt install ./scour-search_0.2.0.alpha.12-1_amd64.deb      # Debian 11 and later, Ubuntu 22.04 and later
+sudo dnf install ./scour-search-0.2.0.alpha.12-1.x86_64.rpm     # Fedora
 ```
+
+The package is `scour-search`, because Debian and Ubuntu already have a
+`scour`: an SVG optimiser. Up to 0.2.0-alpha.12 this package was called
+`scour` too, and apt took the optimiser for a newer version of it, so an
+`apt upgrade` replaced Scour with the optimiser. Installing `scour-search`
+replaces the old package, and brings Scour back where that happened. Both
+have a `/usr/bin/scour`, so the optimiser and Scour cannot be installed
+together.
 
 Both carry the seven binaries, six in `/usr/bin` and the privileged
 `scour-watch` in `/usr/libexec/scour/`, the launchers, the menu entry, the
@@ -127,7 +135,7 @@ account, a drop-in from `systemctl --user edit scourd.service` changes it for
 one.
 Watching changes as they happen is one more step, the only one that needs root
 (see [Watching the filesystem](#watching-the-filesystem)):
-`sudo /usr/libexec/scour/install-service`. `/usr/share/doc/scour/PACKAGE-NOTES`
+`sudo /usr/libexec/scour/install-service`. `/usr/share/doc/scour-search/PACKAGE-NOTES`
 says what a package puts where. The X11 and Wayland libraries the window loads
 at run time are recommended, not required, so `--no-install-recommends` gives
 the command line on a server. Installed and run in clean Debian 11, Debian 12,

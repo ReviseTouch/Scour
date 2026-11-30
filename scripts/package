@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Assemble the Debian and Fedora packages from binaries that are already built.
 #
-#   scripts/package                       → dist/scour_<version>_amd64.deb
-#                                           dist/scour-<version>.x86_64.rpm
+#   scripts/package                       → dist/scour-search_<version>_amd64.deb
+#                                           dist/scour-search-<version>.x86_64.rpm
 #   SCOUR_BIN_DIR=some/dir scripts/package
 #
 # Nothing here compiles: `cargo build --release --workspace` first. The binary
@@ -112,6 +112,6 @@ cargo deb -q --no-build --no-strip --no-dbgsym -p scour -o dist/ >/dev/null
 # and dpkg both sort *before* 0.2.0 — cargo-deb does the same rewrite itself.
 cargo generate-rpm -p apps/scour -o dist/ -s "version = \"${version//-/\~}\"" >/dev/null
 
-for f in "$(ls -t dist/scour_*.deb | head -1)" "$(ls -t dist/scour-*.rpm | head -1)"; do
+for f in "$(ls -t dist/scour-search_*.deb | head -1)" "$(ls -t dist/scour-search-*.rpm | head -1)"; do
     printf '%s  (%s)\n' "$f" "$(du -h "$f" | cut -f1)"
 done

@@ -75,10 +75,17 @@ scour-icon = { workspace = true }
 # cargo-deb resolves every path below against *this* file's directory, where
 # cargo-generate-rpm resolves against the workspace root — hence the ../../.
 [package.metadata.deb]
+# Not `scour`: Debian and Ubuntu have a package of that name, an SVG optimiser
+# at 0.38, and apt took it for a newer Scour — `apt upgrade` removed this one
+# and installed that. Up to 0.2.0-alpha.12 this package was called `scour`,
+# which Replaces takes over. Both ship /usr/bin/scour, so they conflict.
+name              = "scour-search"
+conflicts         = "scour"
+replaces          = "scour"
 maintainer        = "Hasan Salihoğlu <hasantr@ymail.com>"
 copyright         = "2026 Hasan Salihoğlu"
 # The generated copyright file carries the MIT text; both licences ship whole
-# under /usr/share/doc/scour, which is where the "OR Apache-2.0" half lives.
+# under /usr/share/doc/scour-search, which is where the "OR Apache-2.0" half lives.
 license-file      = ["../../LICENSE-MIT", "0"]
 section           = "utils"
 priority          = "optional"
@@ -89,7 +96,8 @@ in milliseconds. One service and five faces: a command line, a window, a \
 terminal interface, a browser page and an MCP server. The service runs with \
 each session, as that account."""
 depends           = "libc6 (>= 2.30), libgcc-s1 (>= 4.2), libfontconfig1"
-recommends        = "libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, fontconfig, desktop-file-utils"
+# curl asks GitHub for a newer release; an Ubuntu desktop does not have it.
+recommends        = "libwayland-client0, libxkbcommon0, libxkbcommon-x11-0, libx11-6, libx11-xcb1, libxcursor1, libxi6, fontconfig, desktop-file-utils, curl"
 suggests          = "xdg-utils, wl-clipboard | xclip | xsel"
 maintainer-scripts = "../../packaging/deb"
 assets = [
@@ -120,19 +128,25 @@ assets = [
     ["../../packaging/install-service.sh",      "usr/libexec/scour/install-service",                 "755"],
     ["../../packaging/scour@.service",          "usr/share/scour/scour@.service",                    "644"],
     ["../../packaging/50-scour-service.rules",  "usr/share/scour/50-scour-service.rules",            "644"],
-    ["../../target/package/PACKAGE-NOTES",      "usr/share/doc/scour/PACKAGE-NOTES",                 "644"],
-    ["../../README.md",                         "usr/share/doc/scour/README.md",                     "644"],
-    ["../../LICENSE-MIT",                       "usr/share/doc/scour/LICENSE-MIT",                   "644"],
-    ["../../LICENSE-APACHE",                    "usr/share/doc/scour/LICENSE-APACHE",                "644"],
+    ["../../target/package/PACKAGE-NOTES",      "usr/share/doc/scour-search/PACKAGE-NOTES",          "644"],
+    ["../../README.md",                         "usr/share/doc/scour-search/README.md",              "644"],
+    ["../../LICENSE-MIT",                       "usr/share/doc/scour-search/LICENSE-MIT",            "644"],
+    ["../../LICENSE-APACHE",                    "usr/share/doc/scour-search/LICENSE-APACHE",         "644"],
 ]
 
 [package.metadata.generate-rpm]
+# The deb's name, for the same reason; Fedora's SVG optimiser is
+# python3-scour, which also ships /usr/bin/scour.
+name = "scour-search"
 # rpm's %description ends up as this line too: cargo-generate-rpm ignores a
 # `description` key of its own, so the summary is the whole of it.
 summary = "Local file index and search"
 # No rpm on the build machine, so nothing can read the ELF headers for us.
 auto-req = "disabled"
-post_install_script   = "packaging/rpm/post.sh"
+# %posttrans, not %post: when this package replaces the old `scour`, that one's
+# %preun and %postun run after this one's %post, and they stop the service and
+# take its enable away. %posttrans comes after both.
+post_trans_script     = "packaging/rpm/posttrans.sh"
 pre_uninstall_script  = "packaging/rpm/preun.sh"
 post_uninstall_script = "packaging/rpm/postun.sh"
 assets = [
@@ -158,11 +172,18 @@ assets = [
     { source = "packaging/install-service.sh",   dest = "/usr/libexec/scour/install-service", mode = "755" },
     { source = "packaging/scour@.service",       dest = "/usr/share/scour/scour@.service", mode = "644" },
     { source = "packaging/50-scour-service.rules", dest = "/usr/share/scour/50-scour-service.rules", mode = "644" },
-    { source = "target/package/PACKAGE-NOTES",   dest = "/usr/share/doc/scour/PACKAGE-NOTES", mode = "644", doc = true },
-    { source = "README.md",                      dest = "/usr/share/doc/scour/README.md",     mode = "644", doc = true },
-    { source = "LICENSE-MIT",                    dest = "/usr/share/licenses/scour/LICENSE-MIT",   mode = "644", doc = true },
-    { source = "LICENSE-APACHE",                 dest = "/usr/share/licenses/scour/LICENSE-APACHE", mode = "644", doc = true },
+    { source = "target/package/PACKAGE-NOTES",   dest = "/usr/share/doc/scour-search/PACKAGE-NOTES", mode = "644", doc = true },
+    { source = "README.md",                      dest = "/usr/share/doc/scour-search/README.md",     mode = "644", doc = true },
+    { source = "LICENSE-MIT",                    dest = "/usr/share/licenses/scour-search/LICENSE-MIT",   mode = "644", doc = true },
+    { source = "LICENSE-APACHE",                 dest = "/usr/share/licenses/scour-search/LICENSE-APACHE", mode = "644", doc = true },
 ]
+
+# This package's own name up to 0.2.0-alpha.12.
+[package.metadata.generate-rpm.obsoletes]
+scour = "< 0.3"
+
+[package.metadata.generate-rpm.conflicts]
+python3-scour = "*"
 
 [package.metadata.generate-rpm.requires]
 glibc = ">= 2.30"

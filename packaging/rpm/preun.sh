@@ -1,6 +1,6 @@
 # Stop the service in the sessions open now before its binary goes away. $1 is
 # the number of copies left after this: 0 on the last erase, 1 during an
-# upgrade, when %post restarts it on the new binary instead.
+# upgrade, when %posttrans restarts it on the new binary instead.
 # Every account with a session open now: run `systemctl --user ACTION` on
 # scourd.service in its own user manager, as that account. Accounts below
 # UID_MIN are left alone: a display manager's greeter has a session too.

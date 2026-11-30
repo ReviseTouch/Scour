@@ -1,6 +1,8 @@
 # Refresh the two caches the desktop reads, enable the service for every
 # account's session, and start it — or restart it on the new binary — in the
-# sessions open now, unless an administrator has disabled it.
+# sessions open now, unless an administrator has disabled it. %posttrans: the
+# last thing in the transaction, after the scriptlets of a package this one
+# replaced.
 # Every account with a session open now: run `systemctl --user ACTION` on
 # scourd.service in its own user manager, as that account. Accounts below
 # UID_MIN are left alone: a display manager's greeter has a session too.

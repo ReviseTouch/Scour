@@ -109,9 +109,16 @@ masaüstünde bulunan `libfontconfig1`'i ister. Arşiv sıfırdan kurulmuş Ubun
 ### Debian, Ubuntu ve Fedora paketleri
 
 ```bash
-sudo apt install ./scour_0.2.0.alpha.12-1_amd64.deb      # Debian 11 ve üstü, Ubuntu 22.04 ve üstü
-sudo dnf install ./scour-0.2.0.alpha.12-1.x86_64.rpm     # Fedora
+sudo apt install ./scour-search_0.2.0.alpha.12-1_amd64.deb      # Debian 11 ve üstü, Ubuntu 22.04 ve üstü
+sudo dnf install ./scour-search-0.2.0.alpha.12-1.x86_64.rpm     # Fedora
 ```
+
+Paketin adı `scour-search`, çünkü Debian ve Ubuntu'da zaten bir `scour` var:
+bir SVG küçültücü. 0.2.0-alpha.12'ye kadar bu paketin adı da `scour`'du ve
+apt küçültücüyü onun yeni sürümü sandı; `apt upgrade` Scour'u kaldırıp
+küçültücüyü kurdu. `scour-search`'ü kurmak eski paketin yerini alır, bunun
+olduğu yerde Scour'u geri getirir. İkisinde de `/usr/bin/scour` olduğu için
+küçültücü ve Scour birlikte kurulamaz.
 
 İkisi de yedi ikiliyi taşır: altısı `/usr/bin`'de, ayrıcalıklı `scour-watch`
 `/usr/libexec/scour/` altında; başlatıcılar, menü girdisi, dört boyda simge ve
@@ -123,7 +130,7 @@ kapatmak `systemctl --user mask scourd.service`, değiştirmek
 `systemctl --user edit scourd.service` ile.
 Değişiklikleri anında görmek, root isteyen tek adımdır (bkz. [Dosya sistemini
 izleme](#dosya-sistemini-izleme)): `sudo /usr/libexec/scour/install-service`.
-Paketin neyi nereye koyduğunu `/usr/share/doc/scour/PACKAGE-NOTES` anlatır.
+Paketin neyi nereye koyduğunu `/usr/share/doc/scour-search/PACKAGE-NOTES` anlatır.
 Pencerenin çalışırken yüklediği X11 ve Wayland kütüphaneleri zorunlu değil
 önerilidir; `--no-install-recommends` bir sunucuda yalnız komut satırını kurar.
 Sıfırdan kurulmuş Debian 11, Debian 12, Ubuntu 22.04, Ubuntu 24.04 ve Fedora
