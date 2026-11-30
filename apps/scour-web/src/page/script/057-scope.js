@@ -30,7 +30,8 @@
   function drawScopeChip(text) {
     if (!scopeChip) return;
     const { dots, spots: list } = scopeSays(text, HOME, PLACE_DISKS, PLACE_SOURCES);
-    const dotsHtml = '<span class="dots">' + dots.map((d) =>
+    const cols = dots.length ? ' style="grid-template-columns:repeat(' + chipColumns(dots.length) + ',8px)"' : "";
+    const dotsHtml = '<span class="dots"' + cols + '>' + dots.map((d) =>
       '<i class="dot' + (d.asking ? " ask" : d.lit ? "" : " dim") + '" style="--c:var(--disk-' + d.kind + ')"></i>').join("") + "</span>";
     if (!scopeChip.querySelector(".nm")) scopeChip.innerHTML = dotsHtml + '<span class="nm"></span>';
     const label = scopeLabel(list);

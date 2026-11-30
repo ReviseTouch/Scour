@@ -46,7 +46,7 @@ pub fn draw(w: &MainWindow, qb: &mut QueryBar, cat: &Catalogue, text: &str) {
     if next == qb.chip {
         return;
     }
-    let dots: Vec<ScopeDot> = next
+    let mut dots: Vec<ScopeDot> = next
         .dots
         .iter()
         .map(|&(kind, ring, lit)| ScopeDot {
@@ -55,7 +55,9 @@ pub fn draw(w: &MainWindow, qb: &mut QueryBar, cat: &Catalogue, text: &str) {
             lit,
         })
         .collect();
+    let low = dots.split_off(lens::chip_columns(dots.len()));
     w.set_where_dots(ModelRc::new(VecModel::from(dots)));
+    w.set_where_dots_low(ModelRc::new(VecModel::from(low)));
     w.set_where_label(next.label.as_str().into());
     qb.chip = next;
 }

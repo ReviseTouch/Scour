@@ -138,8 +138,10 @@ export component MainWindow inherits Window {
     in property <string> lens-sum;
     in property <string> lens-total;
     in property <string> lens-none;
-    // The scope chip at the left of the bar.
+    // The scope chip at the left of the bar: its top row of dots, and the
+    // row under it once there are more than four (`lens::chip_columns`).
     in property <[ScopeDot]> where-dots;
+    in property <[ScopeDot]> where-dots-low;
     in property <string> where-label;
     in property <int> lens-sel;
     in property <string> lens-title;
@@ -2362,6 +2364,7 @@ export component MainWindow inherits Window {
                         x: 6px;
                         y: field.top + (root.q-pitch - self.height) / 2;
                         dots: root.where-dots;
+                        low: root.where-dots-low;
                         label: root.where-label;
                         pressed => {
                             input.focus();

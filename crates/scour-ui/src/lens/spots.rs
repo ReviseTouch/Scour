@@ -174,6 +174,16 @@ pub fn chip_dots(tiles: &[Tile], scope: &Scope) -> Vec<Dot> {
         .collect()
 }
 
+/// The most dots the chip lays in one row. More stand in two, so a machine
+/// with eight disks keeps the chip as narrow as one with four.
+pub const CHIP_ROW: usize = 4;
+
+/// How many of `n` dots stand in the chip's top row: all of them up to
+/// [`CHIP_ROW`], the larger half after that; the rest go under them.
+pub fn chip_columns(n: usize) -> usize {
+    if n <= CHIP_ROW { n } else { n.div_ceil(2) }
+}
+
 #[cfg(test)]
 #[path = "spots_tests.rs"]
 mod tests;

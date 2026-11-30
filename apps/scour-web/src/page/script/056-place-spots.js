@@ -78,6 +78,11 @@
     return names.slice(0, m).join(" + ") + " +" + (names.length - m);
   }
 
+  /* `lens::chip_columns`: the dots in the chip's top row; past CHIP_ROW, the
+     larger half, the rest under them. */
+  const CHIP_ROW = 4;
+  function chipColumns(n) { return n <= CHIP_ROW ? n : Math.ceil(n / 2); }
+
   /* `lens::chip_dots`: every disk something is indexed on, and every one asking. */
   function chipDots(tiles, scope) {
     return tiles.filter((t) => tileChoosable(t) || t.shown === "asking")

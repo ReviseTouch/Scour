@@ -128,3 +128,14 @@ fn a_disk_left_out_whole_is_one_negated_entry() {
     );
     assert_eq!(chip_label(&s, 3, "Everywhere"), "Everywhere");
 }
+
+#[test]
+fn the_chip_folds_its_dots_into_two_rows_past_four() {
+    let rows = |n: usize| (chip_columns(n), n - chip_columns(n));
+    assert_eq!(rows(0), (0, 0));
+    assert_eq!(rows(3), (3, 0));
+    assert_eq!(rows(CHIP_ROW), (CHIP_ROW, 0));
+    assert_eq!(rows(5), (3, 2));
+    assert_eq!(rows(8), (4, 4));
+    assert_eq!(rows(9), (5, 4));
+}

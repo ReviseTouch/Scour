@@ -381,6 +381,17 @@ fn the_page_opens_on_the_shared_crates_columns() {
     assert!(PAGE.contains(&want), "the page does not open on {want}");
 }
 
+/// The scope chip's dots fold into two rows where the window's do.
+#[test]
+fn the_page_folds_the_chips_dots_where_the_window_does() {
+    let want = format!("const CHIP_ROW = {};", scour_ui::lens::CHIP_ROW);
+    assert!(PAGE.contains(&want), "the page does not fold at {want}");
+    assert!(
+        PAGE.contains("function chipColumns(n) { return n <= CHIP_ROW ? n : Math.ceil(n / 2); }"),
+        "the page's chipColumns is not lens::chip_columns"
+    );
+}
+
 /// A size, a time and an icon's letters read as the window's: this runs the
 /// page's own block of them under `node` and compares. No node, no check.
 #[test]

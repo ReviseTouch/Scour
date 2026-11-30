@@ -307,10 +307,25 @@ export component DirLine inherits Rectangle {
     }
 }
 
+// One disk's dot in the chip: full, ringed while it asks, faint when the
+// search leaves it out.
+component ChipDot inherits Rectangle {
+    in property <ScopeDot> d;
+    width: 8px;
+    height: 8px;
+    border-radius: 4px;
+    background: root.d.ring ? transparent : DiskInk.of(root.d.kind);
+    border-width: root.d.ring ? 1.5px : 0px;
+    border-color: DiskInk.of(root.d.kind);
+    opacity: root.d.lit ? 1 : 0.35;
+}
+
 // At the left of the query bar: a dot per disk the search can reach, and
-// where it looks. A press opens the place lens.
+// where it looks. A press opens the place lens. Past four disks the dots
+// stand in two rows, `dots` over `low`, so the chip does not grow with them.
 export component ScopeChip inherits Rectangle {
     in property <[ScopeDot]> dots;
+    in property <[ScopeDot]> low;
     in property <string> label;
     callback pressed();
     height: 26px;
@@ -327,18 +342,18 @@ export component ScopeChip inherits Rectangle {
         spacing: 6px;
         if root.dots.length > 0: VerticalLayout {
             alignment: center;
+            spacing: 3px;
             HorizontalLayout {
+                alignment: start;
                 spacing: 3px;
                 height: 8px;
-                for d in root.dots: Rectangle {
-                    width: 8px;
-                    height: 8px;
-                    border-radius: 4px;
-                    background: d.ring ? transparent : DiskInk.of(d.kind);
-                    border-width: d.ring ? 1.5px : 0px;
-                    border-color: DiskInk.of(d.kind);
-                    opacity: d.lit ? 1 : 0.35;
-                }
+                for d in root.dots: ChipDot { d: d; }
+            }
+            if root.low.length > 0: HorizontalLayout {
+                alignment: start;
+                spacing: 3px;
+                height: 8px;
+                for d in root.low: ChipDot { d: d; }
             }
         }
         Text {
