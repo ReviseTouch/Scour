@@ -40,9 +40,8 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
     // plugin that makes none leaves the file shown as it was without one —
     // its words, as the window leaves them.
     let made = (!entry.is_dir)
-        .then(|| scour_preview::plugins::for_path(p))
-        .flatten()
-        .and_then(|plugin| scour_preview::plugins::to_pdf(&plugin, p));
+        .then(|| scour_preview::plugins::made(p))
+        .flatten();
     let shape = if made.is_some() {
         scour_preview::Shape::Streamed("application/pdf")
     } else {

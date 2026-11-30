@@ -25,7 +25,7 @@ pub struct PreparedDoc {
 /// PDF, a file a plugin makes into one (`plugins`), an Office document where
 /// a converter is. Reads the plugins folder: for a face, never the service.
 pub fn is_paged(path: &Path) -> bool {
-    if is_pdf(path) || crate::plugins::for_path(path).is_some() {
+    if is_pdf(path) || !crate::plugins::for_path(path).is_empty() {
         return has_pdf_renderer();
     }
     crate::office::is_office(path) && crate::office::can_convert() && has_pdf_renderer()
@@ -41,8 +41,8 @@ pub fn pdf_of(path: &Path) -> Option<PathBuf> {
             .is_file()
             .then(|| path.to_path_buf());
     }
-    if let Some(plugin) = crate::plugins::for_path(path) {
-        return crate::plugins::to_pdf(&plugin, path);
+    if !crate::plugins::for_path(path).is_empty() {
+        return crate::plugins::made(path);
     }
     if crate::office::is_office(path) {
         return crate::office::to_pdf(path);

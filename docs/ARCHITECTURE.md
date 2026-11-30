@@ -362,7 +362,8 @@ tests check that it names every extension the code draws.
 folder's `plugins` (`~/.config/scour/plugins`, `%APPDATA%\scour\config\plugins`)
 names extensions and a command that writes a PDF of `{in}` to `{out}`;
 `{dir}` is that folder, where a program named bare is looked for first. The
-first file by name claims an extension, before the Office converter. The face
+plugins naming an extension are tried in their files' name order until one
+makes a PDF, before the Office converter. The face
 runs it, as the person — the window, the page's bridge, each keeping what it
 made with the Office PDFs and never trying a failed one twice — and shows the
 pages as a PDF's, the words the service read standing until they come. **The

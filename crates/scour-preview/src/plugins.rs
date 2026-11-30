@@ -13,9 +13,11 @@
 //! In `command` and `env`, `{in}` is the file, `{out}` the PDF to write and
 //! `{dir}` the folder the TOML file is in. A program named bare that lies in
 //! that folder (`udf-convert`, `udf-convert.exe`) is run from there, else
-//! from `PATH`. The first file by name claims an extension; a plugin comes
-//! before the Office converter. A PDF made is kept with the Office ones, by
-//! the file and the plugin's own text, so a changed plugin makes it again.
+//! from `PATH`. The plugins that name an extension are tried in their files'
+//! name order until one makes a PDF — `10-fast.toml`, then `20-sure.toml` —
+//! and come before the Office converter. A PDF made is kept with the Office
+//! ones, by the file and the plugin's own text, so a changed plugin makes it
+//! again.
 //!
 //! **Only a face runs one** — the window, the page's bridge: the person's own
 //! programs, as that person. The service never asks here (it may run as root
@@ -180,14 +182,23 @@ pub fn current() -> Arc<Loaded> {
     loaded
 }
 
-/// The plugin that shows `path`, if one claims its extension.
-pub fn for_path(path: &Path) -> Option<Plugin> {
-    let ext = path.extension()?.to_str()?.to_lowercase();
+/// The plugins that name `path`'s extension, in the order they are tried.
+pub fn for_path(path: &Path) -> Vec<Plugin> {
+    let Some(ext) = path.extension().and_then(|e| e.to_str()) else {
+        return Vec::new();
+    };
+    let ext = ext.to_lowercase();
     current()
         .plugins
         .iter()
-        .find(|p| p.extensions.contains(&ext))
+        .filter(|p| p.extensions.contains(&ext))
         .cloned()
+        .collect()
+}
+
+/// `path` made into a PDF by the first of its plugins that makes one.
+pub fn made(path: &Path) -> Option<PathBuf> {
+    for_path(path).iter().find_map(|p| to_pdf(p, path))
 }
 
 impl Plugin {

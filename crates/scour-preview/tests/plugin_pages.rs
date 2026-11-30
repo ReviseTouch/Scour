@@ -37,6 +37,12 @@ fn a_file_a_plugin_claims_is_paged_and_its_pages_are_drawn() {
         "extensions = [\"udf\"]\ncommand = [\"onepage\", \"{in}\", \"{out}\"]",
     )
     .unwrap();
+    // Tried first, by its name, and makes nothing: the next one is tried.
+    std::fs::write(
+        plugins.join("05-fails.toml"),
+        "extensions = [\"udf\"]\ncommand = [\"false\", \"{out}\"]",
+    )
+    .unwrap();
     let file = d.join("dilekce.udf");
     std::fs::write(&file, "not read by the plugin").unwrap();
 
@@ -55,5 +61,5 @@ fn a_file_a_plugin_claims_is_paged_and_its_pages_are_drawn() {
     assert!((doc.info.aspect - 0.5).abs() < 0.01, "{}", doc.info.aspect);
     let page = page.expect("drawn");
     assert_eq!(page.width, 400);
-    assert_eq!(said, "udf (.udf)");
+    assert_eq!(said, "05-fails (.udf), udf (.udf)");
 }
