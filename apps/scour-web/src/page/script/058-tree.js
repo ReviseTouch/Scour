@@ -387,6 +387,25 @@
     });
   }
 
+  /* `tree::switch_counts`: what each side of the switch wrote into the query,
+     on its corner — kinds and sizes for the filters, places for the tree. */
+  function drawSwitchBadges(text) {
+    const filters = terms(text).filter(([a, b]) => {
+      const sp = fieldSplit(text.slice(a, b).replace(/^!/, ""));
+      const f = sp && LENS_FIELDS[fold(sp[0])];
+      return f === "kind" || f === "size" || f === "empty";
+    }).length;
+    const s = placeScope(text, HOME);
+    const put = (id, n) => {
+      const el = document.getElementById(id);
+      if (!el) return;
+      el.hidden = !n;
+      el.textContent = n ? String(n) : "";
+    };
+    put("rail-n-filters", filters);
+    put("rail-n-folders", s.within.length + s.outside.length);
+  }
+
   /* The rail's switch: filters or folders, kept for every face. */
   const railSeg = document.getElementById("rail-seg");
   if (railSeg) {

@@ -680,3 +680,19 @@
   }
   .meter .mdoor:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
 
+
+  /* The field's end: × and the clock, in a room of their own that is kept
+     whether they show or not. As the window's. */
+  .qtools { flex: none; display: flex; gap: 2px; height: var(--q-lh, 36px); align-items: center; width: 54px; justify-content: flex-end; }
+  .qtool {
+    width: 26px; height: 26px; border: 0; border-radius: 7px; padding: 0; background: none;
+    color: var(--ink-3); display: flex; align-items: center; justify-content: center; cursor: pointer;
+  }
+  .qtool svg { width: 16px; height: 16px; }
+  .qtool:hover { background: var(--hover); color: var(--ink); }
+  .qtool[aria-pressed="true"] { background: var(--cap); color: var(--q-key); }
+  .qtool.off { visibility: hidden; }
+  .hints .past-clear {
+    border-top: 1px solid var(--line); border-radius: 0; margin-top: 4px; padding-top: 6px;
+    color: var(--ink-2); font: inherit; font-size: 12px;
+  }

@@ -317,7 +317,9 @@
     hintSel = 0;
     hintBox.innerHTML = hints.map((h, i) =>
       '<button role="option" data-i="' + i + '" aria-selected="' + (i === hintSel) + '">' +
-      "<code>" + escape_(h.label) + "</code><span></span></button>").join("");
+      "<code>" + escape_(h.label) + "</code><span></span></button>").join("") +
+      // The foot, as the window's: the whole history emptied.
+      '<button type="button" class="past-clear" data-clear="1">' + escape_(T("Clear history")) + "</button>";
     hintBox.classList.add("past");
     hintBox.hidden = false;
     q.setAttribute("aria-expanded", "true");
@@ -330,6 +332,7 @@
     text = (text || "").trim();
     if (!text || HISTORY[0] === text) return;
     HISTORY = [text, ...HISTORY.filter((h) => h !== text)].slice(0, 100);
+    drawQueryTools(q.value);
     /* The query, not the list: the service holds the history and applies the
        cap, so no frontend has to know the number. */
     keep({ remember: text });
@@ -357,6 +360,7 @@
     const b = e.target.closest("button");
     if (!b) return;
     e.preventDefault();
+    if (b.dataset.clear) { clearHistory(); return; }
     acceptHint(+b.dataset.i);
   });
 

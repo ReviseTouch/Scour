@@ -330,3 +330,19 @@ fn the_keys_walk_open_and_close() {
     t.key(&rows(&t), Key::Last);
     assert_eq!(t.cursor, Some(k(2, "/mnt/depo")));
 }
+
+#[test]
+fn the_switch_counts_what_each_side_wrote() {
+    assert_eq!(switch_counts(""), (0, 0));
+    assert_eq!(switch_counts("rapor"), (0, 0));
+    assert_eq!(
+        switch_counts("kind:doc size:>10mb under:~/Belgeler|under:/mnt/depo !under:~/tmp rapor"),
+        (2, 3)
+    );
+    assert_eq!(
+        switch_counts("tür:image boyut:=0"),
+        (1, 0),
+        "an alias the parser knows"
+    );
+    assert_eq!(switch_counts("empty: !kind:code"), (2, 0));
+}

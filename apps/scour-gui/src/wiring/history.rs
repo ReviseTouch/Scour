@@ -49,6 +49,34 @@ pub(crate) fn wire(wiring: &Wiring) {
             crate::qwire::put_query(&w, &line);
         });
     }
+    // The foot of the list: the history emptied, here and for every face.
+    {
+        let state = Rc::clone(state);
+        let link = Rc::clone(link);
+        let weak = window.as_weak();
+        window.on_past_cleared(move || {
+            let Some(w) = weak.upgrade() else { return };
+            state.borrow_mut().past.clear();
+            link.send(Ask::Remember {
+                change: scour_settings::Change {
+                    history: Some(Vec::new()),
+                    ..Default::default()
+                },
+            });
+            w.set_past_open(false);
+            w.set_has_past(false);
+        });
+    }
+    // The × at the field's end: the whole query, capsules and all.
+    {
+        let state = Rc::clone(state);
+        let weak = window.as_weak();
+        window.on_query_cleared(move || {
+            let Some(w) = weak.upgrade() else { return };
+            w.set_past_open(false);
+            crate::qwire::write(&w, &state, String::new(), 0);
+        });
+    }
     {
         let rows = Rc::clone(rows);
         // The row selected in its folder, as the menu's "open its folder" does:

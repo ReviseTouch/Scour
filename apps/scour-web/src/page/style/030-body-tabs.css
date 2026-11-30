@@ -193,3 +193,14 @@
   .ft-nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
   .ft-n { font: 11.5px var(--mono); color: var(--ink-3); min-width: 30px; text-align: right; }
   .ft-none { padding: 10px 14px; color: var(--ink-3); font-size: 12px; }
+
+  /* The switch's badges: a number on a segment's corner, over it, taking no
+     width; as the window's `Choice`. */
+  .rail-top .rail-seg button { position: relative; overflow: visible; }
+  .rail-seg .lab { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .rail-seg .sw-n {
+    position: absolute; top: -6px; right: -5px; min-width: 15px; height: 15px; box-sizing: border-box;
+    padding: 0 4px; border-radius: 8px; background: var(--focus); color: #fff;
+    font: 700 10px/15px var(--sans); text-align: center;
+  }
+  .rail-seg .sw-n[hidden] { display: none; }

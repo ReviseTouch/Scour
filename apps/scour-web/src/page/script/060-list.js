@@ -203,6 +203,8 @@
     document.getElementById("q-grep").classList.toggle("on", !grepBar.hidden || hasField(["content"]));
     drawScopeChip(text);
     drawTree();
+    drawQueryTools(text);
+    drawSwitchBadges(text);
   }
   const narrowAll = document.getElementById("narrow-all");
   const narrowMore = document.getElementById("narrow-more");

@@ -71,6 +71,12 @@
                many results it would leave. Opened by the term, never in the middle. -->
           <div class="lens" id="lens" role="listbox" data-t-aria="Choices" hidden></div>
         </div>
+        <!-- At the line's end, as the window's: the whole query taken away, and
+             what was searched before. See `046-qtools.js`. -->
+        <div class="qtools">
+          <button type="button" class="qtool off" id="q-clear" tabindex="-1" data-t-title="Clear the query" data-t-aria="Clear the query"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" aria-hidden="true"><path d="M4.5 4.5l7 7M11.5 4.5l-7 7"/></svg></button>
+          <button type="button" class="qtool off" id="q-past" tabindex="-1" aria-pressed="false" data-t-title="Past searches" data-t-aria="Past searches"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.6 8a5.4 5.4 0 1 0 1.6-3.8"/><path d="M2.4 2.6v2.7h2.7"/><path d="M8 5.2V8l2 1.3"/></svg></button>
+        </div>
       </div>
       <!-- What the files hold: a line of its own under the field, in the
            same box. Hidden until asked for. -->
@@ -403,7 +409,7 @@
         <!-- The filters or the folder tree, one at a time: the rail is too
              narrow for two halves. See `058-tree.js`. -->
         <div class="rail-top">
-          <div class="seg rail-seg" id="rail-seg"><button type="button" data-v="" data-t="Filter"></button><button type="button" data-v="folders" data-t="Folders"></button></div>
+          <div class="seg rail-seg" id="rail-seg"><button type="button" data-v=""><span class="lab" data-t="Filter"></span><span class="sw-n" id="rail-n-filters" hidden></span></button><button type="button" data-v="folders"><span class="lab" data-t="Folders"></span><span class="sw-n" id="rail-n-folders" hidden></span></button></div>
           <button type="button" class="pane-x" id="rail-x" data-t-title="Hide the sidebar" data-t-aria="Hide the sidebar">‹</button>
         </div>
         <div class="rail-filters" id="rail-filters">

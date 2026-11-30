@@ -152,6 +152,18 @@ pub fn counted_by(text: &str) -> String {
     }
 }
 
+/// What each side of the rail's switch has written into the query, as the
+/// badges on it say: the filters' kinds and sizes, then the tree's places,
+/// `!under:` among them. What a side holds is seen while the other is shown.
+pub fn switch_counts(text: &str) -> (usize, usize) {
+    let filters = crate::lens::terms(text)
+        .iter()
+        .filter(|t| matches!(t.field, Some("kind" | "size" | "empty")))
+        .count();
+    let s = crate::lens::scope(text, "");
+    (filters, s.within.len() + s.outside.len())
+}
+
 /// A line's key: its top, then its path.
 fn key_of(top: usize, path: &str) -> String {
     format!("{top}\u{1f}{path}")

@@ -257,6 +257,7 @@ pub fn draw(w: &MainWindow, s: &mut State, link: &Link, cat: &Catalogue, lensing
     }
     show_lens(w, &mut s.qb, cat);
     crate::qscope::draw(w, &mut s.qb, cat, &text);
+    crate::foldertree::badges(w);
     crate::foldertree::draw(w, &mut s.qb, link);
 }
 

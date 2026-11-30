@@ -559,6 +559,10 @@ export component MainWindow inherits Window {
     in-out property <string> rail-view: "";
     in property <string> word-rail-filters: "Filters";
     in property <string> word-rail-folders: "Folders";
+    /// What each side has written into the query, on its corner; empty for
+    /// none. See `scour_ui::tree::switch_counts`.
+    in property <string> rail-badge-filters;
+    in property <string> rail-badge-folders;
     /// Said in the tree when nothing indexed is there to browse.
     in property <string> tree-none;
     /// The tree's lines, top to bottom. See `scour_ui::tree`.
@@ -1308,10 +1312,16 @@ export component MainWindow inherits Window {
     in property <[string]> past;
     in-out property <bool> past-open;
     in-out property <int> past-picked;
-    // Whether there is a past at all: no arrow when there is nothing to open.
+    // Whether there is a past at all: no clock when there is nothing to open.
     in property <bool> has-past;
     callback past-toggled();
     callback past-taken(string);
+    /// The history emptied, from the foot of its list.
+    callback past-cleared();
+    in property <string> word-past-clear: "Clear history";
+    /// The whole query taken away, capsules and all, from the × at the
+    /// field's end.
+    callback query-cleared();
     // A query somebody meant, not one they were halfway through typing: the
     // box searches per keystroke, the history takes only what was committed.
     callback query-committed();
@@ -1660,7 +1670,11 @@ export component MainWindow inherits Window {
                     // first line; the lines under it start as far in.
                     property <length> pad: scope-chip.x + scope-chip.width + 8px;
                     // What a line holds: the width less the padding.
-                    property <length> room: max(0px, field.width - field.pad - 9px);
+                    property <length> room: max(0px, field.width - field.pad - 9px - field.tools);
+                    // Kept for the two buttons at the line's end whether they
+                    // show or not: the first letter brings the ×, and the text
+                    // must not move when it does.
+                    property <length> tools: 58px;
                     // One character's width, measured over forty because a
                     // layout rounds each run to whole pixels and the error
                     // accumulates. One width for every character: the query's
@@ -2526,6 +2540,38 @@ export component MainWindow inherits Window {
                         }
                     }
 
+                    // At the first line's end: the whole query taken away, and
+                    // what was searched before. The clock stays put; the ×
+                    // comes beside it with the first letter.
+                    HorizontalLayout {
+                        x: field.width - self.width - 6px;
+                        y: field.top + (root.q-pitch - 26px) / 2;
+                        height: 26px;
+                        spacing: 2px;
+                        alignment: end;
+                        if root.query != "": Tool {
+                            width: 26px;
+                            height: 26px;
+                            icon: @image-url("icons/tools/close.svg");
+                            has-icon: true;
+                            clicked => {
+                                root.query-cleared();
+                                input.focus();
+                            }
+                        }
+                        if root.has-past: Tool {
+                            width: 26px;
+                            height: 26px;
+                            icon: @image-url("icons/tools/history.svg");
+                            has-icon: true;
+                            on: root.past-open;
+                            clicked => {
+                                input.focus();
+                                root.past-toggled();
+                            }
+                        }
+                    }
+
                 }
 
                 // What the files hold is written, not chosen: it is a line
@@ -3387,6 +3433,7 @@ export component MainWindow inherits Window {
                             labels: [root.word-rail-filters, root.word-rail-folders];
                             values: ["", "folders"];
                             value: root.rail-view;
+                            badges: [root.rail-badge-filters, root.rail-badge-folders];
                             picked(v) => {
                                 root.rail-view = v;
                                 root.panes-changed();
@@ -5904,7 +5951,9 @@ export component MainWindow inherits Window {
             x: clamp(field.absolute-position.x + field.width - self.width,
                 8px, parent.width - self.width - 8px);
             y: field.absolute-position.y + field.height + 4px;
-            height: min(root.past.length * 24px + 8px, 152px);
+            // The lines, then a foot that empties them.
+            property <length> foot: 31px;
+            height: min(root.past.length * 24px + 8px, 152px) + self.foot;
             // Its shadow drawn, then its ground, which clips what it holds.
             Shade {
                 width: parent.width;
@@ -5924,7 +5973,7 @@ export component MainWindow inherits Window {
 
                 past-scroll := Flickable {
                     width: parent.width;
-                    height: parent.height;
+                    height: parent.height - 31px;
                     content-height: root.past.length * 24px + 8px;
                     property <int> follow: root.past-picked;
                     changed follow => {
@@ -5960,6 +6009,36 @@ export component MainWindow inherits Window {
                                         root.past-taken(line);
                                     }
                                 }
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - 31px;
+                    height: 1px;
+                    background: Theme.line;
+                }
+                Rectangle {
+                    x: 4px;
+                    y: parent.height - 28px;
+                    width: parent.width - 8px;
+                    height: 24px;
+                    border-radius: 4px;
+                    background: clear-touch.has-hover ? Theme.hover : transparent;
+                    Text {
+                        x: 8px;
+                        width: parent.width - 16px;
+                        text: root.word-past-clear;
+                        color: clear-touch.has-hover ? Theme.ink : Theme.ink-2;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    clear-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        pointer-event(e) => {
+                            if (e.kind == PointerEventKind.down) {
+                                root.past-cleared();
                             }
                         }
                     }

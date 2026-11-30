@@ -1119,6 +1119,9 @@ export component Choice inherits Rectangle {
     in property <[string]> labels;
     in property <[string]> values;
     in property <string> value;
+    /// A number on a segment's corner, empty for none: what that side holds
+    /// while the other is in front. Over the corner, so it takes no width.
+    in property <[string]> badges;
     callback picked(string);
     height: 32px;
     border-radius: 7px;
@@ -1143,6 +1146,22 @@ export component Choice inherits Rectangle {
             }
             seg-hit := TouchArea {
                 clicked => { root.picked(root.values[i]); }
+            }
+            if i < root.badges.length && root.badges[i] != "": Rectangle {
+                x: parent.width - self.width + 5px;
+                y: -6px;
+                height: 15px;
+                width: max(15px, badge-n.preferred-width + 8px);
+                border-radius: 7.5px;
+                background: Theme.focus;
+                badge-n := Text {
+                    text: root.badges[i];
+                    color: #ffffff;
+                    font-size: 10px;
+                    font-weight: 700;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
             }
         }
     }

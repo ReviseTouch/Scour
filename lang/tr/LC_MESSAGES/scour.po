@@ -3529,3 +3529,12 @@ msgstr "Henüz indekslenmiş bir şey yok."
 
 msgid "Click: only this folder. Ctrl: this one too. Alt: leave it out."
 msgstr "Tık: yalnız bu klasör. Ctrl: bunu da ekle. Alt: bunu dışarıda bırak."
+
+msgid "Clear history"
+msgstr "Geçmişi temizle"
+
+msgid "Clear the query"
+msgstr "Sorguyu temizle"
+
+msgid "Past searches"
+msgstr "Geçmiş aramalar"

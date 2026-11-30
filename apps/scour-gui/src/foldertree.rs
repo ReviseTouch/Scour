@@ -24,6 +24,20 @@ pub struct Folders {
     rows: Vec<Row>,
 }
 
+/// The numbers on the switch's corners: what each side wrote into the query.
+pub fn badges(w: &MainWindow) {
+    let (filters, places) = tree::switch_counts(&w.get_query());
+    let say = |n: usize| -> SharedString {
+        if n == 0 {
+            SharedString::new()
+        } else {
+            n.to_string().into()
+        }
+    };
+    w.set_rail_badge_filters(say(filters));
+    w.set_rail_badge_folders(say(places));
+}
+
 /// The rail is out and showing the tree: nothing is asked for one not seen.
 fn shown(w: &MainWindow) -> bool {
     w.get_rail_shown() && w.get_rail_view() == "folders"

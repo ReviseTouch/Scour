@@ -386,6 +386,7 @@
     if (s.sort && COLUMNS.some((c) => c.key === s.sort)) sortKey = s.sort;
     if (typeof s.descending === "boolean") sortDesc = s.descending;
     HISTORY = Array.isArray(s.history) ? s.history : [];
+    drawQueryTools(q.value);
     DUPES_OPEN = !!s.dupes_open;
     /* A shared field: pinning the panel open is not about this face. */
     PEEK.details = !!s.preview_details;
