@@ -47,8 +47,50 @@
     while (v >= 1024 && i < u.length - 1) { v /= 1024; i++; }
     return (i === 0 ? v : v.toFixed(v < 10 ? 1 : 0)) + " " + u[i];
   };
-  /* Seconds, but only for the first minute: above that a screenful of counting
-   * rows would be a second loud voice. The fine range needs `tickClock`. */
+  /* ---- the crate's formats ----
+     `scour_ui::format::size`, `stamp_at` and `badge_of`, so a column and an
+     icon read as the window's do. `the_page_formats_as_the_crate_does` runs
+     this block and compares it with the crate. */
+  const SIZE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
+  /* Rust's `{:.N}` rounds a tie to the even digit; `toFixed` rounds it up. */
+  function fixedEven(x, places) {
+    const scaled = x * 10 ** places;
+    const floor = Math.floor(scaled);
+    if (scaled - floor !== 0.5) return x.toFixed(places);
+    return ((floor % 2 === 0 ? floor : floor + 1) / 10 ** places).toFixed(places);
+  }
+  function sizeAt(n, decimal) {
+    if (n < 1024) return n + " B";
+    let left = n, unit = 0;
+    while (left >= 1024 && unit + 1 < SIZE_UNITS.length) {
+      left /= 1024;
+      unit++;
+    }
+    const said = fixedEven(left, left >= 100 ? 0 : left >= 10 ? 1 : 2) + " " + SIZE_UNITS[unit];
+    return decimal === "." ? said : said.replace(".", decimal);
+  }
+  function stampAt(secs, offset) {
+    if (secs <= 0) return "";
+    const d = new Date((secs + offset) * 1000);
+    const two = (n) => String(n).padStart(2, "0");
+    return String(d.getUTCFullYear()).padStart(4, "0") + "-" + two(d.getUTCMonth() + 1) + "-" +
+      two(d.getUTCDate()) + " " + two(d.getUTCHours()) + ":" + two(d.getUTCMinutes());
+  }
+  function badgeOf(name) {
+    const dot = name.lastIndexOf(".");
+    if (dot <= 0) return "";
+    const ext = name.slice(dot + 1);
+    const n = [...ext].length;
+    return n >= 1 && n <= 5 && /^[\p{Alphabetic}\p{N}]+$/u.test(ext) ? ext.toUpperCase() : "";
+  }
+  /* ---- end of the crate's formats ---- */
+  /* The decimal mark is the language's, as `scour_ui::decimal_mark` says. */
+  const sizeText = (n) => sizeAt(n, LANG.startsWith("tr") ? "," : ".");
+  /* The person's zone at that instant, as `scour_ui::format::stamp` asks it. */
+  const whenText = (secs) => stampAt(secs, secs > 0 ? -new Date(secs * 1000).getTimezoneOffset() * 60 : 0);
+
+  /* How long ago, for a tooltip and a sentence; the columns write `whenText`,
+   * which never changes, so nothing ticks. */
   const ago = (mtime) => {
     const s = now - mtime;
     /* One second is the floor, so clock skew reads as a second. Six rungs

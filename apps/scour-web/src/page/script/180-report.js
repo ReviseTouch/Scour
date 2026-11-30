@@ -751,6 +751,10 @@
     document.getElementById("tab-search").setAttribute("aria-selected", String(s));
     document.getElementById("tab-report").setAttribute("aria-selected", String(!s));
     document.querySelector(".meter").style.display = s ? "" : "none";
+    /* As the window's: how the list is shown and its preview are the
+       search's, and leave the strip with it. */
+    document.querySelector(".vswitch").hidden = !s;
+    document.getElementById("peek-switch").hidden = !s;
     window.SCOUR.drawTabs();
     if (s) document.dispatchEvent(new Event("scour-search-shown"));
     else drawReport();

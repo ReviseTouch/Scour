@@ -33,8 +33,8 @@
     { id: "size",  msgid: "Size",      key: "size",  w: 90, min: 68, near: 0, far: 0, max: 0,  num: true,
       write: (td, f) => {
         cell("n", (x) => (x.is_dir
-          ? (x.under ? "~" + bytes(x.under.disk) : "")
-          : bytes(x.size)))(td, f);
+          ? (x.under ? "~" + sizeText(x.under.disk) : "")
+          : sizeText(x.size)))(td, f);
         const t = f.is_dir && f.under
           ? T("indexed size · {n} files", { n: fmt(f.under.files) })
             + "\n"
@@ -44,9 +44,9 @@
       } },
     { id: "mtime", msgid: "Modified",  key: "modified", w: 120, min: 100, near: 0, far: 0, max: 0,
       write: (td, f) => {
-        cell("n left", (x) => ago(x.mtime))(td, f);
-        td.style.color = "var(--ink-3)";
-        const t = exact(f.mtime);
+        /* The window's `YYYY-MM-DD HH:MM`; how long ago, on the pointer. */
+        cell("n left", (x) => whenText(x.mtime))(td, f);
+        const t = f.mtime ? ago(f.mtime) : "";
         if (td.title !== t) td.title = t;
       } },
     { id: "kind",  msgid: "Kind",      key: "kind",  w: 110, min: 68, near: 0, far: 0, max: 0,
@@ -55,8 +55,8 @@
       write: cell("kind", (f) => f.ext || "") },
     { id: "ctime", msgid: "Created",   key: "created", w: 120, min: 100, near: 0, far: 0, max: 0,
       write: (td, f) => {
-        cell("n left", (x) => (x.ctime ? ago(x.ctime) : ""))(td, f);
-        const t = exact(f.ctime);
+        cell("n left", (x) => (x.ctime ? whenText(x.ctime) : ""))(td, f);
+        const t = f.ctime ? ago(f.ctime) : "";
         if (td.title !== t) td.title = t;
       } },
     /* A dash where nothing is recorded, checked against the mounts: one
@@ -64,11 +64,11 @@
     { id: "atime", msgid: "Accessed",  key: "accessed", w: 120, min: 100, near: 0, far: 0, max: 0,
       write: (td, f) => {
         const dead = frozenAtime(f);
-        cell("n left", (x) => (dead ? "—" : x.atime ? ago(x.atime) : ""))(td, f);
+        cell("n left", (x) => (dead ? "—" : x.atime ? whenText(x.atime) : ""))(td, f);
         // One literal, not two joined: the msgid is the catalogue's key.
         const t = dead
           ? T("this volume does not record reads (noatime) — the number shown would be left over from when the file was created")
-          : exact(f.atime);
+          : f.atime ? ago(f.atime) : "";
         if (td.title !== t) td.title = t;
         td.style.color = dead ? "var(--ink-3)" : "";
       } },
@@ -79,9 +79,11 @@
     { id: "group", msgid: "Group",     key: "gid",   w: 100, min: 72, near: 0, far: 0, max: 0,
       write: cell("mono", (f) => f.group || "") },
     { id: "disk",  msgid: "On disk",   key: "disk",  w: 90, min: 68, near: 0, far: 0, max: 0, num: true,
-      write: cell("n", (f) => (f.disk > 0 ? bytes(f.disk) : "")) },
+      write: cell("n", (f) => (f.disk > 0 ? sizeText(f.disk) : "")) },
   ];
-  const COL_DEFAULT = ["name", "path", "size", "mtime", "kind"];
+  /* `scour_ui::DEFAULT_COLUMNS`, which the window opens with; a test holds
+     the two together. */
+  const COL_DEFAULT = ["name", "path", "mtime", "size"];
 
   /* The service holds these; defaults until its reply. See `applySettings`. */
   let SHOWN = COL_DEFAULT.slice();
@@ -231,7 +233,7 @@
     const heads = [...document.querySelectorAll("thead th[data-col]")];
     if (!heads.length) return;
     /* The mark column and the picker come out of the room first. */
-    const FURNITURE = 30 + 30;
+    const FURNITURE = 50 + 30;
     /* `clientWidth`: `offsetWidth` still counts the scrollbar's lane. */
     const room = Math.max(0, (scrollEl ? scrollEl.clientWidth : 0) - FURNITURE);
     const cols = heads.map((th) => COLUMNS.find((c) => c.id === th.dataset.col));
@@ -337,6 +339,7 @@
     // No line left to bring it back: Settings → List does, and says so.
     document.getElementById("ribbon-back").hidden = true;
     document.getElementById("restore").hidden = true;
+    document.getElementById("narrow-rail").setAttribute("aria-pressed", String(!railOff));
   }
   function setPanes(change) {
     KEPT = { ...(KEPT || {}), ...change };
@@ -348,6 +351,8 @@
   document.getElementById("rail-back").addEventListener("click", () => setPanes({ rail_shown: true }));
   document.getElementById("rail-edge").addEventListener("click", () => setPanes({ rail_shown: true }));
   document.getElementById("ribbon-back").addEventListener("click", () => setPanes({ ribbon_shown: true }));
+  /* The window's corner button on the narrowing line: the rail out and back. */
+  document.getElementById("narrow-rail").addEventListener("click", () => setPanes({ rail_shown: !(KEPT && KEPT.rail_shown) }));
 
   function applyGrid() {
     document.body.classList.toggle("lines", !!(KEPT && KEPT.grid_lines));
@@ -359,6 +364,7 @@
     applyGrid();
     applyPanes();
     drawTypos();
+    drawKeyNudge();
     applyTheme(s.theme || "");
     const oldSort = sortKey;
     const oldDescending = sortDesc;
@@ -560,6 +566,10 @@
     repaint(true);
   });
 
+  const CHEV = (d) => '<svg viewBox="0 0 16 16" width="12" height="12" fill="none" stroke="currentColor" ' +
+    'stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="' + d + '"/></svg>';
+  const CHEV_DOWN = CHEV("M4.5 6.5L8 10l3.5-3.5");
+  const CHEV_UP = CHEV("M4.5 9.5L8 6l3.5 3.5");
   function syncHeads() {
     document.querySelectorAll("thead th[data-sort]").forEach((th) => {
       const on = th.dataset.sort === sortKey;
@@ -567,7 +577,9 @@
       // The grip is not part of the label and must survive being relabelled.
       const grip = th.querySelector(".grip");
       const label = (th.dataset.label ||= th.textContent.replace(/[▾▴]\s*$/, "").trim());
-      th.innerHTML = label + (on ? ` <span class="arrow">${sortDesc ? "▾" : "▴"}</span>` : "");
+      /* The window's chevrons, which every font draws: down is newest or
+         largest first. */
+      th.innerHTML = label + (on ? ` <span class="arrow">${sortDesc ? CHEV_DOWN : CHEV_UP}</span>` : "");
       if (grip) th.appendChild(grip);
     });
   }

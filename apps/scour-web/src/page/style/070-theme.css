@@ -192,10 +192,4 @@
   .about[aria-pressed="true"] { color: var(--ink); background: var(--panel-2); border-color: var(--line); }
   .about[aria-expanded="true"] { color: var(--ink); background: var(--panel-2); border-color: var(--line); }
   .about:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
-  /* Left of the line is about the window, right of it about the list's shape. */
-  .tools + .views {
-    margin-left: calc(var(--u) * 3);
-    padding-left: calc(var(--u) * 3);
-    border-left: 1px solid var(--line);
-  }
 

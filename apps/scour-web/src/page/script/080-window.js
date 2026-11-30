@@ -199,9 +199,6 @@
     // After the writes, never inside them: `writeRow` assigns `className`
     // outright and returns early when only the selection has changed.
     paintSelection();
-    /* And the clock's next wake: scrolling changes which rows are on screen
-       and so when any of them next reads differently. */
-    scheduleClock();
     if (keep) {
       const back = pool.find((tr) => tr.dataset.path === keep);
       if (back) {
@@ -458,92 +455,6 @@
   let paintQueued = false;
   let dirty = false;          /* the rows changed, though the range did not */
   let painted = "";
-  /* Not a fixed tick: it wakes when the soonest row's text would change, and
-   * not at all with no date column or a hidden window. Only the date cells are
-   * rewritten — `writeRow` returns early when the file has not changed. */
-  let clockTimer = null;
-  const HOUR = 3600;
-
-  /* When `Math.round(s / unit)` next changes; the boundary rounds up, because
-   * early is one wasted rewrite and late is the bug. */
-  const nextRound = (s, unit) =>
-    Math.max(1, Math.ceil((Math.round(s / unit) + 0.5) * unit - s));
-
-  /* One line per band of `ago`, and the two must stay in step. */
-  function nextChange(s) {
-    if (s < 0) return Math.max(1, -s);          // a timestamp in the future
-    if (s < 60) return 1;                       // seconds, counted not rounded
-    if (s < HOUR) return nextRound(s, 60);
-    if (s < DAY) return nextRound(s, HOUR);
-    if (s < 30 * DAY) return nextRound(s, DAY);
-    if (s < 365 * DAY) return nextRound(s, 30 * DAY);
-    return nextRound(s, 365 * DAY);
-  }
-
-  function dateCells() {
-    const keys = new Set(["modified", "created", "accessed"]);
-    return shownColumns()
-      .map((c, i) => (keys.has(c.key) ? { at: i + 1, col: c } : null))
-      .filter(Boolean);
-  }
-
-  /* The value a date column reads, without asking the column to write itself. */
-  const stampOf = (f, key) =>
-    key === "modified" ? f.mtime : key === "created" ? f.ctime : f.atime;
-
-  /* One walk over `pool`, writing only what a second can change: the column's
-   * own `write` rebuilds titles through `Intl` too, 3.9 ms a tick. */
-  function clockPass(write) {
-    const where = dateCells();
-    const awake = where.length && !document.hidden &&
-      !document.getElementById("view-search").hidden;
-    if (!awake) return 0;
-    let soonest = HOUR;
-    for (const tr of pool) {
-      const f = tr.__row;
-      if (!f) continue;
-      for (const { at, col } of where) {
-        if (col.key === "accessed" && frozenAtime(f)) continue;
-        const v = stampOf(f, col.key);
-        if (!v) continue;
-        soonest = Math.min(soonest, nextChange(now - v));
-        if (!write) continue;
-        const td = tr.children[at];
-        if (!td) continue;
-        const text = ago(v);
-        if (td.textContent !== text) td.textContent = text;
-        if (col.key === "modified") {
-          // Guarded: an unconditional style write invalidates the cell.
-          const c = "var(--ink-3)";
-          if (td.style.color !== c) td.style.color = c;
-        }
-      }
-    }
-    return soonest;
-  }
-
-  function tickClock() {
-    clockTimer = null;
-    now = Math.floor(Date.now() / 1000);
-    arm(clockPass(true));
-  }
-
-  function scheduleClock() {
-    arm(clockPass(false));
-  }
-
-  /* Zero means nothing on screen can change, so nothing is armed. */
-  function arm(soonest) {
-    clearTimeout(clockTimer);
-    clockTimer = null;
-    if (soonest > 0) clockTimer = setTimeout(tickClock, soonest * 1000);
-  }
-
-  /* A shown window may have been hidden for an hour. */
-  document.addEventListener("visibilitychange", () => {
-    if (document.hidden) { clearTimeout(clockTimer); clockTimer = null; }
-    else tickClock();
-  });
 
   function repaint(rowsChanged) {
     if (rowsChanged) dirty = true;

@@ -89,8 +89,13 @@
         el.setAttribute("src", url);
       }
     } else {
-      const cls = "ico k-" + (GLYPHS.has(f.ktoken) ? f.ktoken : "file");
+      /* As the window's `FileBadge`: a file's extension on a tag in its
+         kind's colour; a folder, or a name with none, keeps the drawing. */
+      const badge = !f.is_dir && !grid() ? badgeOf(f.name || "") : "";
+      const kind = "k-" + (GLYPHS.has(f.ktoken) ? f.ktoken : "file");
+      const cls = badge ? "ico badge " + kind + ([...badge].length > 4 ? " long" : "") : "ico " + kind;
       if (el.className !== cls) el.className = cls;
+      if (el.textContent !== badge) el.textContent = badge;
     }
     return rule;
   }

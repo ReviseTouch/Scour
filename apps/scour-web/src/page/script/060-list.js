@@ -191,7 +191,7 @@
   const narrowLbl = document.getElementById("narrow-lbl");
   const narrowToggleBtn = document.getElementById("m-narrow");
   let narrowGen = 0, narrowStop = null, narrowTimer = 0, CHIPS = [];
-  let NARROW_PINNED = false, NARROW_HIDDEN = false;
+  let NARROW_HIDDEN = false;
   function syncTriggers(text) {
     const ts = terms(text);
     const hasField = (names) => ts.some(([a, b]) => {
@@ -199,52 +199,67 @@
       const f = sp && LENS_FIELDS[fold(sp[0])];
       return f && names.includes(f);
     });
-    document.getElementById("q-loc").classList.toggle("on", hasField(["under", "parent"]));
-    document.getElementById("q-time").classList.toggle("on", hasField(["dm"]));
-    document.getElementById("q-fuzzy").classList.toggle("on", hasField(["fuzzy", "letters"]) || !!(KEPT && KEPT.typos === "always"));
-    document.getElementById("q-grep").classList.toggle("grep-on", !grepBar.hidden || hasField(["content"]));
+    /* As the window's: lit while the content line is open. */
+    document.getElementById("q-grep").classList.toggle("on", !grepBar.hidden || hasField(["content"]));
     drawScopeChip(text);
   }
+  const narrowAll = document.getElementById("narrow-all");
+  const narrowMore = document.getElementById("narrow-more");
+  /* As the window's: always one line under the bar, the empty query too. The
+     chips when there are some and nothing is misread; otherwise what the
+     engine made of the query. The status bar's Narrow puts the chips away. */
   function drawNarrow() {
-    const emptyQ = !q.value.trim();
     const wrong = qread.classList.contains("warn") || !!qread.querySelector(".fix");
-    const allowStrip = wrong || (!NARROW_HIDDEN && (!emptyQ || NARROW_PINNED));
-    const show = !wrong && CHIPS.length > 0 && (!emptyQ || NARROW_PINNED);
+    const show = !wrong && !NARROW_HIDDEN && CHIPS.length > 0;
     chipsBox.hidden = !show;
     narrowLbl.hidden = !show;
+    narrowAll.hidden = !show;
+    if (!show) narrowMore.hidden = true;
     qread.style.display = show ? "none" : "";
     chipsBox.innerHTML = show ? CHIPS.map((c, i) =>
       (i === 0 || CHIPS[i - 1].g !== c.g ? '<span class="cg" aria-hidden="true">' + (FIELD_ART[c.g] || "") + "</span>" : "") +
       '<button type="button" data-i="' + i + '" title="' + escape_(c.term) + '">' + escape_(c.label) +
       "<b>" + fmt(c.n) + "</b></button>").join("") : "";
     document.getElementById("narrow").title = qread.textContent || "";
-    const hasRead = !emptyQ && !qread.hidden && !!qread.textContent.trim();
-    ctxRow.hidden = !allowStrip || (!show && !wrong && !hasRead);
-    if (narrowToggleBtn) narrowToggleBtn.setAttribute("aria-pressed", String(!ctxRow.hidden));
+    ctxRow.hidden = false;
+    narrowToggleBtn.setAttribute("aria-pressed", String(!NARROW_HIDDEN && !(KEPT && KEPT.narrow_off)));
   }
-  document.getElementById("ctx-close").addEventListener("click", () => {
-    NARROW_PINNED = false;
-    NARROW_HIDDEN = true;
+  narrowToggleBtn.addEventListener("click", () => {
+    NARROW_HIDDEN = !NARROW_HIDDEN;
+    if (NARROW_HIDDEN) CHIPS = [];
+    else narrowSoon(q.value, LIST.total || 100);
     drawNarrow();
   });
-  narrowToggleBtn.addEventListener("click", () => {
-    if (!ctxRow.hidden) {
-      NARROW_PINNED = false;
-      NARROW_HIDDEN = true;
-      drawNarrow();
-    } else {
-      NARROW_HIDDEN = false;
-      NARROW_PINNED = true;
-      narrowSoon(q.value, LIST.total || 100);
-      drawNarrow();
+  /* In the corner: every way to narrow as a list, the ones the line has no
+     room for too — a picture, the word and how many. */
+  narrowAll.addEventListener("click", () => {
+    if (!narrowMore.hidden) {
+      narrowMore.hidden = true;
+      return;
     }
+    narrowMore.innerHTML = CHIPS.map((c, i) =>
+      '<button type="button" data-i="' + i + '" title="' + escape_(c.term) + '">' +
+      '<span class="ic" aria-hidden="true">' + (FIELD_ART[c.g] || "") + "</span>" +
+      '<span class="lb">' + escape_(c.label) + "</span><b>" + fmt(c.n) + "</b></button>").join("");
+    narrowMore.hidden = false;
+  });
+  narrowMore.addEventListener("mousedown", (e) => {
+    const b = e.target.closest("button[data-i]");
+    const c = b && CHIPS[+b.dataset.i];
+    if (!c) return;
+    e.preventDefault();
+    narrowMore.hidden = true;
+    takeChip(c, e.altKey);
+  });
+  document.addEventListener("mousedown", (e) => {
+    if (!narrowMore.hidden && !e.target.closest("#narrow-more, #narrow-all")) narrowMore.hidden = true;
   });
   const NARROW_SIZES = [["<100kb", "under 100 KB"], [">1mb", "over 1 MB"], [">100mb", "over 100 MB"], [">1gb", "over 1 GB"]];
   function narrowSoon(text, total) {
     clearTimeout(narrowTimer);
     const mine = ++narrowGen;
     if (narrowStop) narrowStop.abort();
-    if ((!text.trim() && !NARROW_PINNED) || NARROW_HIDDEN || READS.test(text) || total < 2 || (KEPT && KEPT.narrow_off)) {
+    if (NARROW_HIDDEN || READS.test(text) || total < 2 || (KEPT && KEPT.narrow_off)) {
       CHIPS = [];
       drawNarrow();
       return;
@@ -304,10 +319,13 @@
     const c = b && CHIPS[+b.dataset.i];
     if (!c) return;
     e.preventDefault();
-    const term = (e.altKey ? "!" : "") + c.term;
+    takeChip(c, e.altKey);
+  });
+  function takeChip(c, alt) {
+    const term = (alt ? "!" : "") + c.term;
     const field = c.term.slice(0, c.term.indexOf(":") + 1);
     const text = q.value;
-    const same = !e.altKey && terms(text).find(([a, x]) => text.slice(a, x).toLowerCase().startsWith(field));
+    const same = !alt && terms(text).find(([a, x]) => text.slice(a, x).toLowerCase().startsWith(field));
     let next;
     if (same) next = text.slice(0, same[0]) + term + text.slice(same[1]);
     else next = (text.trim() ? text.replace(/\s+$/, "") + " " : "") + term;
@@ -315,7 +333,7 @@
     q.focus();
     q.setSelectionRange(next.length, next.length);
     render();
-  });
+  }
 
   /* How every word is read, said and switched at the status bar's end. */
   const typosBtn = document.getElementById("m-typos");

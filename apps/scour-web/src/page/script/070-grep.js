@@ -322,20 +322,6 @@
     render();
     lensSync(true);
   }
-  document.getElementById("q-loc").addEventListener("mousedown", (e) => { e.preventDefault(); openOrFocusLensField("under"); });
-  document.getElementById("q-time").addEventListener("mousedown", (e) => { e.preventDefault(); openOrFocusLensField("dm"); });
-  document.getElementById("q-fuzzy").addEventListener("mousedown", (e) => {
-    e.preventDefault();
-    q.focus();
-    const t = lensTerm(q.value, q.selectionStart) || terms(q.value).map(([a, b]) => lensTerm(q.value, b)).find((x) => x && !x.named && x.value.length >= 2);
-    if (t && lensKindOf(t) === "word") {
-      q.setSelectionRange(t.b, t.b);
-      paint(q.value);
-      lensSync(true);
-      return;
-    }
-    openOrFocusLensField("fuzzy");
-  });
   document.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "g" || e.key === "G" || (e.shiftKey && (e.key === "f" || e.key === "F")))) {
       e.preventDefault();

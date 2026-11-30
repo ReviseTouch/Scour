@@ -2,10 +2,11 @@
   .app {
     background: var(--panel);
     overflow: hidden;
-    /* Header, a disk question, the list, the status bar. Every row but the
-       list is `auto`, so leftover height lands on the list. */
+    /* Tabs, the bar, a disk question, the list, the first-run line, the
+       status bar. Every row but the list is `auto`, so leftover height lands
+       on the list. */
     display: grid;
-    grid-template-rows: auto auto auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto auto minmax(0, 1fr) auto auto;
     /* The one column is the window's width, not what its widest row would like. */
     grid-template-columns: minmax(0, 1fr);
     min-height: 0;
@@ -22,28 +23,28 @@
        drops out of it must not be drawn under the column names. */
     position: relative;
     z-index: 50;
-    gap: calc(var(--u) * 2.5);
-    padding: 12px 12px 10px 16px;
+    /* The window's: 10px round the field and between its three parts; the
+       narrowing line under them goes edge to edge. */
+    gap: 10px;
+    padding: 10px 12px 0;
     border-bottom: 1px solid var(--line);
   }
-  .query .brand { display: flex; align-items: center; }
   /* The filters a query can take: the same list as `:` and Ctrl+Space. */
   .qtriggers {
-    flex: none; align-self: flex-start; display: flex; align-items: center; gap: 4px;
+    flex: none; align-self: flex-start; display: flex; align-items: center;
   }
-  .qtrig, .qfilter {
-    flex: none; display: inline-flex; align-items: center; gap: 5px;
-    height: 34px; padding: 0 10px;
-    border: 1px solid var(--line); border-radius: 8px; background: var(--panel);
-    color: var(--ink-2); font: 500 12.5px/1 var(--sans); cursor: pointer;
+  /* The two pictures either side of the field, 34px as the window's, framed
+     only when pointed at or on. Centred on the field's first line. */
+  .qicon {
+    flex: none; align-self: flex-start; margin-top: 7px;
+    width: 34px; height: 34px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid transparent; border-radius: 7px; background: none;
+    color: var(--ink-2); cursor: pointer;
   }
-  .qtrig .gi { font: 600 13px/1 var(--mono); color: var(--ink-3); }
-  .qtrig:hover, .qfilter:hover, .qfilter[aria-expanded="true"] { color: var(--ink); border-color: var(--ink-3); }
-  .qtrig.on { color: var(--q-key); border-color: var(--cap-ring); background: var(--cap); }
-  .qtrig.on .gi { color: var(--q-key); }
-  .qtrig.grep-on { color: var(--q-bad); border-color: var(--cap-read-ring); background: var(--cap-read); }
-  .qtrig.grep-on .gi { color: var(--q-bad); }
-  @media (max-width: 980px) { .qtrig .qlab { display: none; } .qtrig { padding: 0 8px; } }
+  .qtriggers .qicon { margin-top: 7px; }
+  .qicon:hover, .qicon[aria-expanded="true"] { color: var(--ink); border-color: var(--line); background: var(--hover); }
+  .qicon.on { color: var(--q-key); border-color: var(--cap-ring); background: var(--cap); }
   /* The field, and under it — in the same box — the line that searches what
      the files hold: written, not chosen, so it is a field and not a capsule. */
   .qbox { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -93,18 +94,53 @@
     border-radius: 5px; font: 600 14px/1 var(--sans); cursor: pointer; padding: 0; flex: none;
   }
   .grep-x:hover { color: var(--ink); background: var(--hover); }
-  /* One line when needed; hidden on an untouched empty query so the window stays calm. */
+  /* Always one line, 34px, as the window's: the rail's button in the corner,
+     what would narrow the list, and the list of every way at the end. */
   .ctxrow {
-    flex-basis: 100%; display: flex; align-items: center; gap: 10px;
-    margin: 0 -12px -10px -16px; padding: 5px 12px 5px 16px;
-    border-top: 1px solid var(--line); min-width: 0;
+    flex-basis: 100%; display: flex; align-items: center; gap: 8px;
+    height: 34px; box-sizing: border-box; margin: 0 -12px; padding: 0 10px 0 8px;
+    border-top: 1px solid var(--line); min-width: 0; position: relative;
   }
   .ctxrow[hidden] { display: none; }
-  .ctxrow .ctx-x {
-    flex: none; border: 0; background: none; color: var(--ink-3); cursor: pointer;
-    font: 600 13px/1 var(--sans); padding: 2px 5px; border-radius: 4px;
+  .nrail {
+    flex: none; width: 26px; height: 24px; padding: 0;
+    display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid transparent; border-radius: 6px; background: none; color: var(--ink-2); cursor: pointer;
   }
-  .ctxrow .ctx-x:hover { color: var(--ink); background: var(--hover); }
+  .nrail:hover { color: var(--ink); background: var(--hover); }
+  .nrail[aria-pressed="true"] { color: var(--ink); background: var(--panel-2); border-color: var(--line); }
+  /* A chip of its own kind: the same frame, a word and a chevron, after a
+     fade that says the line goes on. */
+  .nall {
+    flex: none; position: relative; display: inline-flex; align-items: center; gap: 6px;
+    height: 22px; padding: 0 6px 0 10px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--panel); color: var(--ink-2); font: 500 12px/1 var(--sans); cursor: pointer;
+  }
+  .nall[hidden] { display: none; }
+  .nall::before {
+    content: ""; position: absolute; right: 100%; top: -1px; bottom: -1px; width: 28px;
+    background: linear-gradient(90deg, transparent, var(--ground)); pointer-events: none;
+  }
+  .nall svg { color: var(--ink-3); }
+  .nall:hover { color: var(--ink); border-color: var(--ink-3); background: var(--hover); }
+  .nall:hover svg { color: var(--ink); }
+  .nmore {
+    position: absolute; right: 10px; top: 30px; z-index: 60; width: 260px; max-height: 360px;
+    overflow-y: auto; padding: 6px 0; box-sizing: border-box;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    box-shadow: 0 6px 18px #0000004d;
+  }
+  .nmore[hidden] { display: none; }
+  .nmore button {
+    display: flex; align-items: center; gap: 8px; width: 100%; height: 28px; padding: 0 10px;
+    border: 0; background: none; color: var(--ink-2); font: 12.5px/1 var(--sans);
+    text-align: left; cursor: pointer;
+  }
+  .nmore button:hover { background: var(--hover); color: var(--ink); }
+  .nmore .ic { flex: none; display: inline-flex; width: 16px; height: 16px; color: var(--ink-3); }
+  .nmore .ic svg { width: 16px; height: 16px; }
+  .nmore .lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .nmore b { flex: none; font: 400 12px/1 var(--sans); color: var(--ink-3); font-variant-numeric: tabular-nums; }
   .narrow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
   .narrow .qread { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .narrow .qread:empty, .narrow .qread[hidden] { display: none; }
@@ -118,27 +154,20 @@
   .chips .cg:first-child { margin-left: 0; padding-left: 0; border-left: 0; }
   .chips .cg svg { width: 16px; height: 16px; }
   .chips button {
-    flex: none; border: 1px solid var(--line); border-radius: 6px; background: none;
-    padding: 2px 8px; font: 500 12px/1.5 var(--sans); color: var(--ink-2); cursor: pointer;
+    flex: none; height: 22px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: none;
+    padding: 0 8px; font: 400 12px/20px var(--sans); color: var(--ink-2); cursor: pointer;
   }
-  .chips button:hover { color: var(--ink); border-color: var(--ink-3); }
-  .chips button b { font-weight: 500; color: var(--ink-3); margin-left: 5px; font-variant-numeric: tabular-nums; }
+  .chips button:hover { color: var(--ink); border-color: var(--ink-3); background: var(--hover); }
+  .chips button b { font-weight: 400; color: var(--ink-3); margin-left: 5px; font-variant-numeric: tabular-nums; }
 
+  /* The mark at the start of the tab strip, as the window's: a 16px icon and
+     the name, 13px. */
   .brand {
-    font-size: 14px;
-    font-weight: 600;
-    color: var(--ink);
-    flex: none;
-    padding-top: 3px;
+    display: flex; align-items: center; gap: 7px; flex: none;
+    padding-right: 14px; font: 600 13px/1 var(--sans); color: var(--ink);
   }
-  /* Inline, so the word's baseline stays the row's. */
-  .brand .logo {
-    width: 20px;
-    height: 20px;
-    margin-right: calc(var(--u) * 2);
-    vertical-align: middle;
-  }
-  /* With an empty query: a prompt glyph, an underline, a focus colour. */
+  .brand .logo { width: 16px; height: 16px; }
+  /* The field's box; its border says where the keyboard is. */
   .qline {
     display: flex;
     align-items: flex-start;
@@ -151,13 +180,6 @@
     padding: 5px 12px;
   }
   .qline:focus-within { border-color: var(--focus); }
-  .prompt {
-    flex: none;
-    font: 500 15px/36px var(--mono);
-    color: var(--ink-3);
-    user-select: none;
-  }
-  .qline:focus-within .prompt { color: var(--ink-2); }
 
   /* Up to three lines of 36px, then the box scrolls inside itself. The
      coloured layer wraps by the same rules at the same width, so a term is
@@ -582,13 +604,13 @@
     align-items: center;
     gap: calc(var(--u) * 3);
     height: 28px;
-    padding: 0 16px;
+    padding: 0 20px;
     background: var(--ground);
     border-top: 1px solid var(--line);
-    font: 500 11.5px/1 var(--mono);
+    /* The window's status bar: plain letters, the numbers in even widths. */
+    font: 500 11.5px/1 var(--sans);
     font-variant-numeric: tabular-nums;
     color: var(--ink-3);
-    letter-spacing: .02em;
     flex-wrap: nowrap;
     overflow: hidden;
     min-width: 0;
@@ -601,14 +623,14 @@
     font: 500 11.5px/1.5 var(--sans); color: var(--ink-2); cursor: pointer; letter-spacing: 0;
   }
   .meter .mchip:hover { color: var(--ink); border-color: var(--ink-3); }
+  /* On, as the window's: the accent's ring and wash. */
+  .meter .mchip[aria-pressed="true"] { color: var(--q-key); border-color: var(--cap-ring); background: var(--cap); }
   .meter .mchip.warn { color: var(--q-bad); border-color: var(--q-bad); }
   .meter .mchip.new { color: var(--q-key); border-color: var(--q-key); }
   .meter .mchip[hidden] { display: none; }
   .meter .mkeys { font: 500 11.5px var(--sans); color: var(--ink-3); letter-spacing: 0; }
-  .meter kbd {
-    font: 500 10.5px var(--mono); padding: 0 4px; border: 1px solid var(--line);
-    border-bottom-width: 2px; border-radius: 4px; color: var(--ink-2);
-  }
+  /* Said, not drawn as keys: the window's status bar writes them plainly. */
+  .meter kbd { font: inherit; padding: 0; border: 0; color: inherit; }
   .meter .big { color: var(--ink); font-size: 12.5px; font-weight: 650; }
   .meter .ms  { color: var(--ink-3); font-weight: 600; }
   .meter .sep { color: var(--line); }

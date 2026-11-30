@@ -370,6 +370,136 @@ fn the_page_shows_the_columns_the_shared_crate_names() {
     }
 }
 
+/// The page opens on the columns the window does.
+#[test]
+fn the_page_opens_on_the_shared_crates_columns() {
+    let names: Vec<String> = scour_ui::DEFAULT_COLUMNS
+        .iter()
+        .map(|c| format!("\"{c}\""))
+        .collect();
+    let want = format!("const COL_DEFAULT = [{}];", names.join(", "));
+    assert!(PAGE.contains(&want), "the page does not open on {want}");
+}
+
+/// A size, a time and an icon's letters read as the window's: this runs the
+/// page's own block of them under `node` and compares. No node, no check.
+#[test]
+fn the_page_formats_as_the_crate_does() {
+    let from = PAGE
+        .find("  /* ---- the crate's formats ----")
+        .expect("the page has no block of the crate's formats");
+    let to = PAGE
+        .find("  /* ---- end of the crate's formats ---- */")
+        .expect("the block of the crate's formats has no end");
+    assert!(to > from, "the block's end is above its start");
+
+    // Every unit, both sides of every precision step, the ties that round to
+    // even (1152 bytes is 1.125 KiB), and a spread between.
+    let mut sizes: Vec<u64> = vec![
+        0,
+        1,
+        1023,
+        1024,
+        1025,
+        1152,
+        1536,
+        2560,
+        10_239,
+        10_240,
+        10_752,
+        102_399,
+        102_400,
+        102_912,
+        1_048_575,
+        1_048_576,
+        1_572_864,
+        5_356_281,
+        1 << 40,
+        (1 << 50) * 3,
+    ];
+    sizes.extend((1..3000u64).map(|k| k * k * 997 + k * 13));
+    sizes.extend((0..40u32).map(|s| (1u64 << s) * 1_125 / 1_000));
+    let stamps: [(i64, i64); 8] = [
+        (0, 0),
+        (1, 0),
+        (86_399, 0),
+        (951_782_400, 10_800),
+        (1_793_691_702, 10_800),
+        (1_793_691_702, -18_000),
+        (4_102_444_800, 0),
+        (1_000_000_000, 3_600),
+    ];
+    let names = [
+        "tahliye.pdf",
+        "main.slint",
+        "yedek.tar.gz",
+        ".bashrc",
+        "Makefile",
+        "notes.markdown",
+        "a.b c",
+        "şema.çiz",
+        "résumé.épub",
+        "x.ü",
+        "a.",
+        "a..b",
+        "a.1234",
+        "a.x_y",
+        "dosya.ß",
+    ];
+    let list = |v: Vec<String>| format!("[{}]", v.join(","));
+    let harness = format!(
+        "{}\nconst sizes = {};\nconst stamps = {};\nconst names = {};\n\
+         console.log(JSON.stringify(sizes.map((n) => [sizeAt(n, \".\"), sizeAt(n, \",\")])));\n\
+         console.log(JSON.stringify(stamps.map(([s, o]) => stampAt(s, o))));\n\
+         console.log(JSON.stringify(names.map(badgeOf)));\n",
+        &PAGE[from..to],
+        list(sizes.iter().map(u64::to_string).collect()),
+        list(stamps.iter().map(|(s, o)| format!("[{s},{o}]")).collect()),
+        serde_json::to_string(&names).expect("names as JSON"),
+    );
+    let path = std::env::temp_dir().join(format!("scour-formats-check-{}.js", std::process::id()));
+    std::fs::write(&path, &harness).expect("writing the harness out");
+    let out = match std::process::Command::new("node").arg(&path).output() {
+        Ok(out) => out,
+        Err(e) => {
+            eprintln!("the_page_formats_as_the_crate_does: skipped, no node here ({e})");
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+    };
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        out.status.success(),
+        "the page's formats did not run:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let text = String::from_utf8_lossy(&out.stdout);
+    let mut lines = text.lines();
+    let mut next = || -> serde_json::Value {
+        serde_json::from_str(lines.next().expect("a line of output")).expect("JSON")
+    };
+    let (said_sizes, said_stamps, said_names) = (next(), next(), next());
+    for (i, &n) in sizes.iter().enumerate() {
+        for (j, mark) in ['.', ','].into_iter().enumerate() {
+            assert_eq!(
+                said_sizes[i][j],
+                scour_ui::format::size(n, mark),
+                "{n} bytes with {mark:?}"
+            );
+        }
+    }
+    for (i, &(s, o)) in stamps.iter().enumerate() {
+        assert_eq!(
+            said_stamps[i],
+            scour_ui::format::stamp_at(s, o),
+            "{s} at {o}"
+        );
+    }
+    for (i, name) in names.iter().enumerate() {
+        assert_eq!(said_names[i], scour_ui::format::badge_of(name), "{name}");
+    }
+}
+
 /// The numbers being equal is checked above; this runs the page's own
 /// arithmetic under `node` and compares it. No node, no check.
 #[test]

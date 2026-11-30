@@ -113,8 +113,15 @@
   /* The item is kept across the change, not the pixel, and the extent is
    * stated before the position because a browser clamps `scrollTop` to the one
    * it has. The only place here that writes it, and only from a click. */
+  /* As the window's: the way the list is shown is one button, wearing the
+     chosen picture; pressed, the three to pick from. */
   const viewBox = document.getElementById("views");
   const viewBtns = [...viewBox.querySelectorAll("button")];
+  const viewBtn = document.getElementById("view-btn");
+  viewBtn.addEventListener("click", () => { viewBox.hidden = !viewBox.hidden; });
+  document.addEventListener("mousedown", (e) => {
+    if (!viewBox.hidden && !e.target.closest("#views, #view-btn")) viewBox.hidden = true;
+  });
 
   const topItem = () =>
     Math.min(reach(), Math.floor(scrollEl.scrollTop / pitch()) * PER_ROW);
@@ -125,6 +132,7 @@
     for (const b of viewBtns) {
       b.setAttribute("aria-pressed", String(b.dataset.view === MODE));
     }
+    viewBtn.innerHTML = (viewBtns.find((b) => b.dataset.view === MODE) || viewBtns[0]).innerHTML;
     /* Both: the sheet asks "a grid?" and "which of the two?" separately. */
     document.body.classList.toggle("grid", grid());
     document.body.dataset.view = MODE;
@@ -141,7 +149,9 @@
 
   viewBox.addEventListener("click", (e) => {
     const b = e.target.closest("button[data-view]");
-    if (!b || b.dataset.view === MODE) return;
+    if (!b) return;
+    viewBox.hidden = true;
+    if (b.dataset.view === MODE) return;
     applyMode(b.dataset.view);
     keep({ layout: MODE });
   });
@@ -214,7 +224,8 @@
 
   /* This window's settings, once they land; defaults until then. */
   function applyView() {
-    ICONS = VIEW.icons !== false;
+    /* Always, as the window's: it has no switch for them. */
+    ICONS = true;
     SIDE = VIEW.side === true;
     applyIcons();
     applySide();

@@ -21,7 +21,6 @@
     /* Always, not from two up: a strip that came with a second tab was never
        found. The only tab has no ×. */
     const off = !!(KEPT && KEPT.tabs_off);
-    document.getElementById("tab-new").hidden = off;
     strip.hidden = !searching || off;
     const closable = TABS.length > 1;
     if (strip.hidden) return;
@@ -114,7 +113,6 @@
     const t = e.target.closest(".stab");
     if (t && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tabSwitch(Number(t.dataset.i)); }
   });
-  document.getElementById("tab-new").addEventListener("click", tabNew);
   document.addEventListener("keydown", (e) => {
     if (!e.altKey || e.ctrlKey || e.metaKey) return;
     if (KEPT && KEPT.tabs_off) return;

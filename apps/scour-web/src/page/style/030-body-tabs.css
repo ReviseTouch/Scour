@@ -7,7 +7,22 @@
   .query { grid-row: 2; }
   .disk-ask { grid-row: 3; }
   #view-search, #view-report { grid-row: 4; }
-  .meter { grid-row: 5; }
+  .key-nudge { grid-row: 5; }
+  .meter { grid-row: 6; }
+
+  /* The window's first-run line: the sentence, then the two answers. */
+  .key-nudge {
+    display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px;
+    background: var(--ground); border-top: 1px solid var(--line);
+    font: 400 12px/1 var(--sans); color: var(--ink-2);
+  }
+  .key-nudge[hidden] { display: none; }
+  .key-nudge span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .key-nudge button {
+    flex: none; height: 26px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px;
+    background: var(--panel); color: var(--ink); font: 500 12px/1 var(--sans); cursor: pointer;
+  }
+  .key-nudge button:hover { border-color: var(--ink-3); background: var(--hover); }
 
   /* The grid lines. Shadows, not borders: a border makes a row a pixel taller
      than the pitch the virtual list counts on. */
@@ -22,16 +37,47 @@
   }
   .stabs { flex: 1; min-width: 0; display: flex; align-items: center; gap: 2px; overflow: hidden; }
   .stabs[hidden] { visibility: hidden; }
-  .tbar { flex: none; margin-left: auto; display: flex; align-items: center; gap: 10px; }
-  .tbar .tabs button { padding: 4px 10px; }
-  .stab {
-    display: flex; align-items: center; gap: 4px; height: 28px;
-    min-width: 96px; max-width: 220px; padding: 0 4px 0 12px;
-    border: 1px solid transparent; border-radius: 7px;
-    color: var(--ink-2); font: 12.5px/1 var(--sans); cursor: pointer; user-select: none;
+  .tbar { flex: none; margin-left: auto; display: flex; align-items: center; gap: 8px; }
+  /* How the list is shown, as the window's: one framed button wearing the
+     chosen picture, the three under it when pressed. */
+  .vswitch { position: relative; flex: none; display: flex; }
+  .vswitch[hidden], #peek-switch[hidden] { display: none; }
+  .vbtn, #peek-toggle {
+    height: 26px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid var(--line); border-radius: 7px; background: var(--panel); color: var(--ink-2); cursor: pointer;
   }
-  .stab:hover { background: var(--hover); }
-  .stab[aria-selected="true"] { background: var(--panel); color: var(--ink); border-color: var(--line); }
+  .vbtn { width: 30px; }
+  #peek-toggle { width: 32px; height: 28px; }
+  .vbtn:hover, #peek-toggle:hover { color: var(--ink); border-color: var(--ink-3); }
+  #peek-toggle[aria-pressed="true"] { color: var(--ink); background: var(--panel-2); border-color: var(--ink-3); }
+  .vlist {
+    position: absolute; top: calc(100% + 4px); left: 50%; transform: translateX(-50%); z-index: 70;
+    display: flex; gap: 4px; padding: 4px; background: var(--panel);
+    border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 6px 18px #00000030;
+  }
+  .vlist[hidden] { display: none; }
+  .vlist button {
+    width: 28px; height: 28px; padding: 0; display: inline-flex; align-items: center; justify-content: center;
+    border: 1px solid transparent; border-radius: 7px; background: none; color: var(--ink-2); cursor: pointer;
+  }
+  .vlist button:hover { color: var(--ink); background: var(--hover); }
+  .vlist button[aria-pressed="true"] { color: var(--ink); background: var(--panel-2); border-color: var(--line); }
+  .tbar .tabs button { padding: 4px 10px; }
+  /* The window's `SearchTabChip`: every tab framed, the one in front on the
+     panel with the accent's ring and a line under its name. */
+  .stab {
+    position: relative; display: flex; align-items: center; gap: 4px; height: 28px; box-sizing: border-box;
+    /* As wide as the strip lets it be, 96 to 220px, as the window's layout gives. */
+    flex: 0 1 220px; min-width: 96px; max-width: 220px; padding: 0 4px 0 12px;
+    border: 1px solid var(--line); border-radius: 7px;
+    color: var(--ink-2); font: 400 12.5px/1 var(--sans); cursor: pointer; user-select: none;
+  }
+  .stab:hover { background: var(--hover); border-color: var(--ink-3); }
+  .stab[aria-selected="true"] { background: var(--panel); color: var(--ink); border-color: var(--cap-ring); font-weight: 600; }
+  .stab[aria-selected="true"]::after {
+    content: ""; position: absolute; left: 8px; right: 8px; bottom: 2px; height: 2px;
+    border-radius: 1px; background: var(--q-key);
+  }
   .stab:focus-visible { outline: 2px solid var(--focus); outline-offset: -2px; }
   .stab .nm { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .stab .x {
@@ -40,11 +86,13 @@
   }
   .stab:hover .x, .stab[aria-selected="true"] .x { opacity: 1; }
   .stab .x:hover { background: var(--line); }
+  /* Drawn as a tab not in front is, where the next one will stand. */
   .tabplus {
-    width: 28px; height: 28px; border: 0; border-radius: 7px; background: none;
-    color: var(--ink-2); font-size: 17px; cursor: pointer;
+    flex: none; width: 28px; height: 28px; margin-left: 4px; padding: 0;
+    border: 1px solid var(--line); border-radius: 7px; background: none;
+    color: var(--ink-2); font: 400 17px/1 var(--sans); cursor: pointer;
   }
-  .tabplus:hover { background: var(--hover); }
+  .tabplus:hover { color: var(--ink); border-color: var(--ink-3); background: var(--hover); }
   .rail { overflow-y: auto; min-height: 0; }
   /* The previous query's counts, dimmed: in one step, 0.12 s late, so a
      quick answer never dims them at all. */

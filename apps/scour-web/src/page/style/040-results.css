@@ -28,11 +28,11 @@
     position: sticky; top: 0; z-index: 3;
     background: var(--panel);
     border-bottom: 1px solid var(--line);
-    padding: calc(var(--u) * 2) calc(var(--u) * 3);
+    padding: 6px 4px;
     text-align: left;
-    font-size: 12px; 
+    font-size: 12px;
     color: var(--ink-3);
-    font-weight: 650;
+    font-weight: 500;
     white-space: nowrap;
     cursor: pointer;
     user-select: none;
@@ -68,8 +68,9 @@
 
   thead th:hover { color: var(--ink); }
   thead th.num { text-align: right; }
-  thead th[aria-sort]:not([aria-sort="none"]) { color: var(--ink); }
-  thead th .arrow { color: var(--ink-2); }
+  /* The order is said by its chevron alone, as the window's heading does. */
+  thead th .arrow { color: var(--ink-3); }
+  thead th .arrow svg { vertical-align: -2px; }
 
   tbody tr { border-bottom: 1px solid var(--line-soft); }
   tbody tr:hover { background: var(--panel-2); }
@@ -77,7 +78,9 @@
   #scanning { color: var(--q-key); font-weight: 650; }
 
   tbody tr.sel td { background: var(--pick); }
-  tbody td { padding: 0 calc(var(--u) * 3); height: var(--row); vertical-align: middle; }
+  /* The window's spacing: 8px between two cells, none inside them, so a
+     date fits the column the shared layout gives it. */
+  tbody td { padding: 0 4px; height: var(--row); vertical-align: middle; }
 
   /* What is selected, flush on top of the status bar at the left edge like a
      browser's link preview. Gone when nothing is selected. */
@@ -123,7 +126,7 @@
 
   /* The mark column: the freshness rule and the type glyph share it, and
    * `top: 0; bottom: 0` beats a stated height a fractional row rounds past. */
-  td.age { padding: 0 0 0 3px; width: 30px; position: relative; text-align: center; }
+  td.age { padding: 0 4px 0 12px; width: 50px; box-sizing: border-box; position: relative; text-align: center; }
   /* A `content:` query's two-line rows: the cells on the first line, where the
      file holds the text on the second, across the row. */
   body.tall:not(.grid) tbody tr { position: relative; }
@@ -145,12 +148,14 @@
    * down a list of today's files was the loudest thing on the page. */
   tbody td.age i { display: none; }
 
-  .name { font: 500 13px/1 var(--mono); color: var(--ink); white-space: nowrap; }
+  /* The window's: a name is read at a glance, a path a character at a time —
+     only the path is monospace. */
+  .name { font: 500 14px/1 var(--sans); color: var(--ink); white-space: nowrap; }
   /* A wash, not a highlighter: it stacks over a selected row. */
   .name mark { background: var(--mark); color: inherit; padding: 1px 0; border-radius: 2px; }
   /* No width of its own: the cell is the constraint, and this agrees to be cut. */
   .path {
-    font: 400 11.5px/1 var(--mono);
+    font: 400 12px/1 var(--mono);
     color: var(--ink-3);
     white-space: nowrap;
     overflow: hidden;
@@ -169,7 +174,7 @@
   /* Dates are right-aligned as numbers, left when they are words. */
   td.n.left { text-align: left; }
   td.n {
-    font: 400 12px/1 var(--mono);
+    font: 400 12.5px/1 var(--sans);
     font-variant-numeric: tabular-nums;
     text-align: right;
     color: var(--ink-2);

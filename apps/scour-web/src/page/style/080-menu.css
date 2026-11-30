@@ -142,8 +142,19 @@
     mask: var(--g) center / 18px 18px no-repeat;
   }
 
-  /* The glyph switch, in a heading that gives up its 24px of padding. */
-  thead th.mark { width: 30px; padding: 0; text-align: center; }
+  /* The window's `FileBadge`: a file's extension on a tag in its kind's
+     colour. No mask: the letters are the picture. */
+  tbody td.age span.ico.badge {
+    -webkit-mask: none; mask: none;
+    width: auto; min-width: 24px; max-width: 34px; height: 18px; box-sizing: border-box;
+    padding: 0 3px; border-radius: 4px; overflow: hidden; white-space: nowrap;
+    background-color: color-mix(in srgb, var(--k, var(--ink-3)) 16%, transparent);
+    border: 1px solid color-mix(in srgb, var(--k, var(--ink-3)) 45%, transparent);
+    color: var(--k, var(--ink-3)); font: 700 10px/16px var(--sans); text-align: center;
+  }
+  tbody td.age span.ico.badge.long { font-size: 9px; }
+  /* The window's row start: 12px in, a 34px picture, then the name. */
+  thead th.mark { width: 50px; padding: 0 4px 0 12px; box-sizing: border-box; text-align: center; }
   thead th.mark button {
     background: none; border: 1px solid transparent; border-radius: 3px;
     width: 20px; height: 20px; padding: 0; cursor: pointer;

@@ -367,21 +367,8 @@ pub fn row_of(h: &Hit, terms: &[String], shape: &Shape, fresh: bool) -> Row {
     }
 }
 
-/// The extension as the file icon spells it: up to five letters or digits, in
-/// capitals. Empty for a name with none — `.bashrc` is a name, not a type — and
-/// for one too long to read at that size.
-pub fn badge_of(name: &str) -> String {
-    match name.rsplit_once('.') {
-        Some((stem, ext))
-            if !stem.is_empty()
-                && (1..=5).contains(&ext.chars().count())
-                && ext.chars().all(char::is_alphanumeric) =>
-        {
-            ext.to_uppercase()
-        }
-        _ => String::new(),
-    }
-}
+/// Shared with the page, which spells its icons the same way.
+pub use scour_ui::format::badge_of;
 
 /// A line out of a file in seven parts, every find marked — up to three —
 /// as [`Marked`] draws it: tabs and line ends as spaces, the indent gone, and

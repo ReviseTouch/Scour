@@ -69,6 +69,22 @@ pub fn size(n: u64, decimal: char) -> String {
     }
 }
 
+/// The extension as a file's icon spells it: up to five letters or digits, in
+/// capitals. Empty for a name with none — `.bashrc` is a name, not a type — and
+/// for one too long to read at that size.
+pub fn badge_of(name: &str) -> String {
+    match name.rsplit_once('.') {
+        Some((stem, ext))
+            if !stem.is_empty()
+                && (1..=5).contains(&ext.chars().count())
+                && ext.chars().all(char::is_alphanumeric) =>
+        {
+            ext.to_uppercase()
+        }
+        _ => String::new(),
+    }
+}
+
 /// Seconds in a day, which several of these count in.
 pub const DAY: i64 = 86_400;
 

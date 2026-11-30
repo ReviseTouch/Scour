@@ -47,13 +47,15 @@
 
   <div class="app">
     <div class="query">
-      <div class="brand"><img class="logo" src="@LOGO@" alt="">Scour</div>
+      <!-- As the window's: the way into what the files hold at the line's
+           start, the way into the filters at its end, each one picture. -->
+      <button type="button" class="qicon" id="q-grep"
+              data-t-title="Search inside files (Ctrl+G)" data-t-aria="Search inside files (Ctrl+G)"><svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4h10M3 7h10M3 10h6"/><circle cx="11.5" cy="11.5" r="1.8"/><path d="M12.8 12.8l1.2 1.2"/></svg></button>
       <div class="qbox">
       <div class="qline">
         <!-- Where the query looks: drawn from the disks and the text. -->
         <button type="button" class="qscope" id="qscope" tabindex="-1"
                 data-t-aria="Where it searches"></button>
-        <span class="prompt" aria-hidden="true">⌕</span>
         <div class="qfield">
           <div class="qshadow" id="shadow"></div>
           <div class="qdecor" id="qdecor" aria-hidden="true"></div>
@@ -62,7 +64,7 @@
           <textarea id="q" rows="1" spellcheck="false" autocomplete="off"
                  data-t-aria="Query" role="combobox" aria-expanded="false"
                  aria-autocomplete="list" aria-controls="hints"
-                 data-t-ph="file name  ·  : starts a filter  ·  ext:pdf  ·  dm:7d"></textarea>
+                 data-t-ph="file name  ·  ext:pdf  ·  kind:image dm:7d  ·  size:>10mb"></textarea>
           <div class="qacts" id="qacts" aria-hidden="true"></div>
           <div class="hints" id="hints" role="listbox" data-t-aria="Suggestions" hidden></div>
           <!-- The lens: what the term under the caret can become, each with how
@@ -104,35 +106,24 @@
       <div class="qacts gacts" id="grep-acts"></div>
       <div class="lens glaunch" id="grep-launch" role="listbox" data-t-aria="Choices" hidden></div>
       </div>
-      <!-- Quiet on-demand lenses and filters: unfold only when asked. -->
+      <!-- One way into the filters, the same list `:` opens: where, when,
+           what kind, how big, a letter off, inside the file. -->
       <div class="qtriggers" id="qtriggers">
-        <button type="button" class="qtrig" id="q-loc" data-lens-field="under"
-                data-t-title="Open location lens" data-t-aria="Open location lens">
-          <span class="gi" aria-hidden="true">⛁</span><span class="qlab" data-t="Location"></span>
-        </button>
-        <button type="button" class="qtrig" id="q-time" data-lens-field="dm"
-                data-t-title="Open time lens" data-t-aria="Open time lens">
-          <span class="gi" aria-hidden="true">◷</span><span class="qlab" data-t="Modified"></span>
-        </button>
-        <button type="button" class="qtrig" id="q-fuzzy"
-                data-t-title="Word matching" data-t-aria="Word matching">
-          <span class="gi" aria-hidden="true">≈</span><span class="qlab" data-t="Fuzzy"></span>
-        </button>
-        <button type="button" class="qtrig" id="q-grep"
-                data-t-title="Search inside files (Ctrl+G)" data-t-aria="Search inside files (Ctrl+G)">
-          <span class="gi" aria-hidden="true">≣</span><span class="qlab" data-t="Grep"></span>
-        </button>
-        <button type="button" id="qadd" class="qfilter" aria-haspopup="listbox"
-                data-t-title="add a filter (:)" data-t-aria="add a filter"><span data-t="Filter"></span> ▾</button>
+        <button type="button" id="qadd" class="qicon" aria-haspopup="listbox"
+                data-t-title="add a filter (:)" data-t-aria="add a filter"><svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 4h11M4.5 8h7M6.5 12h3"/></svg></button>
       </div>
-      <!-- Under the bar: calm and hidden on an empty query, unfolding as the user types or asks. -->
-      <div class="ctxrow" id="ctxrow" hidden>
+      <!-- Under the bar, always one line: the rail's button in the corner,
+           what would narrow the list, and every way to narrow as a list. -->
+      <div class="ctxrow" id="ctxrow">
+        <button type="button" class="nrail" id="narrow-rail" aria-pressed="false"
+                data-t-title="Show the sidebar" data-t-aria="Show the sidebar"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M6.5 3v10"/></svg></button>
         <div class="narrow" id="narrow">
           <p class="qread" id="qread"></p>
           <span class="nlbl" id="narrow-lbl" data-t="Narrow:" hidden></span>
           <span class="chips" id="chips"></span>
         </div>
-        <button type="button" class="ctx-x" id="ctx-close" data-t-title="Hide narrowing suggestions" data-t-aria="Hide narrowing suggestions">×</button>
+        <button type="button" class="nall" id="narrow-all" hidden><span data-t="All"></span><svg viewBox="0 0 16 16" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4.5 6.5L8 10l3.5-3.5"/></svg></button>
+        <div class="nmore" id="narrow-more" role="listbox" hidden></div>
       </div>
     </div>
 
@@ -140,11 +131,29 @@
     <!-- The tabs on the left; on the right what is about the window and the
          list's shape, here because the strip has the room. Always shown. -->
     <div class="tabstrip" id="tabstrip">
+      <!-- The mark at the start of the strip: the icon and the name. The
+           query line below is left to the query. -->
+      <div class="brand"><img class="logo" src="@LOGO@" alt="">Scour</div>
       <div class="stabs" id="stabs" role="tablist" data-t-aria="Search tabs"></div>
       <div class="tbar">
       <div class="tabs" role="tablist">
         <button role="tab" id="tab-search" aria-selected="true" aria-controls="view-search" data-t="Search"></button>
         <button role="tab" id="tab-report" aria-selected="false" aria-controls="view-report" data-t="Report"></button>
+      </div>
+      <!-- How the list is shown: the one chosen, as one button; pressed, the
+           three to pick from. `data-view` is the word the service stores; see
+           `Settings::layout`. -->
+      <div class="vswitch">
+        <button type="button" id="view-btn" class="vbtn" aria-haspopup="true"
+                data-t-title="how the results are shown" data-t-aria="how the results are shown"></button>
+        <div class="vlist" id="views" role="group" data-t-aria="how the results are shown" hidden>
+          <button type="button" data-view="detail" aria-pressed="true"
+                  data-t-title="detail list" data-t-aria="show the results as a detail list"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 4.5h10M3 8h10M3 11.5h10"/></svg></button>
+          <button type="button" data-view="icons" aria-pressed="false"
+                  data-t-title="icon grid" data-t-aria="show the results as an icon grid"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="4.5" height="4.5" rx=".6"/><rect x="9" y="2.5" width="4.5" height="4.5" rx=".6"/><rect x="2.5" y="9" width="4.5" height="4.5" rx=".6"/><rect x="9" y="9" width="4.5" height="4.5" rx=".6"/></svg></button>
+          <button type="button" data-view="large" aria-pressed="false"
+                  data-t-title="large icons" data-t-aria="show the results as large icons"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="2.5" width="11" height="11" rx="1"/><rect x="5" y="5" width="6" height="6" rx=".5"/></svg></button>
+        </div>
       </div>
       <!-- One group: each of these is about the window, not the results. -->
       <div class="tools" role="group" data-t-aria="window controls">
@@ -160,30 +169,29 @@
         <button type="button" id="disks" class="about" hidden aria-haspopup="dialog"
                 aria-expanded="false" data-t-title="disks"
                 data-t-aria="the disks this machine has, and which are indexed">⛁</button>
-        <button type="button" id="tab-new" class="about"
-                data-t-title="New tab (Alt+T)" data-t-aria="New tab (Alt+T)"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2.5 13V5.5a1 1 0 0 1 1-1h3l1 1.5h5a1 1 0 0 1 1 1V13z"/><path d="M8 8.5v3M6.5 10h3"/></svg></button>
-        <button type="button" id="csv" class="about"
+        <!-- Never shown: the right-click menu's export presses it, as the
+             window's menu does its own. -->
+        <button type="button" id="csv" class="about" hidden
                 data-t-title="export as CSV" data-t-aria="export the whole result as CSV">⤓</button>
         <button type="button" id="about" class="about" aria-pressed="false" hidden
                 data-t-title="help" data-t-aria="show the help">?</button>
         <!-- Faces, language, disks, skips and the keys: one page, Ctrl+,. -->
         <button type="button" id="settings-btn" class="about" aria-haspopup="dialog"
-                data-t-title="Settings" data-t-aria="Settings"><svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
+                data-t-title="Settings" data-t-aria="Settings"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 2.8l-.1-.1a1.7 1.7 0 0 0-1.8-.3 1.7 1.7 0 0 0-1 1.5V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-1.1-1.5 1.7 1.7 0 0 0-1.8.3l-.1.1a2 2 0 1 1-2.8-2.8l.1-.1a1.7 1.7 0 0 0 .3-1.8 1.7 1.7 0 0 0-1.5-1H3a2 2 0 1 1 0-4h.1a1.7 1.7 0 0 0 1.5-1.1 1.7 1.7 0 0 0-.3-1.8l-.1-.1a2 2 0 1 1 2.8-2.8l.1.1a1.7 1.7 0 0 0 1.8.3H9a1.7 1.7 0 0 0 1-1.5V3a2 2 0 1 1 4 0v.1a1.7 1.7 0 0 0 1 1.5 1.7 1.7 0 0 0 1.8-.3l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0-.3 1.8V9a1.7 1.7 0 0 0 1.5 1H21a2 2 0 1 1 0 4h-.1a1.7 1.7 0 0 0-1.5 1z"/></svg></button>
       </div>
-      <!-- `data-view` is the word the service stores; see `Settings::layout`. -->
+      <!-- The preview beside the list, at the right edge it opens on. -->
       <div class="views" id="peek-switch" role="group">
         <button type="button" id="peek-toggle" aria-pressed="false"
-                data-t-title="Preview" data-t-aria="close the preview">◫</button>
+                data-t-title="Preview" data-t-aria="close the preview"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M9.5 3v10"/></svg></button>
       </div>
-      <div class="views" id="views" role="group" data-t-aria="how the results are shown">
-        <button type="button" data-view="detail" aria-pressed="true"
-                data-t-title="detail list" data-t-aria="show the results as a detail list">≣</button>
-        <button type="button" data-view="icons" aria-pressed="false"
-                data-t-title="icon grid" data-t-aria="show the results as an icon grid">▦</button>
-        <button type="button" data-view="large" aria-pressed="false"
-                data-t-title="large icons" data-t-aria="show the results as large icons">▣</button>
-        </div>
       </div>
+    </div>
+
+    <!-- The window's first-run line, over the status bar. -->
+    <div class="key-nudge" id="key-nudge" role="status" hidden>
+      <span data-t="Open Scour from anywhere: bind Super+F"></span>
+      <button type="button" data-nudge="yes" data-t="Bind Super+F"></button>
+      <button type="button" data-nudge="no" data-t="Not now"></button>
     </div>
 
     <div class="meter">
@@ -410,7 +418,7 @@
                    switch loses its listener. See `buildHeads`. -->
               <tr id="heads">
                 <th class="mark" id="markhead">
-                  <button type="button" id="icons" aria-pressed="true"
+                  <button type="button" id="icons" aria-pressed="true" hidden
                           data-t-title="icons" data-t-aria="turn icons on or off">◨</button>
                 </th>
               </tr>
