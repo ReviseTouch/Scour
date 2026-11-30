@@ -163,6 +163,11 @@ pub struct Settings {
     /// its work. A new name, so an old `rail_hidden: false` does not bring it.
     #[serde(default)]
     pub rail_shown: bool,
+    /// What the rail shows: `""` its filters — places, kinds, sizes — or
+    /// `folders`, a tree of the folders indexed to choose a place from. One
+    /// at a time, in every face.
+    #[serde(default)]
+    pub rail_view: String,
     /// The time ribbon under the list, brought back; away by default.
     #[serde(default)]
     pub ribbon_shown: bool,

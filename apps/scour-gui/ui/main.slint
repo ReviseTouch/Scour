@@ -11,10 +11,10 @@ export { DragTray }
 import { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow, GrepInk, GrepPill, GrepMenu } from "grep-parts.slint";
 export { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow }
 import { ListView, ScrollView } from "std-widgets.slint";
-import { Cell, HeadInfo, Found, PeekCrumb, PeekAct, PeekHeavy, PeekNew, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, FlowRow, GridRowView, GridCellView } from "types.slint";
+import { Cell, HeadInfo, Found, PeekCrumb, PeekAct, PeekHeavy, PeekNew, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, FlowRow, GridRowView, GridCellView } from "types.slint";
 import { FlowView, SheetView, FlowSelect } from "flow.slint";
 // Re-exported for the generated Rust API.
-export { Cell, HeadInfo, Found, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced }
+export { Cell, HeadInfo, Found, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced }
 import { SettingsPage } from "settings.slint";
 import { RowMenu, AskSheet } from "menu.slint";
 import { ReportPaper } from "report.slint";
@@ -23,7 +23,7 @@ import { DashedBox } from "frames.slint";
 import { TimePanel, TypePanel, SizePanel } from "panels.slint";
 import { CountChip, HistBar, TypeTile, TimeLook, TypeLook, SizeLook } from "panel-types.slint";
 export { CountChip, HistBar, TypeTile, TimeLook, TypeLook, SizeLook }
-import { ScopeChip, DiskInk, DiskIcon } from "place-parts.slint";
+import { ScopeChip, DiskInk, DiskIcon, TreeRow } from "place-parts.slint";
 import { HeldPanel, HeldLine, SortLine, MemLine, RunLine, ResourcePanel } from "resources.slint";
 export { HeldPanel, HeldLine, SortLine, MemLine, RunLine }
 import { Shade, PeekButton, PeekIcon, PeekRail, FacetRow, Clip, Caret, Tones, Strip, Heading, Note, Tool, TextTool, SearchTabChip, Push, FaceRow, RuleRow, DiskRow, PairButton, Head, Marked, MenuIcon, KindIcon, FileBadge, NavRow, Choice, SettingRow, Card, SectionHead, Field, CalArrow, CalCell } from "widgets.slint";
@@ -554,6 +554,21 @@ export component MainWindow inherits Window {
     /// kept in the shared settings.
     in-out property <bool> rail-shown: false;
     in-out property <bool> ribbon-shown: false;
+    /// What the rail shows: `""` its filters, `folders` the folder tree. One
+    /// at a time; kept with the two above.
+    in-out property <string> rail-view: "";
+    in property <string> word-rail-filters: "Filters";
+    in property <string> word-rail-folders: "Folders";
+    /// Said in the tree when nothing indexed is there to browse.
+    in property <string> tree-none;
+    /// The tree's lines, top to bottom. See `scour_ui::tree`.
+    in property <[TreeLine]> tree-lines;
+    callback tree-toggled(string);
+    /// A line pressed: its key and `only`, `also` or `out`.
+    callback tree-pressed(string, string);
+    /// A key while the tree has the keyboard: its text, and whether Ctrl or
+    /// Alt was held. True when it was taken.
+    callback tree-key(string, bool) -> bool;
     // The narrowing line under the bar: what the results hold, each a term.
     in property <[Facet]> chips;
     in property <string> word-narrow;
@@ -1240,6 +1255,20 @@ export component MainWindow inherits Window {
 
     public function focus-query() {
         input.focus();
+    }
+
+    /// Bring the tree's `i`th line into sight, after the keys moved to it.
+    public function tree-show(i: int) {
+        if (i * 24px < -treeview.content-y) {
+            treeview.content-y = -(i * 24px);
+        } else if ((i + 1) * 24px > -treeview.content-y + treeview.visible-height) {
+            treeview.content-y = -((i + 1) * 24px - treeview.visible-height);
+        }
+    }
+
+    /// Give the tree the keyboard.
+    public function focus-tree() {
+        tree-keys.focus();
     }
 
     /// The search tabs: each one's name on the strip, and which is in front.
@@ -3338,16 +3367,64 @@ export component MainWindow inherits Window {
                     }
                 }
 
+                // The switch on top, then the filters or the folder tree: one
+                // at a time, the rail being too narrow for two halves.
+                Rectangle {
+                    visible: root.rail-shown;
+                    width: parent.width - 1px;
+                VerticalLayout {
+                    spacing: 0px;
+
+                    HorizontalLayout {
+                        padding-top: 10px;
+                        padding-left: 10px;
+                        padding-right: 6px;
+                        padding-bottom: 2px;
+                        spacing: 2px;
+                        Choice {
+                            height: 26px;
+                            horizontal-stretch: 1;
+                            labels: [root.word-rail-filters, root.word-rail-folders];
+                            values: ["", "folders"];
+                            value: root.rail-view;
+                            picked(v) => {
+                                root.rail-view = v;
+                                root.panes-changed();
+                            }
+                        }
+                        // Put the rail away; the status bar brings it back.
+                        rail-x := TouchArea {
+                            width: 20px;
+                            mouse-cursor: pointer;
+                            clicked => {
+                                root.rail-shown = false;
+                                root.panes-changed();
+                            }
+                            Text {
+                                text: "‹";
+                                color: rail-x.has-hover ? Theme.ink : Theme.ink-3;
+                                font-size: 15px;
+                                horizontal-alignment: right;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+
                 // Scrolled: three sections and thirteen kinds do not fit at
                 // 700px, and a rail that grew would push the ribbon off.
+                // Capped to nothing with the tree in front, not put behind an
+                // `if`: `railview` inside a conditional is out of `scroll-rail`'s
+                // reach.
                 railview := ScrollView {
-                    visible: root.rail-shown;
+                    min-height: 0px;
+                    max-height: root.rail-view == "folders" ? 0px : 100000px;
+                    visible: root.rail-view != "folders";
                     // Told how tall it is, or there is no overflow to scroll.
                     content-height: rail.preferred-height;
 
                     rail := VerticalLayout {
                     height: self.preferred-height;
-                    padding-top: 12px;
+                    padding-top: 8px;
                     padding-bottom: 12px;
                     padding-left: 0px;
                     padding-right: 0px;
@@ -3368,23 +3445,6 @@ export component MainWindow inherits Window {
                             overflow: elide;
                             height: 18px;
                             horizontal-stretch: 1;
-                        }
-                        // Put the rail away; the status bar brings it back.
-                        rail-x := TouchArea {
-                            width: 22px;
-                            height: 18px;
-                            mouse-cursor: pointer;
-                            clicked => {
-                                root.rail-shown = false;
-                                root.panes-changed();
-                            }
-                            Text {
-                                text: "‹";
-                                color: rail-x.has-hover ? Theme.ink : Theme.ink-3;
-                                font-size: 15px;
-                                horizontal-alignment: right;
-                                vertical-alignment: center;
-                            }
                         }
                     }
 
@@ -3456,6 +3516,44 @@ export component MainWindow inherits Window {
                     }
                     }
 
+                }
+
+                // The folder tree. A press on a line takes the keyboard, so
+                // the arrows walk it after; a letter gives it back to the
+                // query, which it is added to. See `foldertree.rs`.
+                tree-keys := FocusScope {
+                    min-height: 0px;
+                    max-height: root.rail-view == "folders" ? 100000px : 0px;
+                    visible: root.rail-view == "folders";
+                    key-pressed(e) => {
+                        if (root.tree-key(e.text, e.modifiers.control || e.modifiers.alt || e.modifiers.meta)) {
+                            return accept;
+                        }
+                        return reject;
+                    }
+                    treeview := ListView {
+                        width: parent.width;
+                        height: parent.height;
+                        for l in root.tree-lines: TreeRow {
+                            line: l;
+                            toggled => { root.tree-toggled(l.key); }
+                            pressed(how) => {
+                                tree-keys.focus();
+                                root.tree-pressed(l.key, how);
+                            }
+                        }
+                    }
+                    if root.tree-lines.length == 0: Text {
+                        x: 14px;
+                        y: 10px;
+                        width: parent.width - 28px;
+                        text: root.tree-none;
+                        color: Theme.ink-3;
+                        font-size: 12px;
+                        wrap: word-wrap;
+                    }
+                }
+                }
                 }
             }
 

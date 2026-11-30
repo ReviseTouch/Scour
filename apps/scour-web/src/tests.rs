@@ -1356,3 +1356,294 @@ fn the_first_count_does_not_claim_the_index_has_zero_entries() {
     );
     assert!(PAGE.contains("TOTAL_KNOWN = true;"));
 }
+
+/// The page's folder tree is the window's: the page's own copy of
+/// `scour_ui::tree` is run under `node` through the same steps — listings,
+/// opening and closing, the query's places, counts, the keys — and says the
+/// same lines after each. No node, no check.
+#[test]
+fn the_pages_folder_tree_is_the_crates() {
+    use scour_ui::tree::{self, Key, Kid, Tree};
+    use serde_json::{Value, json};
+
+    const HOME: &str = "/home/hasan";
+    let from = PAGE
+        .find("  /* ---- the crate's tree ---- */")
+        .expect("the page has no block of the crate's tree");
+    let to = PAGE
+        .find("  /* ---- end of the crate's tree ---- */")
+        .expect("the block of the crate's tree has no end");
+    // What the block calls, taken from the page as it is.
+    let function = |name: &str| -> String {
+        let at = PAGE
+            .find(&format!("  function {name}("))
+            .unwrap_or_else(|| panic!("the page has no {name}"));
+        let end = PAGE[at..].find("\n  }\n").expect("a function's end") + at + 5;
+        PAGE[at..end].to_string()
+    };
+    let line = |start: &str| -> String {
+        let at = PAGE
+            .find(start)
+            .unwrap_or_else(|| panic!("the page has no {start}"));
+        let end = PAGE[at..].find('\n').expect("a line's end") + at + 1;
+        PAGE[at..end].to_string()
+    };
+    let helpers = [
+        function("untrailed"),
+        function("liesUnder"),
+        function("fixedEven"),
+        line("  const quotedPath = "),
+    ]
+    .join("\n");
+
+    // This machine, small: CACHY holds home and `/usr` but not itself, Depo
+    // is a source whole, a stick waits for an answer.
+    let roots = |r: &[&str]| r.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+    let (cachy, depo, stick) = (
+        roots(&["/"]),
+        roots(&["/mnt/depo"]),
+        roots(&["/run/media/S"]),
+    );
+    let (home_src, sys_src, depo_src) = (roots(&[HOME]), roots(&["/usr"]), roots(&["/mnt/depo"]));
+    let disk = |id, label, kind, roots, state| scour_ui::disks::DiskIn {
+        id,
+        label,
+        kind,
+        fs: "fs",
+        roots,
+        size: 1,
+        state,
+        live: false,
+        walking: false,
+    };
+    let ins = [
+        disk("c", "CACHY", "system", &cachy, "manual"),
+        disk("d", "Depo", "fixed", &depo, "configured"),
+        disk("s", "STICK", "removable", &stick, "asking"),
+    ];
+    let src = |name, roots| scour_ui::disks::SourceIn { name, roots };
+    let srcs = [
+        src("home", &home_src),
+        src("sys", &sys_src),
+        src("depo", &depo_src),
+    ];
+    let tiles = scour_ui::disks::tiles(&ins, &srcs, |_| None);
+    let tiles_json: Vec<Value> = tiles
+        .iter()
+        .map(|t| {
+            json!({
+                "count": t.count, "whole": t.whole, "root": t.root,
+                "roots": t.roots, "name": t.name, "kind": t.kind,
+            })
+        })
+        .collect();
+    let tops = tree::tops(&tiles, HOME);
+    let k = |top: usize, path: &str| format!("{top}\u{1f}{path}");
+
+    enum Op {
+        Wanted,
+        Heard(&'static str, Vec<(&'static str, u64)>),
+        Toggle(String),
+        Reveal(&'static str),
+        Weigh(&'static str),
+        Weighed(&'static str, &'static str, u64, Vec<(&'static str, u64)>),
+        Key(Key, &'static str),
+        Rows(&'static str),
+    }
+    use Op::*;
+    let scour = "under:~/Projeler/Scour .rs !under:/mnt/depo/tmp";
+    let ops = vec![
+        Wanted,
+        Heard("/home", vec![(HOME, 900)]),
+        Heard("/", vec![("/", 2_000), ("/usr", 600)]),
+        Heard("/mnt", vec![("/mnt/depo", 1_250_000)]),
+        Rows(""),
+        Toggle(k(0, HOME)),
+        Wanted,
+        Heard(
+            HOME,
+            vec![
+                ("/home/hasan/.cache", 50),
+                ("/home/hasan/Projeler", 1_350_000),
+                ("/home/hasan/belgeler", 7),
+                ("/home/hasan/Ağaç", 2),
+                ("/home/hasan/İndirilenler", 12_345),
+            ],
+        ),
+        Toggle(k(1, "/")),
+        Wanted,
+        Rows(""),
+        Reveal(scour),
+        Wanted,
+        Heard(
+            "/home/hasan/Projeler",
+            vec![
+                ("/home/hasan/Projeler/Scour", 120),
+                ("/home/hasan/Projeler/zeta", 3),
+            ],
+        ),
+        Heard("/mnt/depo", vec![("/mnt/depo/tmp", 3)]),
+        Rows(scour),
+        Weigh(".rs"),
+        Weighed(
+            ".rs",
+            HOME,
+            7_493_402,
+            vec![("/home/hasan/Projeler", 2_050_000)],
+        ),
+        Weighed("ext:pdf", "/", 5, vec![]),
+        Rows(scour),
+        Weigh(".rs"),
+        Key(Key::Down, "down"),
+        Key(Key::Left, "left"),
+        Key(Key::Left, "left"),
+        Key(Key::Right, "right"),
+        Key(Key::Right, "right"),
+        Key(Key::Last, "last"),
+        Key(Key::Up, "up"),
+        Key(Key::First, "first"),
+        Rows(scour),
+        Toggle(k(0, "/home/hasan/belgeler")),
+        Heard("/home/hasan/belgeler", vec![]),
+        Rows(""),
+    ];
+
+    // The crate, step by step.
+    let row_json = |r: &tree::Row| {
+        json!({
+            "key": r.key, "path": r.path, "label": r.label, "depth": r.depth,
+            "icon": r.icon, "open": r.open, "may_open": r.may_open, "count": r.count,
+            "held": r.held, "out": r.out, "cursor": r.cursor,
+        })
+    };
+    let place_paths = |q: &str| {
+        let s = scour_ui::lens::scope(q, HOME);
+        let w: Vec<String> = s.within.iter().map(|h| h.path.clone()).collect();
+        let o: Vec<String> = s.outside.iter().map(|h| h.path.clone()).collect();
+        (w, o)
+    };
+    let mut t = Tree::default();
+    let mut want: Vec<Value> = vec![json!(
+        tops.iter()
+            .map(|t| json!({"path": t.path, "label": t.label, "icon": t.icon, "roots": t.roots}))
+            .collect::<Vec<_>>()
+    )];
+    let mut js_ops: Vec<Value> = Vec::new();
+    for op in &ops {
+        match op {
+            Wanted => {
+                want.push(json!(t.wanted(&tops)));
+                js_ops.push(json!(["wanted"]));
+            }
+            Heard(parent, kids) => {
+                let kids: Vec<Kid> = kids
+                    .iter()
+                    .map(|(p, n)| Kid {
+                        path: p.to_string(),
+                        name: p.rsplit('/').next().unwrap_or(p).to_string(),
+                        files: *n,
+                    })
+                    .collect();
+                let js: Vec<Value> = kids
+                    .iter()
+                    .map(|k| json!({"path": k.path, "name": k.name, "files": k.files}))
+                    .collect();
+                t.heard(parent, kids);
+                want.push(Value::Null);
+                js_ops.push(json!(["heard", parent, js]));
+            }
+            Toggle(key) => {
+                want.push(json!(t.toggle(key)));
+                js_ops.push(json!(["toggle", key]));
+            }
+            Reveal(q) => {
+                t.reveal(&tops, &scour_ui::lens::scope(q, HOME));
+                want.push(Value::Null);
+                let (w, o) = place_paths(q);
+                js_ops.push(json!(["reveal", w, o]));
+            }
+            Weigh(counted) => {
+                want.push(json!(t.to_weigh(&tops, counted)));
+                js_ops.push(json!(["weigh", counted]));
+            }
+            Weighed(counted, path, own, kids) => {
+                let kids: Vec<(String, u64)> =
+                    kids.iter().map(|(p, n)| (p.to_string(), *n)).collect();
+                t.weighed(counted, path, *own, &kids);
+                want.push(Value::Null);
+                js_ops.push(json!(["weighed", counted, path, own, kids]));
+            }
+            Key(key, name) => {
+                let rows = t.rows(&tops, &scour_ui::lens::Scope::default(), "");
+                want.push(json!([t.key(&rows, *key), t.cursor]));
+                js_ops.push(json!(["key", name]));
+            }
+            Rows(q) => {
+                let counted = tree::counted_by(q);
+                let rows = t.rows(&tops, &scour_ui::lens::scope(q, HOME), &counted);
+                want.push(json!(rows.iter().map(row_json).collect::<Vec<_>>()));
+                let (w, o) = place_paths(q);
+                js_ops.push(json!(["rows", w, o, counted]));
+            }
+        }
+    }
+    let counts = [
+        0u64, 9_999, 10_000, 999_999, 1_000_000, 1_250_000, 1_350_000, 2_050_000, 7_493_402,
+    ];
+    let compact = |n: u64| match n {
+        0..=9_999 => n.to_string(),
+        10_000..=999_999 => format!("{}k", n / 1_000),
+        _ => format!("{:.1}M", n as f64 / 1_000_000.0),
+    };
+    want.push(json!(
+        counts.iter().map(|&n| compact(n)).collect::<Vec<_>>()
+    ));
+
+    let harness = format!(
+        "{helpers}\n{block}\n\
+         const HOME = {home};\n\
+         const out = [treeTops({tiles}, HOME)];\n\
+         const t = new FolderTree();\n\
+         const scope = (w, o) => ({{ within: w.map((path) => ({{ path }})), outside: o.map((path) => ({{ path }})) }});\n\
+         for (const op of {ops}) {{\n\
+           switch (op[0]) {{\n\
+             case \"wanted\": out.push(t.wanted(out[0])); break;\n\
+             case \"heard\": t.heard(op[1], op[2]); out.push(null); break;\n\
+             case \"toggle\": out.push(t.toggle(op[1])); break;\n\
+             case \"reveal\": t.reveal(out[0], scope(op[1], op[2])); out.push(null); break;\n\
+             case \"weigh\": out.push(t.toWeigh(out[0], op[1])); break;\n\
+             case \"weighed\": t.weighedAt(op[1], op[2], op[3], op[4]); out.push(null); break;\n\
+             case \"key\": {{ const rows = t.rows(out[0], scope([], []), \"\"); out.push([t.key(rows, op[1]), t.cursor]); break; }}\n\
+             case \"rows\": out.push(t.rows(out[0], scope(op[1], op[2]), op[3])); break;\n\
+           }}\n\
+         }}\n\
+         out.push({counts}.map(treeCount));\n\
+         console.log(JSON.stringify(out));\n",
+        block = &PAGE[from..to],
+        home = json!(HOME),
+        tiles = json!(tiles_json),
+        ops = json!(js_ops),
+        counts = json!(counts),
+    );
+    let path = std::env::temp_dir().join(format!("scour-tree-check-{}.js", std::process::id()));
+    std::fs::write(&path, &harness).expect("writing the harness out");
+    let out = match std::process::Command::new("node").arg(&path).output() {
+        Ok(out) => out,
+        Err(e) => {
+            eprintln!("the_pages_folder_tree_is_the_crates: skipped, no node here ({e})");
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+    };
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        out.status.success(),
+        "node failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let got: Vec<Value> = serde_json::from_slice(&out.stdout).expect("the harness printed JSON");
+    assert_eq!(got.len(), want.len(), "a step missing");
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        assert_eq!(g, w, "step {i} differs between the page and the crate");
+    }
+}

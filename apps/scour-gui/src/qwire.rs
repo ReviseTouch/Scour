@@ -77,6 +77,8 @@ pub struct QueryBar {
     pub sources: Vec<scour_core::SourceInfo>,
     /// What the chip shows now, so an unchanged one is not set again.
     pub chip: crate::qscope::Chip,
+    /// The rail's folder tree, drawn from the same disks.
+    pub folders: crate::foldertree::Folders,
 }
 
 impl QueryBar {
@@ -255,6 +257,7 @@ pub fn draw(w: &MainWindow, s: &mut State, link: &Link, cat: &Catalogue, lensing
     }
     show_lens(w, &mut s.qb, cat);
     crate::qscope::draw(w, &mut s.qb, cat, &text);
+    crate::foldertree::draw(w, &mut s.qb, link);
 }
 
 /// The open lens, as rows and words.

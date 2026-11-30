@@ -400,12 +400,21 @@
     <div class="body" id="view-search" role="tabpanel" aria-labelledby="tab-search">
       <nav class="rail" data-t-aria="Filters">
         <button type="button" class="rail-back" id="rail-edge" data-t-title="Show the sidebar" data-t-aria="Show the sidebar">›</button>
-        <h2><span data-t="Scope"></span><button type="button" class="pane-x" id="rail-x" data-t-title="Hide the sidebar" data-t-aria="Hide the sidebar">‹</button></h2>
-        <div id="scopes"></div>
-        <h2 data-t="Kind"></h2>
-        <div id="kinds"></div>
-        <h2 data-t="Size"></h2>
-        <div id="sizes"></div>
+        <!-- The filters or the folder tree, one at a time: the rail is too
+             narrow for two halves. See `058-tree.js`. -->
+        <div class="rail-top">
+          <div class="seg rail-seg" id="rail-seg"><button type="button" data-v="" data-t="Filter"></button><button type="button" data-v="folders" data-t="Folders"></button></div>
+          <button type="button" class="pane-x" id="rail-x" data-t-title="Hide the sidebar" data-t-aria="Hide the sidebar">‹</button>
+        </div>
+        <div class="rail-filters" id="rail-filters">
+          <h2 data-t="Scope"></h2>
+          <div id="scopes"></div>
+          <h2 data-t="Kind"></h2>
+          <div id="kinds"></div>
+          <h2 data-t="Size"></h2>
+          <div id="sizes"></div>
+        </div>
+        <div class="ftree" id="ftree" role="tree" tabindex="-1" data-t-aria="Folders" hidden></div>
       </nav>
 
       <div class="results">

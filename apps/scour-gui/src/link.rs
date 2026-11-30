@@ -61,6 +61,13 @@ pub enum Ask {
         min_size: u64,
         read_budget: u64,
     },
+    /// The rail's folder tree: the folders directly inside `path` with what
+    /// each holds, or with `counted`, how many files that query finds under
+    /// `path` and under each folder in it. See `scour_ui::tree`.
+    Tree {
+        path: String,
+        counted: Option<String>,
+    },
     /// What the walk skips, in three groups.
     Rules,
     /// The disks, and what each is: for the panel and the question.
@@ -240,6 +247,11 @@ pub enum Got {
         reply: Box<Response>,
     },
     Dupes(Box<Response>),
+    Tree {
+        path: String,
+        counted: Option<String>,
+        reply: Box<Response>,
+    },
     /// What can be shown of one file. Carries the path so an answer about a
     /// row nobody is looking at any more can be dropped.
     Peek {
@@ -407,7 +419,8 @@ impl Freshness {
             | Ask::Biggest { .. }
             | Ask::Thumbnails { .. }
             | Ask::Warm { .. }
-            | Ask::Dupes { .. } => true,
+            | Ask::Dupes { .. }
+            | Ask::Tree { .. } => true,
             Ask::Stop => true,
         }
     }
@@ -504,6 +517,7 @@ impl Link {
             | Ask::Kinds { .. }
             | Ask::Biggest { .. }
             | Ask::Dupes { .. }
+            | Ask::Tree { .. }
             // Several processes decoding video; nothing may queue behind it.
             | Ask::Thumbnails { .. }
             // Drawn for later, behind what is asked for now.
@@ -565,6 +579,8 @@ enum Lane {
     Biggest,
     /// The same file, several times over.
     Dupes,
+    /// A folder of the rail's tree listed or counted.
+    Tree,
     /// Pictures the desktop has been asked to make.
     Thumbnails,
     /// What can be shown of one file.
@@ -647,8 +663,13 @@ fn spawn_lane(
                 | Ask::Peek { path, .. }
                 | Ask::PeekFacts { path }
                 | Ask::Flow { path }
-                | Ask::PeekDir { path, .. } => path.clone(),
+                | Ask::PeekDir { path, .. }
+                | Ask::Tree { path, .. } => path.clone(),
                 _ => String::new(),
+            };
+            let counted = match &ask {
+                Ask::Tree { counted, .. } => counted.clone(),
+                _ => None,
             };
             // Taken before the match consumes the request, as `weighed` is.
             let half = match ask {
@@ -785,6 +806,37 @@ fn spawn_lane(
                     },
                     Lane::Dupes,
                 ),
+                Ask::Tree {
+                    ref path,
+                    counted: None,
+                } => (
+                    0,
+                    Request::Search {
+                        query: scour_ui::tree::listing(path),
+                        sort: scour_core::SortKey::Name,
+                        descending: false,
+                        page: scour_core::Page {
+                            offset: 0,
+                            // More folders than anyone reads in one place;
+                            // the service's own limit holds it too.
+                            limit: 5_000,
+                            count_cap: 5_001,
+                        },
+                    },
+                    Lane::Tree,
+                ),
+                Ask::Tree {
+                    ref path,
+                    counted: Some(ref q),
+                } => (
+                    0,
+                    Request::Usage {
+                        path: path.clone(),
+                        top: 5_000,
+                        query: q.clone(),
+                    },
+                    Lane::Tree,
+                ),
                 Ask::Thumbnails { files, size } => {
                     (0, Request::Thumbnails { files, size }, Lane::Thumbnails)
                 }
@@ -898,6 +950,11 @@ fn spawn_lane(
                             reply,
                         },
                         Lane::Dupes => Got::Dupes(reply),
+                        Lane::Tree => Got::Tree {
+                            path: weighed.clone(),
+                            counted: counted.clone(),
+                            reply,
+                        },
                         Lane::Peek => Got::Peek {
                             path: weighed.clone(),
                             reply,
@@ -969,6 +1026,7 @@ fn spawn_lane(
                             | Lane::Kinds
                             | Lane::Biggest
                             | Lane::Dupes
+                            | Lane::Tree
                             | Lane::Thumbnails
                             | Lane::Peek
                             | Lane::PeekDir

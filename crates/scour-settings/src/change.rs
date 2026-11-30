@@ -28,6 +28,8 @@ pub struct Change {
     pub system_icons: Option<bool>,
     pub tabs_off: Option<bool>,
     pub rail_shown: Option<bool>,
+    /// `folders`, or `""` for the filters. See [`Settings::rail_view`].
+    pub rail_view: Option<String>,
     pub ribbon_shown: Option<bool>,
     pub accents_exact: Option<bool>,
     /// `off`, `always`, or `""` to offer. See [`Settings::typos`].
@@ -182,6 +184,10 @@ impl Change {
         }
         if let Some(v) = self.rail_shown {
             to.rail_shown = v;
+        }
+        // Only what a face can draw, as `office_view`.
+        if let Some(v) = self.rail_view {
+            to.rail_view = if v == "folders" { v } else { String::new() };
         }
         if let Some(v) = self.ribbon_shown {
             to.ribbon_shown = v;

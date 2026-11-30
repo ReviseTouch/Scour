@@ -340,6 +340,14 @@
     document.getElementById("ribbon-back").hidden = true;
     document.getElementById("restore").hidden = true;
     document.getElementById("narrow-rail").setAttribute("aria-pressed", String(!railOff));
+    // The filters or the tree; the tree asks for nothing while it is away.
+    const folders = !!(KEPT && KEPT.rail_view === "folders");
+    document.getElementById("rail-filters").hidden = folders;
+    document.getElementById("ftree").hidden = !folders;
+    for (const b of document.querySelectorAll("#rail-seg button[data-v]")) {
+      b.classList.toggle("on", b.dataset.v === (folders ? "folders" : ""));
+    }
+    drawTree();
   }
   function setPanes(change) {
     KEPT = { ...(KEPT || {}), ...change };

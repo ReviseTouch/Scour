@@ -459,6 +459,25 @@ fn memory_is_given_back_at_once_on_a_small_machine_unless_somebody_chose() {
     assert_eq!(s.release_after(32 << 30), Duration::from_secs(60));
 }
 
+/// The rail shows its filters unless the folder tree was asked for.
+#[test]
+fn the_rail_shows_filters_or_folders_and_nothing_else() {
+    let mut s = Settings::default();
+    assert_eq!(s.rail_view, "", "the filters, as before the tree");
+    Change {
+        rail_view: Some("folders".into()),
+        ..Change::default()
+    }
+    .apply(&mut s);
+    assert_eq!(s.rail_view, "folders");
+    Change {
+        rail_view: Some("both".into()),
+        ..Change::default()
+    }
+    .apply(&mut s);
+    assert_eq!(s.rail_view, "", "never two at once");
+}
+
 /// A document is drawn unless text was asked for; nothing else is kept.
 #[test]
 fn the_office_view_is_drawn_or_text_and_nothing_else() {

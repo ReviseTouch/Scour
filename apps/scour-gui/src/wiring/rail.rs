@@ -47,6 +47,7 @@ pub(crate) fn wire(wiring: &Wiring) {
         });
     }
     qwire::wire(window, state, link, cat);
+    crate::foldertree::wire(window, state, link);
     grep_ui::wire(window, state, link, cat);
 
     // Two buttons: one writes a file, the other opens the settings. A second
@@ -156,15 +157,19 @@ pub(crate) fn wire(wiring: &Wiring) {
     {
         let weak = window.as_weak();
         let link = Rc::clone(link);
+        let state = Rc::clone(state);
         window.on_panes_changed(move || {
             let Some(w) = weak.upgrade() else { return };
             link.send(Ask::Remember {
                 change: scour_settings::Change {
                     rail_shown: Some(w.get_rail_shown()),
+                    rail_view: Some(w.get_rail_view().to_string()),
                     ribbon_shown: Some(w.get_ribbon_shown()),
                     ..Default::default()
                 },
             });
+            // The tree asks for nothing while it is away: brought out, it asks now.
+            crate::foldertree::draw(&w, &mut state.borrow_mut().qb, &link);
         });
     }
 

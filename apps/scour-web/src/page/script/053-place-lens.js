@@ -37,6 +37,7 @@
     if (disks) PLACE_DISKS = disks;
     if (sources) PLACE_SOURCES = sources;
     drawScopeChip(q.value);
+    drawTree();
     // The Location capsule names the disks it holds whole.
     paint(q.value);
   }

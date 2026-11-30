@@ -3520,3 +3520,12 @@ msgstr "yeni sürüm"
 
 msgid "reading {n} files…"
 msgstr "{n} dosya okunuyor…"
+
+msgid "Folders"
+msgstr "Klasörler"
+
+msgid "Nothing is indexed yet."
+msgstr "Henüz indekslenmiş bir şey yok."
+
+msgid "Click: only this folder. Ctrl: this one too. Alt: leave it out."
+msgstr "Tık: yalnız bu klasör. Ctrl: bunu da ekle. Alt: bunu dışarıda bırak."

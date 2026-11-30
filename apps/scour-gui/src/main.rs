@@ -35,6 +35,7 @@ mod autostart;
 mod disks;
 mod drag;
 mod flowing;
+mod foldertree;
 mod frame;
 mod grep_field;
 mod grep_lay;
@@ -509,6 +510,7 @@ fn main() -> Result<()> {
     // and said "offer it" whatever had been chosen.
     window.set_typos_said(typos_said(&cat.borrow(), &window.get_typos_choice()).into());
     window.set_rail_shown(kept.rail_shown);
+    window.set_rail_view(kept.rail_view.as_str().into());
     window.set_ribbon_shown(kept.ribbon_shown);
     window.set_peek_office_text(kept.office_view == "text");
     trace(&format!("history: {} past searches", kept.history.len()));
@@ -1010,6 +1012,8 @@ fn apply(
             let again = {
                 let mut s = state.borrow_mut();
                 s.down = false;
+                // What the tree asked of the service that went away is asked again.
+                s.qb.folders.tree.forget();
                 // The question the service was not there for: nothing else
                 // fetches while its rewind is pending.
                 let again = s.rewind && !s.search_out;
@@ -1162,6 +1166,16 @@ fn apply(
         // **Being the same size is not being the same file**: only `content` —
         // read end to end and compared — licenses the word "duplicate".
         got @ Got::Dupes { .. } => answers::dupes(&cx, got),
+        // A folder of the rail's tree, listed or counted.
+        Got::Tree {
+            path,
+            counted,
+            reply,
+        } => {
+            let mut s = state.borrow_mut();
+            foldertree::heard(&mut s.qb, &path, counted, *reply);
+            foldertree::draw(w, &mut s.qb, link);
+        }
         // The list, or an answer taken: then the list again, which says what
         // the answer did.
         Got::Volumes(reply) => match *reply {

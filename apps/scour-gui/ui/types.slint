@@ -113,6 +113,24 @@ export struct PlaceHeld {
     not: bool,
 }
 
+// One line of the rail's folder tree, as `scour_ui::tree::Row` says it.
+export struct TreeLine {
+    key: string,
+    label: string,
+    depth: int,
+    // `home`, a disk's kind, or `folder`.
+    icon: string,
+    open: bool,
+    may-open: bool,
+    // Written out; empty while it is being counted.
+    count: string,
+    held: bool,
+    out: bool,
+    cursor: bool,
+    // The query finds nothing under it.
+    dim: bool,
+}
+
 // One dot of the scope chip: a disk with something indexed on it, or ringed,
 // one waiting for an answer.
 export struct ScopeDot {

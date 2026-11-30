@@ -202,6 +202,7 @@
     /* As the window's: lit while the content line is open. */
     document.getElementById("q-grep").classList.toggle("on", !grepBar.hidden || hasField(["content"]));
     drawScopeChip(text);
+    drawTree();
   }
   const narrowAll = document.getElementById("narrow-all");
   const narrowMore = document.getElementById("narrow-more");
