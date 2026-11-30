@@ -91,6 +91,11 @@ image          = { version = "=0.25.10", default-features = false, features = [
 ] }
 # Photoshop's PSD and PSB: their flattened picture, read as it is scaled.
 scour-psd      = { workspace = true }
+# SVG, drawn at the size asked (2026-11-30). The resvg Slint already compiles,
+# same version and features, so no crate is added; fontdb's `fs` is what lets
+# an SVG's `<text>` find the system's fonts, and it brings no crate either.
+resvg          = { version = "=0.49.0", default-features = false, features = ["text", "raster-images", "svgz"] }
+fontdb         = { version = "0.24", default-features = false, features = ["std", "fs"] }
 # Sound and video, played in the preview by the system's own player.
 scour-media    = { workspace = true }
 scour-tags     = { workspace = true }

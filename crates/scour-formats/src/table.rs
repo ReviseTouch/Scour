@@ -289,7 +289,9 @@ pub static FORMATS: &[Format] = &[
     f("so").binary(),
     f("sqlite").flows().database().binary(),
     f("sqlite3").like("sqlite").flows().database(),
-    f("svg").whole("image/svg+xml").thumbed(),
+    // Drawn by the window itself (resvg), sharp at any size: Windows has no
+    // thumbnailer for it, and a desktop's `rsvg-convert` may not be there.
+    f("svg").whole("image/svg+xml").thumbed().direct(),
     f("tar").flows(),
     // LaTeX, read, not typeset: its sections, words, lists, tables, math as written.
     f("tex").flows(),

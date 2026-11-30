@@ -787,6 +787,14 @@ pub(super) fn has_direct_image_ext(path: &str) -> bool {
         .is_some_and(|f| f.direct)
 }
 
+/// A drawing this window makes better than any thumbnailer, so its tile asks
+/// none: SVG, which no Windows shell draws.
+pub(super) fn is_drawing(path: &str) -> bool {
+    path.rsplit_once('.')
+        .and_then(|(_, e)| scour_formats::of(e))
+        .is_some_and(|f| f.ext == "svg")
+}
+
 /// The facts of one row: the summary line — kind in bold, then size and when it
 /// changed — and what "Details" opens on, in [`says::DETAILS`]' order.
 pub(super) fn peek_facts(w: &MainWindow, cat: &Catalogue, entry: &scour_core::Entry) {

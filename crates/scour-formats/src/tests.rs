@@ -300,12 +300,15 @@ fn thumbnails_and_the_windows_own_pictures_are_the_same() {
     assert_eq!(rows(|f| f.thumb), set(&exts));
     // scour-gui `peeking::has_direct_image_ext`; and since 2026-11-28 the
     // pictures `image` decodes with its features turned on there, and
-    // Photoshop's, which `scour-psd` reads.
+    // Photoshop's, which `scour-psd` reads; and since 2026-11-30 SVG, which
+    // resvg draws.
     assert_eq!(
         rows(|f| f.direct),
         with(
             &["png", "jpg", "jpeg", "jfif"],
-            &["gif", "webp", "bmp", "ico", "tif", "tiff", "psd", "psb"]
+            &[
+                "gif", "webp", "bmp", "ico", "tif", "tiff", "psd", "psb", "svg"
+            ]
         )
     );
 }

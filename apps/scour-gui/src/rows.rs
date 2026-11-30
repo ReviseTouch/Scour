@@ -1057,6 +1057,9 @@ impl Rows {
             let token = kept.row.ktoken.to_string();
             if scour_thumbs::never_for(&token) {
                 kept.pic = Pic::Nothing;
+            } else if crate::is_drawing(&path) {
+                kept.pic = Pic::Missing;
+                decode.push((path, crate::tiles::TileSource::DirectImage));
             } else if let Some(picture) = scour_thumbs::cache::existing(&path) {
                 kept.pic = Pic::Missing;
                 decode.push((path, crate::tiles::TileSource::CachedPng(picture)));
