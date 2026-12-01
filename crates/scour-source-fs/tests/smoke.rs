@@ -228,6 +228,9 @@ fn stat_answers_for_one_path() {
     );
     let e = src.stat(&p).expect("stat");
     assert_eq!(e.name(), "README.md");
+    // As asked, the index's spelling: on Windows the resolved one was
+    // `//?/C:/…`, and the page's bridge then asked for a path no row had.
+    assert_eq!(e.path, p);
     assert_eq!(e.meta.size, 4);
     assert!(!e.is_dir);
     assert_eq!(

@@ -541,9 +541,13 @@ impl Source for FsSource {
     fn stat(&self, p: &str) -> Result<Entry> {
         let native = self.inside(p)?;
         let md = std::fs::symlink_metadata(&native).map_err(|e| Error::io(&e, p))?;
+        // The path as it was asked, which is the index's spelling: `inside`
+        // resolves the parent to check it, and on Windows that comes back
+        // `\\?\C:\…` — a path no row has, so the page's bridge, which asks
+        // again by the path this answers, found nothing to preview there.
         Ok(entry_of(
             self.id,
-            &path::from_path(&native),
+            &path::from_path(&path::to_path(p)),
             Some(&md),
             md.is_dir(),
             self.traits.real_modes,

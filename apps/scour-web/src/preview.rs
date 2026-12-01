@@ -81,7 +81,9 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
         }
         return;
     }
-    let shape = if made.is_some() {
+    // A plugin's PDF is streamed; its SVG pages are only ever asked a page at
+    // a time, above, and the file itself is what it was without them.
+    let shape = if made.as_ref().is_some_and(|m| m.is_file()) {
         scour_preview::Shape::Streamed("application/pdf")
     } else {
         scour_preview::shape_of(p, entry.is_dir)
@@ -181,7 +183,7 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
         ),
         scour_preview::Shape::Whole(kind) => send_whole(stream, p, kind),
         scour_preview::Shape::Streamed(kind) => {
-            if let Some(pdf) = &made {
+            if let Some(pdf) = made.as_ref().filter(|m| m.is_file()) {
                 send_stream(stream, pdf, kind, req.header("range"))
             } else if scour_preview::office::is_office(p) {
                 let Some(pdf) = scour_preview::office::to_pdf(p) else {
