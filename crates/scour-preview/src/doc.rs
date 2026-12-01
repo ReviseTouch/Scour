@@ -17,25 +17,40 @@ pub struct DocInfo {
 /// A document ready to be rendered page by page.
 #[derive(Debug, Clone)]
 pub struct PreparedDoc {
-    pub pdf_path: PathBuf,
+    /// What its pages are drawn from: a PDF, a TIFF of several pages, or a
+    /// folder of a plugin's SVG pages (`pages`). Handed back to
+    /// [`render_page`] as it is.
+    pub source: PathBuf,
     pub info: DocInfo,
 }
 
 /// Whether `path` can be previewed as a scrollable multi-page document: a
-/// PDF, a file a plugin makes into one (`plugins`), an Office document where
-/// a converter is. Reads the plugins folder: for a face, never the service.
+/// PDF, a TIFF of several pages, a file a plugin makes pages of (`plugins`),
+/// an Office document where a converter is. Reads the plugins folder: for a
+/// face, never the service.
 pub fn is_paged(path: &Path) -> bool {
-    if is_pdf(path) || !crate::plugins::for_path(path).is_empty() {
+    if crate::pages::is_tiff(path) {
+        return crate::pages::tiff_is_paged(path);
+    }
+    let plugins = crate::plugins::for_path(path);
+    // SVG pages need nothing more of the machine; a PDF needs its renderer.
+    if plugins
+        .iter()
+        .any(|p| p.output == crate::plugins::Output::Svg)
+    {
+        return true;
+    }
+    if is_pdf(path) || !plugins.is_empty() {
         return has_pdf_renderer();
     }
     crate::office::is_office(path) && crate::office::can_convert() && has_pdf_renderer()
 }
 
-/// The PDF whose pages show `path`: itself, a plugin's, or the Office
-/// converter's. May run a program for seconds: off the drawing thread, and
-/// for a face, never the service.
-pub fn pdf_of(path: &Path) -> Option<PathBuf> {
-    if is_pdf(path) {
+/// What `path`'s pages are drawn from: itself (a PDF, a TIFF), a plugin's
+/// PDF or SVG pages, or the Office converter's PDF. May run a program for
+/// seconds: off the drawing thread, and for a face, never the service.
+pub fn source_of(path: &Path) -> Option<PathBuf> {
+    if is_pdf(path) || crate::pages::is_tiff(path) {
         return std::fs::metadata(path)
             .ok()?
             .is_file()
@@ -52,13 +67,27 @@ pub fn pdf_of(path: &Path) -> Option<PathBuf> {
 
 /// Prepare a document's pages and return their count and aspect ratio.
 pub fn prepare(path: &Path) -> Option<PreparedDoc> {
-    let pdf_path = pdf_of(path)?;
-    let info = inspect_pdf(&pdf_path)?;
-    Some(PreparedDoc { pdf_path, info })
+    let source = source_of(path)?;
+    let info = if source.is_dir() {
+        crate::pages::svg_info(&source)?
+    } else if crate::pages::is_tiff(&source) {
+        crate::pages::tiff_info(&source)?
+    } else {
+        inspect_pdf(&source)?
+    };
+    Some(PreparedDoc { source, info })
 }
 
-/// Render 1-based `page` of a prepared PDF at `width_px` into straight RGBA.
-pub fn render_page(pdf: &Path, page: u32, width_px: u32) -> Option<PageImage> {
+/// Render 1-based `page` of a prepared document's source at `width_px` into
+/// straight RGBA.
+pub fn render_page(source: &Path, page: u32, width_px: u32) -> Option<PageImage> {
+    if source.is_dir() {
+        return crate::pages::svg_page(source, page, width_px);
+    }
+    if crate::pages::is_tiff(source) {
+        return crate::pages::tiff_page(source, page, width_px);
+    }
+    let pdf = source;
     #[cfg(target_os = "macos")]
     if let Some(img) = crate::pdf_macos::render_page(pdf, page, width_px) {
         return Some(img);

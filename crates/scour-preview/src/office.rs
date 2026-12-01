@@ -227,20 +227,29 @@ pub(crate) fn prune_cache(dir: &Path) {
     let Ok(entries) = std::fs::read_dir(dir) else {
         return;
     };
-    let mut files: Vec<(std::time::SystemTime, PathBuf)> = entries
+    // A plugin's SVG pages are a folder (`plugins`): one kept document as a
+    // PDF is one, and pruned as one.
+    let mut files: Vec<(std::time::SystemTime, PathBuf, bool)> = entries
         .flatten()
         .filter_map(|e| {
             let m = e.metadata().ok()?;
-            m.is_file()
-                .then_some((m.modified().unwrap_or(UNIX_EPOCH), e.path()))
+            (m.is_file() || m.is_dir()).then_some((
+                m.modified().unwrap_or(UNIX_EPOCH),
+                e.path(),
+                m.is_dir(),
+            ))
         })
         .collect();
     if files.len() <= CACHE_CAP {
         return;
     }
-    files.sort_by_key(|(t, _)| *t);
-    for (_, old) in files.iter().take(files.len() - CACHE_CAP) {
-        let _ = std::fs::remove_file(old);
+    files.sort_by_key(|(t, ..)| *t);
+    for (_, old, dir) in files.iter().take(files.len() - CACHE_CAP) {
+        let _ = if *dir {
+            std::fs::remove_dir_all(old)
+        } else {
+            std::fs::remove_file(old)
+        };
     }
 }
 

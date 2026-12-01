@@ -10,9 +10,6 @@ pub type RgbaBuf = slint::SharedPixelBuffer<slint::Rgba8Pixel>;
 
 const CACHED_CAP: u64 = 8 * 1024 * 1024;
 const DIRECT_CAP: u64 = 48 * 1024 * 1024;
-/// An SVG is parsed whole into a tree a few times its size: past this it is
-/// a map or a dump, and the panel says so rather than stall.
-const SVG_CAP: u64 = 16 * 1024 * 1024;
 
 /// Wrap an OS-rendered RGBA [`scour_thumbs::native::Picture`] in a Slint buffer.
 pub fn from_picture(p: scour_thumbs::native::Picture) -> Option<RgbaBuf> {
@@ -104,47 +101,16 @@ fn photoshop(path: &Path, side: u32) -> Option<RgbaBuf> {
 }
 
 /// An SVG drawn to `side` on its longer edge, up or down: it is a drawing, so
-/// a 24-pixel icon fills the panel as sharply as a poster. Its `<text>` is set
-/// in the system's fonts, found once, and only when a drawing has text.
+/// a 24-pixel icon fills the panel as sharply as a poster. Drawn where a
+/// plugin's SVG pages are (`scour_preview::pages`): its `<text>` in the
+/// system's fonts, found once, and only when a drawing has text.
 fn svg(path: &Path, side: u32) -> Option<RgbaBuf> {
-    use resvg::{tiny_skia, usvg};
-    static FONTS: std::sync::LazyLock<std::sync::Arc<usvg::fontdb::Database>> =
-        std::sync::LazyLock::new(|| {
-            let mut db = usvg::fontdb::Database::new();
-            db.load_system_fonts();
-            std::sync::Arc::new(db)
-        });
-    let bytes = read_bounded(path, SVG_CAP)?;
-    // A gzipped one (`.svg` holding svgz) cannot be looked into: it gets the fonts.
-    let has_text = bytes.starts_with(&[0x1f, 0x8b]) || bytes.windows(5).any(|w| w == b"<text");
-    let mut options = usvg::Options {
-        resources_dir: path.parent().map(Path::to_path_buf),
-        ..Default::default()
-    };
-    if has_text {
-        options.fontdb = FONTS.clone();
-    }
-    let tree = usvg::Tree::from_data(&bytes, &options).ok()?;
-    let size = tree.size();
-    let scale = side as f32 / size.width().max(size.height());
-    let w = (size.width() * scale).round().clamp(1.0, side as f32) as u32;
-    let h = (size.height() * scale).round().clamp(1.0, side as f32) as u32;
-    let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
-    resvg::render(
-        &tree,
-        tiny_skia::Transform::from_scale(scale, scale),
-        &mut pixmap.as_mut(),
-    );
-    // tiny-skia keeps its pixels premultiplied; Slint's buffer is straight.
-    let rgba: Vec<u8> = pixmap
-        .pixels()
-        .iter()
-        .flat_map(|p| {
-            let c = p.demultiply();
-            [c.red(), c.green(), c.blue(), c.alpha()]
-        })
-        .collect();
-    Some(RgbaBuf::clone_from_slice(&rgba, w, h))
+    let page = scour_preview::pages::svg_fitting(path, side)?;
+    Some(RgbaBuf::clone_from_slice(
+        &page.rgba,
+        page.width,
+        page.height,
+    ))
 }
 
 fn to_rgba_buf(img: DynamicImage) -> Option<RgbaBuf> {

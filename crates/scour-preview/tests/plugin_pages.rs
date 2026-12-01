@@ -50,7 +50,7 @@ fn a_file_a_plugin_claims_is_paged_and_its_pages_are_drawn() {
     let doc = scour_preview::doc::prepare(&file);
     let page = doc
         .as_ref()
-        .and_then(|doc| scour_preview::doc::render_page(&doc.pdf_path, 1, 400));
+        .and_then(|doc| scour_preview::doc::render_page(&doc.source, 1, 400));
     let said = scour_preview::means(None).plugins;
     let other = scour_preview::doc::is_paged(Path::new("/x/notes.txt"));
     std::fs::remove_dir_all(&d).unwrap();

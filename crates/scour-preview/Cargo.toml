@@ -29,6 +29,16 @@ scour-formats = { workspace = true }
 # `scour-config` reads `config.toml` with, found where it finds that.
 toml          = { workspace = true }
 directories   = { workspace = true }
+# Pages that are pictures (`pages`): a TIFF's, read a page at a time, and a
+# plugin's SVG pages, drawn by the resvg Slint already compiles — same version
+# and features, so the window's SVG pictures are drawn here too. `image` for
+# its resize, `png` for the page's bridge: both already in the workspace.
+tiff          = "0.11"
+image         = { version = "=0.25.10", default-features = false }
+resvg         = { version = "=0.49.0", default-features = false, features = ["text", "raster-images", "svgz"] }
+# `fs`: what lets an SVG's `<text>` find the system's fonts. No crate added.
+fontdb        = { version = "0.24", default-features = false, features = ["std", "fs"] }
+png           = "0.18.1"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
@@ -39,3 +49,6 @@ windows = { version = "0.62", features = [
     "Win32_Foundation",
     "Win32_System_WinRT",
 ] }
+
+[dev-dependencies]
+tempfile = "3"

@@ -1058,6 +1058,29 @@ export component FileBadge inherits Rectangle {
     }
 }
 
+// The extension in a picture's corner. A thumbnail or the desktop's own icon
+// says what a file looks like, not what it is: this says which it is, in the
+// kind's colour, as the `FileBadge` it stands in for would have. The page's
+// `.xt` is its copy.
+export component ExtCorner inherits Rectangle {
+    in property <string> ext;
+    in property <brush> tint;
+    height: 10px;
+    width: corner.preferred-width + 4px;
+    border-radius: 2px;
+    background: root.tint;
+    corner := Text {
+        text: root.ext;
+        // The panel's colour: light letters on the light theme's deep tints,
+        // dark ones on the dark theme's pale tints.
+        color: Theme.panel;
+        font-size: 7.5px;
+        font-weight: 800;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 // One section in the settings' side list.
 export component NavRow inherits Rectangle {
     in property <string> label;

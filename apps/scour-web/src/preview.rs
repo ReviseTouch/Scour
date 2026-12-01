@@ -42,6 +42,45 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
     let made = (!entry.is_dir)
         .then(|| scour_preview::plugins::made(p))
         .flatten();
+    // Pages that are pictures — a plugin's SVG pages, a TIFF of several — are
+    // drawn here a page a request, as the window draws them, and sent as
+    // PNGs: a browser has no TIFF, and one drawing is shown by both faces.
+    let pictures = match &made {
+        Some(m) => m.is_dir().then(|| m.clone()),
+        None => (!entry.is_dir
+            && scour_preview::pages::is_tiff(p)
+            && scour_preview::pages::tiff_is_paged(p))
+        .then(|| native.clone()),
+    };
+    if let (Some(source), Some(page)) = (
+        &pictures,
+        req.param("page").and_then(|v| v.parse::<u32>().ok()),
+    ) {
+        let width = req
+            .param("w")
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(900)
+            .clamp(64, 2400);
+        match scour_preview::doc::render_page(source, page.max(1), width)
+            .and_then(|drawn| scour_preview::pages::png(&drawn))
+        {
+            Some(png) => {
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\n\
+                     Content-Type: image/png\r\n\
+                     Content-Length: {}\r\n\
+                     {PREVIEW_HEADERS}\r\n",
+                    png.len()
+                );
+                let _ = stream
+                    .write_all(head.as_bytes())
+                    .and_then(|()| stream.write_all(&png))
+                    .and_then(|()| stream.flush());
+            }
+            None => http::fail(stream, "404 Not Found", "no such page"),
+        }
+        return;
+    }
     let shape = if made.is_some() {
         scour_preview::Shape::Streamed("application/pdf")
     } else {
@@ -70,8 +109,15 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
                 return;
             }
         };
-        // The service, which never runs a plugin, does not know of its pages.
-        let (shape, kind) = if made.is_some() {
+        // The service, which never runs a plugin, does not know of its pages;
+        // pages that are pictures are counted here, where they are drawn.
+        let paged = pictures
+            .as_ref()
+            .and_then(|_| scour_preview::doc::prepare(p))
+            .map(|doc| doc.info);
+        let (shape, kind) = if paged.is_some() {
+            ("pages".to_owned(), "image/png".to_owned())
+        } else if made.is_some() {
             ("pdf".to_owned(), "application/pdf".to_owned())
         } else {
             (look.shape, look.kind)
@@ -90,6 +136,10 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
                 "native": QUICKLOOK.get().and_then(|q| q.as_ref()).is_some(),
                 // A word processor's document that flows: `?flow=1`.
                 "flow": look.flow,
+                // Pages that are pictures: how many, and the first one's
+                // height over its width, `?page=N&w=W` each.
+                "pages": paged.map(|i| i.pages),
+                "aspect": paged.map(|i| i.aspect),
             }),
         );
         return;

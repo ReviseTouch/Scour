@@ -151,13 +151,13 @@ fn a_made_pdf_is_kept_and_one_that_failed_is_not_tried_again() {
             .count()
     };
 
-    let made = to_pdf_in(&plugin, &good, &kept).expect("made");
+    let made = make_in(&plugin, &good, &kept).expect("made");
     assert!(is_pdf(&made) && made.starts_with(&kept));
-    assert_eq!(to_pdf_in(&plugin, &good, &kept), Some(made.clone()));
+    assert_eq!(make_in(&plugin, &good, &kept), Some(made.clone()));
     assert_eq!(runs(), 1, "the second is the one kept");
 
-    assert_eq!(to_pdf_in(&plugin, &bad, &kept), None);
-    assert_eq!(to_pdf_in(&plugin, &bad, &kept), None);
+    assert_eq!(make_in(&plugin, &bad, &kept), None);
+    assert_eq!(make_in(&plugin, &bad, &kept), None);
     assert_eq!(runs(), 2, "a failure is not tried again");
     // Nothing half made is left beside what was kept.
     let left: Vec<_> = std::fs::read_dir(&kept)
@@ -167,4 +167,40 @@ fn a_made_pdf_is_kept_and_one_that_failed_is_not_tried_again() {
         .collect();
     std::fs::remove_dir_all(&d).unwrap();
     assert_eq!(left, [made]);
+}
+
+/// A plugin that writes SVG pages into the folder it is given: kept as a
+/// folder, and one that writes none is a failure.
+#[cfg(unix)]
+#[test]
+fn a_plugins_svg_pages_are_kept_as_a_folder() {
+    use std::os::unix::fs::PermissionsExt;
+    let d = scratch("svgpages");
+    let script = d.join("pages.sh");
+    std::fs::write(
+        &script,
+        "#!/bin/sh\ncase \"$1\" in *empty*) exit 0;; esac\nfor n in 1 2; do printf '<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"10\" height=\"20\"/>' > \"$2/$n.svg\"; done\n",
+    )
+    .unwrap();
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let toml =
+        "extensions = [\"udf\"]\ncommand = [\"pages.sh\", \"{in}\", \"{out}\"]\noutput = \"svg\"";
+    std::fs::write(d.join("p.toml"), toml).unwrap();
+    let plugin = parse(&d.join("p.toml"), toml).unwrap();
+    assert_eq!(plugin.output, Output::Svg);
+    let (good, empty, kept) = (d.join("good.udf"), d.join("empty.udf"), d.join("kept"));
+    std::fs::write(&good, "x").unwrap();
+    std::fs::write(&empty, "x").unwrap();
+
+    let made = make_in(&plugin, &good, &kept).expect("made");
+    let folder = made.is_dir();
+    let info = crate::pages::svg_info(&made);
+    // Exited cleanly having written nothing: no pages, nothing kept.
+    let none = make_in(&plugin, &empty, &kept);
+    let left = std::fs::read_dir(&kept).unwrap().count();
+    std::fs::remove_dir_all(&d).unwrap();
+    assert!(folder);
+    assert_eq!(info.map(|i| i.pages), Some(2));
+    assert_eq!(none, None);
+    assert_eq!(left, 1);
 }

@@ -5344,12 +5344,10 @@ dependencies = [
  "anyhow",
  "clap",
  "copypasta",
- "fontdb",
  "i-slint-backend-winit",
  "i-slint-common",
  "i-slint-core",
  "image",
- "resvg",
  "rfd",
  "scour-chart",
  "scour-client",
@@ -5514,9 +5512,15 @@ name = "scour-preview"
 version = "0.2.0-alpha.14"
 dependencies = [
  "directories",
+ "fontdb",
+ "image",
+ "png",
+ "resvg",
  "scour-extract",
  "scour-formats",
  "serde",
+ "tempfile",
+ "tiff",
  "toml",
  "windows",
 ]
@@ -5636,6 +5640,18 @@ dependencies = [
  "scour-thumbs",
  "scour-trash",
  "scour-ui",
+]
+
+[[package]]
+name = "scour-udf-pages"
+version = "0.2.0-alpha.14"
+dependencies = [
+ "base64 0.22.1",
+ "fontdb",
+ "roxmltree",
+ "tempfile",
+ "ttf-parser",
+ "zip",
 ]
 
 [[package]]

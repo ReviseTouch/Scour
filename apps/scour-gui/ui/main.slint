@@ -26,7 +26,7 @@ export { CountChip, HistBar, TypeTile, TimeLook, TypeLook, SizeLook }
 import { ScopeChip, DiskInk, DiskIcon, TreeRow } from "place-parts.slint";
 import { HeldPanel, HeldLine, SortLine, MemLine, RunLine, ResourcePanel } from "resources.slint";
 export { HeldPanel, HeldLine, SortLine, MemLine, RunLine }
-import { Shade, PeekButton, PeekIcon, PeekRail, FacetRow, Clip, Caret, Tones, Strip, Heading, Note, Tool, TextTool, SearchTabChip, Push, FaceRow, RuleRow, DiskRow, PairButton, Head, Marked, MenuIcon, KindIcon, FileBadge, NavRow, Choice, SettingRow, Card, SectionHead, Field, CalArrow, CalCell } from "widgets.slint";
+import { Shade, PeekButton, PeekIcon, PeekRail, FacetRow, Clip, Caret, Tones, Strip, Heading, Note, Tool, TextTool, SearchTabChip, Push, FaceRow, RuleRow, DiskRow, PairButton, Head, Marked, MenuIcon, KindIcon, FileBadge, ExtCorner, NavRow, Choice, SettingRow, Card, SectionHead, Field, CalArrow, CalCell } from "widgets.slint";
 export { Clip }
 
 export component MainWindow inherits Window {
@@ -3683,8 +3683,12 @@ export component MainWindow inherits Window {
                     // drops the row scrolling out and builds the one scrolling
                     // in, and Slint repaints the whole window for every element
                     // it frees. Rust moves a slot to its new row — see `Slots`.
-                    // The length is the whole result, so the scrollbar is too.
-                    content-height: root.rows.length * Theme.row-height;
+                    // The length is the whole result, so the scrollbar is too;
+                    // with the selection strip over its foot, that much more,
+                    // or the last rows could never be scrolled out from under
+                    // it. 32px: `selection::row_geometry`'s clearance.
+                    content-height: root.rows.length * Theme.row-height
+                        + (root.sel-shown ? 32px : 0px);
                     content-width: max(self.visible-width, root.row-w);
                     // The slots' origin, at the first row they cover. Inside it a
                     // slot is at most a screen down: positions a million rows
@@ -3841,12 +3845,24 @@ export component MainWindow inherits Window {
                                 if root.iconed: VerticalLayout {
                                     alignment: center;
                                     width: 34px;
-                                    if root.system-icons && here.has-sys-icon: Image {
-                                        x: 9px;
-                                        width: 16px;
-                                        height: 16px;
-                                        source: here.sys-icon;
-                                        image-fit: contain;
+                                    if root.system-icons && here.has-sys-icon: Rectangle {
+                                        height: 18px;
+                                        Image {
+                                            x: 9px;
+                                            y: 1px;
+                                            width: 16px;
+                                            height: 16px;
+                                            source: here.sys-icon;
+                                            image-fit: contain;
+                                        }
+                                        // Over the icon's corner, as `FileBadge`
+                                        // would have said it.
+                                        if here.ext != "": ExtCorner {
+                                            x: min(15px, parent.width - self.width);
+                                            y: 10px;
+                                            ext: here.ext;
+                                            tint: here.tint;
+                                        }
                                     }
                                     if !(root.system-icons && here.has-sys-icon): FileBadge {
                                         ktoken: here.ktoken;
@@ -4070,6 +4086,15 @@ export component MainWindow inherits Window {
                                             y: (parent.height - self.height) / 2;
                                             source: cell.sys-icon;
                                             image-fit: contain;
+                                        }
+                                        // A picture's extension in its box's
+                                        // corner: the picture says what it
+                                        // shows, this what the file is.
+                                        if cell.ext != "" && (cell.shot || (root.system-icons && cell.has-sys-icon)): ExtCorner {
+                                            x: (parent.width + root.pic * (cell.shot ? 1 : 0.72)) / 2 - self.width + 2px;
+                                            y: (parent.height + root.pic * (cell.shot ? 1 : 0.72)) / 2 - self.height + 2px;
+                                            ext: cell.ext;
+                                            tint: cell.tint;
                                         }
                                         if cell.shot == false && !(root.system-icons && cell.has-sys-icon): Rectangle {
                                             width: root.pic * 0.55;
@@ -6896,8 +6921,10 @@ export component MainWindow inherits Window {
     if root.first-row > 0 && root.panel == "" && !root.grep-active: top-pill := Rectangle {
         x: (root.grid ? tiles.absolute-position.x + tiles.width : list.absolute-position.x + list.width)
             - self.width - 14px;
+        // Above the selection strip when it is out: a long path runs under
+        // the pill's corner otherwise.
         y: (root.grid ? tiles.absolute-position.y + tiles.height : list.absolute-position.y + list.height)
-            - self.height - 14px;
+            - self.height - 14px - (root.sel-shown ? 28px : 0px);
         width: pill-text.preferred-width + 26px;
         height: 30px;
         border-radius: 15px;

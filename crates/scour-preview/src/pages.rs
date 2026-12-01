@@ -1,0 +1,324 @@
+//! Documents whose pages are pictures: a TIFF of several pages — a scan, a
+//! fax — and the SVG pages a plugin writes (`plugins`, `output = "svg"`).
+//! [`crate::doc`] hands them to a face as it hands a PDF's: a count, the
+//! first page's shape, and any page drawn at the width asked. The window
+//! draws them; the page's bridge serves each as a PNG ([`png`]), so the two
+//! show one drawing.
+
+use std::io::{Read, Seek, SeekFrom};
+use std::path::{Path, PathBuf};
+
+use crate::doc::DocInfo;
+use crate::ppm::PageImage;
+
+/// The most a page is drawn across, and an SVG read: past these a page is
+/// not a preview.
+const WIDEST: u32 = 4096;
+const SVG_CAP: u64 = 16 * 1024 * 1024;
+
+/// Whether `path` is named a TIFF.
+pub fn is_tiff(path: &Path) -> bool {
+    path.extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("tif") || e.eq_ignore_ascii_case("tiff"))
+}
+
+/// Whether a TIFF holds more than one page: its first directory names a
+/// next. Three small reads, so it can be asked before anything is drawn; a
+/// single page stays a picture.
+pub fn tiff_is_paged(path: &Path) -> bool {
+    next_after_first(path).is_some_and(|next| next != 0)
+}
+
+fn next_after_first(path: &Path) -> Option<u64> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; 16];
+    f.read_exact(&mut head[..8]).ok()?;
+    let le = match &head[..2] {
+        b"II" => true,
+        b"MM" => false,
+        _ => return None,
+    };
+    let u16_of = |b: &[u8]| {
+        let a = [b[0], b[1]];
+        if le {
+            u16::from_le_bytes(a)
+        } else {
+            u16::from_be_bytes(a)
+        }
+    };
+    let u32_of = |b: &[u8]| {
+        let a = [b[0], b[1], b[2], b[3]];
+        if le {
+            u32::from_le_bytes(a)
+        } else {
+            u32::from_be_bytes(a)
+        }
+    };
+    let u64_of = |b: &[u8]| {
+        let a: [u8; 8] = b[..8].try_into().unwrap_or_default();
+        if le {
+            u64::from_le_bytes(a)
+        } else {
+            u64::from_be_bytes(a)
+        }
+    };
+    match u16_of(&head[2..4]) {
+        // Classic: a 2-byte count of 12-byte entries, then a 4-byte next.
+        42 => {
+            let first = u32_of(&head[4..8]) as u64;
+            f.seek(SeekFrom::Start(first)).ok()?;
+            let mut n = [0u8; 2];
+            f.read_exact(&mut n).ok()?;
+            f.seek(SeekFrom::Current(u16_of(&n) as i64 * 12)).ok()?;
+            let mut next = [0u8; 4];
+            f.read_exact(&mut next).ok()?;
+            Some(u32_of(&next) as u64)
+        }
+        // BigTIFF: an 8-byte count of 20-byte entries, then an 8-byte next.
+        43 => {
+            f.read_exact(&mut head[8..16]).ok()?;
+            let first = u64_of(&head[8..16]);
+            f.seek(SeekFrom::Start(first)).ok()?;
+            let mut n = [0u8; 8];
+            f.read_exact(&mut n).ok()?;
+            f.seek(SeekFrom::Current(
+                i64::try_from(u64_of(&n)).ok()?.checked_mul(20)?,
+            ))
+            .ok()?;
+            let mut next = [0u8; 8];
+            f.read_exact(&mut next).ok()?;
+            Some(u64_of(&next))
+        }
+        _ => None,
+    }
+}
+
+fn tiff_decoder(path: &Path) -> Option<tiff::decoder::Decoder<std::io::BufReader<std::fs::File>>> {
+    let f = std::fs::File::open(path).ok()?;
+    tiff::decoder::Decoder::new(std::io::BufReader::new(f)).ok()
+}
+
+/// How many pages a TIFF holds, and its first page's shape.
+pub fn tiff_info(path: &Path) -> Option<DocInfo> {
+    let mut d = tiff_decoder(path)?;
+    let (w, h) = d.dimensions().ok()?;
+    let mut pages = 1u32;
+    // Directories are walked, not decoded: a hundred-page fax counts at once.
+    while d.more_images() && pages < 10_000 {
+        if d.next_image().is_err() {
+            break;
+        }
+        pages += 1;
+    }
+    Some(DocInfo {
+        pages,
+        aspect: aspect_of(w, h),
+    })
+}
+
+/// Page `page` (1-based) of a TIFF, `width_px` across.
+pub fn tiff_page(path: &Path, page: u32, width_px: u32) -> Option<PageImage> {
+    let mut d = tiff_decoder(path)?;
+    if page > 1 {
+        d.seek_to_image(page as usize - 1).ok()?;
+    }
+    let (w, h) = d.dimensions().ok()?;
+    let color = d.colortype().ok()?;
+    let rgba = to_rgba(color, d.read_image().ok()?, w)?;
+    let img = image::RgbaImage::from_raw(w, h, rgba)?;
+    Some(scaled(img, width_px))
+}
+
+/// A decoded TIFF's samples as straight RGBA, for the colour types scans and
+/// pictures use; None for the rest (floating point, CMYK with alpha, Lab).
+fn to_rgba(
+    color: tiff::ColorType,
+    data: tiff::decoder::DecodingResult,
+    width: u32,
+) -> Option<Vec<u8>> {
+    use tiff::ColorType as C;
+    use tiff::decoder::DecodingResult as D;
+    // Sixteen bits to eight: the high byte.
+    let bytes: Vec<u8> = match data {
+        D::U8(v) => v,
+        D::U16(v) => v.iter().map(|s| (s >> 8) as u8).collect(),
+        _ => return None,
+    };
+    let out = match color {
+        C::Gray(8) | C::Gray(16) => bytes.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        // A bilevel scan, a row padded to a byte: `tiff` has already turned
+        // WhiteIsZero round, so 1 is white.
+        C::Gray(bits @ (1 | 2 | 4)) => {
+            let per = 8 / bits as usize;
+            let row = (width as usize).div_ceil(per);
+            let top = (1u16 << bits) - 1;
+            bytes
+                .chunks(row)
+                .flat_map(|r| {
+                    (0..width as usize).map(move |x| {
+                        let b = r.get(x / per).copied().unwrap_or(0);
+                        let shift = 8 - bits as usize * (x % per + 1);
+                        let v = ((b >> shift) as u16 & top) * 255 / top;
+                        v as u8
+                    })
+                })
+                .flat_map(|g| [g, g, g, 255])
+                .collect()
+        }
+        C::GrayA(8) | C::GrayA(16) => bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[0], p[0], p[1]])
+            .collect(),
+        C::RGB(8) | C::RGB(16) => bytes
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
+        C::RGBA(8) | C::RGBA(16) => bytes,
+        // Uncalibrated: what a screen can make of ink.
+        C::CMYK(8) | C::CMYK(16) => bytes
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .flat_map(|p| {
+                let k = 255 - p[3] as u16;
+                let ch = |c: u8| ((255 - c as u16) * k / 255) as u8;
+                [ch(p[0]), ch(p[1]), ch(p[2]), 255]
+            })
+            .collect(),
+        _ => return None,
+    };
+    Some(out)
+}
+
+/// A folder of a plugin's SVG pages: how many, and the first one's shape.
+/// The pages are `1.svg`, `2.svg`, … and stop at the first one missing.
+pub fn svg_info(dir: &Path) -> Option<DocInfo> {
+    let first = svg_tree(&svg_page_path(dir, 1), false)?;
+    let mut pages = 1u32;
+    while pages < 10_000 && svg_page_path(dir, pages + 1).is_file() {
+        pages += 1;
+    }
+    let size = first.size();
+    Some(DocInfo {
+        pages,
+        aspect: (size.height() / size.width().max(1.0)).clamp(0.25, 4.0),
+    })
+}
+
+/// Where page `page` of a plugin's SVG pages is.
+pub fn svg_page_path(dir: &Path, page: u32) -> PathBuf {
+    dir.join(format!("{page}.svg"))
+}
+
+/// Page `page` of a plugin's SVG pages, `width_px` across.
+pub fn svg_page(dir: &Path, page: u32, width_px: u32) -> Option<PageImage> {
+    let tree = svg_tree(&svg_page_path(dir, page), true)?;
+    let w = tree.size().width().max(1.0);
+    draw_svg(&tree, width_px.clamp(16, WIDEST) as f32 / w)
+}
+
+/// An SVG file drawn so its longer side is `side`: the window's picture of
+/// one, as `doc` draws a page.
+pub fn svg_fitting(path: &Path, side: u32) -> Option<PageImage> {
+    let tree = svg_tree(path, true)?;
+    let size = tree.size();
+    draw_svg(
+        &tree,
+        side as f32 / size.width().max(size.height()).max(1.0),
+    )
+}
+
+fn svg_tree(path: &Path, fonts: bool) -> Option<resvg::usvg::Tree> {
+    use resvg::usvg;
+    static FONTS: std::sync::LazyLock<std::sync::Arc<usvg::fontdb::Database>> =
+        std::sync::LazyLock::new(|| {
+            let mut db = usvg::fontdb::Database::new();
+            db.load_system_fonts();
+            std::sync::Arc::new(db)
+        });
+    let meta = std::fs::metadata(path).ok()?;
+    if !meta.is_file() || meta.len() == 0 || meta.len() > SVG_CAP {
+        return None;
+    }
+    let bytes = std::fs::read(path).ok()?;
+    let mut options = usvg::Options {
+        resources_dir: path.parent().map(Path::to_path_buf),
+        ..Default::default()
+    };
+    // The system's fonts are loaded once, and only for an SVG that writes
+    // text: a gzipped one cannot be looked into, so it gets them.
+    if fonts && (bytes.starts_with(&[0x1f, 0x8b]) || bytes.windows(5).any(|w| w == b"<text")) {
+        options.fontdb = FONTS.clone();
+    }
+    usvg::Tree::from_data(&bytes, &options).ok()
+}
+
+fn draw_svg(tree: &resvg::usvg::Tree, scale: f32) -> Option<PageImage> {
+    use resvg::tiny_skia;
+    let size = tree.size();
+    let w = (size.width() * scale).round().clamp(1.0, WIDEST as f32) as u32;
+    let h = (size.height() * scale)
+        .round()
+        .clamp(1.0, (WIDEST * 4) as f32) as u32;
+    let mut pixmap = tiny_skia::Pixmap::new(w, h)?;
+    resvg::render(
+        tree,
+        tiny_skia::Transform::from_scale(scale, scale),
+        &mut pixmap.as_mut(),
+    );
+    // tiny-skia keeps its pixels premultiplied; a page's are straight.
+    let rgba = pixmap
+        .pixels()
+        .iter()
+        .flat_map(|p| {
+            let c = p.demultiply();
+            [c.red(), c.green(), c.blue(), c.alpha()]
+        })
+        .collect();
+    Some(PageImage {
+        width: w,
+        height: h,
+        rgba,
+    })
+}
+
+fn scaled(img: image::RgbaImage, width_px: u32) -> PageImage {
+    let width = width_px.clamp(16, WIDEST);
+    let img = if img.width() > width {
+        let h = ((img.height() as u64 * width as u64) / img.width().max(1) as u64).max(1) as u32;
+        image::imageops::resize(&img, width, h, image::imageops::FilterType::Triangle)
+    } else {
+        img
+    };
+    PageImage {
+        width: img.width(),
+        height: img.height(),
+        rgba: img.into_raw(),
+    }
+}
+
+fn aspect_of(w: u32, h: u32) -> f32 {
+    (h as f32 / w.max(1) as f32).clamp(0.25, 4.0)
+}
+
+/// A page as a PNG, for a face that shows pictures by URL.
+pub fn png(page: &PageImage) -> Option<Vec<u8>> {
+    let mut out = Vec::new();
+    let mut enc = png::Encoder::new(&mut out, page.width, page.height);
+    enc.set_color(png::ColorType::Rgba);
+    enc.set_depth(png::BitDepth::Eight);
+    enc.set_compression(png::Compression::Fast);
+    let mut w = enc.write_header().ok()?;
+    w.write_image_data(&page.rgba).ok()?;
+    w.finish().ok()?;
+    Some(out)
+}
+
+#[cfg(test)]
+#[path = "pages_tests.rs"]
+mod tests;

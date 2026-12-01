@@ -98,6 +98,10 @@
   }
   .body.peeking .selbar { max-width: calc(100% - var(--peek-w) - 12px); }
   .selbar[hidden] { display: none; }
+  /* Out, it stands over the list's foot: the list scrolls that much further,
+     so its last rows come out from under it, and the pill rises above it. */
+  .body:has(> .selbar:not([hidden])) .scroll { padding-bottom: 32px; scroll-padding-bottom: 32px; }
+  .body:has(> .selbar:not([hidden])) #to-top { bottom: 44px; }
   .selbar .n { color: var(--ink); font-weight: 650; }
   .selbar .sum { color: var(--ink-3); }
   .selbar button {

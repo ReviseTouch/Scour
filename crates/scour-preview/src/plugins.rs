@@ -1,17 +1,22 @@
 //! Preview plugins: a program the owner names that turns a kind of file into
-//! a PDF, then shown as any PDF is. One TOML file a plugin, in [`dir`]:
+//! pages — a PDF, shown as any PDF is, or a picture a page. One TOML file a
+//! plugin, in [`dir`]:
 //!
 //! ```toml
 //! name       = "UYAP UDF"                     # optional: else the file's name
 //! extensions = ["udf"]
 //! command    = ["udf-convert", "{in}", "{out}"]
+//! output     = "pdf"                          # or "svg"; optional, "pdf"
 //! timeout    = 20                             # seconds, optional, 1 to 120
 //! [env]
 //! COLPAN_PDF_ENGINE = "rust"
 //! ```
 //!
-//! In `command` and `env`, `{in}` is the file, `{out}` the PDF to write and
-//! `{dir}` the folder the TOML file is in. A program named bare that lies in
+//! In `command` and `env`, `{in}` is the file, `{out}` what to write and
+//! `{dir}` the folder the TOML file is in. With `output = "pdf"`, `{out}` is
+//! the PDF; with `"svg"`, an empty folder to write the pages in, `1.svg`,
+//! `2.svg`, … — drawn by Scour as they are, no PDF renderer needed, and the
+//! quicker way when a program can lay out the pages itself (`pages`). A program named bare that lies in
 //! that folder (`udf-convert`, `udf-convert.exe`) is run from there, else
 //! from `PATH`. The plugins that name an extension are tried in their files'
 //! name order until one makes a PDF — `10-fast.toml`, then `20-sure.toml` —
@@ -35,6 +40,15 @@ use std::time::{Duration, SystemTime, UNIX_EPOCH};
 const TIMEOUT: u64 = 20;
 const TIMEOUT_MAX: u64 = 120;
 
+/// What a plugin writes at `{out}`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Output {
+    /// One PDF.
+    Pdf,
+    /// A folder of pages, `1.svg` on.
+    Svg,
+}
+
 /// One plugin, as read from its file.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Plugin {
@@ -42,6 +56,7 @@ pub struct Plugin {
     /// Lowercase, without the dot.
     pub extensions: Vec<String>,
     pub command: Vec<String>,
+    pub output: Output,
     pub env: Vec<(String, String)>,
     pub timeout: Duration,
     /// The TOML file it was read from.
@@ -66,7 +81,6 @@ struct Raw {
     #[serde(default)]
     env: BTreeMap<String, String>,
     timeout: Option<u64>,
-    /// Kept for what may come; only `pdf` is made today.
     output: Option<String>,
 }
 
@@ -81,9 +95,11 @@ pub fn dir() -> PathBuf {
 /// Read one plugin from its file's text.
 pub fn parse(file: &Path, text: &str) -> Result<Plugin, String> {
     let raw: Raw = toml::from_str(text).map_err(|e| e.message().to_owned())?;
-    if raw.output.as_deref().is_some_and(|o| o != "pdf") {
-        return Err("output: only \"pdf\" is made".into());
-    }
+    let output = match raw.output.as_deref() {
+        None | Some("pdf") => Output::Pdf,
+        Some("svg") => Output::Svg,
+        Some(_) => return Err("output: \"pdf\" or \"svg\"".into()),
+    };
     let extensions: Vec<String> = raw
         .extensions
         .iter()
@@ -117,6 +133,7 @@ pub fn parse(file: &Path, text: &str) -> Result<Plugin, String> {
         name,
         extensions,
         command: raw.command,
+        output,
         env: raw.env.into_iter().collect(),
         timeout: Duration::from_secs(timeout),
         file: file.to_path_buf(),
@@ -196,9 +213,10 @@ pub fn for_path(path: &Path) -> Vec<Plugin> {
         .collect()
 }
 
-/// `path` made into a PDF by the first of its plugins that makes one.
+/// `path` made into pages by the first of its plugins that makes them: a
+/// PDF, or a folder of SVG pages.
 pub fn made(path: &Path) -> Option<PathBuf> {
-    for_path(path).iter().find_map(|p| to_pdf(p, path))
+    for_path(path).iter().find_map(|p| make(p, path))
 }
 
 impl Plugin {
@@ -242,14 +260,14 @@ impl Plugin {
     }
 }
 
-/// `path` made into a PDF by `plugin`, kept with the Office ones; None when
-/// it could not be made. One made at a time, and one that failed is not
+/// `path` made into pages by `plugin`, kept with the Office PDFs; None when
+/// they could not be made. One made at a time, and one that failed is not
 /// tried again while this program runs: a preview passes over a file often.
-pub fn to_pdf(plugin: &Plugin, path: &Path) -> Option<PathBuf> {
-    to_pdf_in(plugin, path, &crate::office::cache_root().join("doc-pdf"))
+pub fn make(plugin: &Plugin, path: &Path) -> Option<PathBuf> {
+    make_in(plugin, path, &crate::office::cache_root().join("doc-pdf"))
 }
 
-fn to_pdf_in(plugin: &Plugin, path: &Path, pdf_dir: &Path) -> Option<PathBuf> {
+fn make_in(plugin: &Plugin, path: &Path, pdf_dir: &Path) -> Option<PathBuf> {
     static FAILED: LazyLock<Mutex<HashSet<u64>>> = LazyLock::new(Default::default);
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() {
@@ -269,31 +287,63 @@ fn to_pdf_in(plugin: &Plugin, path: &Path, pdf_dir: &Path) -> Option<PathBuf> {
         return None;
     }
     std::fs::create_dir_all(pdf_dir).ok()?;
-    let target = pdf_dir.join(format!("{key:016x}.pdf"));
-    if target.is_file() {
+    let svg = plugin.output == Output::Svg;
+    let target = pdf_dir.join(format!(
+        "{key:016x}.{}",
+        if svg { "svgpages" } else { "pdf" }
+    ));
+    let done = |t: &Path| if svg { t.is_dir() } else { t.is_file() };
+    if done(&target) {
         return Some(target);
     }
     let _one = crate::office::CONVERT_LOCK
         .lock()
         .unwrap_or_else(|p| p.into_inner());
-    if target.is_file() {
+    if done(&target) {
         return Some(target);
     }
     // Written aside and moved when whole: a plugin killed at its timeout
-    // leaves no half a PDF to be kept. Aside by process: the window and the
-    // page's bridge may make the same one at once, each under its own lock.
-    let part = pdf_dir.join(format!("{key:016x}.{}.part.pdf", std::process::id()));
-    let _ = std::fs::remove_file(&part);
-    let made = crate::office::run_quiet_bounded(plugin.command_for(path, &part), plugin.timeout)
-        && is_pdf(&part)
-        && std::fs::rename(&part, &target).is_ok();
-    let _ = std::fs::remove_file(&part);
+    // leaves no half a document to be kept. Aside by process: the window and
+    // the page's bridge may make the same one at once, each under its own lock.
+    let part = pdf_dir.join(format!(
+        "{key:016x}.{}.part.{}",
+        std::process::id(),
+        if svg { "svgpages" } else { "pdf" }
+    ));
+    let clear = |p: &Path| {
+        let _ = std::fs::remove_file(p);
+        let _ = std::fs::remove_dir_all(p);
+    };
+    clear(&part);
+    if svg {
+        std::fs::create_dir_all(&part).ok()?;
+    }
+    let ran = crate::office::run_quiet_bounded(plugin.command_for(path, &part), plugin.timeout);
+    let whole = if svg {
+        is_svg(&crate::pages::svg_page_path(&part, 1))
+    } else {
+        is_pdf(&part)
+    };
+    let made = ran && whole && std::fs::rename(&part, &target).is_ok();
+    clear(&part);
     crate::office::prune_cache(pdf_dir);
     if !made {
         failed().insert(key);
         return None;
     }
     Some(target)
+}
+
+/// Its first bytes are an SVG's, or XML's, which one is.
+fn is_svg(path: &Path) -> bool {
+    use std::io::Read;
+    let mut head = [0u8; 256];
+    let n = std::fs::File::open(path)
+        .and_then(|mut f| f.read(&mut head))
+        .unwrap_or(0);
+    let head = String::from_utf8_lossy(&head[..n]);
+    let head = head.trim_start_matches('\u{feff}').trim_start();
+    head.starts_with("<svg") || head.starts_with("<?xml")
 }
 
 fn is_pdf(path: &Path) -> bool {

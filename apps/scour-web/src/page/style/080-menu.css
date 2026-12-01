@@ -153,6 +153,17 @@
     color: var(--k, var(--ink-3)); font: 700 10px/16px var(--sans); text-align: center;
   }
   tbody td.age span.ico.badge.long { font-size: 9px; }
+  /* The window's `ExtCorner`: the extension over a picture's corner, in the
+     kind's colour, where a thumbnail or the desktop's icon stands for the tag. */
+  .xt {
+    position: absolute; height: 10px; padding: 0 2px; border-radius: 2px;
+    background: var(--k, var(--ink-3)); color: var(--panel);
+    font: 800 7.5px/10px var(--sans); white-space: nowrap; pointer-events: none;
+  }
+  /* The window's: 12px in, a 34px box, the icon at 9..25, the tag from 15. */
+  tbody td.age .xt { left: 27px; top: calc(50% + 1px); }
+  /* Over the picture's box, its bottom right corner. */
+  body.grid td.tile .xt { right: calc(50% - var(--pic) / 2 - 2px); top: calc(var(--u) * 2 + var(--pic) - 8px); }
   /* The window's row start: 12px in, a 34px picture, then the name. */
   thead th.mark { width: 50px; padding: 0 4px 0 12px; box-sizing: border-box; text-align: center; }
   thead th.mark button {

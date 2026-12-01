@@ -29,7 +29,7 @@ pub struct Request<'a> {
 struct DocUi {
     seq: u64,
     path: String,
-    pdf_path: PathBuf,
+    source: PathBuf,
     px: u32,
     pages: usize,
     asked: HashSet<usize>,
@@ -57,7 +57,7 @@ enum Task {
     Pages {
         seq: u64,
         path: String,
-        pdf_path: PathBuf,
+        source: PathBuf,
         indices: Vec<usize>,
         px: u32,
         weak: slint::Weak<MainWindow>,
@@ -172,14 +172,14 @@ fn run_open(
                 return;
             }
             if let Some(buf) =
-                scour_preview::doc::render_page(&doc.pdf_path, p, px).and_then(page_to_buf)
+                scour_preview::doc::render_page(&doc.source, p, px).and_then(page_to_buf)
             {
                 initial.push(((p - 1) as usize, buf));
             }
         }
         if !initial.is_empty() {
             let _ = slint::invoke_from_event_loop(move || {
-                install_doc(&weak, seq, path, doc.pdf_path, doc.info, px, initial);
+                install_doc(&weak, seq, path, doc.source, doc.info, px, initial);
             });
             return;
         }
@@ -220,7 +220,7 @@ fn install_doc(
     weak: &slint::Weak<MainWindow>,
     seq: u64,
     path: String,
-    pdf_path: PathBuf,
+    source: PathBuf,
     info: scour_preview::doc::DocInfo,
     px: u32,
     initial: Vec<(usize, RgbaBuf)>,
@@ -253,7 +253,7 @@ fn install_doc(
         *cell.borrow_mut() = Some(DocUi {
             seq,
             path,
-            pdf_path,
+            source,
             px,
             pages: total,
             asked,
@@ -301,7 +301,7 @@ fn worker() -> &'static Arc<Queue> {
                         Task::Pages {
                             seq,
                             path,
-                            pdf_path,
+                            source,
                             indices,
                             px,
                             weak,
@@ -310,12 +310,10 @@ fn worker() -> &'static Arc<Queue> {
                                 if !q.is_current(seq) {
                                     break;
                                 }
-                                let Some(buf) = scour_preview::doc::render_page(
-                                    &pdf_path,
-                                    (idx + 1) as u32,
-                                    px,
-                                )
-                                .and_then(page_to_buf) else {
+                                let Some(buf) =
+                                    scour_preview::doc::render_page(&source, (idx + 1) as u32, px)
+                                        .and_then(page_to_buf)
+                                else {
                                     continue;
                                 };
                                 if !q.is_current(seq) {
@@ -421,7 +419,7 @@ pub fn scrolled(w: &MainWindow, center: usize) {
         (!want.is_empty()).then(|| Task::Pages {
             seq: doc.seq,
             path: doc.path.clone(),
-            pdf_path: doc.pdf_path.clone(),
+            source: doc.source.clone(),
             indices: want,
             px: doc.px,
             weak: w.as_weak(),
@@ -495,7 +493,7 @@ mod tests {
         q.push_pages(Task::Pages {
             seq: s1,
             path: "/a.pdf".into(),
-            pdf_path: PathBuf::from("/a.pdf"),
+            source: PathBuf::from("/a.pdf"),
             indices: vec![2, 3],
             px: 480,
             weak: slint::Weak::default(),

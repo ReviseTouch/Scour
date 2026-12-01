@@ -1,0 +1,9 @@
+# Scour's UDF pages: put this file and the `scour-udf-pages` program beside
+# it in Scour's plugins folder — `~/.config/scour/plugins` on Linux,
+# `%APPDATA%\scour\config\plugins` on Windows. Named to come first: the
+# plugins naming `.udf` are tried in their files' name order.
+name       = "UDF (Scour)"
+extensions = ["udf"]
+command    = ["scour-udf-pages", "{in}", "{out}"]
+output     = "svg"
+timeout    = 20

@@ -705,6 +705,23 @@
             e.src = url;
             e.type = "application/pdf";
             shown(e);
+          } else if (meta.shape === "pages") {
+            /* Pages that are pictures — a TIFF's, a plugin's SVG pages —
+               drawn by the bridge as the window draws them, a picture a page,
+               fetched as each comes into view. */
+            const stack = document.createElement("div");
+            stack.className = "ppages";
+            const w = Math.min(2400, Math.round((peekBody.clientWidth || 600) * (window.devicePixelRatio || 1)));
+            for (let k = 1; k <= Math.max(1, meta.pages || 1); k++) {
+              const img = document.createElement("img");
+              img.loading = "lazy";
+              img.decoding = "async";
+              img.alt = "";
+              img.style.aspectRatio = `1 / ${meta.aspect || 1.414}`;
+              img.src = SERVICE.peekUrl(full, { page: k, w });
+              stack.appendChild(img);
+            }
+            shown(stack);
           } else if (meta.flow && !officeText()) {
             /* A word processor's document, as it flows: a page of its own that
                runs nothing (the frame and the answer are both sandboxed). */

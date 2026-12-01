@@ -338,7 +338,8 @@ tests check that it names every extension the code draws.
 | file | shown as | where it depends on the machine |
 |---|---|---|
 | a folder | its facts | — |
-| png jpg jpeg jfif gif webp avif bmp ico svg | the picture, thumbnail first | the window decodes png jpg jpeg jfif gif webp bmp ico tif tiff itself, and draws svg at the size asked (resvg, its text in the system's fonts); others need a thumbnailer |
+| png jpg jpeg jfif gif webp avif bmp ico svg | the picture, thumbnail first | the window decodes png jpg jpeg jfif gif webp bmp ico tif tiff itself, and draws svg at the size asked (resvg, its text in the system's fonts; `scour_preview::pages`); others need a thumbnailer |
+| tif tiff of several pages | its pages, one under another, a page read when it is drawn (`scour_preview::pages`: the `tiff` crate, bilevel scans and faxes, grey, RGB, CMYK) | — the page gets each page from the bridge as a PNG, a browser having no TIFF |
 | pdf | its pages | the window draws them with CoreGraphics (macOS), `Windows.Data.Pdf` (Windows) or the first of Poppler, MuPDF, Ghostscript on the path (Linux); with none, its text. The page leaves a PDF to the browser |
 | mp3 m4a aac oga ogg opus wav flac · mp4 m4v webm ogv mov mkv | played | the page by the browser, which decides the codec. The window plays every file of the sound and video kinds by the system's own player (`scour-media`): GStreamer on Linux, opened by name when ▶ is first pressed, Media Foundation on Windows, AVFoundation on macOS; no codec is shipped. Paused until pressed (Ctrl+P), the thumbnail standing; a bar with the time, a track to press or drag, and the sound's switch. Above the bar what the file says of itself (`scour-tags`): a song's title, artist, album, year, codec and rate; a film's picture size, codec, length and the languages of its sound and subtitles. A song's cover stands where no thumbnail does, and its track is its waveform, decoded by the same system player after the row has been dwelt on for 350 ms (none past 20 minutes, none on macOS yet). A missing codec is named, and on Linux the desktop can be asked to install it |
 | Word, Excel, PowerPoint (`office::is_office`), their macro-enabled files and templates (docm dotx dotm xlsm xltx xltm pptm potx potm ppsx ppsm) | its pages, where LibreOffice or Microsoft Office turns it into a PDF; else drawn by Scour (`office_view`: drawn) or its text | pages only on Windows and macOS: on Linux LibreOffice is never used, a document's seconds being no preview's |
@@ -357,19 +358,26 @@ tests check that it names every extension the code draws.
 | heic heif avif | the desktop's thumbnail, as for any picture: decoding them takes C libraries Scour does not link | a thumbnailer for them (`glycin-heif` on GNOME) |
 | psd psb | the flattened picture Photoshop keeps beside the layers (`scour-psd`: read as it is scaled, a box of pixels sampled into each one shown, so a 285 MB file is 0.2 s; its transparency where the layers say the first alpha channel is it); ZIP-compressed or multichannel, the JPEG thumbnail among its resources | the window only: no browser and no terminal draws one |
 | RTF | its pages where a converter is; else drawn by Scour (bold, italics, underlining, tables, in its code page) or its text | as Word's |
-| udf | its text, UYAP's `content.xml` read in process; its pages where a plugin makes them | a plugin (below) |
+| udf | its text, UYAP's `content.xml` read in process; its pages where a plugin makes them — `scour-udf-pages`, Scour's own, lays them out as SVG in about a tenth of a second | a plugin (below) |
 | anything else whose first 8 KB has no NUL | text: UTF-8; UTF-16 with its mark; else, with almost no control bytes, Windows-1254 as content search reads it | — |
 | anything else | its facts | — |
 
 **Plugins make pages** (`scour_preview::plugins`). A TOML file in the config
 folder's `plugins` (`~/.config/scour/plugins`, `%APPDATA%\scour\config\plugins`)
-names extensions and a command that writes a PDF of `{in}` to `{out}`;
-`{dir}` is that folder, where a program named bare is looked for first. The
-plugins naming an extension are tried in their files' name order until one
-makes a PDF, before the Office converter. The face
-runs it, as the person — the window, the page's bridge, each keeping what it
-made with the Office PDFs and never trying a failed one twice — and shows the
-pages as a PDF's, the words the service read standing until they come. **The
+names extensions and a command that writes `{in}` as pages to `{out}`: a
+PDF, or with `output = "svg"` a folder of `1.svg`, `2.svg`, … that needs no
+PDF renderer; `{dir}` is that folder, where a program named bare is looked
+for first. The plugins naming an extension are tried in their files' name
+order until one makes pages, before the Office converter. The face runs it,
+as the person — the window, the page's bridge, each keeping what it made with
+the Office PDFs and never trying a failed one twice — and shows the pages as
+a PDF's, the words the service read standing until they come; the page has
+SVG pages from the bridge as PNGs, drawn as the window draws them. A plugin
+is its own program, never linked into a face: `plugins/udf-pages`
+(`scour-udf-pages`) is Scour's for UYAP's `.udf` — paragraphs, fonts,
+alignment, lists, tables, pictures, header, footer, page numbers — laid out
+leniently, never refusing; a page exactly as the editor prints it is
+Colpan's. **The
 service never reads that folder**: it may run as root or SYSTEM. Settings'
 "Previews on this machine" names each plugin, and each file that is not one
 with why.

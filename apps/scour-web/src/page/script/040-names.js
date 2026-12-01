@@ -50,8 +50,13 @@
        class, since the glyph is a `<span>` and a thumbnail an `<img>`. */
     let el = rule.nextElementSibling;
     if (el && !el.classList.contains("ico")) el = null;
+    /* The extension over a picture's corner, the window's `ExtCorner`: right
+       after the picture, and gone with it. */
+    let xt = el ? el.nextElementSibling : null;
+    if (xt && !xt.classList.contains("xt")) xt = null;
     if (!f || !ICONS) {
       if (el) el.remove();
+      if (xt) xt.remove();
       return rule;
     }
     const showThumb = !!(f.thumb && grid());
@@ -96,6 +101,19 @@
       const cls = badge ? "ico badge " + kind + ([...badge].length > 4 ? " long" : "") : "ico " + kind;
       if (el.className !== cls) el.className = cls;
       if (el.textContent !== badge) el.textContent = badge;
+    }
+    /* A picture says what a file looks like; the tag, what it is. */
+    const tag = (showThumb || useSys) && !f.is_dir ? badgeOf(f.name || "") : "";
+    if (!tag) {
+      if (xt) xt.remove();
+    } else {
+      if (!xt) {
+        xt = document.createElement("b");
+        el.after(xt);
+      }
+      const cls = "xt k-" + (GLYPHS.has(f.ktoken) ? f.ktoken : "file");
+      if (xt.className !== cls) xt.className = cls;
+      if (xt.textContent !== tag) xt.textContent = tag;
     }
     return rule;
   }

@@ -50,6 +50,8 @@ members = [
     "apps/scour-tui",
     "apps/scour-watch",
     "apps/scour-extractor",
+    # A preview plugin: its own program, linked by no face.
+    "plugins/udf-pages",
 ]
 
 [workspace.package]

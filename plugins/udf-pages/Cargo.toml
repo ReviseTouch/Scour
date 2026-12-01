@@ -1,0 +1,29 @@
+[package]
+name        = "scour-udf-pages"
+description = "A Scour preview plugin: a UYAP .udf laid out as pages, one SVG a page."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# A plugin, not a part of Scour: no Scour crate is linked here, and no face
+# links this. Scour runs it as `scour-udf-pages <file.udf> <folder>` and
+# shows the SVG pages it writes (`scour_preview::plugins`, `output = "svg"`).
+#
+# Every crate below is already in the workspace's lock: the ZIP reader the
+# documents' text reader uses, the XML reader and font database resvg brings,
+# and ttf-parser for the glyph widths lines are broken by.
+[dependencies]
+zip        = { version = "9.1", default-features = false, features = ["deflate"] }
+roxmltree  = "0.21"
+fontdb     = { version = "0.24", default-features = false, features = ["std", "fs"] }
+ttf-parser = "0.25"
+base64     = "0.22"
+
+[dev-dependencies]
+tempfile = "3"
