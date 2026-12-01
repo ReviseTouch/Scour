@@ -569,9 +569,17 @@ pub(crate) fn entry_of(
         .unwrap_or(Meta::UNKNOWN);
     // A mode the mount invented is not a mode: `/mnt/depo` is mounted 0022, so
     // 293,811 files there classified `exec` against 21,342 beside it. Replaced
-    // rather than zeroed, so `mode_string` still prints something true.
+    // rather than zeroed, so `mode_string` still prints something true — the
+    // permissions only: what the entry is stays, or a link on ntfs3 is a file
+    // (Colpan, 19 November: 90 of them). Windows says no kind in the mode.
     if !real_modes && meta != Meta::UNKNOWN {
-        meta.mode = if is_dir { 0o040755 } else { 0o100644 };
+        let kind = match meta.mode & 0o170000 {
+            0 if md.is_some_and(|m| m.file_type().is_symlink()) => 0o120000,
+            0 if is_dir => 0o040000,
+            0 => 0o100000,
+            kind => kind,
+        };
+        meta.mode = kind | if is_dir { 0o755 } else { 0o644 };
     }
     Entry {
         id,
@@ -600,5 +608,39 @@ mod tests {
         }
         // How the walk reports a link that leads back above itself.
         assert!(!is_lasting(&Error::other("a loop")));
+    }
+
+    /// On a mount whose modes are made up, the permissions are replaced and
+    /// what each entry is stays: a link is still a link.
+    #[cfg(unix)]
+    #[test]
+    fn a_made_up_mode_loses_its_permissions_and_keeps_its_kind() {
+        use super::entry_of;
+        use scour_core::SourceId;
+        let d = std::env::temp_dir().join(format!("scour-kind-{}", std::process::id()));
+        std::fs::create_dir_all(d.join("dir")).unwrap();
+        std::fs::write(d.join("file"), "x").unwrap();
+        std::os::unix::fs::symlink("file", d.join("link")).unwrap();
+        let mode = |name: &str, real: bool| {
+            let p = d.join(name);
+            let md = std::fs::symlink_metadata(&p).unwrap();
+            entry_of(
+                SourceId(1),
+                &p.to_string_lossy(),
+                Some(&md),
+                md.is_dir(),
+                real,
+            )
+            .meta
+            .mode
+        };
+        let made_up = [mode("file", false), mode("dir", false), mode("link", false)];
+        let real_link = mode("link", true);
+        std::fs::remove_file(d.join("link")).unwrap();
+        std::fs::remove_file(d.join("file")).unwrap();
+        std::fs::remove_dir(d.join("dir")).unwrap();
+        std::fs::remove_dir(&d).unwrap();
+        assert_eq!(made_up, [0o100644, 0o040755, 0o120644]);
+        assert_eq!(real_link & 0o170000, 0o120000);
     }
 }
