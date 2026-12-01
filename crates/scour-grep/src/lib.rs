@@ -17,7 +17,6 @@ mod quiet;
 mod raw;
 mod read;
 mod scan;
-mod settle;
 mod texts;
 mod zip;
 

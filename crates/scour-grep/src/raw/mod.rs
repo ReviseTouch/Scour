@@ -21,12 +21,9 @@
 //!   held open by another program, or written a moment ago, is then
 //!   answered exactly as it would have been.
 
-#[cfg_attr(not(windows), allow(dead_code))]
-mod journal;
-#[cfg_attr(not(windows), allow(dead_code))]
-mod mft;
-#[cfg_attr(not(windows), allow(dead_code))]
-mod sds;
+// NTFS's own structures — a file's record, `$Secure`'s descriptors, the
+// change journal — are read by `surefoot::ntfs`; what is here is what a
+// content search makes of them.
 #[cfg(windows)]
 mod win;
 
@@ -60,6 +57,8 @@ pub(crate) use win::Plan;
 
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
+
+use surefoot::ntfs;
 
 /// Below this, a lane is read the normal way: reading the MFT first costs
 /// more than a few files' opening.
@@ -120,7 +119,7 @@ fn key_of(path: &str) -> String {
 pub(crate) struct Catalog {
     names: HashSet<String>,
     dirs: HashMap<u64, Dir>,
-    files: Vec<(u64, mft::Record)>,
+    files: Vec<(u64, ntfs::FileRecord)>,
 }
 
 #[derive(Debug)]
@@ -144,7 +143,7 @@ impl Catalog {
         }
     }
 
-    fn take(&mut self, number: u64, rec: mft::Record) {
+    fn take(&mut self, number: u64, rec: ntfs::FileRecord) {
         if rec.directory {
             self.dirs.insert(
                 number,
@@ -165,7 +164,7 @@ impl Catalog {
         self,
         letter: char,
         wanted: &HashMap<String, usize>,
-    ) -> Vec<(usize, u64, mft::Record)> {
+    ) -> Vec<(usize, u64, ntfs::FileRecord)> {
         let mut cache: HashMap<u64, Option<String>> = HashMap::new();
         let root = format!("{}:", letter.to_ascii_lowercase());
         let mut out = Vec::new();
@@ -194,7 +193,7 @@ fn path_of(
     root: &str,
     depth: usize,
 ) -> Option<String> {
-    if n == mft::ROOT {
+    if n == ntfs::ROOT {
         return Some(root.to_owned());
     }
     let dir = dirs.get(&n)?;
@@ -229,7 +228,7 @@ enum Place {
 const TICKS: i64 = 10_000_000;
 
 #[cfg_attr(not(windows), allow(dead_code))]
-fn place_of(rec: &mft::Record, cluster: u64, max_size: u64, cut: i64) -> Option<Place> {
+fn place_of(rec: &ntfs::FileRecord, cluster: u64, max_size: u64, cut: i64) -> Option<Place> {
     const SPARSE: u32 = 0x200;
     const REPARSE: u32 = 0x400;
     const COMPRESSED: u32 = 0x800;
@@ -254,10 +253,10 @@ fn place_of(rec: &mft::Record, cluster: u64, max_size: u64, cut: i64) -> Option<
         return None;
     }
     match &rec.data {
-        mft::Data::Resident(bytes) if bytes.len() as u64 == rec.size => {
+        ntfs::Data::Resident(bytes) if bytes.len() as u64 == rec.size => {
             Some(Place::Here(bytes.clone()))
         }
-        mft::Data::Runs(runs)
+        ntfs::Data::Runs(runs)
             if runs.len() <= MOST_RUNS
                 && runs.iter().map(|r| r.2).sum::<u64>() * cluster >= rec.size =>
         {
@@ -333,11 +332,84 @@ fn spans_of(pieces: &[Piece], cluster: u64) -> Vec<(u64, u64, usize, usize)> {
 
 #[cfg(test)]
 mod tests {
-    use super::mft::tests::{file_name, nonresident, record, resident, standard};
     use super::*;
 
-    fn rec(flags: u16, attrs: &[Vec<u8>]) -> mft::Record {
-        mft::parse(&mut record(flags, attrs)).unwrap()
+    fn rec(flags: u16, attrs: &[Vec<u8>]) -> ntfs::FileRecord {
+        ntfs::parse(&mut record(flags, attrs)).unwrap()
+    }
+
+    /// A 1 KiB record with these attributes, its update sequence applied.
+    fn record(flags: u16, attrs: &[Vec<u8>]) -> Vec<u8> {
+        let mut r = vec![0u8; 1024];
+        r[0..4].copy_from_slice(b"FILE");
+        r[4..6].copy_from_slice(&0x30u16.to_le_bytes());
+        r[6..8].copy_from_slice(&3u16.to_le_bytes());
+        r[0x10..0x12].copy_from_slice(&4u16.to_le_bytes());
+        r[0x14..0x16].copy_from_slice(&0x38u16.to_le_bytes());
+        r[0x16..0x18].copy_from_slice(&flags.to_le_bytes());
+        let mut at = 0x38;
+        for a in attrs {
+            r[at..at + a.len()].copy_from_slice(a);
+            at += a.len();
+        }
+        r[at..at + 4].copy_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        r[0x18..0x1C].copy_from_slice(&((at + 8) as u32).to_le_bytes());
+        // The update sequence: 0x0101 at each sector's end, the real bytes kept.
+        r[0x30..0x32].copy_from_slice(&[1, 1]);
+        for s in 1..3 {
+            let end = s * 512;
+            r[0x30 + s * 2] = r[end - 2];
+            r[0x31 + s * 2] = r[end - 1];
+            r[end - 2] = 1;
+            r[end - 1] = 1;
+        }
+        r
+    }
+
+    fn resident(kind: u32, value: &[u8]) -> Vec<u8> {
+        let len = (0x18 + value.len()).next_multiple_of(8);
+        let mut a = vec![0u8; len];
+        a[0..4].copy_from_slice(&kind.to_le_bytes());
+        a[4..8].copy_from_slice(&(len as u32).to_le_bytes());
+        a[0x10..0x14].copy_from_slice(&(value.len() as u32).to_le_bytes());
+        a[0x14..0x16].copy_from_slice(&0x18u16.to_le_bytes());
+        a[0x18..0x18 + value.len()].copy_from_slice(value);
+        a
+    }
+
+    fn file_name(parent: u64, parent_seq: u16, name: &str) -> Vec<u8> {
+        let mut v = vec![0u8; 0x42];
+        v[0..8].copy_from_slice(&(parent | (parent_seq as u64) << 48).to_le_bytes());
+        v[0x40] = name.encode_utf16().count() as u8;
+        v[0x41] = 1;
+        v.extend(name.encode_utf16().flat_map(u16::to_le_bytes));
+        resident(0x30, &v)
+    }
+
+    fn standard(modified: i64, attributes: u32, security_id: u32) -> Vec<u8> {
+        let mut v = vec![0u8; 0x48];
+        v[0x08..0x10].copy_from_slice(&modified.to_le_bytes());
+        v[0x10..0x18].copy_from_slice(&modified.to_le_bytes());
+        v[0x20..0x24].copy_from_slice(&attributes.to_le_bytes());
+        v[0x34..0x38].copy_from_slice(&security_id.to_le_bytes());
+        resident(0x10, &v)
+    }
+
+    /// An unnamed, non-resident `$DATA`.
+    fn nonresident(flags: u16, real: u64, init: u64, runs: &[u8]) -> Vec<u8> {
+        let roff = 0x40;
+        let len = (roff + runs.len()).next_multiple_of(8);
+        let mut a = vec![0u8; len];
+        a[0..4].copy_from_slice(&0x80u32.to_le_bytes());
+        a[4..8].copy_from_slice(&(len as u32).to_le_bytes());
+        a[8] = 1;
+        a[0x0A..0x0C].copy_from_slice(&0x40u16.to_le_bytes());
+        a[0x0C..0x0E].copy_from_slice(&flags.to_le_bytes());
+        a[0x20..0x22].copy_from_slice(&(roff as u16).to_le_bytes());
+        a[0x30..0x38].copy_from_slice(&real.to_le_bytes());
+        a[0x38..0x40].copy_from_slice(&init.to_le_bytes());
+        a[roff..roff + runs.len()].copy_from_slice(runs);
+        a
     }
 
     #[test]
@@ -356,12 +428,12 @@ mod tests {
         cat.take(41, old);
         cat.take(
             100,
-            rec(1, &[file_name(40, 2, "A.txt"), resident(0x80, "", b"x")]),
+            rec(1, &[file_name(40, 2, "A.txt"), resident(0x80, b"x")]),
         );
         // Its parent was record 41 of sequence 3; 41 is another directory now.
         cat.take(
             101,
-            rec(1, &[file_name(41, 3, "b.txt"), resident(0x80, "", b"y")]),
+            rec(1, &[file_name(41, 3, "b.txt"), resident(0x80, b"y")]),
         );
         // A name nobody asked for is not kept.
         cat.take(102, rec(1, &[file_name(40, 2, "c.txt")]));
@@ -380,7 +452,7 @@ mod tests {
                 &[
                     standard(modified, attrs, 0x100),
                     file_name(5, 5, "f"),
-                    nonresident("", 0, 9000, 9000, &runs),
+                    nonresident(0, 9000, 9000, &runs),
                 ],
             )
         };

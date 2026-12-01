@@ -12,13 +12,13 @@ use crate::budget::Budget;
 use crate::class::Class;
 use crate::excerpt::Hit;
 use crate::ground::{Ground, forced};
-use crate::order::{Order, arrange};
+use crate::order::arrange;
 use crate::pattern::Pattern;
 use crate::raw;
 use crate::read::Reader;
-use crate::settle::{FLASH_READERS, spins};
 use crate::texts::{Doc, DocText, Texts, extension_of, handed_over, unopened};
 use crate::zip::search_whole;
+use surefoot::settle::{FLASH_READERS, spins};
 
 /// Below this, a disk that says it spins is taken at its word: a few
 /// files are read in moments either way.
@@ -224,7 +224,7 @@ impl Scanner {
             return done;
         }
         let (medium, readers) = self.settled(lane, files, &list);
-        arrange(Order::of(medium, files, &list), files, &mut list);
+        arrange(crate::order::of(medium, files, &list), files, &mut list);
         let units = self.units(files, list);
         let next = AtomicUsize::new(0);
         let readers = readers.min(units.len());

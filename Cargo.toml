@@ -126,8 +126,10 @@ ratatui     = "0.30.2"
 
 # Filesystem traversal and watching. `surefoot` is this project's own walker,
 # kept in a repository of its own so that other programs can use it: it asks
-# what the roots are standing on and reads through the open directory.
-surefoot    = { git = "https://github.com/ReviseTouch/surefoot", tag = "v0.1.0" }
+# what the roots are standing on and reads through the open directory. What
+# a disk is — its medium, how many readers it bears, NTFS's structures, the
+# order to read a spinning one in — is asked of it, and added there, not here.
+surefoot    = { git = "https://github.com/ReviseTouch/surefoot", tag = "v0.2.0" }
 notify      = "8"
 
 # The text cache's compression: zstd at any level, written and read in pure

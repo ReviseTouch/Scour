@@ -117,7 +117,10 @@ correct on the day it is written.
   file lies on the platter, by `FIEMAP`, on Linux; by path elsewhere), a solid one on half the cores up to sixteen, a network one on
   eight, an unnamed one on four; a FUSE or ZFS volume on four at most. A disk that
   says it spins is asked again, on Linux, before a large read: flash behind a
-  USB bridge says so too, and is read by two.
+  USB bridge says so too, and is read by two. Those answers, the order, and NTFS
+  read raw from its bytes are `surefoot`'s (0.2: `probe`, `order`, `settle`,
+  `ntfs`); `scour-grep` keeps what a search makes of them — the lanes, the
+  budget, the raw read's plan on Windows.
 - **An NTFS volume may be read raw.** Where the process may open `\\.\X:` —
   the Windows service — a spinning disk's large set is read from the volume
   itself (`scour-grep/src/raw`): places from the MFT, read once, the files'

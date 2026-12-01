@@ -1117,7 +1117,9 @@ by hand:
 | card | 4.63 / 4.71 s | 4.07 / 4.26 s |
 
 The walk asks `surefoot` the same question and still reads these with one
-thread; the same check belongs there, in a release of `surefoot`.
+thread; the same check belongs there, in a release of `surefoot`. Since
+surefoot 0.2 (2026-12-01) the check itself lives there (`surefoot::settle`)
+and this search asks it; the walk does not use it yet.
 
 ## Windows: a 7,200 rpm disk in place order, and the volume read raw (2026-11-25)
 

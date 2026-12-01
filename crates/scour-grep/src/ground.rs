@@ -34,11 +34,11 @@ impl Ground {
         for root in &roots {
             let lane = ground.lane_of(root);
             let fs = surefoot::probe::filesystem_of(root);
-            if let Some(cap) = fs.as_deref().and_then(cap_of) {
+            if let Some(cap) = fs.as_deref().and_then(surefoot::probe::readers_cap) {
                 let slot = &mut ground.caps[lane];
                 *slot = Some(slot.map_or(cap, |c| c.min(cap)));
             }
-            if fs.as_deref().is_some_and(fetched) {
+            if fs.as_deref().is_some_and(surefoot::probe::fetched) {
                 ground.remote[lane] = true;
             }
         }
@@ -122,40 +122,11 @@ pub(crate) fn forced() -> Option<usize> {
         .filter(|&n| n > 0)
 }
 
-/// Filesystems that bear fewer readers than their disk: a FUSE driver
-/// (`ntfs-3g`, sshfs, rclone) serves every reader through one process, and
-/// ZFS reads ahead on its own. The design's numbers, not yet measured.
-fn cap_of(filesystem: &str) -> Option<usize> {
-    let fs = filesystem.to_ascii_lowercase();
-    (fs == "fuseblk" || fs == "fuse" || fs.starts_with("fuse.") || fs == "zfs").then_some(4)
-}
-
-/// A filesystem a driver in user space serves from somewhere else: rclone,
-/// a Google Drive or GNOME online-accounts mount, sshfs. Reading a file there
-/// downloads it, and nothing in the file says so: none is read. `fuseblk` is
-/// a FUSE driver over a local disk — ntfs-3g, exfat-fuse — and is read.
-fn fetched(filesystem: &str) -> bool {
-    let fs = filesystem.to_ascii_lowercase();
-    fs != "fuseblk" && (fs.contains("fuse") || fs.contains("winfsp") || fs.contains("dokan"))
-}
-
-/// How many threads reading file contents a medium is worth. Measured
-/// (`docs/MEASUREMENTS.md`, 2026-11-24): a spinning disk reads fastest alone;
-/// a solid one keeps gaining past eight — cold NVMe, 30,690 files: 1.72 s at
-/// eight, 1.25 at twelve, 1.05 at sixteen — so half the cores, up to sixteen,
-/// the other half left to whoever is at the desk. A network share is round
-/// trips, so wide: the design's eight, until a share is measured; a disk
-/// nobody can name, four and in the order given.
+/// How many threads reading file contents a medium is worth:
+/// `surefoot`'s [`Medium::readers`], measured here (`docs/MEASUREMENTS.md`,
+/// 2026-11-24), unless `SCOUR_GREP_READERS` says otherwise.
 pub fn readers(medium: Medium, cores: usize) -> usize {
-    if let Some(n) = forced() {
-        return n;
-    }
-    match medium {
-        Medium::Spinning => 1,
-        Medium::Network => 8,
-        Medium::Unknown => 4,
-        Medium::Solid | Medium::Memory => (cores / 2).clamp(2, 16),
-    }
+    forced().unwrap_or_else(|| medium.readers(cores))
 }
 
 #[cfg(test)]
@@ -182,35 +153,13 @@ mod tests {
 
     #[test]
     fn a_fuse_or_zfs_volume_is_read_by_four_at_most() {
-        assert_eq!(cap_of("fuseblk"), Some(4));
-        assert_eq!(cap_of("fuse.sshfs"), Some(4));
-        assert_eq!(cap_of("zfs"), Some(4));
-        assert_eq!(cap_of("btrfs"), None);
-        assert_eq!(cap_of("ntfs3"), None);
         let mut ground = Ground::of([("/z".into(), Some("pool".into()), Medium::Solid)]);
-        ground.caps[0] = cap_of("zfs");
+        ground.caps[0] = surefoot::probe::readers_cap("zfs");
         assert_eq!(ground.readers(0, 20), 4);
         assert_eq!(
             ground.readers(ground.lane_of(Path::new("/elsewhere")), 20),
             4
         );
-    }
-
-    #[test]
-    fn what_a_driver_fetches_from_elsewhere_is_told_from_a_local_disk() {
-        for fs in [
-            "fuse.rclone",
-            "fuse.sshfs",
-            "fuse.gvfsd-fuse",
-            "fuse",
-            "macfuse",
-            "FUSE-rclone",
-        ] {
-            assert!(fetched(fs), "{fs}");
-        }
-        for fs in ["fuseblk", "ntfs3", "btrfs", "nfs", "cifs", "NTFS"] {
-            assert!(!fetched(fs), "{fs}");
-        }
     }
 
     #[test]

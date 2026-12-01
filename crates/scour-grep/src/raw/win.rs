@@ -30,9 +30,9 @@ use windows_sys::Win32::System::Threading::{
 };
 
 use super::{
-    Catalog, PIECE, Place, SPAN, TICKS, journal, key_of, mft, pieces_of, place_of, recent_secs,
-    sds, spans_of,
+    Catalog, PIECE, Place, SPAN, TICKS, key_of, pieces_of, place_of, recent_secs, spans_of,
 };
+use surefoot::ntfs::{self, journal, sds};
 
 /// Requests kept in flight: the disk orders what it is given by where the
 /// head is. 32 read 1.6–2.1× faster than one at a time.
@@ -418,7 +418,7 @@ impl Plan {
             let within = (at % cluster) as usize;
             Some(bytes[within..within + record].to_vec())
         };
-        let mft_runs = mft::mft_runs(&mut zero, &mut read_record)
+        let mft_runs = ntfs::mft_runs(&mut zero, &mut read_record)
             .ok_or("the places of the MFT could not be followed")?;
         let strs: Vec<(usize, &str)> = paths
             .iter()
@@ -431,10 +431,10 @@ impl Plan {
         let ok = read_runs(letter, &mft_runs, cluster, valid, &mut |at, bytes| {
             for (k, chunk) in bytes.chunks_exact_mut(record).enumerate() {
                 let number = at / record as u64 + k as u64;
-                if number == mft::SECURE {
+                if number == ntfs::SECURE {
                     secure = Some(chunk.to_vec());
                 }
-                if let Some(rec) = mft::parse(chunk) {
+                if let Some(rec) = ntfs::parse(chunk) {
                     catalog.take(number, rec);
                 }
             }
@@ -472,7 +472,7 @@ impl Plan {
         note.asked = paths.len();
 
         // The descriptors the files name, from `$Secure:$SDS`.
-        let (sds_runs, sds_len) = mft::named_runs(&mut secure.ok_or("no $Secure record")?, "$SDS")
+        let (sds_runs, sds_len) = ntfs::named_runs(&mut secure.ok_or("no $Secure record")?, "$SDS")
             .ok_or("no $SDS stream to follow")?;
         let mut stream = vec![0u8; sds_len as usize];
         let ok = read_runs(letter, &sds_runs, cluster, sds_len, &mut |at, bytes| {
@@ -482,7 +482,7 @@ impl Plan {
             return Err("$SDS would not read");
         }
         let ids: HashSet<u32> = items.iter().map(|it| it.sid).collect();
-        let descriptors: HashMap<u32, Vec<u64>> = sds::wanted(&stream, &ids)
+        let descriptors: HashMap<u32, Vec<u64>> = sds::descriptors(&stream, &ids)
             .into_iter()
             .map(|(id, sd)| {
                 let mut words = vec![0u64; sd.len().div_ceil(8)];
