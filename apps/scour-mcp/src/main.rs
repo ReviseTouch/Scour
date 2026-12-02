@@ -4,6 +4,7 @@
 //! million-file directory in the time of a ten-file one and says what it left
 //! out. Read-only: rescan, maintenance and shutdown are not exposed.
 
+mod coverage;
 mod render;
 mod tools;
 

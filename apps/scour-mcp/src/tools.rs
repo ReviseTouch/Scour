@@ -5,7 +5,7 @@ use rmcp::handler::server::wrapper::Parameters;
 use rmcp::{ServerHandler, tool, tool_handler, tool_router};
 use scour_client::Pool;
 use scour_core::{FacetBy, Page, SortKey};
-use scour_proto::Request;
+use scour_proto::{Request, Response};
 use serde::Deserialize;
 
 #[derive(Clone)]
@@ -163,15 +163,8 @@ impl Scour {
         }
     }
 
-    /// Send a request, connecting or reconnecting as needed. Nothing mutating
-    /// leaves here: every tool passes through, so the server is read-only because
-    /// `Request::is_mutating` refuses, not because no such tool was written.
+    /// Send a request and say the reply, with what the engine misread of it.
     fn call(&self, req: Request) -> Result<String, String> {
-        if req.is_mutating() {
-            return Err(crate::render::failure(&scour_core::Error::unsupported(
-                format!("{}: this server is read-only", req.name()),
-            )));
-        }
         // Kept because a warning arrives as offsets into this string. Here
         // rather than in each tool, so the next one gets it for free.
         let query = match &req {
@@ -180,13 +173,22 @@ impl Scour {
             | Request::Facets { query, .. } => Some(query.clone()),
             _ => None,
         };
-        let say = |r: &scour_proto::Response| {
-            crate::render::human(r) + &crate::render::warning(r, query.as_deref())
-        };
+        let r = self.ask(req)?;
+        Ok(crate::render::human(&r) + &crate::render::warning(&r, query.as_deref()))
+    }
+
+    /// The reply itself, connecting or reconnecting as needed. Nothing mutating
+    /// leaves here: every tool passes through, so the server is read-only because
+    /// `Request::is_mutating` refuses, not because no such tool was written.
+    fn ask(&self, req: Request) -> Result<Response, String> {
+        if req.is_mutating() {
+            return Err(crate::render::failure(&scour_core::Error::unsupported(
+                format!("{}: this server is read-only", req.name()),
+            )));
+        }
         self.inner
             .client
             .call(req)
-            .map(|r| say(&r))
             .map_err(|e| crate::render::failure(&e))
     }
 
@@ -299,18 +301,42 @@ impl Scour {
     #[tool(
         description = "What a folder weighs and which of its children weigh the most, with \
                        how old the bytes are. Answers 'what is eating my disk' in \
-                       milliseconds, over the index — do not walk the filesystem or shell out \
-                       to du for this. Reports logical size and size on disk separately, and \
-                       counts a hard-linked file once. Pass a query to weigh only part of it — \
-                       'kind:video', 'ext:log', 'dm:>1y' — which answers where a kind of file \
-                       sits rather than what the folder holds."
+                       milliseconds — over the index, so it weighs what is indexed and no \
+                       more: the reply names the folders a rule leaves out (caches, build \
+                       trees) and anything outside the indexed roots, and those are for du. \
+                       It does not know free space (df). 'on disk' is what the filesystem \
+                       reports a file at a time: on one that compresses or shares blocks \
+                       (btrfs, ZFS) the sum is more than the disk really gave up, and a \
+                       folder holding another disk's mount point is summed across both. \
+                       Counts a hard-linked file once. Pass a query to weigh only part of \
+                       it — 'kind:video', 'ext:log', 'dm:>1y' — which answers where a kind \
+                       of file sits rather than what the folder holds."
     )]
     fn scour_disk_usage(&self, Parameters(a): Parameters<UsageArgs>) -> Result<String, String> {
-        self.call(Request::Usage {
+        // Asked first: a folder the index does not hold has no numbers worth saying.
+        let held = self.ask(Request::Coverage {
+            path: a.path.clone(),
+        });
+        if let Ok(Response::Coverage(c)) = &held
+            && let Some(only) = crate::coverage::instead(&a.path, c)
+        {
+            return Ok(only);
+        }
+        let weighed = self.call(Request::Usage {
             path: a.path,
             top: a.top.unwrap_or(20).min(200),
             query: a.query,
-        })
+        })?;
+        Ok(weighed
+            + &match held {
+                Ok(Response::Coverage(c)) => crate::coverage::after(&c),
+                Ok(_) => String::new(),
+                // Said, not dropped: without it these numbers read as the whole folder.
+                Err(why) => format!(
+                    "\nWhat the index leaves out of this folder could not be asked, so \
+                     these numbers may be short of it: {why}\n"
+                ),
+            })
     }
 
     #[tool(
@@ -363,14 +389,21 @@ impl Scour {
     }
 
     #[tool(
-        description = "Which parts of the filesystem are indexed, and how fresh the index is. \
-                       Check this when a search finds nothing you expected — the answer is \
-                       often that the path is outside the indexed roots."
+        description = "Which parts of the filesystem are indexed, which folders inside them \
+                       a rule leaves out, and whether a scan is running. Check this when a \
+                       search finds nothing you expected — the answer is often that the \
+                       path is outside the indexed roots, or under a folder left out."
     )]
     fn scour_sources(&self, Parameters(_): Parameters<NoArgs>) -> Result<String, String> {
         let sources = self.call(Request::Sources {})?;
         let status = self.call(Request::Status {})?;
-        Ok(format!("{sources}\n{status}"))
+        let rules = match self.ask(Request::Coverage {
+            path: String::new(),
+        }) {
+            Ok(Response::Coverage(c)) => crate::coverage::everywhere(&c),
+            _ => String::new(),
+        };
+        Ok(format!("{sources}{rules}\n{status}"))
     }
 }
 
@@ -396,6 +429,9 @@ impl ServerHandler for Scour {
                  language, scour_tree to look around, and scour_search to find something. \
                  When a count would answer the question, use scour_count rather than listing \
                  files.\n\n\
+                 An answer is about the index, not the disk. Where a reply says a folder is \
+                 left out or outside what is indexed, nothing is known about it here: use \
+                 the shell for that folder. Free space is not known either.\n\n\
                  Everything is read-only."
                 .into(),
         );

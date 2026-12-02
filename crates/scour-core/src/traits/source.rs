@@ -4,7 +4,7 @@ use std::fmt::Debug;
 use std::io::Read;
 
 use crate::types::{
-    Caps, Change, Entry, EntryId, Result, ScanOptions, ScanReport, SourceId, SourceInfo,
+    Caps, Change, Entry, EntryId, LeftOut, Result, ScanOptions, ScanReport, SourceId, SourceInfo,
 };
 
 /// Whether a walk should keep going.
@@ -118,6 +118,12 @@ pub trait Source: Send + Sync + Debug {
         _opts: &ScanOptions,
     ) -> Option<Box<dyn Fn(&str, bool) -> bool + Send + Sync>> {
         None
+    }
+
+    /// The folders these options keep out of the index at `path`: `path` alone when
+    /// it is one, else the ones found inside it by name. A `stat` a rule, no walk.
+    fn left_out(&self, _opts: &ScanOptions, _path: &str) -> Vec<LeftOut> {
+        Vec::new()
     }
 
     /// Start reporting changes, under the **same options as [`Source::scan`]**: a

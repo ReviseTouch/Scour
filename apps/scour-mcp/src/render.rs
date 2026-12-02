@@ -314,6 +314,8 @@ pub fn human(r: &Response) -> String {
             out.push_str("(a hard-linked file is counted once, as du counts it)\n");
             out
         }
+        // Never asked alone: a tool puts it beside another question and says both.
+        Response::Coverage(c) => crate::coverage::after(c),
         Response::Tree { root, took_us: _ } => {
             let mut out = String::new();
             tree(root, 0, &mut out);

@@ -7,8 +7,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Instant;
 
 use scour_core::{
-    Caps, ChangeSink, Entry, EntryId, EntrySink, Error, Meta, Result, ScanOptions, ScanReport,
-    Source, SourceId, SourceInfo, SourceKind, WatchHandle,
+    Caps, ChangeSink, Entry, EntryId, EntrySink, Error, LeftOut, Meta, Result, ScanOptions,
+    ScanReport, Source, SourceId, SourceInfo, SourceKind, WatchHandle,
 };
 use surefoot::{Event, Priority, Threads, Visit, Walk};
 
@@ -316,6 +316,19 @@ impl Source for FsSource {
             let name = path.rsplit('/').next().unwrap_or(path);
             rules.excludes(path, name, is_dir)
         }))
+    }
+
+    /// Asked of the disk through [`FsSource::inside`], the fence `stat` has.
+    fn left_out(&self, opts: &ScanOptions, path: &str) -> Vec<LeftOut> {
+        let opts = crate::skip::own(opts, &self.roots, &self.skip);
+        let path = path::from_path(&path::to_path(path));
+        crate::rules::left_out(&opts, &path, |at| {
+            self.inside(at)
+                .and_then(|native| {
+                    std::fs::symlink_metadata(&native).map_err(|e| Error::io(&e, at))
+                })
+                .is_ok_and(|md| md.is_dir())
+        })
     }
 
     fn scan(&self, opts: &ScanOptions, sink: &mut dyn EntrySink) -> Result<ScanReport> {

@@ -212,3 +212,109 @@ fn caches_and_trashes_are_skipped_by_default() {
         "so does one named cache"
     );
 }
+
+#[test]
+fn the_rule_keeping_a_folder_out_is_named() {
+    let r = rules();
+    assert_eq!(r.rule_for("/proc/1").as_deref(), Some("/proc"));
+    assert_eq!(r.rule_for("/home/u/big").as_deref(), Some("/home/u/big"));
+    assert_eq!(r.rule_for("/home/u/big/keep/a"), None, "an allowed subtree");
+    // Below an excluded folder a walk never asks; a person does.
+    assert_eq!(
+        r.rule_for("/home/u/x/node_modules/y/z").as_deref(),
+        Some("node_modules")
+    );
+    assert_eq!(r.rule_for("/home/u/Target/").as_deref(), Some("target"));
+    assert_eq!(r.rule_for("/home/u/src"), None);
+    assert_eq!(r.rule_for("/"), None);
+}
+
+#[test]
+fn a_folder_an_allow_rule_reaches_into_is_out_and_what_it_keeps_is_not() {
+    let r = allowing(&["target/release"]);
+    assert_eq!(r.rule_for("/p/target").as_deref(), Some("target"));
+    assert_eq!(r.rule_for("/p/target/release"), None);
+    assert_eq!(
+        r.rule_for("/p/target/release/deps").as_deref(),
+        Some("target")
+    );
+    assert_eq!(r.rule_for("/p/target/debug").as_deref(), Some("target"));
+}
+
+#[test]
+fn a_sequence_rule_is_named_whole() {
+    let r = Rules::from_options(&ScanOptions {
+        exclude_dirs: vec![".git/objects".into()],
+        ..Default::default()
+    });
+    assert_eq!(
+        r.rule_for("/p/.git/objects/ab").as_deref(),
+        Some(".git/objects")
+    );
+    assert_eq!(r.rule_for("/p/.git"), None);
+}
+
+#[test]
+fn what_a_folder_is_missing_is_found_by_name_and_only_if_it_is_there() {
+    let opts = ScanOptions {
+        exclude_paths: vec!["/proc".into(), "/home/u/big".into()],
+        exclude_dirs: vec![
+            "node_modules".into(),
+            "TARGET".into(),
+            ".git/objects".into(),
+        ],
+        allow: vec!["/home/u/big/keep".into()],
+        deny: vec!["/home/u/.local/index".into()],
+        ..Default::default()
+    };
+    let there = [
+        "/home/u/node_modules",
+        "/home/u/target",
+        "/home/u/big",
+        "/home/u/.local/index",
+        "/proc",
+    ];
+    let found = left_out(&opts, "/home/u/", |at| there.contains(&at));
+    let seen: Vec<(&str, &str, bool)> = found
+        .iter()
+        .map(|l| (l.path.as_str(), l.rule.as_str(), l.partly))
+        .collect();
+    assert_eq!(
+        seen,
+        [
+            ("/home/u/.local/index", "/home/u/.local/index", false),
+            ("/home/u/big", "/home/u/big", true),
+            ("/home/u/node_modules", "node_modules", false),
+            ("/home/u/target", "target", false),
+        ],
+        "no `.git/objects`: there is none; no `/proc`: it is not in here"
+    );
+}
+
+#[test]
+fn a_folder_that_is_itself_left_out_answers_with_itself_alone() {
+    let opts = ScanOptions {
+        exclude_dirs: vec![".cache".into(), "thumbnails".into()],
+        ..Default::default()
+    };
+    let found = left_out(&opts, "/home/u/.cache/x", |_| true);
+    assert_eq!(found.len(), 1);
+    assert_eq!(
+        (found[0].path.as_str(), found[0].rule.as_str()),
+        ("/home/u/.cache/x", ".cache")
+    );
+}
+
+#[test]
+fn nothing_of_a_denied_folder_is_kept_whatever_it_is_called() {
+    let opts = ScanOptions {
+        exclude_dirs: vec!["target".into()],
+        allow: vec!["target/release".into()],
+        deny: vec!["/state".into()],
+        ..Default::default()
+    };
+    let named = |path: &str| left_out(&opts, path, |_| true)[0].clone();
+    assert!(named("/p/target").partly, "an allow rule reaches into it");
+    let denied = named("/state/target");
+    assert_eq!((denied.rule.as_str(), denied.partly), ("/state", false));
+}

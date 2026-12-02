@@ -118,6 +118,9 @@ fn every_request_round_trips() {
         Request::Stat {
             path: "/a/b".into(),
         },
+        Request::Coverage {
+            path: "/a/b".into(),
+        },
         Request::Explain {
             query: "size:abc".into(),
             cursor: Some(4),
@@ -228,6 +231,16 @@ fn every_response_round_trips() {
             folders: vec![],
         },
         Response::Facets(FacetResponse::default()),
+        Response::Coverage(scour_core::Coverage {
+            held: true,
+            scope: Some(scour_core::LeftOut {
+                path: "/home/u/.cache".into(),
+                rule: ".cache".into(),
+                partly: false,
+            }),
+            names: vec![".cache".into()],
+            ..Default::default()
+        }),
         Response::Texts {
             on: true,
             dir: "/s/texts".into(),

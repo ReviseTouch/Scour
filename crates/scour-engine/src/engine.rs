@@ -1,5 +1,6 @@
 //! The orchestrator.
 
+mod coverage;
 mod questions;
 mod reading;
 mod search;

@@ -2,8 +2,8 @@
 
 use super::*;
 use scour_core::{
-    Completion, Entry, FacetResponse, IndexStats, MaintReport, SearchResponse, SourceInfo, Span,
-    Status, TreeNode, UsageResponse,
+    Completion, Coverage, Entry, FacetResponse, IndexStats, MaintReport, SearchResponse,
+    SourceInfo, Span, Status, TreeNode, UsageResponse,
 };
 use serde::{Deserialize, Serialize};
 
@@ -116,6 +116,7 @@ pub enum Response {
     },
     Stat(Entry),
     Usage(UsageResponse),
+    Coverage(Coverage),
     /// See [`Request::Rules`]. `builtin_*` is code and `config_*` is `config.toml`,
     /// neither editable; `added_*` is what a window wrote and what a write replaces.
     /// `off` cuts across all three, keyed by [`scour_settings::rule_id`], and a

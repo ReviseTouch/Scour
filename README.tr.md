@@ -340,7 +340,9 @@ Her cevap sınırlıdır ve kesildiğinde bunu söyler: `scour_tree` bir milyon
 girdili dizini on girdili kadar hızlı listeler ve kaç girdiyi dışarıda
 bıraktığını bildirir; `scour_count` listelemeden sayar; `scour_facets` bir
 dosya kümesini türe, uzantıya ya da dizine göre özetler; `scour_sources` hangi
-yolların indekste olduğunu söyler. Yeniden tarama, bakım ve kapatma protokolde
+yolların indekste olduğunu ve hangi klasörlerin kuralla dışarıda bırakıldığını
+söyler; `scour_disk_usage` indeksin tuttuğunu tartar ve tutmadığını adıyla
+bildirir, atlanan bir klasör asla boş diye gösterilmez. Yeniden tarama, bakım ve kapatma protokolde
 vardır, modele açılmaz.
 
 `scour mcp-config` istemci için yapılandırmayı ve gideceği dosyayı basar:

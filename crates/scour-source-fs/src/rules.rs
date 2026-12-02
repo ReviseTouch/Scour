@@ -6,6 +6,9 @@
 
 use scour_core::ScanOptions;
 
+mod left_out;
+pub use left_out::left_out;
+
 /// Compiled exclusion rules. Built once per scan, then asked per entry.
 /// A rule containing `/` is a component sequence, not a name: `.git/objects`.
 #[derive(Debug, Default, Clone)]

@@ -74,6 +74,7 @@ fields, never a bare string; `every_response_round_trips` guards it.
 | `tree` | | `path`, `depth`, `limit` — bounded per level |
 | `stat` | | `path`, answered from the source |
 | `usage` | | `path`, `top` → what a subtree weighs; hard links charged `disk / links` per name |
+| `coverage` | | `path` → what the index holds of that folder, which is what its `usage` did not weigh: `held` (inside an indexed root), else the `roots` at or below it; `scope`, the rule leaving the folder itself out; `inside`, the left-out folders found in it by name, each with its `rule` and whether an allow rule keeps it `partly`; `names`, the folder names left out at any depth. Asks the disk a `stat` a rule, which is why `usage` does not carry it |
 | `explain` | | `query`, `cursor` → the sentence, the coloured spans, completions — without running it |
 | `duplicates` | | `under`, `min_size`, `read_budget`, `top` → same-size groups and how many were **read** and proved identical |
 | `grep` | | `query`, `pattern` (in `text` mode supports `;`/`\|` OR, space AND, `!term` NOT, `"phrase"`, `~word` the word or one with as many mistakes as `fuzzy:` forgives a word that long, misspelt only where a word begins; `\~` or `"~"` is a tilde), `mode` (`text`/`regex`/`hex`, where `??` is any byte and a leading `^` the file's first byte), `exact_case`, `binary`, `markup` (a DOCX, XLSX, ODT or UDF searched as the XML it is, tags included, not as the text it shows), `sort`, `descending`, `offset`, `top`, `hits`, `read_budget`, `max_size`, `timeout_ms` → the files of the query that hold the pattern, in `sort` order, each with `meta`, `kind` and the lines it is on; what was left unread and why (`binary`, `too_big`, `unreadable`, `header_only` — pictures, sound, video, disk images, read only for `hex` — `no_reader` — PDF and legacy Office, until they have one — `locked`, `offline`: cloud placeholders and files on FUSE mounts that fetch from elsewhere (rclone, sshfs, cloud drives; not `fuseblk`), which reading would download, `no_text`: documents that opened and hold no text, and `broken`: documents that would not open); `rate_mib` caps how fast it reads, and past its first batch a reading runs at the lowest disk and CPU priority; `next`, the `offset` to go on from when it stopped short |
@@ -137,8 +138,11 @@ file, paced at 4 MiB/s, a minute at a time.
 ### MCP — `scour-mcp`
 
 Read-only tools, all bounded, and each says when it was cut. Mutating requests
-are refused in the one `call` every tool goes through — `Request::is_mutating`
-— not merely left off the list.
+are refused in the one `ask` every tool goes through — `Request::is_mutating`
+— not merely left off the list. An answer about a folder says what of it the
+index does not hold: `scour_disk_usage` puts `coverage` beside `usage`, and a
+folder left out by a rule or outside every root is answered with that, never
+with `0 B`; `scour_sources` names the rules.
 
 ### Browser — `scour-web`
 

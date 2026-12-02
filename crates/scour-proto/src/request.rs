@@ -68,6 +68,13 @@ pub enum Request {
         #[serde(default)]
         query: String,
     },
+    /// What the index holds of a folder, and which folders in it the rules keep
+    /// out: what a `usage` of the same path did not weigh. Asks the disk.
+    Coverage {
+        /// Empty means everything.
+        #[serde(default)]
+        path: String,
+    },
     /// The same file, several times over, ordered by what deleting the copies would
     /// give back, largest first. `read_budget` of zero answers from the sizes alone.
     Duplicates {
@@ -351,6 +358,7 @@ impl Request {
             | Request::Preview { .. }
             | Request::Flow { .. }
             | Request::Usage { .. }
+            | Request::Coverage { .. }
             | Request::Duplicates { .. }
             | Request::Grep { .. }
             | Request::Settings {}
@@ -386,6 +394,7 @@ impl Request {
             | Request::Preview { .. }
             | Request::Flow { .. }
             | Request::Usage { .. }
+            | Request::Coverage { .. }
             | Request::Duplicates { .. }
             | Request::Grep { .. }
             | Request::Settings {}
@@ -428,6 +437,7 @@ impl Request {
             Request::Flow { .. } => "flow",
             Request::Thumbnails { .. } => "thumbnails",
             Request::Usage { .. } => "usage",
+            Request::Coverage { .. } => "coverage",
             Request::Duplicates { .. } => "duplicates",
             Request::Grep { .. } => "grep",
             Request::Settings {} => "settings",

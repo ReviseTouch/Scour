@@ -139,6 +139,7 @@ fn run(
         }
         Request::Stat { path } => Response::Stat(engine.stat(&path)?),
         Request::Usage { path, top, query } => Response::Usage(engine.usage(&path, top, &query)?),
+        Request::Coverage { path } => Response::Coverage(engine.coverage(&path)),
         Request::Duplicates {
             under,
             min_size,

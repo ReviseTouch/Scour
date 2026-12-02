@@ -340,6 +340,8 @@ pub fn human(reply: &Response, echo: Option<&str>) -> Result<()> {
                 }
             );
         }
+        // No command asks it yet: `du` weighs, and does not say what it left out.
+        Response::Coverage(_) => {}
         Response::Tree { root, took_us: _ } => print_tree(root, ""),
         Response::Stat(e) => {
             println!("{}{}", label("path"), shown(&e.path));
