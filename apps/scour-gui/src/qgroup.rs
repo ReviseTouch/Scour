@@ -48,6 +48,9 @@ pub enum Aim {
     At(usize),
     /// Among these letters, where the press is.
     Letters(usize, usize),
+    /// Among these letters as they are drawn once the press has opened the
+    /// filter: said in words until then, typed letters from the left after.
+    Well(usize, usize),
 }
 
 /// A capsule drawn as inner chips — a place group, or a `kind:`/`ext:`

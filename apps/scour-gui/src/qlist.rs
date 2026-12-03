@@ -14,13 +14,13 @@ const PAD: f32 = 7.0;
 const SEP: f32 = 13.0;
 const END: f32 = 5.0;
 
-/// The list terms drawn as chips: two values or more, the caret not in them.
+/// The list terms drawn as chips, one value or many, the caret not in them.
 pub fn lists(text: &str, caret: Option<usize>) -> Vec<Term> {
     lens::terms(text)
         .into_iter()
         .filter(|t| matches!(t.field, Some("kind" | "ext")))
         .filter(|t| !caret.is_some_and(|c| c > t.start && c <= t.end))
-        .filter(|t| values(text, t).len() > 1)
+        .filter(|t| !values(text, t).is_empty())
         .collect()
 }
 
@@ -159,18 +159,19 @@ pub fn lay(
             slots.get(k.min(shown)).map_or(width, |s| s.1)
         })
         .collect();
-    let zones = slots
-        .iter()
-        .enumerate()
-        .map(|(i, s)| {
-            let x0 = if i == 0 { 0.0 } else { s.0 - SEP / 2.0 };
+    // A press on a chip lands after that value, as written; on the header
+    // or the "+n", after the last.
+    let zones = std::iter::once((0.0, head_w, Aim::At(t.end)))
+        .chain(slots.iter().enumerate().map(|(i, s)| {
+            let x0 = if i == 0 { head_w } else { s.0 - SEP / 2.0 };
             let x1 = if i + 1 == slots.len() {
                 width
             } else {
                 s.1 + SEP / 2.0
             };
-            (x0, x1, Aim::At(t.end))
-        })
+            let end = if i < shown { vals[i].1 } else { t.end };
+            (x0, x1, Aim::At(end))
+        }))
         .collect();
     Drawn {
         start: t.start,
@@ -203,7 +204,8 @@ mod tests {
         let q = "ext:pdf ; odt;;md";
         let at: Vec<&str> = values(q, &t(q)).iter().map(|&(a, b)| &q[a..b]).collect();
         assert_eq!(at, ["pdf", "odt", "md"]);
-        assert_eq!(lists("rapor kind:doc;code ext:pdf", None).len(), 1);
+        assert_eq!(lists("rapor kind:doc;code ext:pdf", None).len(), 2);
+        assert!(lists("rapor ext:", None).is_empty(), "nothing to show yet");
         assert!(lists("kind:doc;code", Some(13)).is_empty(), "being written");
     }
 
@@ -220,5 +222,15 @@ mod tests {
         // The header's letters are at its start; the last letter at the end.
         assert_eq!(all.dx[3], 0.0);
         assert_eq!(*all.dx.last().unwrap(), all.width - END);
+        // A press on a chip lands after its value; on the header, after all.
+        let aims: Vec<Aim> = all.zones.iter().map(|z| z.2).collect();
+        assert_eq!(
+            aims,
+            [Aim::At(q.len()), Aim::At(8), Aim::At(13), Aim::At(q.len())]
+        );
+        assert_eq!(
+            all.zones[1].0, 40.0,
+            "the first chip starts past the header"
+        );
     }
 }

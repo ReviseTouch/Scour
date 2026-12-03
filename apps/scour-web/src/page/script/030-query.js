@@ -634,7 +634,11 @@
   function caretBox(off) {
     const placed = placeCaret(off) || listCaret(off);
     if (placed) return placed;
+    /* After the last letter of the filter being written the caret stays in
+       its well, which is wider than its letters: not left of what follows. */
+    const inWell = [...shadow.querySelectorAll(".term.cap.edit:not(.place)")].some((el) => off === +el.dataset.b);
     for (const s of SEGS) {
+      if (inWell) break;
       if (off >= s.start && off < s.end) {
         const r = charRects(s, off - s.start, off - s.start + 1)[0];
         if (r) return { x: r.left, y: r.top + r.height / 2 };
@@ -719,8 +723,11 @@
 
   /* The offset of the query under a point of the screen. The textarea stands
      over the layer and sees nothing of it, so it steps aside for the question. */
+  /* A press on a filter's picture ("head") or on its value said in words. */
+  let pressSaid = false;
   function offsetAtPoint(x, y) {
     pressEdits = null;
+    pressSaid = false;
     const was = q.style.pointerEvents;
     q.style.pointerEvents = "none";
     shadow.style.pointerEvents = "auto";
@@ -743,11 +750,12 @@
     if (art) {
       const term = art.closest(".term");
       if (term) {
-        if (art.classList.contains("said-art")) {
-          const b = +term.dataset.b;
-          return q.value[b - 1] === '"' ? b - 1 : b;
-        }
-        return +term.dataset.h;
+        /* A header shows none of its letters, and a value said in words not
+           its own: the caret goes after what the filter holds. A press on
+           the words is asked again once they are letters. */
+        pressSaid = art.classList.contains("said-art") ? "words" : "head";
+        const b = +term.dataset.b;
+        return q.value[b - 1] === '"' ? b - 1 : b;
       }
     }
     if (!pos) return q.value.length;
@@ -807,6 +815,7 @@
        and the value it holds; the header's letters and a value said in words
        sit in the text at no width, so every offset of the query is somewhere. */
     let k = 0, open = false, headOpen = false, valOpen = false, headAt = -1, at = 0, html = "", tm = null, skip = -1;
+    let editAt = -1;
     const closeHead = () => {
       html += "</span>";
       headOpen = false;
@@ -844,7 +853,7 @@
           const isCap = /\bcap\b/.test(cls);
           // Raw while the person edits it; at rest, said in words.
           const edit = isCap && !!now && a < now.at && now.at <= b && isEdited(capTerm(text, a, b), now);
-          if (edit) cls += " edit";
+          if (edit) { cls += " edit"; editAt = a; }
           headAt = isCap ? capHeadOf(text, a, b) : -1;
           tm = { hint: "", said: "", cap: isCap };
           let headHtml = "";
@@ -876,11 +885,31 @@
       at += t.length;
     }
     if (open) closeTerm();
+    holdWell(editAt);
     shadow.innerHTML = html;
+    holdWell(editAt, true);
     if (caps.length) placeFit(text, caret);
     if (lists.length) listFit(text);
     fitQuery();
     markHover();
+  }
+
+  /* The filter being written is never drawn narrower than it has stood since
+     the caret came into it: a press on it, and a letter typed in it, move
+     nothing that stands after it. Asked before the layer is redrawn, for how
+     wide it stood at rest, and after, to hold it there. */
+  let qWell = null;
+  function holdWell(at, drawn) {
+    if (at < 0 || !shadow.querySelector) { qWell = null; return; }
+    const el = shadow.querySelector('.term.cap[data-a="' + at + '"]:not(.place)');
+    const wide = el ? el.getBoundingClientRect().width : 0;
+    if (!drawn) {
+      if (!qWell || qWell.at !== at) qWell = { at, wide };
+      return;
+    }
+    if (!el || !qWell) return;
+    if (qWell.wide > wide) el.style.minWidth = qWell.wide + "px";
+    else qWell.wide = wide;
   }
 
   /* The query is laid out by the browser, one to three lines of it, and the

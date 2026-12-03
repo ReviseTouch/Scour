@@ -809,7 +809,21 @@
     if (e.button !== 0) return;
     e.preventDefault();
     q.focus({ preventScroll: true });
-    const v = q.value, off = offsetAtPoint(e.clientX, e.clientY);
+    const v = q.value;
+    let off = offsetAtPoint(e.clientX, e.clientY);
+    /* A value said in words becomes its letters under the press: the caret
+       goes to the one that is under the pointer once they are drawn. */
+    let opened = false;
+    if (pressSaid && e.detail === 1 && !e.shiftKey) {
+      const words = pressSaid === "words";
+      q.setSelectionRange(off, off);
+      editingAt(off);
+      opened = true;
+      if (words) {
+        paint(v);
+        off = offsetAtPoint(e.clientX, e.clientY);
+      }
+    }
     if (e.detail >= 3) { q.setSelectionRange(0, v.length); return; }
     if (e.detail === 2) {
       let lo = off, hi = off;
@@ -822,7 +836,8 @@
     qDrag = { anchor };
     setRange(anchor, off);
     // A press into a folder part edits it; one on a disk rests.
-    if (!e.shiftKey && pressEdits) editingAt(off);
+    if (opened) editingAt(off);
+    else if (!e.shiftKey && pressEdits) editingAt(off);
     else if (!e.shiftKey && pressEdits === false) qEdit = null;
   });
   document.addEventListener("mousemove", (e) => {

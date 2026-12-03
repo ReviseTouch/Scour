@@ -221,6 +221,7 @@ fn bits(qb: &mut QueryBar, text: &str, groups: &[Drawn], laid: &[Laid]) -> Vec<Q
             aim: match aim {
                 Aim::At(b) => Aim::At(ch(b)),
                 Aim::Letters(a, b) => Aim::Letters(ch(a), ch(b)),
+                Aim::Well(a, b) => Aim::Well(ch(a), ch(b)),
             },
         }));
     }
@@ -283,6 +284,14 @@ pub fn lay_out(
     }
     let frames = frames(qb, text, &groups);
     let bits = bits(qb, text, &groups, &all);
+    let pressed = presses(&qb.field, &caps);
+    qb.field.zones.extend(pressed);
+    // What a press on one of them finds it as: the room it is held open to.
+    qb.rest = caps
+        .iter()
+        .filter(|c| c.head > 0 && c.first && c.last)
+        .map(|c| (c.from, c.w - c.hw - crate::qbar::VALUE_TAIL))
+        .collect();
     qb.caps = groups.iter().filter_map(|g| g.cap.clone()).collect();
     qb.groups = all
         .into_iter()
@@ -295,6 +304,38 @@ pub fn lay_out(
         bits,
         frames,
     }
+}
+
+/// Where a press on a filter's capsule is not read by column: on its header,
+/// a picture and a name over letters it does not show, the caret goes after
+/// what the filter holds; on a value said in words, to the letter that will
+/// be under the pointer once the press has opened it.
+fn presses(field: &crate::qbar::Field, caps: &[Cap]) -> Vec<Zone> {
+    let mut out = Vec::new();
+    for c in caps.iter().filter(|c| c.icon && !c.group && c.head > 0) {
+        let line = c.line as usize;
+        let Some(l) = field.lines.get(line) else {
+            continue;
+        };
+        let (a, b) = (l.start + c.at as usize, l.start + (c.at + c.len) as usize);
+        let value = field.x(line, c.at + c.head);
+        // The ring stands three pixels before the first column.
+        out.push(Zone {
+            line,
+            x0: (c.x - 3.0).max(0.0),
+            x1: value,
+            aim: Aim::At(if c.last { b } else { a + c.head as usize }),
+        });
+        if !c.nice.is_empty() {
+            out.push(Zone {
+                line,
+                x0: value,
+                x1: c.x + c.w,
+                aim: Aim::Well(a + c.head as usize, b),
+            });
+        }
+    }
+    out
 }
 
 /// A frame a line round each run joined by `|` that no capsule holds whole:

@@ -23,12 +23,12 @@ pub const HEAD_GAP: f32 = 4.0;
 /// Room inside a capsule after what it holds, so the last letter does not
 /// touch its ring.
 pub const CAP_TAIL: f32 = 3.0;
+/// Room after a capsule, added to the space that follows it: its ring stands
+/// three pixels out, and one space alone left two capsules nearly touching.
+pub const CAP_GAP: f32 = 6.0;
 /// And after what a filter holds, whose capsule has a header: the value sits
 /// in a room of its own, as far from the ring as from the header.
 pub const VALUE_TAIL: f32 = 8.0;
-/// A filter being written is at least this wide past its header: a place to
-/// type, before there is anything in it.
-pub const WELL_MIN: f32 = 88.0;
 /// A header drawn as a picture and a name: the ring to the picture, the
 /// picture, the picture to the name, the name to the header's edge, and the
 /// edge to what the filter holds.
@@ -289,10 +289,19 @@ impl Field {
             if let Some(x) = w.get_mut(a + len - 1) {
                 *x += if c.tail > 0.0 { c.tail } else { CAP_TAIL };
             }
+            if c.last
+                && !c.group
+                && let Some(x) = w.get_mut(a + len)
+            {
+                *x += CAP_GAP;
+            }
         }
         for g in laid.iter().filter(|g| g.line == i && g.at + g.len <= n) {
             w[g.at..g.at + g.len].fill(0.0);
             w[g.at] = g.width;
+            if let Some(x) = w.get_mut(g.at + g.len) {
+                *x += CAP_GAP;
+            }
         }
         w
     }
@@ -347,6 +356,15 @@ impl Field {
             .iter()
             .find(|z| z.line == line && z.x0 <= x && x < z.x1)
         {
+            if let Aim::Well(a, b) = z.aim {
+                let l = self.lines[line];
+                let col = |c: usize| c.clamp(l.start, l.end) - l.start;
+                let (a, b) = (col(a), col(b));
+                let n = (x - z.x0) / self.adv();
+                let k = if round { n.round() } else { n.floor() }.max(0.0) as usize;
+                let last = if round { b } else { b.saturating_sub(1).max(a) };
+                return (a + k).min(last) as i32;
+            }
             return self.aimed(line, z.aim, x, round);
         }
         let mut col = 0;
@@ -375,7 +393,7 @@ impl Field {
                 let c = col(c);
                 return if round { c } else { c.saturating_sub(1) } as i32;
             }
-            Aim::Letters(a, b) => (col(a), col(b)),
+            Aim::Letters(a, b) | Aim::Well(a, b) => (col(a), col(b)),
         };
         let xs = &self.xs[line];
         let at = |c: usize| xs.get(c).copied().unwrap_or(0.0);
@@ -453,6 +471,37 @@ mod tests {
         }
         f.measure(&[Cap { icon: true, ..cap }], &[]);
         assert!((f.x(0, 4) - ICON_W).abs() < 0.01);
+    }
+
+    /// A value said in words is pressed where its letters will be once the
+    /// press has opened it, and a press on the header lands after the value.
+    #[test]
+    fn a_value_in_words_is_pressed_where_its_letters_will_be() {
+        let q = "dm:7d x";
+        let mut f = field(q, 80);
+        // The header 60 wide, "last 7 days" 80 wide in place of two letters.
+        f.xs = vec![vec![0.0, 20.0, 40.0, 60.0, 100.0, 148.0, 158.0, 168.0]];
+        f.zones = vec![
+            Zone {
+                line: 0,
+                x0: 0.0,
+                x1: 60.0,
+                aim: Aim::At(5),
+            },
+            Zone {
+                line: 0,
+                x0: 60.0,
+                x1: 148.0,
+                aim: Aim::Well(3, 5),
+            },
+        ];
+        assert_eq!(f.col_at(0, 30.0, true), 5, "the header: after the value");
+        assert_eq!(f.col_at(0, 62.0, true), 3, "before the 7");
+        assert_eq!(f.col_at(0, 71.0, true), 4, "between 7 and d");
+        assert_eq!(f.col_at(0, 79.0, true), 5);
+        assert_eq!(f.col_at(0, 140.0, true), 5, "past the letters: their end");
+        assert_eq!(f.col_at(0, 140.0, false), 4, "still over the filter");
+        assert_eq!(f.col_at(0, 150.0, true), 5, "outside, by column again");
     }
 
     /// A field `cols` letters of ten pixels wide.

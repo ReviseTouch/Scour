@@ -66,6 +66,10 @@ pub struct QueryBar {
     /// measure, in the order it was asked.
     pub(crate) widths: std::collections::HashMap<(String, i32), f32>,
     pub(crate) asked: Vec<(String, i32)>,
+    /// The filter the caret is in, held open; and each filter's room past
+    /// its header as the last layout drew it, by where it starts.
+    pub(crate) well: Option<crate::qdress::Well>,
+    pub(crate) rest: Vec<(i32, f32)>,
     /// The place groups drawn as one capsule: their bytes, and where; and
     /// each as folded, for the arrow keys.
     pub groups: Vec<(usize, usize, qbar::Laid)>,

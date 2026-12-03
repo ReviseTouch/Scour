@@ -74,6 +74,32 @@ pub(crate) fn width_of(qb: &mut QueryBar, text: &str, face: i32) -> f32 {
     text.chars().count() as f32 * if face == qgroup::HEAD { 6.9 } else { 8.4 }
 }
 
+/// The filter being written, by where it starts, and the most room it has
+/// had past its header since the caret came into it. It is never drawn
+/// narrower: a press on it, and a letter typed in it, move nothing that
+/// stands after it until the caret leaves.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Well {
+    pub(crate) from: i32,
+    pub(crate) room: f32,
+}
+
+/// The room an empty filter's hint has past its letters.
+const HINT_ROOM: f32 = 10.0;
+
+/// The room the filter starting at `from` is held open to, needing `now`:
+/// what it had when the caret came — as the last layout drew it, at rest —
+/// and no less since.
+fn hold(qb: &mut QueryBar, from: i32, now: f32) -> f32 {
+    let held = match qb.well {
+        Some(w) if w.from == from => w.room,
+        _ => qb.rest.iter().find(|r| r.0 == from).map_or(0.0, |r| r.1),
+    };
+    let room = held.max(now);
+    qb.well = Some(Well { from, room });
+    room
+}
+
 /// What the bar needs to know to dress a capsule.
 pub(crate) struct Dress<'a> {
     pub(crate) cat: &'a Catalogue,
@@ -122,10 +148,15 @@ pub(crate) fn dress(qb: &mut QueryBar, d: &Dress, c: &mut Cap) {
     let held = (c.len - c.head).max(0);
     if c.tone == 3 && c.whole && held == 0 {
         let hint = head_hint(d.cat, &field);
-        c.tail = width_of(qb, &hint, qgroup::VALUE) + qbar::VALUE_TAIL + 10.0;
+        let mut room = width_of(qb, &hint, qgroup::VALUE) + HINT_ROOM;
+        if c.edit {
+            room = hold(qb, c.from, room);
+        }
+        c.tail = room + qbar::VALUE_TAIL;
         c.hint = hint.into();
     } else if c.edit {
-        c.tail = (qbar::WELL_MIN - held as f32 * d.adv).max(qbar::VALUE_TAIL);
+        let letters = held as f32 * d.adv;
+        c.tail = hold(qb, c.from, letters) - letters + qbar::VALUE_TAIL;
     } else if c.whole
         && held as usize == c.raw.chars().count()
         && let Some(nice) = friendly(d.cat, &field, c.raw.as_str())
@@ -151,6 +182,12 @@ pub(crate) fn dressed(
     });
     for c in &mut caps {
         dress(qb, d, c);
+    }
+    // The caret has left the filter it was in: it is held open no longer.
+    if let Some(from) = qb.well.as_ref().map(|w| w.from)
+        && !caps.iter().any(|c| c.edit && c.from == from)
+    {
+        qb.well = None;
     }
     caps
 }
@@ -184,4 +221,22 @@ pub(crate) fn head(
         &mut c,
     );
     (c.head_w, 0.0)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A press finds the filter as wide as the last layout drew it, and it
+    /// is no narrower for as long as the caret stays.
+    #[test]
+    fn a_filter_being_written_is_held_as_wide_as_it_stood() {
+        let mut qb = QueryBar::off(false);
+        qb.rest = vec![(6, 80.0)];
+        assert_eq!(hold(&mut qb, 6, 20.0), 80.0, "as it stood at rest");
+        assert_eq!(hold(&mut qb, 6, 95.0), 95.0, "letters past that widen it");
+        qb.rest.clear();
+        assert_eq!(hold(&mut qb, 6, 10.0), 95.0, "and it does not come back");
+        assert_eq!(hold(&mut qb, 30, 10.0), 10.0, "another filter starts anew");
+    }
 }
