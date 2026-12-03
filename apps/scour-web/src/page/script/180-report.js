@@ -229,6 +229,40 @@
       : "");
   }
 
+  /* What stands beside the weight: its disk and how full that is, and the
+     folders in it a rule keeps out of the index. Asked apart from the weight,
+     so a service too old to answer leaves the report as it was. */
+  async function beside(mine, onDisk, filtered) {
+    const disk = document.getElementById("r-disk");
+    const missing = document.getElementById("r-missing");
+    disk.hidden = missing.hidden = true;
+    let got;
+    try {
+      got = await SERVICE.get("weighed", { path: scope, disk: filtered ? 0 : onDisk });
+    } catch (e) {
+      return;
+    }
+    if (mine !== drawing) return;
+    const lines = (got.disks || []).map((d) =>
+      d.root + " · " + d.fs + (d.size
+        ? " · " + T("{size}, {free} free, {n}% full",
+            { size: bytes(d.size), free: bytes(d.free), n: d.full })
+        : ""));
+    if (got.shared) {
+      lines.push(T("“On disk” is counted before compression there, so it can be more than the disk holds."));
+    }
+    disk.textContent = lines.join("\n");
+    disk.hidden = !lines.length;
+    const m = got.missing || {};
+    missing.textContent =
+      m.said === "outside" ? T("This folder is outside what is indexed.")
+      : m.said === "rule"
+        ? T("This folder is not in the index (rule: {rule}), so its size is not known here.", { rule: m.rule })
+      : m.said === "inside" ? T("Not weighed, a rule leaves them out: {names}", { names: m.names })
+      : "";
+    missing.hidden = !missing.textContent;
+  }
+
   async function drawReport() {
     const mine = ++drawing;
     crumb.innerHTML = breadcrumb();
@@ -256,6 +290,8 @@
     const ms = res.took_us / 1000;
     document.getElementById("r-ms").textContent =
       (ms >= 10 ? fmt(Math.round(ms)) : ms.toFixed(1)) + " ms";
+
+    beside(mine, n.disk, !!q);
 
     /* With a filter on, every number here is the matching files, not the folder. */
     const only = document.getElementById("r-only");

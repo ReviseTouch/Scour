@@ -36,9 +36,16 @@ pub(crate) fn wire(wiring: &Wiring) {
                     .map(|(_, label)| slint::SharedString::from(*label))
                     .collect::<Vec<_>>(),
             )));
+            w.set_report_disk(Default::default());
+            w.set_report_missing(Default::default());
             link.send(Ask::Usage {
                 path: path.to_string(),
             });
+            link.send(Ask::Missing {
+                path: path.to_string(),
+            });
+            // For the free space, which is as old as the list is.
+            link.send(Ask::Volumes);
             link.send(Ask::Kinds {
                 path: path.to_string(),
             });

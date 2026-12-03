@@ -18,6 +18,9 @@ pub(super) struct DirParts {
     pub(super) usage: Option<scour_core::UsageResponse>,
     pub(super) files: Option<Vec<scour_core::Hit>>,
     pub(super) newest: Option<Vec<scour_core::Hit>>,
+    /// Which of its folders the weight is without. Not waited for: a service
+    /// too old to be asked leaves the preview as it was.
+    pub(super) missing: Option<scour_core::Coverage>,
 }
 
 /// Keep the preview panel on whatever is selected. **Asked once per row, not per
@@ -538,10 +541,18 @@ fn ask_dir(link: &Link, path: &str, generation: u64) {
             page: page(says::NEWEST),
         },
     });
+    link.send(Ask::PeekDir {
+        generation,
+        path: path.to_owned(),
+        slot: 3,
+        request: scour_proto::Request::Coverage {
+            path: path.to_owned(),
+        },
+    });
 }
 
-/// One of a folder's three answers, kept; the folder is drawn once all three
-/// are in.
+/// One of a folder's answers, kept; the folder is drawn once the three that
+/// make it are in, and again when what it is missing arrives.
 pub(super) fn dir_answer(
     w: &MainWindow,
     cat: &Catalogue,
@@ -553,6 +564,7 @@ pub(super) fn dir_answer(
         (0, scour_proto::Response::Usage(u)) => parts.usage = Some(u),
         (1, scour_proto::Response::Search(r)) => parts.files = Some(r.hits),
         (2, scour_proto::Response::Search(r)) => parts.newest = Some(r.hits),
+        (3, scour_proto::Response::Coverage(c)) => parts.missing = Some(c),
         _ => return,
     }
     let (Some(u), Some(files), Some(newest)) = (&parts.usage, &parts.files, &parts.newest) else {
@@ -599,13 +611,19 @@ pub(super) fn dir_answer(
             when: scour_ui::format::stamp(h.meta.mtime).into(),
         })
         .collect();
-    let said = format!(
+    let mut said = format!(
         "{} · {}",
         t(cat, says::HEAVIEST_SAID),
         t(cat, says::FOLDER_SAID)
             .replace("{n}", &grouped(u.root.files))
             .replace("{size}", &scour_ui::format::size(u.root.bytes, decimal))
     );
+    if let Some(c) = parts.missing.as_ref().filter(|c| !c.inside.is_empty()) {
+        let names =
+            scour_ui::weighed::names(&u.root.path, c.inside.iter().map(|l| l.path.as_str()));
+        said.push_str(" · ");
+        said.push_str(&t(cat, scour_ui::weighed::PEEK_MISSING_SAID).replace("{names}", &names));
+    }
     w.set_peek_heavy(ModelRc::new(VecModel::from(heavy)));
     w.set_peek_newest(ModelRc::new(VecModel::from(newest)));
     w.set_peek_dir_said(said.into());

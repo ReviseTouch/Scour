@@ -354,6 +354,9 @@ pub struct App {
     /// searched: pressing a child asks about that child.
     pub weighing: String,
     pub usage: Option<scour_core::UsageResponse>,
+    /// What that weight is without; `None` until asked, and from a service
+    /// too old to say.
+    pub missing: Option<scour_core::Coverage>,
     /// Which of the weighed children the cursor is on.
     pub weigh_at: usize,
     /// What the weighed folder is made of, by kind, largest first. Counted over
@@ -512,6 +515,7 @@ impl Default for App {
             stats: None,
             weighing: String::new(),
             usage: None,
+            missing: None,
             weigh_at: 0,
             scope_kinds: Vec::new(),
             dupes: Vec::new(),

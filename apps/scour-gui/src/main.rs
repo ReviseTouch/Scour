@@ -1083,10 +1083,22 @@ fn apply(
                 return;
             }
             report::draw_usage(w, cat, &path, &u);
+            let disks = state.borrow().qb.disks.clone();
+            w.set_report_disk(report::disks_said(cat, &path, &disks, u.root.disk).into());
             *weighed.borrow_mut() = report::Kept {
                 usage: Some(u),
                 path,
             };
+        }
+        // What that weight is without, said under the folders.
+        Got::Missing { path, reply } => {
+            let Response::Coverage(c) = *reply else {
+                return;
+            };
+            if path != state.borrow().scope {
+                return;
+            }
+            w.set_report_missing(report::missing_said(cat, &path, &c).into());
         }
         // What kinds the weight under a folder is in, drawn as a ring.
         Got::Kinds { path, reply } => {
@@ -1182,6 +1194,11 @@ fn apply(
             Response::Volumes { disks, folders } => {
                 state.borrow_mut().asked_disk = disks::draw(w, cat, &disks);
                 state.borrow_mut().qb.disks = disks.clone();
+                // The report's disk line was drawn from the list as it was.
+                if let Some(u) = weighed.borrow().usage.as_ref() {
+                    let scope = state.borrow().scope.clone();
+                    w.set_report_disk(report::disks_said(cat, &scope, &disks, u.root.disk).into());
+                }
                 // The chip, and a place group's disks in the bar.
                 qwire::draw(w, &mut state.borrow_mut(), link, cat, qwire::Lensing::Keep);
                 disks::draw_folders(w, cat, &folders);

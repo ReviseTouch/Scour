@@ -356,7 +356,10 @@
     const rows = DISK_LIST.map(({ volume: v, state, seen }) => {
       const on = INDEXED.has(state);
       const s = seen || {};
-      const size = v.size ? " · " + bytes(v.size) : "";
+      /* A share is asked neither: a dead one would hold the list up. */
+      const size = v.size
+        ? " · " + bytes(v.size) + " · " + T("{size} free").replace("{size}", bytes(v.free || 0))
+        : "";
       return `<li class="${on ? "" : "off"}">` +
         `<label><input type="checkbox" class="onoff" data-id="${esc(v.id)}"` +
         ` ${on ? "checked" : ""} ${state === "configured" ? "disabled" : ""}` +

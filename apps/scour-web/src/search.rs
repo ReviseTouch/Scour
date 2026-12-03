@@ -258,6 +258,63 @@ pub(super) fn api_dupes(stream: &mut TcpStream, client: &Pool, req: &http::Req) 
     }
 }
 
+/// What stands beside a folder's weight: the disks it is on with how full
+/// each is, and which of its folders the index leaves out. Chosen here by the
+/// rules every face shares; the page only puts the words to them. `disk` is
+/// the folder's blocks, for `shared`: more of them than the disk has given up.
+pub(super) fn api_weighed(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
+    use scour_ui::weighed::{disks_for, full, names, shares_blocks};
+    let path = req.param("path").unwrap_or_default().to_owned();
+    let on_disk: u64 = req.param("disk").and_then(|s| s.parse().ok()).unwrap_or(0);
+    let disks = match call(client, Request::Volumes {}) {
+        Ok(Response::Volumes { disks, .. }) => disks,
+        _ => Vec::new(),
+    };
+    let roots: Vec<(&scour_proto::Disk, &str)> = disks
+        .iter()
+        .flat_map(|d| d.volume.roots.iter().map(move |r| (d, r.as_str())))
+        .collect();
+    let flat: Vec<(&str, bool)> = roots.iter().map(|(d, r)| (*r, d.state.indexed())).collect();
+    let on = disks_for(&path, &flat);
+    let shared = match on[..] {
+        [only] => {
+            let v = &roots[only].0.volume;
+            v.size > 0 && shares_blocks(&v.fs) && on_disk > v.size.saturating_sub(v.free)
+        }
+        _ => false,
+    };
+    let said: Vec<serde_json::Value> = on
+        .iter()
+        .map(|i| {
+            let (d, root) = roots[*i];
+            let v = &d.volume;
+            serde_json::json!({
+                "root": root, "fs": v.fs, "size": v.size, "free": v.free,
+                "full": full(v.size, v.free),
+            })
+        })
+        .collect();
+    // A service too old to be asked says nothing, as it always did.
+    let missing = match call(client, Request::Coverage { path: path.clone() }) {
+        Ok(Response::Coverage(c)) if !c.held && c.roots.is_empty() => {
+            serde_json::json!({ "said": "outside" })
+        }
+        Ok(Response::Coverage(c)) => match c.scope.as_ref().filter(|l| !l.partly) {
+            Some(out) => serde_json::json!({ "said": "rule", "rule": out.rule }),
+            None if c.inside.is_empty() => serde_json::json!({ "said": "" }),
+            None => serde_json::json!({
+                "said": "inside",
+                "names": names(&path, c.inside.iter().map(|l| l.path.as_str())),
+            }),
+        },
+        _ => serde_json::json!({ "said": "" }),
+    };
+    http::json(
+        stream,
+        &serde_json::json!({ "disks": said, "shared": shared, "missing": missing }),
+    );
+}
+
 /// What a folder weighs, and which of its children weigh the most. `top` come
 /// back, heaviest first; `child_count` is how many there were before the cut.
 pub(super) fn api_usage(stream: &mut TcpStream, client: &Pool, req: &http::Req) {

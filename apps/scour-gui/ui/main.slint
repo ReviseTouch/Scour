@@ -808,6 +808,8 @@ export component MainWindow inherits Window {
     in property <[Facet]> crumb;
     in property <string> report-total;
     in property <string> report-files;
+    in property <string> report-disk;
+    in property <string> report-missing;
     in property <string> report-took;
     in property <[Kid]> kids;
     in property <string> kids-empty;
@@ -3323,6 +3325,8 @@ export component MainWindow inherits Window {
             report-open(a0) => { root.report-open(a0); }
             report-total: root.report-total;
             report-files: root.report-files;
+            report-disk: root.report-disk;
+            report-missing: root.report-missing;
             report-took: root.report-took;
             age-segs: root.age-segs;
             strip-width <=> root.strip-width;

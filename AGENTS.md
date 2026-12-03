@@ -147,6 +147,11 @@ numbers are on and how much of it is free (`volumes`), gives each disk its
 share when another is mounted inside the folder, and says how far behind the
 index is (`status`). `scour du` says the first of these on stderr.
 
+The window, the page and the terminal say the same beside a folder's weight —
+the report's disk line and its "not weighed" note, the folder preview's "not
+counted" — from one set of words and rules, `scour_ui::weighed`; the page asks
+its server for them (`/api/weighed`) rather than deciding again in script.
+
 ### Browser — `scour-web`
 
 One page and its JSON routes; no framework, no async runtime. **127.0.0.1

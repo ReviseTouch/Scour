@@ -184,6 +184,19 @@ fn weighed(
             Style::new().fg(theme.ink_3()),
         )));
     }
+    // What `df` would add and what the rows above are without: the weight is
+    // the index's, and reads as the folder's otherwise.
+    let room = (area.width as usize).saturating_sub(4);
+    for said in crate::report::beside(app, usage, mark.1) {
+        let chars: Vec<char> = said.chars().collect();
+        for cut in scour_ui::wrap::lines(&said, room) {
+            let line: String = chars[cut.start..cut.end].iter().collect();
+            lines.push(Line::from(Span::styled(
+                format!("   {}", line.trim_end()),
+                Style::new().fg(theme.ink_3()),
+            )));
+        }
+    }
     lines
 }
 

@@ -216,6 +216,30 @@ msgstr "kural"
 msgid "free"
 msgstr "boş"
 
+# Beside a disk's size in the settings: what may still be written to it.
+msgid "{size} free"
+msgstr "{size} boş"
+
+# The report and the folder preview weigh what the index holds. These say
+# what that is without, and which disk it is on, in all three faces.
+msgid "Not weighed, a rule leaves them out: {names}"
+msgstr "Tartılmadı, bir kural dışarıda bırakıyor: {names}"
+
+msgid "This folder is not in the index (rule: {rule}), so its size is not known here."
+msgstr "Bu klasör indekste yok (kural: {rule}), boyutu burada bilinmiyor."
+
+msgid "This folder is outside what is indexed."
+msgstr "Bu klasör indekslenenlerin dışında."
+
+msgid "not counted: {names}"
+msgstr "sayılmadı: {names}"
+
+msgid "{size}, {free} free, {n}% full"
+msgstr "{size}, {free} boş, %{n} dolu"
+
+msgid "“On disk” is counted before compression there, so it can be more than the disk holds."
+msgstr "Orada “diskte” sıkıştırma öncesi sayılır, diskin tuttuğundan fazla çıkabilir."
+
 msgid "outside what is indexed"
 msgstr "indekslenenlerin dışında"
 

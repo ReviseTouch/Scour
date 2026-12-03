@@ -227,6 +227,48 @@ pub fn draw_usage(w: &MainWindow, cat: &Catalogue, path: &str, u: &UsageResponse
     kid_rows(w, cat, u);
 }
 
+/// Under the folders: which of them the index was told to leave out, so the
+/// total above is not read as the whole folder. Empty when nothing is.
+pub fn missing_said(cat: &Catalogue, path: &str, c: &scour_core::Coverage) -> String {
+    let inside: Vec<&str> = c.inside.iter().map(|l| l.path.as_str()).collect();
+    let held = scour_ui::weighed::Held {
+        reached: c.held || !c.roots.is_empty(),
+        rule: c
+            .scope
+            .as_ref()
+            .filter(|l| !l.partly)
+            .map(|l| l.rule.as_str()),
+        inside: &inside,
+    };
+    scour_ui::weighed::missing_said(path, held, &|m| t(cat, m).into())
+}
+
+/// Under the total: the disk it is on and how full that is.
+pub fn disks_said(
+    cat: &Catalogue,
+    path: &str,
+    disks: &[scour_proto::Disk],
+    on_disk: u64,
+) -> String {
+    let at: Vec<scour_ui::weighed::DiskAt> = disks
+        .iter()
+        .flat_map(|d| {
+            d.volume
+                .roots
+                .iter()
+                .map(move |root| scour_ui::weighed::DiskAt {
+                    root,
+                    fs: &d.volume.fs,
+                    size: d.volume.size,
+                    free: d.volume.free,
+                    indexed: d.state.indexed(),
+                })
+        })
+        .collect();
+    scour_ui::weighed::disks_said(path, &at, on_disk, &|m| t(cat, m).into(), &compact_bytes)
+        .join("\n")
+}
+
 /// The scope's bytes by age: the bar, and the six words under it.
 fn age_strip(w: &MainWindow, cat: &Catalogue, age: &[u64]) {
     let cuts = segments(age);
@@ -458,6 +500,76 @@ pub fn draw_biggest(w: &MainWindow, scope: &str, hits: &[scour_core::Hit]) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn disk(root: &str, fs: &str, gb: u64, free: u64) -> scour_proto::Disk {
+        scour_proto::Disk {
+            volume: scour_proto::Volume {
+                id: root.into(),
+                roots: vec![root.into()],
+                label: String::new(),
+                kind: scour_proto::VolumeKind::Fixed,
+                fs: fs.into(),
+                size: gb << 30,
+                free: free << 30,
+            },
+            state: scour_proto::DiskState::Auto,
+            seen: Default::default(),
+        }
+    }
+
+    fn english() -> Catalogue {
+        Catalogue::for_language("en")
+    }
+
+    /// The report said a home weighed what its indexed part weighed.
+    #[test]
+    fn the_folders_a_rule_leaves_out_are_named_under_the_ones_weighed() {
+        let gone = |path: &str| scour_core::LeftOut {
+            path: path.into(),
+            rule: ".cache".into(),
+            partly: false,
+        };
+        let mut c = scour_core::Coverage {
+            held: true,
+            inside: vec![gone("/home/u/.cache"), gone("/home/u/p/target")],
+            ..Default::default()
+        };
+        let said = missing_said(&english(), "/home/u", &c);
+        assert!(said.ends_with(": .cache, p/target"), "{said}");
+        c.inside.clear();
+        assert_eq!(missing_said(&english(), "/home/u", &c), "");
+        c.scope = Some(gone("/home/u/.cache"));
+        assert!(missing_said(&english(), "/home/u/.cache", &c).contains("(rule: .cache)"));
+        let nowhere = scour_core::Coverage::default();
+        assert!(missing_said(&english(), "/root", &nowhere).contains("outside"));
+    }
+
+    #[test]
+    fn the_disk_under_a_weight_says_how_full_it_is() {
+        let disks = [
+            disk("/", "btrfs", 652, 13),
+            disk("/mnt/depo", "ntfs3", 880, 173),
+        ];
+        // The decimal mark is the window's, and a test does not set it.
+        let said = disks_said(&english(), "/home/u", &disks, 100 << 30).replace(',', ".");
+        assert_eq!(said, "/ · btrfs · 652.0 GB. 13.0 GB free. 98% full");
+        let both = disks_said(&english(), "", &disks, 100 << 30).replace(',', ".");
+        assert_eq!(both.lines().count(), 2, "{both}");
+        assert!(both.contains("/mnt/depo · ntfs3 · 880.0 GB. 173.0 GB free. 80% full"));
+    }
+
+    /// 925 GiB "on disk" on a 652 GiB disk needs a word; 100 GiB does not.
+    #[test]
+    fn blocks_beyond_what_the_disk_gave_up_are_explained() {
+        let disks = [disk("/", "btrfs", 652, 13), disk("/d", "ext4", 100, 90)];
+        let said = disks_said(&english(), "/home/u", &disks, 925 << 30);
+        assert!(said.contains("before compression"), "{said}");
+        let ext = disks_said(&english(), "/d/x", &disks, 925 << 30);
+        assert!(
+            !ext.contains("before compression"),
+            "ext4 does not share: {ext}"
+        );
+    }
 
     #[test]
     fn the_ramp_runs_out_rather_than_wrapping_round_to_the_first_step() {

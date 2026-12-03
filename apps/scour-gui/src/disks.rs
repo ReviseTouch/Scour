@@ -40,6 +40,8 @@ fn row(cat: &Catalogue, d: &scour_proto::Disk) -> Disk {
     if v.size > 0 {
         aside.push_str(" · ");
         aside.push_str(&compact_bytes(v.size));
+        aside.push_str(" · ");
+        aside.push_str(&t(cat, "{size} free").replace("{size}", &compact_bytes(v.free)));
     }
     aside.push_str(" · ");
     aside.push_str(&t(cat, scour_ui::disks::state(d.state.as_str())));

@@ -59,6 +59,8 @@
   }
   .report .note { margin: calc(var(--u) * 2) 0 0; font-size: 11px;
                   line-height: 1.5; color: var(--ink-3); }
+  /* A line a disk, and the sentence about them on one of its own. */
+  .report #r-disk { white-space: pre-line; }
 
   /* One bar cut into segments; `tall` is a whole line and carries its labels.
      `content-box` because inside a row the cell's own padding would eat the

@@ -62,6 +62,10 @@ pub enum Ask {
     Usage {
         path: String,
     },
+    /// What that weight is without: the folders in it a rule keeps out.
+    Missing {
+        path: String,
+    },
     /// What the weighed folder is made of, by kind. Counted over the report's
     /// scope rather than over the search, so the two questions never mix.
     Kinds {
@@ -175,6 +179,8 @@ pub enum Got {
     Stats(Box<scour_core::IndexStats>),
     /// A weighed folder: what it holds, and its heaviest children.
     Usage(Box<scour_core::UsageResponse>),
+    /// What the weighed folder's weight is without.
+    Missing(Box<scour_core::Coverage>),
     /// The report's kinds, as `(token, count)`, largest first.
     Kinds(Vec<(String, u64)>),
     /// The head of a file, and what shape it is.
@@ -592,6 +598,7 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
                 top: 12,
                 query: String::new(),
             },
+            Ask::Missing { path } => Request::Coverage { path },
             Ask::Dupes => Request::Duplicates {
                 under: String::new(),
                 // The service's own floor and budget: one report in every face.
@@ -811,6 +818,9 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
             }
             Ok(Response::Usage(usage)) => {
                 let _ = out.send(Got::Usage(Box::new(usage)));
+            }
+            Ok(Response::Coverage(missing)) => {
+                let _ = out.send(Got::Missing(Box::new(missing)));
             }
             Ok(Response::Stats(stats)) => {
                 let _ = out.send(Got::Stats(Box::new(stats)));

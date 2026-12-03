@@ -47,6 +47,10 @@ pub enum Ask {
     Usage {
         path: String,
     },
+    /// What that weight is without: the folders in it a rule keeps out.
+    Missing {
+        path: String,
+    },
     /// What kinds the weight under a folder is in.
     Kinds {
         path: String,
@@ -232,6 +236,10 @@ pub enum Got {
         reply: Box<Response>,
     },
     Places(Box<Response>),
+    Missing {
+        path: String,
+        reply: Box<Response>,
+    },
     Usage {
         /// The folder this weighs, so a slow answer for a folder nobody is
         /// looking at any more can be dropped.
@@ -415,6 +423,7 @@ impl Freshness {
             | Ask::Resources
             | Ask::Press { .. }
             | Ask::Usage { .. }
+            | Ask::Missing { .. }
             | Ask::Kinds { .. }
             | Ask::Biggest { .. }
             | Ask::Thumbnails { .. }
@@ -514,6 +523,7 @@ impl Link {
             | Ask::Resources
             | Ask::Press { .. }
             | Ask::Usage { .. }
+            | Ask::Missing { .. }
             | Ask::Kinds { .. }
             | Ask::Biggest { .. }
             | Ask::Dupes { .. }
@@ -573,6 +583,8 @@ enum Lane {
     Explain,
     /// What a folder weighs.
     Usage,
+    /// What that weight is without.
+    Missing,
     /// What kinds are under it.
     Kinds,
     /// The heaviest files under it.
@@ -658,6 +670,7 @@ fn spawn_lane(
             // nobody is looking at any more is dropped rather than drawn.
             let weighed = match &ask {
                 Ask::Usage { path }
+                | Ask::Missing { path }
                 | Ask::Kinds { path }
                 | Ask::Biggest { path }
                 | Ask::Peek { path, .. }
@@ -753,6 +766,9 @@ fn spawn_lane(
                     },
                     Lane::Usage,
                 ),
+                Ask::Missing { ref path } => {
+                    (0, Request::Coverage { path: path.clone() }, Lane::Missing)
+                }
                 Ask::Kinds { ref path } => (
                     0,
                     Request::Facets {
@@ -941,6 +957,10 @@ fn spawn_lane(
                             path: weighed.clone(),
                             reply,
                         },
+                        Lane::Missing => Got::Missing {
+                            path: weighed.clone(),
+                            reply,
+                        },
                         Lane::Kinds => Got::Kinds {
                             path: weighed.clone(),
                             reply,
@@ -1023,6 +1043,7 @@ fn spawn_lane(
                             | Lane::Status
                             | Lane::Await
                             | Lane::Usage
+                            | Lane::Missing
                             | Lane::Kinds
                             | Lane::Biggest
                             | Lane::Dupes

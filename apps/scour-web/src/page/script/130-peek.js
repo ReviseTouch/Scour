@@ -515,20 +515,23 @@
     let got = PEEK.dirs.get(key);
     if (!got) {
       const here = quoteIf(full);
-      const [u, kids, fresh] = await Promise.all([
+      const [u, kids, fresh, beside] = await Promise.all([
         SERVICE.get("usage", { path: full, top: 6, q: "" }, ctrl.signal),
         /* `file:`: a folder sorted by size is ordered by what is under it. */
         SERVICE.search("parent:" + here + " file:", "size", true, 6, 0, ctrl.signal),
         SERVICE.search("under:" + here + " file:", "modified", true, 5, 0, ctrl.signal),
+        /* Not waited on to fail: a service too old to say leaves the rest. */
+        SERVICE.get("weighed", { path: full, disk: 0 }, ctrl.signal).catch(() => ({})),
       ]);
-      got = { u, kids: kids.rows.map(fromService), fresh: fresh.rows.map(fromService) };
+      got = { u, kids: kids.rows.map(fromService), fresh: fresh.rows.map(fromService),
+              missing: (beside.missing || {}) };
       if (PEEK.dirs.size > 32) PEEK.dirs.clear();
       PEEK.dirs.set(key, got);
     }
     if (ctrl.signal.aborted) return;
     writeFolder(got);
   }
-  function writeFolder({ u, kids, fresh }) {
+  function writeFolder({ u, kids, fresh, missing }) {
     peekBody.className = "peek-body text";
     peekBody.textContent = "";
     const box = document.createElement("div");
@@ -548,7 +551,9 @@
     const shares = resBars(top.map((x) => x.bytes));
     const root = u.root || { files: 0, bytes: 0 };
     box.appendChild(head(T("Heaviest") + " · " +
-      T("{n} items · {size}", { n: fmt(root.files), size: bytes(root.bytes) })));
+      T("{n} items · {size}", { n: fmt(root.files), size: bytes(root.bytes) }) +
+      (missing && missing.said === "inside"
+        ? " · " + T("not counted: {names}", { names: missing.names }) : "")));
     top.forEach((x, i) => {
       const row = document.createElement(x.dir ? "button" : "div");
       row.className = "row";

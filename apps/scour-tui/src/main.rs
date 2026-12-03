@@ -431,6 +431,10 @@ fn run(
                 state.usage = Some(*usage);
                 state.dirty = true;
             }
+            Beat::Reply(Got::Missing(missing)) => {
+                state.missing = Some(*missing);
+                state.dirty = true;
+            }
             Beat::Reply(Got::Kinds(kinds)) => state.scope_counted(kinds),
             Beat::Reply(Got::Peek(look)) => {
                 state.peek = Some(*look);
@@ -560,6 +564,7 @@ fn settle(state: &mut App, link: &Link, waiting: &Receiver<Beat>, quiet: u64) {
             }
             Beat::Reply(Got::Stats(stats)) => state.stats = Some(*stats),
             Beat::Reply(Got::Usage(usage)) => state.usage = Some(*usage),
+            Beat::Reply(Got::Missing(missing)) => state.missing = Some(*missing),
             Beat::Reply(Got::Kinds(kinds)) => state.scope_counted(kinds),
             Beat::Reply(Got::Peek(look)) => state.peek = Some(*look),
             Beat::Reply(Got::Dupes { groups, waste }) => {
@@ -729,11 +734,15 @@ fn act(want: Want, link: &Link) {
             // Weighed first and the duplicates last: finding those reads files,
             // and the lane is one at a time.
             link.later(Ask::Usage { path: path.clone() });
+            link.later(Ask::Missing { path: path.clone() });
+            // For the free space, which is as old as the list is.
+            link.later(Ask::Volumes);
             link.later(Ask::Kinds { path });
             link.later(Ask::Dupes);
         }
         Want::Weigh(path) => {
             link.later(Ask::Usage { path: path.clone() });
+            link.later(Ask::Missing { path: path.clone() });
             link.later(Ask::Kinds { path });
         }
         Want::Peek(path) => link.later(Ask::Preview { path }),

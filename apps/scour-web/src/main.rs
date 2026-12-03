@@ -343,6 +343,7 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         "/api/settings" => api_settings(&mut stream, client, &req),
         "/api/facets" => facets::api_facets(&mut stream, client, &req),
         "/api/usage" => api_usage(&mut stream, client, &req),
+        "/api/weighed" => api_weighed(&mut stream, client, &req),
         "/api/tree" => grep::api_tree(&mut stream, client, &req),
         "/api/grep" if doing.preview => grep::api_grep(&mut stream, client, &req),
         "/api/grep" => http::fail(

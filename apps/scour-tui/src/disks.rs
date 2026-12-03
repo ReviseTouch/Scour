@@ -104,6 +104,12 @@ impl App {
             if v.size > 0 {
                 text.push_str("  ·  ");
                 text.push_str(&scour_ui::format::compact_bytes(v.size, mark));
+                text.push_str("  ·  ");
+                text.push_str(
+                    &self
+                        .say("{size} free")
+                        .replace("{size}", &scour_ui::format::compact_bytes(v.free, mark)),
+                );
             }
             text.push_str("  ·  ");
             text.push_str(&self.say(scour_ui::disks::state(d.state.as_str())));

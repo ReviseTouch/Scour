@@ -70,6 +70,8 @@ impl App {
     pub fn weigh(&mut self, path: String) -> Want {
         self.weighing = path.clone();
         self.usage = None;
+        // The folder above's gaps are not this one's.
+        self.missing = None;
         self.weigh_at = 0;
         // The kinds belong to the folder being weighed: kept, they would say
         // the folder above's answer about this one.

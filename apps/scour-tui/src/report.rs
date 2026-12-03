@@ -245,3 +245,39 @@ fn percent(share: f64, decimal: char) -> String {
 
 #[cfg(test)]
 mod tests;
+
+/// Under a weighed folder: its disk and how full that is, then the folders
+/// in it the index was told to leave out. A sentence each, unwrapped.
+pub fn beside(app: &crate::app::App, usage: &UsageResponse, decimal: char) -> Vec<String> {
+    use scour_ui::weighed::{DiskAt, Held, disks_said, missing_said};
+    let say = |msgid: &str| app.say(msgid).into_owned();
+    let at: Vec<DiskAt> = app
+        .disks
+        .iter()
+        .flat_map(|d| {
+            d.volume.roots.iter().map(move |root| DiskAt {
+                root,
+                fs: &d.volume.fs,
+                size: d.volume.size,
+                free: d.volume.free,
+                indexed: d.state.indexed(),
+            })
+        })
+        .collect();
+    let bytes = |n: u64| scour_ui::format::compact_bytes(n, decimal);
+    let mut out = disks_said(&app.weighing, &at, usage.root.disk, &say, &bytes);
+    if let Some(c) = &app.missing {
+        let inside: Vec<&str> = c.inside.iter().map(|l| l.path.as_str()).collect();
+        let held = Held {
+            reached: c.held || !c.roots.is_empty(),
+            rule: c
+                .scope
+                .as_ref()
+                .filter(|l| !l.partly)
+                .map(|l| l.rule.as_str()),
+            inside: &inside,
+        };
+        out.extend(Some(missing_said(&app.weighing, held, &say)).filter(|s| !s.is_empty()));
+    }
+    out
+}

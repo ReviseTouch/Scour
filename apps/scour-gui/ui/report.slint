@@ -14,6 +14,8 @@ export component ReportPaper inherits ScrollView {
     in property <string> report-total;
     in property <string> report-files;
     in property <string> report-took;
+    in property <string> report-disk;
+    in property <string> report-missing;
     in property <[Seg]> age-segs;
     in-out property <length> strip-width;
     callback report-resized();
@@ -142,6 +144,11 @@ export component ReportPaper inherits ScrollView {
                 vertical-alignment: center;
             }
         }
+    }
+
+    // The disk that weight is on and how full it is: what `df` would add.
+    if root.report-disk != "": Note {
+        text: root.report-disk;
     }
 
     // 2. The scope's bytes by age: one bar, then the six words under it.
@@ -416,6 +423,12 @@ export component ReportPaper inherits ScrollView {
 
     Note {
         text: root.kids-note;
+    }
+
+    // What the list above is without: read as empty otherwise.
+    if root.report-missing != "": Note {
+        text: root.report-missing;
+        color: Theme.ink-2;
     }
 
     // 4. Two panels side by side: what kinds the weight is in, and the
