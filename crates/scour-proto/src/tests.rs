@@ -219,6 +219,7 @@ fn every_response_round_trips() {
                     kind: scour_volumes::Kind::Removable,
                     fs: "exfat".into(),
                     size: 64 << 30,
+                    free: 3 << 30,
                 },
                 state: DiskState::Asking,
                 seen: Seen {

@@ -18,6 +18,9 @@ impl Probe for Fixed {
     fn size(&self, _at: &str) -> u64 {
         1 << 40
     }
+    fn free(&self, _at: &str) -> u64 {
+        1 << 30
+    }
 }
 
 /// This machine's shape: btrfs subvolumes for `/` and `/home`, an NTFS disk,
@@ -107,6 +110,8 @@ fn a_share_is_not_asked_for_its_size_and_a_disk_is() {
     let v = found();
     assert_eq!(at(&v, "/srv/nfs").map(|x| x.size), Some(0));
     assert_eq!(at(&v, "/mnt/depo").map(|x| x.size), Some(1 << 40));
+    assert_eq!(at(&v, "/srv/nfs").map(|x| x.free), Some(0));
+    assert_eq!(at(&v, "/mnt/depo").map(|x| x.free), Some(1 << 30));
     assert_eq!(
         at(&v, "/run/media/hasan/Yedek").map(|x| x.label.as_str()),
         Some("Yedek")
@@ -141,6 +146,13 @@ fn this_machine_has_a_system_volume() {
             .any(|x| x.roots.iter().any(|r| r == "/") && x.kind == Kind::System),
         "no `/` among {v:?}"
     );
+    let system = v.iter().find(|x| x.kind == Kind::System).expect("checked");
+    assert!(
+        system.free > 0 && system.free <= system.size,
+        "free space is a part of the size: {system:?}"
+    );
+    assert!(scour_volumes::free("/") <= system.size);
+    assert_eq!(scour_volumes::free("/no/such/place/at/all"), 0);
 }
 
 /// Nothing mounted while it waits: it comes back at the timeout, saying no.

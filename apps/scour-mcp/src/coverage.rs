@@ -76,6 +76,24 @@ pub fn everywhere(c: &Coverage) -> String {
     out
 }
 
+/// What the index has not caught up with: an answer given now is short of it.
+pub fn behind(s: &scour_core::Status) -> String {
+    if s.scanning {
+        return format!(
+            "\nA scan is running ({} seen so far), so these numbers are still growing.\n",
+            s.scanned
+        );
+    }
+    if s.pending == 0 {
+        return String::new();
+    }
+    format!(
+        "\n{} changes seen on the disk are not in these numbers yet; they arrive within \
+         seconds.\n",
+        s.pending
+    )
+}
+
 /// The names that are left out at any depth, which no `stat` a rule can find.
 fn deeper(c: &Coverage) -> String {
     if c.names.is_empty() {
@@ -187,6 +205,16 @@ mod tests {
             ..Default::default()
         };
         assert_eq!((instead("/home/u/a", &c), after(&c)), (None, String::new()));
+    }
+
+    #[test]
+    fn an_index_that_is_behind_says_by_how_much() {
+        let mut s = scour_core::Status::default();
+        assert_eq!(behind(&s), "", "nothing waiting, nothing said");
+        s.pending = 412;
+        assert!(behind(&s).contains("412 changes"), "{}", behind(&s));
+        (s.scanning, s.scanned) = (true, 9);
+        assert!(behind(&s).contains("still growing"), "{}", behind(&s));
     }
 
     #[test]

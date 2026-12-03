@@ -57,10 +57,10 @@ fn drive(letter: char, system: &str) -> Option<Volume> {
         Kind::Network => format!("net:{letter}:"),
         _ => format!("serial:{serial:08X}"),
     };
-    let size = if kind == Kind::Network {
-        0
+    let (size, free) = if kind == Kind::Network {
+        (0, 0)
     } else {
-        total(&path)
+        space(&path)
     };
     Some(Volume {
         id,
@@ -69,6 +69,7 @@ fn drive(letter: char, system: &str) -> Option<Volume> {
         kind,
         fs,
         size,
+        free,
     })
 }
 
@@ -96,18 +97,18 @@ fn information(path: &[u16]) -> Option<(u32, String, String)> {
     (ok != 0).then(|| (serial, text(&label), text(&fs)))
 }
 
-fn total(path: &[u16]) -> u64 {
-    let mut bytes = 0u64;
-    // SAFETY: one output; the other two may be null.
-    let ok = unsafe {
-        GetDiskFreeSpaceExW(
-            path.as_ptr(),
-            std::ptr::null_mut(),
-            &mut bytes,
-            std::ptr::null_mut(),
-        )
-    };
-    if ok != 0 { bytes } else { 0 }
+/// The volume's size and what this user may still write, in bytes.
+fn space(path: &[u16]) -> (u64, u64) {
+    let (mut free, mut bytes) = (0u64, 0u64);
+    // SAFETY: two outputs; the third may be null.
+    let ok =
+        unsafe { GetDiskFreeSpaceExW(path.as_ptr(), &mut free, &mut bytes, std::ptr::null_mut()) };
+    if ok != 0 { (bytes, free) } else { (0, 0) }
+}
+
+/// See [`crate::free`].
+pub fn free(at: &str) -> u64 {
+    space(&wide(at)).1
 }
 
 /// A disk Windows calls fixed that is on a USB or card bus: an external drive.

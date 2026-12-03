@@ -145,6 +145,7 @@ fn a_place_run_is_drawn_as_one_unit_while_the_caret_is_outside_it() {
             kind: scour_proto::VolumeKind::Fixed,
             fs: "ext4".into(),
             size: 1,
+            free: 0,
         },
         state: scour_proto::DiskState::Configured,
         seen: Default::default(),

@@ -55,6 +55,41 @@ fn complain(misread: &[scour_core::Span], query: Option<&str>) {
     }
 }
 
+/// How many left-out folders `du` names before it counts the rest.
+const LEFT_OUT: usize = 12;
+
+/// What a folder's weights are without, a line each: `0 B` for a folder the
+/// index was told to skip reads as empty.
+fn left_out_lines(path: &str, c: &scour_core::Coverage) -> Vec<String> {
+    let said = |what: &str, l: &scour_core::LeftOut| {
+        format!("{}: {} ({}: {})", t(what), l.path, t("rule"), l.rule)
+    };
+    if !c.held && c.roots.is_empty() {
+        return vec![format!("{}: {path}", t("outside what is indexed"))];
+    }
+    let mut out: Vec<String> = c
+        .scope
+        .iter()
+        .map(|l| match l.partly {
+            true => said("only partly in the index", l),
+            false => said("not in the index, its size is not known here", l),
+        })
+        .collect();
+    let inside = c.inside.iter().take(LEFT_OUT);
+    out.extend(inside.map(|l| said("not in the index, so not in these numbers", l)));
+    if c.inside.len() > LEFT_OUT {
+        out.push(format!("… +{}", c.inside.len() - LEFT_OUT));
+    }
+    out
+}
+
+/// Say them, to stderr: a pipeline still receives only the table.
+pub fn left_out(path: &str, c: &scour_core::Coverage) {
+    for line in left_out_lines(path, c) {
+        eprintln!("{}: {line}", t("warning"));
+    }
+}
+
 pub fn human(reply: &Response, echo: Option<&str>) -> Result<()> {
     match reply {
         Response::Search(r) => {
@@ -301,16 +336,21 @@ pub fn human(reply: &Response, echo: Option<&str>) -> Result<()> {
         Response::Volumes { disks, .. } => {
             for d in disks {
                 let v = &d.volume;
-                let size = if v.size == 0 {
-                    String::new()
+                // A share is not asked its size, and has no free space to say.
+                let (size, free) = if v.size == 0 {
+                    (String::new(), String::new())
                 } else {
-                    format_size(v.size, BINARY)
+                    (
+                        format_size(v.size, BINARY),
+                        format!("{} {}", format_size(v.free, BINARY), t("free")),
+                    )
                 };
                 println!(
-                    "{:<26} {:<16} {:>10}  {}{}  {}",
+                    "{:<26} {:<16} {:>10} {:>16}  {}{}  {}",
                     t(scour_ui::disks::state(d.state.as_str())),
                     t(scour_ui::disks::kind(v.kind.as_str())),
                     size,
+                    free,
                     shown(&v.roots.join("  ")),
                     if v.label.is_empty() {
                         String::new()
@@ -340,7 +380,7 @@ pub fn human(reply: &Response, echo: Option<&str>) -> Result<()> {
                 }
             );
         }
-        // No command asks it yet: `du` weighs, and does not say what it left out.
+        // Said by [`left_out`], beside the weights it is about.
         Response::Coverage(_) => {}
         Response::Tree { root, took_us: _ } => print_tree(root, ""),
         Response::Stat(e) => {

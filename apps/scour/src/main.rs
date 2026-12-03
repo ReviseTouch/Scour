@@ -526,7 +526,16 @@ fn main() -> Result<()> {
         println!("{}", if kept.updates_off { "off" } else { "on" });
         return Ok(());
     }
-    render::human(&reply, echo.as_deref())
+    render::human(&reply, echo.as_deref())?;
+    // After the weights, what they are without. A service too old to be asked
+    // says nothing, as it always did.
+    if let Some(Command::Du { path, .. }) = &args.command
+        && let Ok(scour_proto::Response::Coverage(c)) =
+            client.call(scour_proto::Request::Coverage { path: path.clone() })
+    {
+        render::left_out(path, &c);
+    }
+    Ok(())
 }
 
 /// Write an export where it was asked for, a frame at a time. The escaping is

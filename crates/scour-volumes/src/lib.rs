@@ -15,6 +15,6 @@ mod windows;
 
 pub use changes::Changes;
 pub use classify::{Probe, volumes};
-pub use look::look;
+pub use look::{free, look};
 pub use mountinfo::{Mount, parse as parse_mountinfo};
 pub use volume::{Kind, Volume};

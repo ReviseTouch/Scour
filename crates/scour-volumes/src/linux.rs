@@ -85,19 +85,30 @@ impl Probe for Machine {
     }
 
     fn size(&self, at: &str) -> u64 {
-        let Ok(path) = std::ffi::CString::new(at) else {
-            return 0;
-        };
-        // SAFETY: a valid C string and a zeroed struct the call fills.
-        unsafe {
-            let mut s: libc::statvfs = std::mem::zeroed();
-            if libc::statvfs(path.as_ptr(), &mut s) != 0 {
-                return 0;
-            }
-            // `fsblkcnt_t` and the block size are narrower on 32-bit systems.
-            #[allow(clippy::useless_conversion)]
-            u64::from(s.f_blocks).saturating_mul(u64::from(s.f_frsize))
+        space(at).0
+    }
+
+    fn free(&self, at: &str) -> u64 {
+        space(at).1
+    }
+}
+
+/// The filesystem's size and what somebody who is not root may still write,
+/// in bytes: `df`'s two columns. Zeroes when it cannot be asked.
+pub fn space(at: &str) -> (u64, u64) {
+    let Ok(path) = std::ffi::CString::new(at) else {
+        return (0, 0);
+    };
+    // SAFETY: a valid C string and a zeroed struct the call fills.
+    unsafe {
+        let mut s: libc::statvfs = std::mem::zeroed();
+        if libc::statvfs(path.as_ptr(), &mut s) != 0 {
+            return (0, 0);
         }
+        // `fsblkcnt_t` and the block size are narrower on 32-bit systems.
+        #[allow(clippy::useless_conversion)]
+        let bytes = |blocks| u64::from(blocks).saturating_mul(u64::from(s.f_frsize));
+        (bytes(s.f_blocks), bytes(s.f_bavail))
     }
 }
 

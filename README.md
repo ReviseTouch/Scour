@@ -350,7 +350,8 @@ entries were omitted; `scour_count` returns a count without a listing;
 `scour_facets` summarises a set of files by kind, extension or directory;
 `scour_sources` reports which paths are indexed and which folders a rule
 leaves out; `scour_disk_usage` weighs what the index holds and names what it
-does not, so a folder that is skipped is never reported as empty. Rescanning, maintenance and
+does not, so a folder that is skipped is never reported as empty, and says
+which disk that is and how much of it is free. Rescanning, maintenance and
 shutdown exist in the protocol and are not exposed to the model.
 
 `scour mcp-config` prints the configuration for a client and the file it

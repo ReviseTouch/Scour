@@ -50,6 +50,11 @@ pub(super) fn volumes(engine: &Engine, live: &Live, kept: &Kept) -> Response {
         .map(|mut d| {
             let on = on_disk(&d.volume.id, &found, &sources);
             d.seen = seen_of(&on, &walks, &keeping);
+            // The plan is as old as the last mount; a disk fills in between.
+            // A share was never asked: a dead one would hold the answer up.
+            if let (true, Some(root)) = (d.volume.size > 0, d.volume.roots.first()) {
+                d.volume.free = scour_volumes::free(root);
+            }
             d
         })
         .collect();
@@ -129,6 +134,7 @@ mod tests {
             kind: Kind::Fixed,
             fs: "ext4".into(),
             size: 0,
+            free: 0,
         }
     }
 

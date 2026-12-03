@@ -206,6 +206,28 @@ msgstr "uyarı"
 msgid "was searched for as text"
 msgstr "süzgeç olarak okunamadı, metin olarak arandı"
 
+# --- what a folder's weights are without ---
+#
+# `scour du` weighs what the index holds. A folder a rule leaves out weighs
+# nothing in it, and `0 B` read as "empty" once hid 121 GB.
+msgid "rule"
+msgstr "kural"
+
+msgid "free"
+msgstr "boş"
+
+msgid "outside what is indexed"
+msgstr "indekslenenlerin dışında"
+
+msgid "only partly in the index"
+msgstr "yalnız bir kısmı indekste"
+
+msgid "not in the index, its size is not known here"
+msgstr "indekste yok, boyutu burada bilinmiyor"
+
+msgid "not in the index, so not in these numbers"
+msgstr "indekste yok, bu rakamlara dahil değil"
+
 # --- the same file, several times over ---
 msgid "identical"
 msgstr "birebir aynı"

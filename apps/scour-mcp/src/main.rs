@@ -7,6 +7,7 @@
 mod coverage;
 mod render;
 mod tools;
+mod volumes;
 
 use anyhow::Result;
 use rmcp::ServiceExt;

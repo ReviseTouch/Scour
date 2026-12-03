@@ -11,6 +11,10 @@ pub trait Probe {
     fn removable(&self, source: &str) -> bool;
     /// Size in bytes; asked only of volumes that are not on a network.
     fn size(&self, at: &str) -> u64;
+    /// Bytes still free to write; asked of the same volumes.
+    fn free(&self, _at: &str) -> u64 {
+        0
+    }
 }
 
 /// Kernel bookkeeping, memory and images: mounted, but nothing a person keeps
@@ -159,6 +163,7 @@ fn volume(m: &Mount, probe: &dyn Probe) -> Volume {
         kind,
         fs: m.fs.clone(),
         size: if network { 0 } else { probe.size(&m.at) },
+        free: if network { 0 } else { probe.free(&m.at) },
     }
 }
 

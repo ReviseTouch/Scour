@@ -304,10 +304,11 @@ impl Scour {
                        milliseconds — over the index, so it weighs what is indexed and no \
                        more: the reply names the folders a rule leaves out (caches, build \
                        trees) and anything outside the indexed roots, and those are for du. \
-                       It does not know free space (df). 'on disk' is what the filesystem \
-                       reports a file at a time: on one that compresses or shares blocks \
-                       (btrfs, ZFS) the sum is more than the disk really gave up, and a \
-                       folder holding another disk's mount point is summed across both. \
+                       It also says which disk the folder is on and how much of it is free, \
+                       as df would, and splits the sum by disk when another one is mounted \
+                       inside. 'on disk' is what the filesystem reports a file at a time: \
+                       on one that compresses or shares blocks (btrfs, ZFS) the sum is more \
+                       than the disk really gave up, and the reply says by how much. \
                        Counts a hard-linked file once. Pass a query to weigh only part of \
                        it — 'kind:video', 'ext:log', 'dm:>1y' — which answers where a kind \
                        of file sits rather than what the folder holds."
@@ -322,21 +323,63 @@ impl Scour {
         {
             return Ok(only);
         }
-        let weighed = self.call(Request::Usage {
-            path: a.path,
-            top: a.top.unwrap_or(20).min(200),
-            query: a.query,
+        let (top, query) = (a.top.unwrap_or(20).min(200), a.query);
+        let weighed = self.ask(Request::Usage {
+            path: a.path.clone(),
+            top,
+            query: query.clone(),
         })?;
-        Ok(weighed
-            + &match held {
-                Ok(Response::Coverage(c)) => crate::coverage::after(&c),
-                Ok(_) => String::new(),
-                // Said, not dropped: without it these numbers read as the whole folder.
-                Err(why) => format!(
-                    "\nWhat the index leaves out of this folder could not be asked, so \
-                     these numbers may be short of it: {why}\n"
-                ),
-            })
+        let mut out = crate::render::human(&weighed);
+        out += &match held {
+            Ok(Response::Coverage(c)) => crate::coverage::after(&c),
+            Ok(_) => String::new(),
+            // Said, not dropped: without it these numbers read as the whole folder.
+            Err(why) => format!(
+                "\nWhat the index leaves out of this folder could not be asked, so \
+                 these numbers may be short of it: {why}\n"
+            ),
+        };
+        if let (Response::Usage(u), Ok(Response::Volumes { disks, .. })) =
+            (&weighed, self.ask(Request::Volumes {}))
+        {
+            out += &self.disks_of(&a.path, &query, &u.root, &disks);
+        }
+        if let Ok(Response::Status(s)) = self.ask(Request::Status {}) {
+            out += &crate::coverage::behind(&s);
+        }
+        Ok(out)
+    }
+
+    /// The disks a weighed folder is on, each mounted inside it weighed apart.
+    fn disks_of(
+        &self,
+        path: &str,
+        query: &str,
+        whole: &scour_core::DirUsage,
+        disks: &[scour_proto::Disk],
+    ) -> String {
+        let parts = crate::volumes::parts(path, disks);
+        let mut weighed = vec![whole.clone()];
+        // The first is the folder itself when a disk holds it; where disks have
+        // letters nothing holds them all, and every one is weighed.
+        let asked = parts
+            .iter()
+            .skip_while(|p| p.holds)
+            .take(crate::volumes::APART);
+        for part in asked {
+            match self.ask(Request::Usage {
+                path: part.root.clone(),
+                top: 0,
+                query: query.to_owned(),
+            }) {
+                Ok(Response::Usage(u)) => weighed.push(u.root),
+                _ => break,
+            }
+        }
+        if parts.first().is_some_and(|p| !p.holds) {
+            weighed.remove(0);
+        }
+        crate::volumes::after(&parts, &weighed, !query.is_empty())
     }
 
     #[tool(
@@ -390,20 +433,25 @@ impl Scour {
 
     #[tool(
         description = "Which parts of the filesystem are indexed, which folders inside them \
-                       a rule leaves out, and whether a scan is running. Check this when a \
+                       a rule leaves out, every disk with its size and free space, and \
+                       whether a scan is running. Check this when a \
                        search finds nothing you expected — the answer is often that the \
                        path is outside the indexed roots, or under a folder left out."
     )]
     fn scour_sources(&self, Parameters(_): Parameters<NoArgs>) -> Result<String, String> {
         let sources = self.call(Request::Sources {})?;
         let status = self.call(Request::Status {})?;
+        let disks = match self.ask(Request::Volumes {}) {
+            Ok(Response::Volumes { disks, .. }) => crate::volumes::everywhere(&disks),
+            _ => String::new(),
+        };
         let rules = match self.ask(Request::Coverage {
             path: String::new(),
         }) {
             Ok(Response::Coverage(c)) => crate::coverage::everywhere(&c),
             _ => String::new(),
         };
-        Ok(format!("{sources}{rules}\n{status}"))
+        Ok(format!("{sources}{rules}\n{disks}\n{status}"))
     }
 }
 
@@ -431,7 +479,7 @@ impl ServerHandler for Scour {
                  files.\n\n\
                  An answer is about the index, not the disk. Where a reply says a folder is \
                  left out or outside what is indexed, nothing is known about it here: use \
-                 the shell for that folder. Free space is not known either.\n\n\
+                 the shell for that folder.\n\n\
                  Everything is read-only."
                 .into(),
         );

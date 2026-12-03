@@ -19,6 +19,10 @@ pub struct Volume {
     pub fs: String,
     /// In bytes; zero when it was not asked, as for a network share.
     pub size: u64,
+    /// Bytes a person may still write, when it was looked at; zero when not
+    /// asked, and from a service older than this field.
+    #[serde(default)]
+    pub free: u64,
 }
 
 /// What decides whether a volume is indexed without asking.

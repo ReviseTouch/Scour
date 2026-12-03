@@ -407,6 +407,12 @@ fn the_turkish_catalogue_covers_what_this_file_uses() {
         "this year",
         "older",
         "was searched for as text",
+        "rule",
+        "free",
+        "outside what is indexed",
+        "only partly in the index",
+        "not in the index, its size is not known here",
+        "not in the index, so not in these numbers",
         "a rebuild would speed searches up",
         "The index is empty. Run `scour rescan`.",
         "reads the files the rest of the query names, so it takes longer",
@@ -571,4 +577,46 @@ fn a_desktop_that_cannot_be_bound_names_the_command_instead() {
         said.err,
         format!("{}\n", t("this desktop cannot be bound from here"))
     );
+}
+
+fn gone(path: &str, rule: &str, partly: bool) -> scour_core::LeftOut {
+    scour_core::LeftOut {
+        path: path.into(),
+        rule: rule.into(),
+        partly,
+    }
+}
+
+/// `scour du ~/.cache` printed `0 B` for 121 GB; now a line says why.
+#[test]
+fn du_says_which_folders_its_weights_are_without() {
+    let c = scour_core::Coverage {
+        held: true,
+        scope: Some(gone("/home/u/.cache", ".cache", false)),
+        ..Default::default()
+    };
+    let said = left_out_lines("/home/u/.cache", &c);
+    assert_eq!(said.len(), 1);
+    assert!(
+        said[0].contains("/home/u/.cache") && said[0].contains(".cache)"),
+        "{said:?}"
+    );
+
+    let c = scour_core::Coverage {
+        held: true,
+        inside: (0..LEFT_OUT + 2)
+            .map(|i| gone(&format!("/home/u/{i}"), "target", i == 0))
+            .collect(),
+        ..Default::default()
+    };
+    let said = left_out_lines("/home/u", &c);
+    assert_eq!(said.len(), LEFT_OUT + 1, "cut and counted: {said:?}");
+    assert_eq!(said.last().map(String::as_str), Some("… +2"));
+
+    assert_eq!(left_out_lines("/root", &Default::default()).len(), 1);
+    let whole = scour_core::Coverage {
+        held: true,
+        ..Default::default()
+    };
+    assert!(left_out_lines("/home/u/a", &whole).is_empty());
 }

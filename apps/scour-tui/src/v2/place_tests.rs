@@ -15,6 +15,7 @@ fn disk(id: &str, label: &str, root: &str, kind: VolumeKind, state: DiskState) -
             kind,
             fs: "ext4".into(),
             size: 1 << 30,
+            free: 0,
         },
         state,
         seen: Seen::default(),
