@@ -36,6 +36,25 @@ fn a_filter_without_a_value_is_left_out() {
     assert!(!parse_at("dm:zzz", 0).groups.is_empty());
 }
 
+/// An empty pair, what the bar writes when `"` or `(` is typed, asks for
+/// nothing: the rest of the query answers as if it were not there.
+#[test]
+fn an_empty_pair_is_left_out() {
+    for q in [
+        "rapor ()",
+        "rapor !()",
+        "() rapor",
+        "rapor \"\"",
+        "rapor|()",
+    ] {
+        assert_eq!(parse_at(q, 0).groups, parse_at("rapor", 0).groups, "{q}");
+    }
+    assert!(parse_at("()", 0).groups.is_empty());
+    // With something in it, a parenthesis is a letter of a name.
+    assert_eq!(m("(1)"), vec![(false, Match::NameContains("(1)".into()))]);
+    assert_eq!(m("\"()\""), vec![(false, Match::NameContains("()".into()))]);
+}
+
 /// An empty `content:` is a filter not written yet: the rest of the query
 /// answers as if it were not there, not as a search for its text.
 #[test]

@@ -294,6 +294,8 @@ export component MainWindow inherits Window {
     callback q-backspace() -> bool;
     callback q-delete() -> bool;
     callback q-before-char(string) -> bool;
+    // `"` or `(` over a selection: it goes inside the pair.
+    callback q-wrap(string) -> bool;
     callback lens-right() -> bool;
     // ← or → over a place capsule: true when it stopped inside it.
     callback q-arrow(bool) -> bool;
@@ -2106,6 +2108,11 @@ export component MainWindow inherits Window {
                                 && e.text != Key.Return && e.text != Key.Tab && e.text != Key.Escape
                                 && self.anchor-position-byte-offset == self.cursor-position-byte-offset
                                 && root.q-before-char(e.text)) {
+                            return accept;
+                        }
+                        if (!e.modifiers.control && !e.modifiers.alt && (e.text == "\"" || e.text == "(")
+                                && self.anchor-position-byte-offset != self.cursor-position-byte-offset
+                                && root.q-wrap(e.text)) {
                             return accept;
                         }
                         // Tab, lens or not, wherever the caret is: to the empty

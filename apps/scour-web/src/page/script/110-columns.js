@@ -713,11 +713,19 @@
   document.querySelector("thead").addEventListener("pointerup", endMove);
   document.querySelector("thead").addEventListener("pointercancel", endMove);
   /* The box never edits what is being typed: a caret that moves reads as a
-   * fault, and the engine reads both spellings alike. A type left with a
-   * space, `v: `, is the one exception: written out, it is a capsule. */
+   * fault, and the engine reads both spellings alike. Two exceptions: a type
+   * left with a space, `v: `, is written out as its capsule, and a quote or
+   * `(` comes with its pair. */
   q.addEventListener("beforeinput", (e) => {
     if (e.inputType !== "insertText" || !e.data) return;
-    if (q.selectionStart !== q.selectionEnd) return;
+    if (q.selectionStart !== q.selectionEnd) {
+      // `"` or `(` over a selection: it goes inside the pair (`pairs::wrap`).
+      const back = q.selectionDirection === "backward";
+      const wrapped = pairWrap(q.value, back ? q.selectionEnd : q.selectionStart,
+        back ? q.selectionStart : q.selectionEnd, e.data);
+      if (wrapped) { e.preventDefault(); pairPut(wrapped); }
+      return;
+    }
     const c = q.selectionStart ?? 0, v = q.value;
     const spelt = e.data === " " && spellAt(v, c);
     if (spelt) {
@@ -729,6 +737,12 @@
       return;
     }
     if (/\s$/.test(e.data)) return;
+    const paired = pairTyped(v, c, e.data);
+    if (paired) {
+      e.preventDefault();
+      pairPut(paired);
+      return;
+    }
     const after = placeCapType(e.data);
     if (after) {
       e.preventDefault();

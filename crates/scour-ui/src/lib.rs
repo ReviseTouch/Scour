@@ -22,6 +22,7 @@ pub mod preview;
 pub mod frame;
 pub mod lens;
 pub mod menu;
+pub mod pairs;
 pub mod pattern;
 pub mod query;
 pub mod resources;

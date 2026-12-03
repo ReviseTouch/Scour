@@ -175,6 +175,9 @@ The query bar is the same in both: filters drawn as capsules over the text
 itself, up to three lines, the lens under the term with each choice's count
 (`count`, `facets`, `usage`, `volumes`, `sources`), `:` or Ctrl+Space for the filters a
 query can take, and, when nothing is found, each filter left out on its own.
+A quote or `(` typed where a term begins comes with its closer, goes round a
+selection, and an empty pair goes with one Backspace (`scour_ui::pairs`; the
+page's copy is checked against it).
 The window draws its own lines (`scour_ui::wrap`) over an invisible one-line
 `TextInput`; the page wraps a text area and colours a layer under it.
 

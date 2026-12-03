@@ -350,7 +350,9 @@ fn parse_alt(raw: &str, now: i64, home: Option<&str>) -> Option<(bool, Match)> {
         Some(r) => (true, r),
         None => (false, raw),
     };
-    if rest.is_empty() {
+    // `()` is a group not written yet — the bar writes the pair as `(` is
+    // typed — and is left out, as `""` is.
+    if rest.is_empty() || rest == "()" {
         return None;
     }
     // **A `:` starting a filter is a filter not chosen yet**, and is left out:

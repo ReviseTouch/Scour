@@ -1647,3 +1647,103 @@ fn the_pages_folder_tree_is_the_crates() {
         assert_eq!(g, w, "step {i} differs between the page and the crate");
     }
 }
+
+/// The page writes quotes and parentheses as `scour_ui::pairs` does: its own
+/// block runs under `node` for every caret and selection in a set of queries,
+/// typed, wrapped and rubbed out, and each answer is compared. No node, no check.
+#[test]
+fn the_page_pairs_as_the_crate_does() {
+    use scour_ui::pairs;
+    let from = PAGE
+        .find("  /* ---- the crate's pairs ----")
+        .expect("the page has no block of the crate's pairs");
+    let to = PAGE
+        .find("  /* ---- end of the crate's pairs ---- */")
+        .expect("the block of the crate's pairs has no end");
+    let queries = [
+        "",
+        "rapor ",
+        "\"ab\" x",
+        "\"ab",
+        "(a|b)",
+        "rapor (1).pdf",
+        "path:\"My Docs\"",
+        "ext: !",
+        "a|b;c)",
+        "ğüş (x) \"y z\"",
+        "\"a (b) c\"",
+        "!\"ğü\" ()",
+        "(\"\")",
+        "🙂 \"x\"\u{a0}(",
+        "under:\"/a b/\"|(c|d)",
+    ];
+    const KEYS: [&str; 5] = ["\"", "(", ")", "x", "<"];
+    let mark = |q: &str, a: usize, c: usize| {
+        let (mut out, lo, hi) = (q.to_owned(), a.min(c), a.max(c));
+        out.insert(hi, if hi == c { '‸' } else { '⟨' });
+        if lo != hi {
+            out.insert(lo, if lo == c { '‸' } else { '⟨' });
+        }
+        out
+    };
+    let (mut cases, mut want) = (Vec::new(), Vec::new());
+    for q in queries {
+        let edges: Vec<usize> = q.char_indices().map(|(i, _)| i).chain([q.len()]).collect();
+        let u16_at = |b: usize| q[..b].encode_utf16().count();
+        for &a in &edges {
+            for &c in &edges {
+                cases.push(serde_json::json!([q, u16_at(a), u16_at(c)]));
+                let said: Vec<Option<String>> = if a == c {
+                    KEYS.iter()
+                        .map(|k| pairs::typed(q, c, k).map(|(t, c)| mark(&t, c, c)))
+                        .chain([pairs::backspace(q, c).map(|(t, c)| mark(&t, c, c))])
+                        .collect()
+                } else {
+                    KEYS.iter()
+                        .map(|k| pairs::wrap(q, a, c, k).map(|(t, a, c)| mark(&t, a, c)))
+                        .collect()
+                };
+                want.push(said);
+            }
+        }
+    }
+    let harness = format!(
+        "{}\nconst mark = (v, a, c) => {{\n\
+           const lo = Math.min(a, c), hi = Math.max(a, c), at = (i) => (i === c ? '‸' : '⟨');\n\
+           let out = v.slice(0, hi) + at(hi) + v.slice(hi);\n\
+           return lo === hi ? out : out.slice(0, lo) + at(lo) + out.slice(lo);\n\
+         }};\n\
+         const keys = {};\nconst cases = {};\n\
+         console.log(JSON.stringify(cases.map(([v, a, c]) => a === c\n\
+           ? [...keys.map((k) => pairTyped(v, c, k)), pairBack(v, c)].map((r) => r && mark(r[0], r[1], r[1]))\n\
+           : keys.map((k) => pairWrap(v, a, c, k)).map((r) => r && mark(r[0], r[1], r[2])))));\n",
+        &PAGE[from..to],
+        serde_json::to_string(&KEYS).expect("keys as JSON"),
+        serde_json::Value::Array(cases),
+    );
+    let path = std::env::temp_dir().join(format!("scour-pairs-check-{}.js", std::process::id()));
+    std::fs::write(&path, &harness).expect("writing the harness out");
+    let out = match std::process::Command::new("node").arg(&path).output() {
+        Ok(out) => out,
+        Err(e) => {
+            eprintln!("the_page_pairs_as_the_crate_does: skipped, no node here ({e})");
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+    };
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        out.status.success(),
+        "the page's pairs did not run:\n{}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let said: Vec<Vec<Option<String>>> =
+        serde_json::from_slice(&out.stdout).expect("the page's answers as JSON");
+    assert_eq!(said.len(), want.len(), "a case missing");
+    let mut n = 0;
+    for (got, want) in said.iter().zip(&want) {
+        assert_eq!(got, want, "the page and the crate differ");
+        n += want.iter().filter(|w| w.is_some()).count();
+    }
+    assert!(n > 100, "only {n} cases were answered by a pair");
+}

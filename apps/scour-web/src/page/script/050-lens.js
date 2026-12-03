@@ -658,7 +658,7 @@
     }
     // Backspace and Delete do not take a capsule's frame apart.
     if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && !e.metaKey &&
-        q.selectionStart === q.selectionEnd && frameBackspace()) {
+        q.selectionStart === q.selectionEnd && (frameBackspace() || pairBackspace())) {
       e.preventDefault();
       e.stopImmediatePropagation();
       return;

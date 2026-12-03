@@ -196,3 +196,20 @@ fn backspace_cuts_characters_rather_than_bytes() {
     app.backspace();
     assert_eq!(app.query, "De", "and did not panic on the ğ");
 }
+
+/// A quote or `(` typed where a term begins comes with its closer, typed
+/// again it steps over it, and Backspace in the empty pair takes both.
+#[test]
+fn a_quote_and_a_parenthesis_come_in_pairs() {
+    let mut app = App::default();
+    for c in "a (".chars() {
+        app.insert(c);
+    }
+    assert_eq!((app.query.as_str(), app.caret), ("a ()", 3));
+    app.backspace();
+    assert_eq!((app.query.as_str(), app.caret), ("a ", 2));
+    for c in "\"x\"".chars() {
+        app.insert(c);
+    }
+    assert_eq!((app.query.as_str(), app.caret), ("a \"x\"", 5));
+}

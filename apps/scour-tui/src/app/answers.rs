@@ -338,8 +338,14 @@ impl App {
 
     /// A character typed into the query.
     pub fn insert(&mut self, c: char) -> Want {
-        self.query.insert(self.caret, c);
-        self.caret += c.len_utf8();
+        let mut key = [0; 4];
+        match scour_ui::pairs::typed(&self.query, self.caret, c.encode_utf8(&mut key)) {
+            Some((query, caret)) => (self.query, self.caret) = (query, caret),
+            None => {
+                self.query.insert(self.caret, c);
+                self.caret += c.len_utf8();
+            }
+        }
         self.v2.editing = true;
         self.typed()
     }
@@ -348,6 +354,11 @@ impl App {
     pub fn backspace(&mut self) -> Want {
         if self.caret == 0 {
             return Want::Nothing;
+        }
+        if let Some((query, caret)) = scour_ui::pairs::backspace(&self.query, self.caret) {
+            (self.query, self.caret) = (query, caret);
+            self.v2.editing = true;
+            return self.typed();
         }
         // Character by character, not byte by byte: cutting a byte off a
         // multi-byte character is a panic.

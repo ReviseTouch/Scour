@@ -26,7 +26,8 @@ Parentheses group **only when there is a `|` inside them**. A parenthesis is an
 ordinary character in a filename and a common one — `rapor (1).pdf` — so
 anywhere else they are text. Nesting is not supported: a query is groups
 AND-ed together and a group is alternatives OR-ed, which is one level by
-construction. `(a|b) (c|d)` works; `(a (b|c))` would need a tree.
+construction. `(a|b) (c|d)` works; `(a (b|c))` would need a tree. An empty
+`()`, like an empty `""`, asks for nothing.
 
 A bare word matches any part of the file name. A pattern containing `*` or `?`
 matches the name **end to end**: `*.rs` matches `main.rs` but not `main.rst`.

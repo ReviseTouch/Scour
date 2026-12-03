@@ -983,7 +983,11 @@ fn known_field(spans: &[scour_core::Span], t: &lens::Term) -> bool {
                 .any(|sp| sp.role == scour_core::Role::Field))
 }
 
-fn apply_frame_edit(w: &MainWindow, s: &Rc<RefCell<State>>, next: (String, usize)) -> bool {
+pub(crate) fn apply_frame_edit(
+    w: &MainWindow,
+    s: &Rc<RefCell<State>>,
+    next: (String, usize),
+) -> bool {
     let current = w.get_query().to_string();
     let (query, caret) = next;
     if query == current {
@@ -1041,6 +1045,7 @@ fn frame_backspace(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
     }
     frame::backspace(&text, c, |t| known_field(&spans, t))
         .is_some_and(|next| apply_frame_edit(w, s, next))
+        || crate::qpair::backspace(w, s)
 }
 
 fn frame_delete(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
@@ -1407,8 +1412,16 @@ pub fn wire(
                         c == t.end && t.field.is_some() && t.value.trim().is_empty()
                     }) && drop_empty(&w, &state, None)
                 }) || (ch.as_str() == " " && spell_short(&w, &state))
+                    || crate::qpair::typed(&w, &state, ch.as_str())
                     || frame_before_char(&w, &state, ch.as_str())
             })
+        });
+    }
+    {
+        let (weak, state) = (window.as_weak(), Rc::clone(state));
+        window.on_q_wrap(move |ch| {
+            weak.upgrade()
+                .is_some_and(|w| crate::qpair::wrap(&w, &state, ch.as_str()))
         });
     }
     {
