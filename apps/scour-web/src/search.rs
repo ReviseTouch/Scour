@@ -263,7 +263,7 @@ pub(super) fn api_dupes(stream: &mut TcpStream, client: &Pool, req: &http::Req) 
 /// rules every face shares; the page only puts the words to them. `disk` is
 /// the folder's blocks, for `shared`: more of them than the disk has given up.
 pub(super) fn api_weighed(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
-    use scour_ui::weighed::{disks_for, full, names, shares_blocks};
+    use scour_ui::weighed::{disks_for, full, holding, names, shares_blocks};
     let path = req.param("path").unwrap_or_default().to_owned();
     let on_disk: u64 = req.param("disk").and_then(|s| s.parse().ok()).unwrap_or(0);
     let disks = match call(client, Request::Volumes {}) {
@@ -274,7 +274,22 @@ pub(super) fn api_weighed(stream: &mut TcpStream, client: &Pool, req: &http::Req
         .iter()
         .flat_map(|d| d.volume.roots.iter().map(move |r| (d, r.as_str())))
         .collect();
+    // A service too old to be asked says nothing, as it always did.
+    let coverage = match call(client, Request::Coverage { path: path.clone() }) {
+        Ok(Response::Coverage(c)) => Some(c),
+        _ => None,
+    };
     let flat: Vec<(&str, bool)> = roots.iter().map(|(d, r)| (*r, d.state.indexed())).collect();
+    // A disk one of the indexed folders under the path lies on is said too.
+    let kept: Vec<&str> = coverage
+        .iter()
+        .flat_map(|c| c.roots.iter().map(String::as_str))
+        .collect();
+    let flat: Vec<(&str, bool)> = flat
+        .iter()
+        .zip(holding(&flat, &kept))
+        .map(|(r, held)| (r.0, held))
+        .collect();
     let on = disks_for(&path, &flat);
     let shared = match on[..] {
         [only] => {
@@ -294,12 +309,9 @@ pub(super) fn api_weighed(stream: &mut TcpStream, client: &Pool, req: &http::Req
             })
         })
         .collect();
-    // A service too old to be asked says nothing, as it always did.
-    let missing = match call(client, Request::Coverage { path: path.clone() }) {
-        Ok(Response::Coverage(c)) if !c.held && c.roots.is_empty() => {
-            serde_json::json!({ "said": "outside" })
-        }
-        Ok(Response::Coverage(c)) => match c.scope.as_ref().filter(|l| !l.partly) {
+    let missing = match coverage {
+        Some(c) if !c.held && c.roots.is_empty() => serde_json::json!({ "said": "outside" }),
+        Some(c) => match c.scope.as_ref().filter(|l| !l.partly) {
             Some(out) => serde_json::json!({ "said": "rule", "rule": out.rule }),
             None if c.inside.is_empty() => serde_json::json!({ "said": "" }),
             None => serde_json::json!({
@@ -307,7 +319,7 @@ pub(super) fn api_weighed(stream: &mut TcpStream, client: &Pool, req: &http::Req
                 "names": names(&path, c.inside.iter().map(|l| l.path.as_str())),
             }),
         },
-        _ => serde_json::json!({ "said": "" }),
+        None => serde_json::json!({ "said": "" }),
     };
     http::json(
         stream,

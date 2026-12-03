@@ -1084,10 +1084,21 @@ fn apply(
             }
             report::draw_usage(w, cat, &path, &u);
             let disks = state.borrow().qb.disks.clone();
-            w.set_report_disk(report::disks_said(cat, &path, &disks, u.root.disk).into());
+            // The coverage answer may have come first: its folders are kept.
+            let roots = {
+                let mut k = weighed.borrow_mut();
+                if k.roots_for == path {
+                    std::mem::take(&mut k.roots)
+                } else {
+                    Vec::new()
+                }
+            };
+            w.set_report_disk(report::disks_said(cat, &path, &disks, &roots, u.root.disk).into());
             *weighed.borrow_mut() = report::Kept {
                 usage: Some(u),
+                roots_for: path.clone(),
                 path,
+                roots,
             };
         }
         // What that weight is without, said under the folders.
@@ -1099,6 +1110,16 @@ fn apply(
                 return;
             }
             w.set_report_missing(report::missing_said(cat, &path, &c).into());
+            // A disk one of its indexed folders lies on is said under the total.
+            let mut k = weighed.borrow_mut();
+            k.roots = c.roots.clone();
+            k.roots_for = path.clone();
+            if let Some(u) = k.usage.as_ref().filter(|_| k.path == path) {
+                let disks = state.borrow().qb.disks.clone();
+                w.set_report_disk(
+                    report::disks_said(cat, &path, &disks, &k.roots, u.root.disk).into(),
+                );
+            }
         }
         // What kinds the weight under a folder is in, drawn as a ring.
         Got::Kinds { path, reply } => {
@@ -1195,10 +1216,15 @@ fn apply(
                 state.borrow_mut().asked_disk = disks::draw(w, cat, &disks);
                 state.borrow_mut().qb.disks = disks.clone();
                 // The report's disk line was drawn from the list as it was.
-                if let Some(u) = weighed.borrow().usage.as_ref() {
+                let k = weighed.borrow();
+                if let Some(u) = k.usage.as_ref() {
                     let scope = state.borrow().scope.clone();
-                    w.set_report_disk(report::disks_said(cat, &scope, &disks, u.root.disk).into());
+                    let roots: &[String] = if k.roots_for == scope { &k.roots } else { &[] };
+                    w.set_report_disk(
+                        report::disks_said(cat, &scope, &disks, roots, u.root.disk).into(),
+                    );
                 }
+                drop(k);
                 // The chip, and a place group's disks in the bar.
                 qwire::draw(w, &mut state.borrow_mut(), link, cat, qwire::Lensing::Keep);
                 disks::draw_folders(w, cat, &folders);

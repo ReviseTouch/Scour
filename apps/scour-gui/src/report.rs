@@ -51,6 +51,10 @@ const DIR_ROOM: usize = 30;
 pub struct Kept {
     pub usage: Option<UsageResponse>,
     pub path: String,
+    /// The indexed folders under `roots_for`, as the coverage answer named
+    /// them: it and the weight come in either order.
+    pub roots: Vec<String>,
+    pub roots_for: String,
 }
 
 // --- the decisions ---------------------------------------------------------
@@ -243,26 +247,31 @@ pub fn missing_said(cat: &Catalogue, path: &str, c: &scour_core::Coverage) -> St
     scour_ui::weighed::missing_said(path, held, &|m| t(cat, m).into())
 }
 
-/// Under the total: the disk it is on and how full that is.
+/// Under the total: the disk it is on and how full that is. `kept` is the
+/// indexed folders under the path: a disk one of them lies on is said too.
 pub fn disks_said(
     cat: &Catalogue,
     path: &str,
     disks: &[scour_proto::Disk],
+    kept: &[String],
     on_disk: u64,
 ) -> String {
-    let at: Vec<scour_ui::weighed::DiskAt> = disks
+    let roots: Vec<(&scour_proto::Disk, &str)> = disks
         .iter()
-        .flat_map(|d| {
-            d.volume
-                .roots
-                .iter()
-                .map(move |root| scour_ui::weighed::DiskAt {
-                    root,
-                    fs: &d.volume.fs,
-                    size: d.volume.size,
-                    free: d.volume.free,
-                    indexed: d.state.indexed(),
-                })
+        .flat_map(|d| d.volume.roots.iter().map(move |r| (d, r.as_str())))
+        .collect();
+    let flat: Vec<(&str, bool)> = roots.iter().map(|(d, r)| (*r, d.state.indexed())).collect();
+    let kept: Vec<&str> = kept.iter().map(String::as_str).collect();
+    let held = scour_ui::weighed::holding(&flat, &kept);
+    let at: Vec<scour_ui::weighed::DiskAt> = roots
+        .iter()
+        .zip(held)
+        .map(|((d, root), indexed)| scour_ui::weighed::DiskAt {
+            root,
+            fs: &d.volume.fs,
+            size: d.volume.size,
+            free: d.volume.free,
+            indexed,
         })
         .collect();
     scour_ui::weighed::disks_said(path, &at, on_disk, &|m| t(cat, m).into(), &compact_bytes)
@@ -551,9 +560,9 @@ mod tests {
             disk("/mnt/depo", "ntfs3", 880, 173),
         ];
         // The decimal mark is the window's, and a test does not set it.
-        let said = disks_said(&english(), "/home/u", &disks, 100 << 30).replace(',', ".");
+        let said = disks_said(&english(), "/home/u", &disks, &[], 100 << 30).replace(',', ".");
         assert_eq!(said, "/ · btrfs · 652.0 GB. 13.0 GB free. 98% full");
-        let both = disks_said(&english(), "", &disks, 100 << 30).replace(',', ".");
+        let both = disks_said(&english(), "", &disks, &[], 100 << 30).replace(',', ".");
         assert_eq!(both.lines().count(), 2, "{both}");
         assert!(both.contains("/mnt/depo · ntfs3 · 880.0 GB. 173.0 GB free. 80% full"));
     }
@@ -562,9 +571,9 @@ mod tests {
     #[test]
     fn blocks_beyond_what_the_disk_gave_up_are_explained() {
         let disks = [disk("/", "btrfs", 652, 13), disk("/d", "ext4", 100, 90)];
-        let said = disks_said(&english(), "/home/u", &disks, 925 << 30);
+        let said = disks_said(&english(), "/home/u", &disks, &[], 925 << 30);
         assert!(said.contains("before compression"), "{said}");
-        let ext = disks_said(&english(), "/d/x", &disks, 925 << 30);
+        let ext = disks_said(&english(), "/d/x", &disks, &[], 925 << 30);
         assert!(
             !ext.contains("before compression"),
             "ext4 does not share: {ext}"

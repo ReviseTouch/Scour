@@ -251,17 +251,27 @@ mod tests;
 pub fn beside(app: &crate::app::App, usage: &UsageResponse, decimal: char) -> Vec<String> {
     use scour_ui::weighed::{DiskAt, Held, disks_said, missing_said};
     let say = |msgid: &str| app.say(msgid).into_owned();
-    let at: Vec<DiskAt> = app
+    let roots: Vec<(&scour_proto::Disk, &str)> = app
         .disks
         .iter()
-        .flat_map(|d| {
-            d.volume.roots.iter().map(move |root| DiskAt {
-                root,
-                fs: &d.volume.fs,
-                size: d.volume.size,
-                free: d.volume.free,
-                indexed: d.state.indexed(),
-            })
+        .flat_map(|d| d.volume.roots.iter().map(move |r| (d, r.as_str())))
+        .collect();
+    let flat: Vec<(&str, bool)> = roots.iter().map(|(d, r)| (*r, d.state.indexed())).collect();
+    // A disk one of the indexed folders under it lies on is said too.
+    let kept: Vec<&str> = app
+        .missing
+        .iter()
+        .flat_map(|c| c.roots.iter().map(String::as_str))
+        .collect();
+    let at: Vec<DiskAt> = roots
+        .iter()
+        .zip(scour_ui::weighed::holding(&flat, &kept))
+        .map(|((d, root), indexed)| DiskAt {
+            root,
+            fs: &d.volume.fs,
+            size: d.volume.size,
+            free: d.volume.free,
+            indexed,
         })
         .collect();
     let bytes = |n: u64| scour_ui::format::compact_bytes(n, decimal);

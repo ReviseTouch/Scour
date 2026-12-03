@@ -83,6 +83,20 @@ pub fn disks_for(path: &str, roots: &[(&str, bool)]) -> Vec<usize> {
     holder.into_iter().chain(inside.map(|(i, _)| i)).collect()
 }
 
+/// Whether each of `roots` has something indexed on it: the disk as a whole,
+/// or one of the indexed `folders` lying on it. A disk with only a folder
+/// of it indexed still holds part of a weight summed over its mount point.
+pub fn holding(roots: &[(&str, bool)], folders: &[&str]) -> Vec<bool> {
+    let all: Vec<&str> = roots.iter().map(|r| r.0).collect();
+    let mut held: Vec<bool> = roots.iter().map(|r| r.1).collect();
+    for f in folders {
+        if let Some(i) = disk_of(f, &all) {
+            held[i] = true;
+        }
+    }
+    held
+}
+
 /// One place a disk is mounted, as a face holds it.
 #[derive(Debug, Clone, Copy)]
 pub struct DiskAt<'a> {
@@ -225,6 +239,16 @@ mod tests {
         assert_eq!(disks_for("", &roots), [0, 1]);
         assert_eq!(disks_for("/mnt/depo/x", &roots), [1]);
         assert_eq!(disks_for("", &[("C:\\", true), ("D:\\", true)]), [0, 1]);
+    }
+
+    #[test]
+    fn a_disk_with_one_folder_indexed_holds_part_of_the_weight() {
+        let roots = [("/", false), ("/mnt/depo", false), ("/mnt/usb", false)];
+        let held = holding(&roots, &["/mnt/depo/PROJELER/x", "/var/tmp/t"]);
+        assert_eq!(held, [true, true, false]);
+        let flat: Vec<(&str, bool)> = roots.iter().zip(&held).map(|(r, h)| (r.0, *h)).collect();
+        assert_eq!(disks_for("", &flat), [0, 1]);
+        assert_eq!(holding(&roots, &[]), [false, false, false]);
     }
 
     #[test]
