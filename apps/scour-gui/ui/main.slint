@@ -1439,9 +1439,7 @@ export component MainWindow inherits Window {
                         width: 28px;
                         height: 28px;
                         border-radius: 7px;
-                        border-width: 1px;
-                        border-color: plus-touch.has-hover ? Theme.ink-3 : Theme.line;
-                        background: plus-touch.has-hover ? Theme.hover : transparent;
+                        background: plus-touch.has-hover ? Theme.panel-2 : transparent;
                         Image {
                             width: 14px;
                             height: 14px;
@@ -1495,7 +1493,6 @@ export component MainWindow inherits Window {
                         view-button := Tool {
                             width: 30px;
                             height: 26px;
-                            framed: true;
                             has-icon: true;
                             icon: root.view-mode == "icons" ? @image-url("icons/tools/icons.svg")
                                 : root.view-mode == "large" ? @image-url("icons/tools/large.svg")
@@ -1567,7 +1564,6 @@ export component MainWindow inherits Window {
                             height: 28px;
                             icon: @image-url("icons/tools/peek.svg");
                             has-icon: true;
-                            framed: true;
                             on: root.peeking;
                             clicked => { root.peek-toggled(); }
                         }
@@ -3112,13 +3108,12 @@ export component MainWindow inherits Window {
                                                 : @image-url("icons/tools/folder.svg");
                                         }
                                     }
+                                    // No frame: a word and its count, a wash under the hand.
                                     Rectangle {
                                         x: parent.lead-w;
                                         width: parent.width - parent.lead-w;
                                         border-radius: 6px;
-                                        border-width: Theme.hair;
-                                        border-color: chip-touch.has-hover ? Theme.ink-3 : Theme.line;
-                                        background: chip-touch.has-hover ? Theme.hover : transparent;
+                                        background: chip-touch.has-hover ? Theme.panel-2 : transparent;
                                         chip-text := Text {
                                             x: 8px;
                                             text: c.label;
@@ -3161,8 +3156,8 @@ export component MainWindow inherits Window {
                         }
                         // In the corner: every way to narrow as a list, the
                         // ones the line has no room for too.
-                        // A chip of its own kind: the same frame, a word and
-                        // a chevron, after a fade that says the line goes on.
+                        // A chip of its own kind: a word and a chevron, after
+                        // a fade that says the line goes on.
                         if root.chips.length > 0: VerticalLayout {
                             alignment: center;
                             padding-left: 0px;
@@ -3171,9 +3166,8 @@ export component MainWindow inherits Window {
                                 width: more-word.preferred-width + 34px;
                                 height: 22px;
                                 border-radius: 6px;
-                                border-width: Theme.hair;
-                                border-color: more-hit.has-hover ? Theme.ink-3 : Theme.line;
-                                background: more-hit.has-hover ? Theme.hover : Theme.panel;
+                                // Opaque, the row's own ground: the chips run on under it.
+                                background: more-hit.has-hover ? Theme.panel-2 : Theme.ground;
                                 accessible-role: button;
                                 accessible-label: root.word-narrow-all;
                                 accessible-action-default => { more-list.show(); }
@@ -4333,6 +4327,7 @@ export component MainWindow inherits Window {
                             alignment: center;
                             Push {
                                 label: root.key-nudge-no;
+                                plain: true;
                                 clicked => { root.key-nudged(false); }
                             }
                         }
@@ -4666,8 +4661,8 @@ export component MainWindow inherits Window {
 
                 // What the service is holding, not what it just answered.
                 // Pressed, the panel of what it keeps. It looks pressable at
-                // rest: a ring, a disk before it and a chevron up after it,
-                // where the panel opens; hover only darkens them.
+                // rest by a disk before it and a chevron up after it, where
+                // the panel opens; no frame, a wash under the hand.
                 if root.holding != "": Text {
                     text: "·";
                     color: Theme.line;
@@ -4687,10 +4682,8 @@ export component MainWindow inherits Window {
                         max-width: held-text.preferred-width + self.art + 14px;
                         min-width: 60px;
                         border-radius: 6px;
-                        border-width: Theme.hair;
-                        border-color: HeldPanel.open ? Theme.cap-ring
-                            : held-touch.has-hover ? Theme.ink-3 : Theme.line;
-                        background: HeldPanel.open ? Theme.cap : Theme.panel;
+                        background: HeldPanel.open ? Theme.cap
+                            : held-touch.has-hover ? Theme.panel-2 : transparent;
                         Image {
                             x: 7px;
                             y: (parent.height - self.height) / 2;
@@ -4801,9 +4794,7 @@ export component MainWindow inherits Window {
                         height: 20px;
                         width: nar-text.preferred-width + 16px;
                         border-radius: 6px;
-                        border-width: Theme.hair;
-                        border-color: root.narrow-shown ? Theme.cap-ring : nar-touch.has-hover ? Theme.ink-3 : Theme.line;
-                        background: root.narrow-shown ? Theme.cap : transparent;
+                        background: root.narrow-shown ? Theme.cap : nar-touch.has-hover ? Theme.panel-2 : transparent;
                         nar-text := Text {
                             text: root.word-narrow-pill;
                             color: root.narrow-shown ? Theme.q-key : nar-touch.has-hover ? Theme.ink : Theme.ink-2;
@@ -4823,8 +4814,7 @@ export component MainWindow inherits Window {
                         height: 20px;
                         width: typos-text.preferred-width + 16px;
                         border-radius: 6px;
-                        border-width: Theme.hair;
-                        border-color: typos-touch.has-hover ? Theme.ink-3 : Theme.line;
+                        background: typos-touch.has-hover ? Theme.panel-2 : transparent;
                         typos-text := Text {
                             text: root.typos-said;
                             color: typos-touch.has-hover ? Theme.ink : Theme.ink-2;

@@ -33,8 +33,9 @@
   .qtriggers {
     flex: none; align-self: flex-start; display: flex; align-items: center;
   }
-  /* The two pictures either side of the field, 34px as the window's, framed
-     only when pointed at or on. Centred on the field's first line. */
+  /* The two pictures either side of the field, 34px as the window's, never
+     framed: a soft fill when pointed at or on. Centred on the field's first
+     line. `panel-2`, since `hover` is lost on the chrome. */
   .qicon {
     flex: none; align-self: flex-start; margin-top: 7px;
     width: 34px; height: 34px; padding: 0;
@@ -43,8 +44,8 @@
     color: var(--ink-2); cursor: pointer;
   }
   .qtriggers .qicon { margin-top: 7px; }
-  .qicon:hover, .qicon[aria-expanded="true"] { color: var(--ink); border-color: var(--line); background: var(--hover); }
-  .qicon.on { color: var(--q-key); border-color: var(--cap-ring); background: var(--cap); }
+  .qicon:hover, .qicon[aria-expanded="true"] { color: var(--ink); background: var(--panel-2); }
+  .qicon.on { color: var(--q-key); background: var(--panel-2); }
   /* The field, and under it — in the same box — the line that searches what
      the files hold: written, not chosen, so it is a field and not a capsule. */
   .qbox { flex: 1; min-width: 0; display: flex; flex-direction: column; }
@@ -107,14 +108,14 @@
     display: inline-flex; align-items: center; justify-content: center;
     border: 1px solid transparent; border-radius: 6px; background: none; color: var(--ink-2); cursor: pointer;
   }
-  .nrail:hover { color: var(--ink); background: var(--hover); }
-  .nrail[aria-pressed="true"] { color: var(--ink); background: var(--panel-2); border-color: var(--line); }
-  /* A chip of its own kind: the same frame, a word and a chevron, after a
-     fade that says the line goes on. */
+  .nrail:hover { color: var(--ink); background: var(--panel-2); }
+  .nrail[aria-pressed="true"] { color: var(--q-key); background: var(--panel-2); }
+  /* A chip of its own kind: a word and a chevron, after a fade that says the
+     line goes on. Opaque, the row's own ground: the chips run on under it. */
   .nall {
     flex: none; position: relative; display: inline-flex; align-items: center; gap: 6px;
-    height: 22px; padding: 0 6px 0 10px; border: 1px solid var(--line); border-radius: 6px;
-    background: var(--panel); color: var(--ink-2); font: 500 12px/1 var(--sans); cursor: pointer;
+    height: 22px; padding: 0 6px 0 10px; border: 1px solid transparent; border-radius: 6px;
+    background: var(--ground); color: var(--ink-2); font: 500 12px/1 var(--sans); cursor: pointer;
   }
   .nall[hidden] { display: none; }
   .nall::before {
@@ -122,7 +123,7 @@
     background: linear-gradient(90deg, transparent, var(--ground)); pointer-events: none;
   }
   .nall svg { color: var(--ink-3); }
-  .nall:hover { color: var(--ink); border-color: var(--ink-3); background: var(--hover); }
+  .nall:hover { color: var(--ink); background: var(--panel-2); }
   .nall:hover svg { color: var(--ink); }
   .nmore {
     position: absolute; right: 10px; top: 30px; z-index: 60; width: 260px; max-height: 360px;
@@ -147,17 +148,18 @@
   .narrow .nlbl { flex: none; font: 500 12px var(--sans); color: var(--ink-3); }
   .narrow .nlbl[hidden] { display: none; }
   /* One line of one-click narrowings, a group of them to a kind of thing, a
-     picture where each begins. More than the window holds: the wheel moves it. */
+     picture where each begins. More than the window holds: the wheel moves it.
+     No frames: a word and its count, a wash under the hand. */
   .chips { display: flex; align-items: center; gap: 6px; min-width: 0; overflow-x: auto; overflow-y: hidden; scrollbar-width: none; }
   .chips::-webkit-scrollbar { display: none; }
   .chips .cg { flex: none; display: inline-flex; align-items: center; color: var(--ink-3); margin: 0 2px 0 8px; padding-left: 8px; border-left: 1px solid var(--line); height: 16px; }
   .chips .cg:first-child { margin-left: 0; padding-left: 0; border-left: 0; }
   .chips .cg svg { width: 16px; height: 16px; }
   .chips button {
-    flex: none; height: 22px; box-sizing: border-box; border: 1px solid var(--line); border-radius: 6px; background: none;
+    flex: none; height: 22px; box-sizing: border-box; border: 1px solid transparent; border-radius: 6px; background: none;
     padding: 0 8px; font: 400 12px/20px var(--sans); color: var(--ink-2); cursor: pointer;
   }
-  .chips button:hover { color: var(--ink); border-color: var(--ink-3); background: var(--hover); }
+  .chips button:hover { color: var(--ink); background: var(--panel-2); }
   .chips button b { font-weight: 400; color: var(--ink-3); margin-left: 5px; font-variant-numeric: tabular-nums; }
 
   /* The mark at the start of the tab strip, as the window's: a 16px icon and
@@ -618,13 +620,14 @@
   .meter > span { white-space: nowrap; flex: none; }
   .meter > .tools, .meter > .views { flex: none; }
   .meter .mright { margin-left: auto; display: flex; align-items: center; gap: 10px; flex: none; }
+  /* Words, not pills: a wash under the hand. A warning keeps its ring. */
   .meter .mchip {
-    border: 1px solid var(--line); border-radius: 6px; background: none; padding: 1px 8px;
+    border: 1px solid transparent; border-radius: 6px; background: none; padding: 1px 8px;
     font: 500 11.5px/1.5 var(--sans); color: var(--ink-2); cursor: pointer; letter-spacing: 0;
   }
-  .meter .mchip:hover { color: var(--ink); border-color: var(--ink-3); }
-  /* On, as the window's: the accent's ring and wash. */
-  .meter .mchip[aria-pressed="true"] { color: var(--q-key); border-color: var(--cap-ring); background: var(--cap); }
+  .meter .mchip:hover { color: var(--ink); background: var(--panel-2); }
+  /* On, as the window's: the accent's wash. */
+  .meter .mchip[aria-pressed="true"] { color: var(--q-key); background: var(--cap); }
   .meter .mchip.warn { color: var(--q-bad); border-color: var(--q-bad); }
   .meter .mchip.new { color: var(--q-key); border-color: var(--q-key); }
   .meter .mchip[hidden] { display: none; }
@@ -643,23 +646,22 @@
     border-radius: 50%;
   }
   .meter .reread {
-    flex: none; padding: 2px 7px; border: 1px solid var(--line); border-radius: 5px;
+    flex: none; padding: 2px 7px; border: 0; border-radius: 5px;
     background: none; color: var(--ink-2); font: inherit; cursor: pointer;
   }
-  .meter .reread:hover { color: var(--ink); border-color: var(--ink-3); }
+  .meter .reread:hover { color: var(--ink); background: var(--panel-2); }
   /* What the meter has shed for want of width — see `fitMeter`. */
   .meter[data-drop~="note"] #path-note, .meter[data-drop~="note"] #path-note-sep,
   .meter[data-drop~="rows"] #rows, .meter[data-drop~="rows"] #rows-sep,
   .meter[data-drop~="keys"] .mkeys { display: none; }
-  /* The index line opens the resources panel, and looks it at rest: a ring,
-     a disk before it and a chevron up after it, where the panel opens. Hover
-     only darkens them, so nothing moves. */
+  /* The index line opens the resources panel, and looks it at rest by a disk
+     before it and a chevron up after it, where the panel opens; no frame, a
+     wash under the hand, so nothing moves. */
   .meter .mdoor {
     flex: none; white-space: nowrap; cursor: pointer;
     display: inline-flex; align-items: center; gap: 5px;
     font: inherit; letter-spacing: inherit; color: inherit;
-    background: var(--panel); border: 0; border-radius: 6px;
-    box-shadow: inset 0 0 0 1px var(--line);
+    background: none; border: 0; border-radius: 6px;
     padding: 2px 7px; margin: 0 -1px;
   }
   .meter .mdoor::before, .meter .mdoor::after {
@@ -674,10 +676,8 @@
     width: 10px; height: 10px;
     --g: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16' fill='none' stroke='black' stroke-width='1.6' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4.5 9.5L8 6l3.5 3.5'/%3E%3C/svg%3E");
   }
-  .meter .mdoor:hover { box-shadow: inset 0 0 0 1px var(--ink-3); color: var(--ink-2); }
-  .meter .mdoor[aria-expanded="true"] {
-    background: var(--cap); color: var(--q-key); box-shadow: inset 0 0 0 1px var(--cap-ring);
-  }
+  .meter .mdoor:hover { background: var(--panel-2); color: var(--ink-2); }
+  .meter .mdoor[aria-expanded="true"] { background: var(--cap); color: var(--q-key); }
   .meter .mdoor:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; }
 
 

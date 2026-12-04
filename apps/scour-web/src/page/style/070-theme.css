@@ -190,8 +190,8 @@
     width: 28px; height: 28px; border-radius: 7px; cursor: pointer;
     font: 600 11px/1 var(--sans); padding: 0;
   }
-  .about:hover { color: var(--ink); background: var(--hover); }
-  .about[aria-pressed="true"] { color: var(--ink); background: var(--panel-2); border-color: var(--line); }
-  .about[aria-expanded="true"] { color: var(--ink); background: var(--panel-2); border-color: var(--line); }
+  .about:hover { color: var(--ink); background: var(--panel-2); }
+  .about[aria-pressed="true"] { color: var(--q-key); background: var(--panel-2); }
+  .about[aria-expanded="true"] { color: var(--ink); background: var(--panel-2); }
   .about:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
 

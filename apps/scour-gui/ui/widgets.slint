@@ -252,20 +252,17 @@ export component Tool inherits Rectangle {
     in property <image> icon;
     in property <bool> has-icon: false;
     in property <bool> on;
-    /// A frame even while off: a button that has to be seen to be found.
-    in property <bool> framed: false;
     in property <length> glyph-size: 14px;
     callback clicked();
 
-    // A header bar's button: on, it wears the accent — tint, ring and
-    // picture — so which one is chosen is seen at a glance; off, no frame
-    // unless `framed`, a wash under the hand.
+    // A header bar's button, never framed: on, a soft fill and the accent's
+    // picture, so which one is chosen is seen at a glance; off, the same
+    // fill under the hand. `panel-2`, since `hover` is lost on the chrome.
     width: 28px;
     height: 28px;
     border-radius: 7px;
-    border-width: root.on || root.framed ? 1px : 0px;
-    border-color: root.on ? Theme.cap-ring : touch.has-hover ? Theme.ink-3 : Theme.line;
-    background: root.on ? Theme.cap : touch.has-hover ? Theme.hover : root.framed ? Theme.panel : transparent;
+    background: root.on && touch.has-hover ? Theme.line
+        : root.on || touch.has-hover ? Theme.panel-2 : transparent;
 
     touch := TouchArea {
         clicked => { root.clicked(); }
@@ -292,7 +289,7 @@ export component Tool inherits Rectangle {
 }
 
 // A small button that says what it does in a word, for the line under the
-// query: framed, and filled while it is on.
+// query: unframed, and filled while it is on or under the hand.
 export component TextTool inherits Rectangle {
     in property <string> label;
     in property <bool> on;
@@ -300,9 +297,7 @@ export component TextTool inherits Rectangle {
     height: 24px;
     width: tt-label.preferred-width + 18px;
     border-radius: 6px;
-    border-width: Theme.hair;
-    border-color: tt-touch.has-hover ? Theme.ink-3 : Theme.line;
-    background: root.on ? Theme.panel-2 : tt-touch.has-hover ? Theme.hover : transparent;
+    background: root.on || tt-touch.has-hover ? Theme.panel-2 : transparent;
     tt-label := Text {
         width: parent.width;
         height: parent.height;
@@ -333,12 +328,10 @@ export component SearchTabChip inherits Rectangle {
     min-width: 96px;
     max-width: 220px;
     preferred-width: name.preferred-width + 48px;
-    // Every tab framed, so the strip reads as tabs; the one in front lit:
-    // the panel's white, the accent's ring, and a bar under it.
+    // No frames: the tab in front is the panel's own colour with a bar
+    // under it, the others a wash under the hand.
     border-radius: 7px;
-    border-width: 1px;
-    border-color: root.on ? Theme.cap-ring : touch.has-hover ? Theme.ink-3 : Theme.line;
-    background: root.on ? Theme.panel : touch.has-hover ? Theme.hover : transparent;
+    background: root.on ? Theme.panel : touch.has-hover ? Theme.panel-2 : transparent;
 
     if root.on: Rectangle {
         x: 8px;
@@ -414,10 +407,12 @@ export component Push inherits Rectangle {
 
     width: root.pictured ? 30px : text.preferred-width + 24px;
     height: 26px;
-    border-width: root.plain ? 0px : Theme.hair;
-    border-radius: 3px;
-    border-color: root.asking ? Theme.q-key : touch.has-hover && root.enabled ? Theme.ink-3 : Theme.line;
-    background: touch.has-hover && root.enabled ? Theme.hover : transparent;
+    // A soft fill rather than a frame; a ring only while it asks.
+    border-width: root.asking ? Theme.hair : 0px;
+    border-radius: 6px;
+    border-color: Theme.q-key;
+    background: touch.has-hover && root.enabled ? (root.plain ? Theme.hover : Theme.line)
+        : root.plain ? transparent : Theme.panel-2;
     opacity: root.enabled ? 1 : 0.45;
 
     touch := TouchArea {
