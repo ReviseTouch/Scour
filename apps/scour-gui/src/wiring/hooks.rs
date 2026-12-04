@@ -15,6 +15,24 @@ pub(crate) fn wire(wiring: &Wiring) {
     if let Ok(scheme) = std::env::var("SCOUR_GUI_SCHEME") {
         window.global::<Theme>().set_chosen(scheme.into());
     }
+    // A palette tried on without a build: `name=#rrggbb` a line, names as the
+    // page's CSS variables, `#rrggbb/NN` for a wash at NN%. Over the scheme
+    // the window is showing.
+    if let Ok(path) = std::env::var("SCOUR_GUI_PALETTE") {
+        let theme = window.global::<Theme>();
+        let dark = theme.get_dark();
+        let base = if dark {
+            scour_ui::DARK
+        } else {
+            scour_ui::LIGHT
+        };
+        let tried = tried_palette(base, &std::fs::read_to_string(&path).unwrap_or_default());
+        if dark {
+            theme.set_dark_scheme(scheme(&tried));
+        } else {
+            theme.set_light_scheme(scheme(&tried));
+        }
+    }
 
     // How long the event loop was held, a second at a time: a tick every 2 ms
     // that arrives late was kept waiting by a frame or by a callback. Average
@@ -790,4 +808,68 @@ pub(crate) fn wire(wiring: &Wiring) {
             }
         });
     }
+}
+
+/// `SCOUR_GUI_PALETTE`'s file over a palette. A name or a colour it does not
+/// know is left as it was.
+fn tried_palette(mut p: scour_ui::Palette, text: &str) -> scour_ui::Palette {
+    for line in text.lines() {
+        let Some((name, value)) = line.split_once('=') else {
+            continue;
+        };
+        let value = value.trim().trim_start_matches('#');
+        let (hex, wash) = match value.split_once('/') {
+            Some((h, w)) => (h, w.parse::<u8>().ok()),
+            None => (value, None),
+        };
+        let Ok(v) = u32::from_str_radix(hex, 16) else {
+            continue;
+        };
+        let c = match wash {
+            Some(w) => scour_ui::Rgba::wash(v, w),
+            None => scour_ui::Rgba::hex(v),
+        };
+        let slot = match name.trim() {
+            "ground" => &mut p.ground,
+            "panel" => &mut p.panel,
+            "panel-2" => &mut p.panel_2,
+            "line" => &mut p.line,
+            "line-soft" => &mut p.line_soft,
+            "ink" => &mut p.ink,
+            "ink-2" => &mut p.ink_2,
+            "ink-3" => &mut p.ink_3,
+            "mark" => &mut p.mark,
+            "mark-ink" => &mut p.mark_ink,
+            "pick" => &mut p.pick,
+            "focus" => &mut p.focus,
+            "hover" => &mut p.hover,
+            "danger" => &mut p.danger,
+            "kx" => &mut p.kx,
+            "q-term" => &mut p.q_term,
+            "q-key" => &mut p.q_key,
+            "q-val" => &mut p.q_val,
+            "q-glob" => &mut p.q_glob,
+            "q-not" => &mut p.q_not,
+            "q-bad" => &mut p.q_bad,
+            "cap" => &mut p.cap,
+            "cap-ring" => &mut p.cap_ring,
+            "cap-read" => &mut p.cap_read,
+            "cap-read-ring" => &mut p.cap_read_ring,
+            "cap-neg" => &mut p.cap_neg,
+            "cap-neg-ring" => &mut p.cap_neg_ring,
+            n if n.len() == 2 && (n.starts_with('t') || n.starts_with('k')) => {
+                let Some(i) = n[1..].parse::<usize>().ok().filter(|i| *i < 6) else {
+                    continue;
+                };
+                if n.starts_with('t') {
+                    &mut p.t[i]
+                } else {
+                    &mut p.k[i]
+                }
+            }
+            _ => continue,
+        };
+        *slot = c;
+    }
+    p
 }
