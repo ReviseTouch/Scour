@@ -145,7 +145,8 @@ pub const DARK: Palette = Palette {
     ink_2: Rgba::hex(0xc8c8cc),
     ink_3: Rgba::hex(0x9a9aa0),
     mark: Rgba::wash(0xffd24a, 17),
-    mark_ink: Rgba::hex(0x1a1200),
+    // The list's own ink: the wash is dark here, and dark ink on it read 1.7:1.
+    mark_ink: Rgba::hex(0xffffff),
     // Neutral: the match wash is the only colour a row carries.
     pick: Rgba::wash(0x3584e4, 34),
     focus: Rgba::hex(0x78aeed),
