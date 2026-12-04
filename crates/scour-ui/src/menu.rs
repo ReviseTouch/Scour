@@ -113,7 +113,7 @@ pub const ITEMS: &[Item] = &[
     Item {
         id: "search-here",
         msgid: "Search this folder",
-        key: "Alt+↓",
+        key: "Alt+→",
         group: 1,
         weight: Weight::Plain,
         when: When::File,
@@ -124,7 +124,7 @@ pub const ITEMS: &[Item] = &[
     Item {
         id: "search-here",
         msgid: "Search inside it",
-        key: "Alt+↓",
+        key: "Alt+→",
         group: 1,
         weight: Weight::Plain,
         when: When::Folder,
@@ -237,7 +237,7 @@ pub const ITEMS: &[Item] = &[
     Item {
         id: "csv",
         msgid: "Export the list as CSV…",
-        key: "",
+        key: "Ctrl+S",
         group: 2,
         weight: Weight::Plain,
         when: When::One,
@@ -248,7 +248,7 @@ pub const ITEMS: &[Item] = &[
     Item {
         id: "details",
         msgid: "Details",
-        key: "Space",
+        key: "Alt+P",
         group: 2,
         weight: Weight::Plain,
         when: When::One,
@@ -371,7 +371,7 @@ pub const ITEMS: &[Item] = &[
     Item {
         id: "csv",
         msgid: "Export as CSV…",
-        key: "",
+        key: "Ctrl+S",
         group: 1,
         weight: Weight::Plain,
         when: When::Many,

@@ -234,6 +234,15 @@ fn the_page_is_served_with_the_menu_the_shared_crate_holds() {
             item.msgid
         );
     }
+    // The screen of keys, every line of the page's.
+    assert!(!served.contains("/* @KEYS@ */"));
+    for l in scour_ui::shortcuts::lines(scour_ui::faces::Face::Page) {
+        assert!(
+            served.contains(&format!("\"msgid\":\"{}\"", l.msgid)),
+            "the page was served without the key line {:?}",
+            l.msgid
+        );
+    }
     // The preview's buttons, each a menu item the page was served.
     assert!(!served.contains("/* @PEEKBUTTONS@ */"));
     assert!(served.contains(r#"{"file":["open","folder","copy-path"]"#));

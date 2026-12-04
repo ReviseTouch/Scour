@@ -83,6 +83,15 @@
   .set-pad { padding: 12px 14px; }
   /* The help was a dialog of its own: here the section is its title. */
   #set-keys .help-head { display: none; }
+  /* The section's own heading says it; the help's first one would say it twice. */
+  #set-keys h2:first-of-type { display: none; }
+  /* The screen of keys, `scour_ui::shortcuts`: the window's card, line for line. */
+  .keys-table { padding-top: 4px; }
+  .keys-table .kh { padding: 14px 0 4px; font-size: 11px; font-weight: 650; color: var(--ink); }
+  .keys-table .kl { display: flex; gap: 12px; align-items: center; min-height: 22px; }
+  .keys-table .kk { flex: none; width: 190px; font-family: var(--mono); font-size: 11.5px; color: var(--q-key);
+    white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .keys-table .kw { flex: 1; min-width: 0; font-size: 12px; color: var(--ink-2); }
   ul.folders { list-style: none; margin: 0 0 8px; padding: 0; }
   ul.folders li { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
   ul.folders .fw { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

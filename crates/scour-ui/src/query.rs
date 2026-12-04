@@ -132,6 +132,30 @@ pub fn toggle(text: &str, term: &str) -> String {
     parts.join(" ")
 }
 
+/// The query looking one folder higher: its place term's last part goes, and
+/// a place with nothing above it — `~`, `/` — goes altogether. `None` when the
+/// query names no place to widen.
+///
+/// ```
+/// # use scour_ui::query::place_up;
+/// assert_eq!(place_up("under:~/a/b rapor").as_deref(), Some("under:~/a rapor"));
+/// assert_eq!(place_up("under:~ rapor").as_deref(), Some("rapor"));
+/// assert_eq!(place_up("rapor"), None);
+/// ```
+pub fn place_up(text: &str) -> Option<String> {
+    use crate::lens;
+    let all = lens::terms(text);
+    let t = all
+        .iter()
+        .find(|t| !t.not && matches!(t.field, Some("under" | "parent")))?;
+    let (up, _) = lens::place_parts(t.value.trim_end_matches('/'));
+    Some(if up.is_empty() {
+        lens::without(text, t)
+    } else {
+        lens::replace(text, t, &lens::place(t, &up)).0
+    })
+}
+
 fn fold_char(c: char) -> char {
     match c {
         'İ' | 'I' | 'ı' => 'i',
@@ -176,6 +200,35 @@ pub fn subseq_spans(name: &str, needle: &str) -> Option<Vec<(usize, usize)>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Up and up again ends at no place at all, never at an empty `under:`.
+    #[test]
+    fn a_place_widens_a_folder_at_a_time_and_then_goes() {
+        let mut q = "rapor under:/home/u/Projeler/Scour".to_string();
+        let mut seen = Vec::new();
+        while let Some(next) = place_up(&q) {
+            seen.push(next.clone());
+            q = next;
+        }
+        assert_eq!(
+            seen,
+            [
+                "rapor under:/home/u/Projeler",
+                "rapor under:/home/u",
+                "rapor under:/home",
+                "rapor under:/",
+                "rapor",
+            ]
+        );
+        assert_eq!(
+            place_up(r#"under:"/m/My Files/x""#).as_deref(),
+            Some(r#"under:"/m/My Files""#)
+        );
+        assert_eq!(place_up("parent:~/a").as_deref(), Some("parent:~"));
+        // Left out is not where it looks.
+        assert_eq!(place_up("!under:~/a rapor"), None);
+        assert_eq!(place_up("under:~/a/ x").as_deref(), Some("under:~ x"));
+    }
 
     #[test]
     fn a_quoted_place_is_one_term_and_toggles_as_one() {

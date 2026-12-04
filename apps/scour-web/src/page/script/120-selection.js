@@ -344,7 +344,8 @@
     }
     if (e.key !== "Enter") return;
     const p = pathOf(row);
-    if (p) { e.preventDefault(); launch(p, e.shiftKey ? "folder" : "file"); }
+    /* Ctrl+Enter as the menu prints it; Shift+Enter as this list always took it. */
+    if (p) { e.preventDefault(); launch(p, e.shiftKey || e.ctrlKey || e.metaKey ? "folder" : "file"); }
   });
 
   /* Out of the window, by way of the window's drag tray: Chromium will not
@@ -369,7 +370,11 @@
   menu.hidden = true;
   document.body.appendChild(menu);
 
+  /* When the keyboard opened the menu: the browser may send its own
+     `contextmenu` after the key, which must not open it a second time. */
+  let MENU_BY_KEY = 0;
   body.addEventListener("contextmenu", (e) => {
+    if (performance.now() - MENU_BY_KEY < 800) { e.preventDefault(); return; }
     const tr = e.target.closest("tr");
     const p = pathOf(tr);
     if (!p) return;

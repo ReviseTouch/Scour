@@ -306,6 +306,7 @@
     if (LAST_STATUS) applyStatus(LAST_STATUS);
     resRelabel();
     drawAsk();
+    drawKeys();                 // the screen of keys
     drawScopeChip(q.value);     // "Everywhere"
     if (!settingsBox.hidden) showSection(SECTION);
     if (!disksPanel.hidden) drawDisks();

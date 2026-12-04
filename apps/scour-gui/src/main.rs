@@ -108,8 +108,9 @@ mod ui {
 
 pub use ui::{
     Bar, Big, CalDay, CalMonth, Cap, Cell, Disk, DragTray, Dupe, Facet, Fact, FolderRow, Fonts,
-    Found, HeadInfo, HeldLine, HeldPanel, Kid, LensRow, MainWindow, MemLine, MenuItem, QBit,
-    QMeasure, Reach, Row, Rule, RunLine, Scheme, Seg, Sel, Slice, Slot, SortLine, Span, Theme,
+    Found, HeadInfo, HeldLine, HeldPanel, KeyLine, Kid, LensRow, MainWindow, MemLine, MenuItem,
+    QBit, QMeasure, Reach, Row, Rule, RunLine, Scheme, Seg, Sel, Slice, Slot, SortLine, Span,
+    Theme,
 };
 
 thread_local! {
@@ -156,8 +157,12 @@ fn named_key(name: &str) -> slint::SharedString {
         "pageup" => Key::PageUp.into(),
         "pagedown" => Key::PageDown.into(),
         "space" => " ".into(),
+        "f1" => Key::F1.into(),
         "f2" => Key::F2.into(),
+        "f3" => Key::F3.into(),
+        "f10" => Key::F10.into(),
         "f11" => Key::F11.into(),
+        "menu" => Key::Menu.into(),
         other => other.into(),
     }
 }

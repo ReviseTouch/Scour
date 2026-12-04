@@ -455,6 +455,27 @@ fn every_offered_kind_has_a_word_in_every_translated_language() {
     }
 }
 
+/// The screen of keys is a table, so no `t(cat, "…")` literal names its words
+/// for a reader of the catalogue: asked here instead.
+#[test]
+fn every_line_of_the_screen_of_keys_has_a_word_in_every_translated_language() {
+    use scour_ui::shortcuts::{Group, KEYS};
+    let translated: Vec<Catalogue> = scour_i18n::LANGUAGES
+        .iter()
+        .map(|(tag, _)| Catalogue::for_language(tag))
+        .filter(Catalogue::is_translated)
+        .collect();
+    for c in translated {
+        let words = KEYS
+            .iter()
+            .map(|k| k.msgid)
+            .chain(Group::ALL.iter().map(|g| g.msgid()));
+        for msgid in words.chain(["Shortcuts", "the query names no folder"]) {
+            assert!(c.has(msgid), "{} has no word for {msgid:?}", c.locale());
+        }
+    }
+}
+
 /// What the window opens at, which is the whole of this decision: the
 /// screen only ever takes room away, and never below the minimum.
 #[test]

@@ -11,10 +11,10 @@ export { DragTray }
 import { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow, GrepInk, GrepPill, GrepMenu } from "grep-parts.slint";
 export { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow }
 import { ListView, ScrollView } from "std-widgets.slint";
-import { Cell, HeadInfo, Found, PeekCrumb, PeekAct, PeekHeavy, PeekNew, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, FlowRow, GridRowView, GridCellView } from "types.slint";
+import { Cell, HeadInfo, Found, PeekCrumb, PeekAct, PeekHeavy, PeekNew, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, FlowRow, GridRowView, GridCellView, KeyLine } from "types.slint";
 import { FlowView, SheetView, FlowSelect } from "flow.slint";
 // Re-exported for the generated Rust API.
-export { Cell, HeadInfo, Found, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced }
+export { Cell, HeadInfo, Found, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, KeyLine }
 import { SettingsPage } from "settings.slint";
 import { RowMenu, AskSheet } from "menu.slint";
 import { ReportPaper } from "report.slint";
@@ -777,6 +777,10 @@ export component MainWindow inherits Window {
     /// A menu item asked for by its key rather than by the menu: about the
     /// row the list has selected, whatever menu was last open.
     callback key-action(string);
+    /// Whether the caret is past the query's last byte: Delete has nothing to take.
+    pure callback q-at-end(string, int) -> bool;
+    /// Alt and a digit: sort by the column in that place. True when it did.
+    callback key-sort(string) -> bool;
     /// Ctrl with + or - (1, -1), or 0: everything bigger, smaller, as it was.
     callback zoom-step(int);
     /// The same overlay, holding the column switches instead of row actions.
@@ -1144,6 +1148,8 @@ export component MainWindow inherits Window {
     }
     in property <string> help-title;
     in property <string> help-body;
+    in property <string> keys-said;
+    in property <[KeyLine]> key-lines;
     in property <string> lang-title;
     in property <string> rules-title;
     in property <string> language;
@@ -2096,6 +2102,19 @@ export component MainWindow inherits Window {
                                 && root.q-backspace()) {
                             return accept;
                         }
+                        // Delete where the query has nothing left to take, past
+                        // its end, is the row's: to the trash, after asking.
+                        // Shift+Delete, which a field has no use for without a
+                        // selection, deletes for good, after asking. A held key
+                        // stops at the end of the text and goes no further.
+                        if (e.text == Key.Delete && !e.modifiers.control && !e.modifiers.alt
+                                && !e.repeat && !root.ask-open && root.panel == ""
+                                && root.rows.length > 0 && root.selected >= 0
+                                && self.anchor-position-byte-offset == self.cursor-position-byte-offset
+                                && (e.modifiers.shift || root.q-at-end(self.text, self.cursor-position-byte-offset))) {
+                            root.key-action(e.modifiers.shift ? "delete" : "trash");
+                            return accept;
+                        }
                         if (e.text == Key.Delete && !e.modifiers.control && !e.modifiers.alt
                                 && root.q-delete()) {
                             return accept;
@@ -2174,6 +2193,19 @@ export component MainWindow inherits Window {
                             root.copy-span(root.peek-text, root.peek-from, root.peek-to);
                             return accept;
                         }
+                        // Ctrl+C with nothing selected in either: the path of the
+                        // row, or of every row in hand. Ctrl+Shift+C, the names.
+                        if (e.modifiers.control && !e.modifiers.alt && e.modifiers.shift
+                                && (e.text == "c" || e.text == "C") && root.rows.length > 0 && root.selected >= 0) {
+                            root.key-action("copy-name");
+                            return accept;
+                        }
+                        if (e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift
+                                && (e.text == "c" || e.text == "C") && root.rows.length > 0 && root.selected >= 0
+                                && self.anchor-position-byte-offset == self.cursor-position-byte-offset) {
+                            root.key-action("copy-path");
+                            return accept;
+                        }
                         // Ctrl+A again, all of the query already selected, or
                         // with nothing in it: the list's rows, every one in hand.
                         if (e.modifiers.control && !e.modifiers.shift && !e.modifiers.alt
@@ -2189,6 +2221,60 @@ export component MainWindow inherits Window {
                             if (e.text == "C") { self.copy(); return accept; }
                             if (e.text == "X") { self.cut(); return accept; }
                             if (e.text == "A") { self.select-all(); return accept; }
+                        }
+                        // The keys of `scour_ui::shortcuts`, the ones not kept
+                        // anywhere more particular. F1, and again to close.
+                        if (e.text == Key.F1 || (e.modifiers.control && !e.modifiers.alt && e.text == "/")) {
+                            root.tool-clicked("keys");
+                            return accept;
+                        }
+                        // Back to the query, all of it, ready to be typed over.
+                        if (e.text == Key.F3 || (e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift
+                                && (e.text == "f" || e.text == "F" || e.text == "l" || e.text == "L"))) {
+                            root.panel = "";
+                            self.select-all();
+                            return accept;
+                        }
+                        if (e.modifiers.control && !e.modifiers.alt && (e.text == "h" || e.text == "H")) {
+                            root.past-toggled();
+                            return accept;
+                        }
+                        if (e.modifiers.alt && !e.modifiers.control
+                                && (e.text == "p" || e.text == "P" || e.text == Key.Return)) {
+                            root.peek-toggled();
+                            return accept;
+                        }
+                        if (e.modifiers.control && !e.modifiers.alt && (e.text == "b" || e.text == "B")) {
+                            root.rail-shown = !root.rail-shown;
+                            root.panes-changed();
+                            return accept;
+                        }
+                        if (e.modifiers.control && !e.modifiers.alt && (e.text == "s" || e.text == "S")) {
+                            root.tool-clicked("export");
+                            return accept;
+                        }
+                        // Into the row's folder, and out of the query's one level.
+                        if (e.modifiers.alt && !e.modifiers.control && e.text == Key.RightArrow) {
+                            root.key-action("search-here");
+                            return accept;
+                        }
+                        if (e.modifiers.alt && !e.modifiers.control && e.text == Key.LeftArrow) {
+                            root.key-action("search-up");
+                            return accept;
+                        }
+                        // Alt and a digit: the column in that place, as a press on its heading.
+                        if (e.modifiers.alt && !e.modifiers.control && root.key-sort(e.text)) {
+                            return accept;
+                        }
+                        // The row's menu, from the keyboard, under the row.
+                        if ((e.text == Key.F10 && e.modifiers.shift) || e.text == Key.Menu) {
+                            if (root.rows.length > 0 && root.selected >= 0) {
+                                root.menu-at(root.selected,
+                                    list.absolute-position.x + 48px,
+                                    root.grid ? list.absolute-position.y + 48px
+                                        : list.absolute-position.y + list.content-y + (root.selected + 1) * Theme.row-height);
+                            }
+                            return accept;
                         }
                         // The tabs, with a browser's keys. Lower and upper case:
                         // Slint reads no Caps Lock for us. See `Field`.
@@ -2235,6 +2321,24 @@ export component MainWindow inherits Window {
                         // The stream of files is the list while it is shown.
                         if (root.grep-active && (e.text == Key.DownArrow || e.text == Key.UpArrow)) {
                             root.grep-step(e.text == Key.DownArrow ? 1 : -1);
+                            return accept;
+                        }
+                        // Shift and an arrow: the rows walked over are taken, from
+                        // where the walk began.
+                        if (e.modifiers.shift && !e.modifiers.control && !e.modifiers.alt
+                                && (e.text == Key.DownArrow || e.text == Key.UpArrow) && root.rows.length > 0) {
+                            if (root.picked == 0) {
+                                root.pick(root.selected, false, false);
+                            }
+                            root.selected = clamp(root.selected + (e.text == Key.DownArrow ? 1 : -1), 0, root.rows.length - 1);
+                            root.navigated(root.selected);
+                            root.pick(root.selected, false, true);
+                            if ((root.selected + 1) * Theme.row-height + list.content-y > list.visible-height) {
+                                list.content-y = list.visible-height - (root.selected + 1) * Theme.row-height;
+                            }
+                            if (root.selected * Theme.row-height + list.content-y < 0px) {
+                                list.content-y = 0px - root.selected * Theme.row-height;
+                            }
                             return accept;
                         }
                         if (e.text == Key.DownArrow) {
@@ -6748,6 +6852,8 @@ export component MainWindow inherits Window {
         key-later: root.key-later;
         set-help: root.set-help;
         help-body: root.help-body;
+        keys-said: root.keys-said;
+        key-lines: root.key-lines;
         set-memory: root.set-memory;
         set-memory-note: root.set-memory-note;
         memory-labels: root.memory-labels;

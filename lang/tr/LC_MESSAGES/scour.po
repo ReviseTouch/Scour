@@ -3587,3 +3587,91 @@ msgstr "Sorguyu temizle"
 
 msgid "Past searches"
 msgstr "Geçmiş aramalar"
+
+# The screen of keys, scour_ui::shortcuts.
+msgid "Shortcuts"
+msgstr "Kısayollar"
+
+msgid "Moving through the list"
+msgstr "Listede gezinme"
+
+msgid "What is selected"
+msgstr "Seçili olan"
+
+msgid "What is shown"
+msgstr "Görünüm"
+
+msgid "Tabs"
+msgstr "Sekmeler"
+
+msgid "Back to the query, all of it selected"
+msgstr "Sorguya dön, tamamı seçili"
+
+msgid "What the term under the caret can become"
+msgstr "İmlecin altındaki terimin seçenekleri"
+
+msgid "A new term at the end of the query"
+msgstr "Sorgunun sonunda yeni bir terim"
+
+msgid "Search inside files"
+msgstr "Dosyaların içinde ara"
+
+msgid "Close what is open, then drop the selection"
+msgstr "Açık olanı kapat, sonra seçimi bırak"
+
+msgid "These keys"
+msgstr "Bu kısayollar"
+
+msgid "One row up, down"
+msgstr "Bir satır yukarı, aşağı"
+
+msgid "A screenful up, down"
+msgstr "Bir ekran yukarı, aşağı"
+
+msgid "The first row, the last"
+msgstr "İlk satır, son satır"
+
+msgid "Select while moving"
+msgstr "Giderken seç"
+
+msgid "Every row; while typing, press it twice"
+msgstr "Bütün satırlar; yazarken iki kez basın"
+
+msgid "Sort by that column; again, the other way"
+msgstr "O sütuna göre sırala; tekrar basınca ters"
+
+msgid "Search one folder up"
+msgstr "Bir üst klasörde ara"
+
+msgid "Its menu"
+msgstr "Sağ tık menüsü"
+
+msgid "The preview panel"
+msgstr "Önizleme paneli"
+
+msgid "The preview over the whole window"
+msgstr "Önizleme tam pencere"
+
+msgid "Play or pause a sound or a video"
+msgstr "Sesi ya da videoyu oynat, duraklat"
+
+msgid "The sidebar"
+msgstr "Kenar çubuğu"
+
+msgid "Bigger, smaller, as it was"
+msgstr "Büyüt, küçült, eski boyut"
+
+msgid "Close the tab"
+msgstr "Sekmeyi kapat"
+
+msgid "Next tab"
+msgstr "Sonraki sekme"
+
+msgid "Previous tab"
+msgstr "Önceki sekme"
+
+msgid "That tab; 9 is the last"
+msgstr "O sekme; 9 sonuncusu"
+
+msgid "the query names no folder"
+msgstr "sorguda klasör yok"

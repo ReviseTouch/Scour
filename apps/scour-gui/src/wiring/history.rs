@@ -108,11 +108,47 @@ pub(crate) fn wire(wiring: &Wiring) {
     {
         let menu_path = Rc::clone(menu_path);
         let weak = window.as_weak();
+        let cat = Rc::clone(cat);
         window.on_key_action(move |id| {
             menu_path.borrow_mut().take();
-            if let Some(w) = weak.upgrade() {
-                w.invoke_menu_pick(id);
+            let Some(w) = weak.upgrade() else { return };
+            // Not a row's: the query's place, one folder wider.
+            if id == "search-up" {
+                match scour_ui::query::place_up(&w.get_query()) {
+                    Some(text) => {
+                        w.set_tab("search".into());
+                        crate::qwire::put_query(&w, &text);
+                    }
+                    None => told(&w, t(&cat.borrow(), "the query names no folder")),
+                }
+                return;
             }
+            w.invoke_menu_pick(id);
+        });
+    }
+    window.on_q_at_end(|text, caret| usize::try_from(caret).is_ok_and(|c| c >= text.len()));
+    // Alt and a digit: the heading in that place, pressed.
+    {
+        let weak = window.as_weak();
+        window.on_key_sort(move |digit| {
+            let Some(w) = weak.upgrade() else {
+                return false;
+            };
+            let Some(n) = digit.parse::<usize>().ok().filter(|n| (1..=9).contains(n)) else {
+                return false;
+            };
+            let heads = w.get_heads();
+            // Counted over the headings that sort, as the page counts them.
+            let Some(sort) = heads
+                .iter()
+                .map(|h| h.sort)
+                .filter(|s| !s.is_empty())
+                .nth(n - 1)
+            else {
+                return true;
+            };
+            w.invoke_sort_by(sort);
+            true
         });
     }
 }

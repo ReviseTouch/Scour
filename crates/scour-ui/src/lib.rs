@@ -26,6 +26,7 @@ pub mod pairs;
 pub mod pattern;
 pub mod query;
 pub mod resources;
+pub mod shortcuts;
 pub mod tree;
 pub mod weighed;
 pub mod wrap;

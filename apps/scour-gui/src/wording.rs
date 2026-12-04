@@ -41,7 +41,7 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         "Performance",
         "About",
     ]));
-    w.set_set_help(t(cat, "Keys and the query"));
+    w.set_set_help(t(cat, "What you can type"));
     w.set_section_leads(list(&[
         "The same for every face: the window, the browser and the terminal read these.",
         "How the words you type are read. The same in every face.",
@@ -448,8 +448,24 @@ pub(super) fn words(window: &MainWindow, cat: &Catalogue) {
     window.set_rules_hint(t(cat, "a directory name, or a path"));
     window.set_rules_add(t(cat, "add"));
     window.set_rules_off_word(t(cat, "off"));
-    // The terms, then the keys: both are what clicking cannot teach. Text as
-    // it is — a `<` in `size:` is a comparison, not markup.
+    // The keys, from the one table the page draws too, and the menu's printed
+    // keys are checked against.
+    let lines: Vec<KeyLine> = scour_ui::shortcuts::lines(scour_ui::faces::Face::Window)
+        .iter()
+        .map(|l| KeyLine {
+            heading: if l.heading.is_empty() {
+                slint::SharedString::new()
+            } else {
+                t(cat, l.heading)
+            },
+            keys: l.keys.into(),
+            what: t(cat, l.msgid),
+        })
+        .collect();
+    window.set_key_lines(ModelRc::new(VecModel::from(lines)));
+    window.set_keys_said(t(cat, "Shortcuts"));
+    // The terms: what clicking cannot teach. Text as it is — a `<` in `size:`
+    // is a comparison, not markup.
     window.set_help_body(
         [
             "A word matches the name. Several words mean all of them.",
@@ -468,15 +484,6 @@ pub(super) fn words(window: &MainWindow, cat: &Catalogue) {
             "  folder:  file:  folders only, files only",
             "  fuzzy:raporr    give or take a typing mistake",
             "  letters:scrgui  those letters in that order: scour-gui",
-            "",
-            "Keys",
-            "",
-            "  Enter           open        Ctrl+Enter   open its folder",
-            "  Space           details     Alt+↓        search this folder",
-            "  F2              rename      Delete       to trash",
-            "  Ctrl+C          copy path   Ctrl+Shift+C copy name",
-            "  ↑ ↓ PgUp PgDn   move        Home End     first, last",
-            "  Escape          clear the selection, or close this",
             "",
             "The colour down the left of each row is how long ago it changed: warm for minutes, cold for years.",
         ]

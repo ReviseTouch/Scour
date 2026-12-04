@@ -30,6 +30,14 @@ export struct Cell {
     hint: string,
 }
 
+/// One line of the screen of keys, from `scour_ui::shortcuts`: a heading on
+/// the first line of each group, empty after it.
+export struct KeyLine {
+    heading: string,
+    keys: string,
+    what: string,
+}
+
 /// One column heading, in the order the table shows them.
 export struct HeadInfo {
     id: string,
