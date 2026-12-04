@@ -1,0 +1,302 @@
+//! The keys somebody moved. `scour_ui::shortcuts` decides what a key is
+//! called, which line it belongs to and whether it may move; this keeps the
+//! window's map, answers the query's key handler from it, and draws the
+//! screen of keys where they are moved.
+
+use super::*;
+use scour_ui::faces::Face;
+use scour_ui::shortcuts::{self, Custom};
+
+thread_local! {
+    /// The window's moved keys, as the service keeps them under `window`.
+    static CUSTOM: RefCell<Custom> = const { RefCell::new(Custom::new()) };
+    /// The last thing the screen said about a move, and whether it was a no.
+    static TOLD: RefCell<(String, bool)> = const { RefCell::new((String::new(), false)) };
+}
+
+/// A key's name from what Slint hands the key handler: its own private
+/// characters for the keys with no text, the text otherwise. `None` for a
+/// key that is only a modifier, which a press waits past.
+fn name(text: &str) -> Option<String> {
+    use slint::platform::Key;
+    let mut chars = text.chars();
+    let c = chars.next()?;
+    if chars.next().is_some() {
+        return None;
+    }
+    let named: &[(Key, &str)] = &[
+        (Key::F1, "F1"),
+        (Key::F2, "F2"),
+        (Key::F3, "F3"),
+        (Key::F4, "F4"),
+        (Key::F5, "F5"),
+        (Key::F6, "F6"),
+        (Key::F7, "F7"),
+        (Key::F8, "F8"),
+        (Key::F9, "F9"),
+        (Key::F10, "F10"),
+        (Key::F11, "F11"),
+        (Key::F12, "F12"),
+        (Key::Delete, "Delete"),
+        (Key::Insert, "Insert"),
+        (Key::Backspace, "Backspace"),
+        (Key::Return, "Enter"),
+        (Key::Escape, "Esc"),
+        (Key::Tab, "Tab"),
+        (Key::Backtab, "Tab"),
+        (Key::Home, "Home"),
+        (Key::End, "End"),
+        (Key::PageUp, "PgUp"),
+        (Key::PageDown, "PgDn"),
+        (Key::UpArrow, "↑"),
+        (Key::DownArrow, "↓"),
+        (Key::LeftArrow, "←"),
+        (Key::RightArrow, "→"),
+        (Key::Menu, "Menu"),
+    ];
+    if let Some((_, n)) = named.iter().find(|(k, _)| char::from(*k) == c) {
+        return Some((*n).to_string());
+    }
+    let modifiers = [
+        Key::Shift,
+        Key::ShiftR,
+        Key::Control,
+        Key::ControlR,
+        Key::Alt,
+        Key::AltGr,
+        Key::Meta,
+        Key::MetaR,
+        Key::CapsLock,
+    ];
+    if modifiers.iter().any(|k| char::from(*k) == c) || c.is_control() {
+        return None;
+    }
+    // Slint's other private characters are keys nobody can be given.
+    if ('\u{F700}'..='\u{F8FF}').contains(&c) {
+        return None;
+    }
+    Some(if c == ' ' {
+        "Space".into()
+    } else {
+        c.to_string()
+    })
+}
+
+/// The key as the table writes it, from one press.
+fn chord_of(text: &str, ctrl: bool, alt: bool, shift: bool) -> Option<String> {
+    name(text).map(|key| shortcuts::chord(ctrl, alt, shift, &key))
+}
+
+/// What a menu item prints beside itself in this window.
+pub(crate) fn menu_key(id: &str, printed: &'static str) -> String {
+    CUSTOM.with(|c| shortcuts::menu_key(Face::Window, &c.borrow(), id, printed))
+}
+
+/// The screen of keys, as it stands, in the catalogue's words.
+pub(crate) fn draw(w: &MainWindow, cat: &Catalogue) {
+    let rows = CUSTOM.with(|c| shortcuts::lines(Face::Window, &c.borrow()));
+    let moved = rows.iter().any(|r| r.changed);
+    let lines: Vec<KeyLine> = rows
+        .into_iter()
+        .map(|r| KeyLine {
+            heading: if r.heading.is_empty() {
+                slint::SharedString::new()
+            } else {
+                t(cat, r.heading)
+            },
+            id: r.id.into(),
+            keys: r.keys.into(),
+            what: t(cat, r.msgid),
+            fixed: r.fixed,
+            changed: r.changed,
+        })
+        .collect();
+    w.set_key_lines(ModelRc::new(VecModel::from(lines)));
+    w.set_keys_moved(moved);
+    w.set_keys_said(t(cat, "Shortcuts"));
+    w.set_keys_note(t(
+        cat,
+        "Click a key to give that line another. Esc leaves it as it was.",
+    ));
+    w.set_keys_wait(t(cat, "press the key…"));
+    w.set_keys_none(t(cat, "no key"));
+    w.set_keys_back(t(cat, "Put it back"));
+    w.set_keys_back_all(t(cat, "Put every key back"));
+    TOLD.with(|told| {
+        let (said, bad) = &*told.borrow();
+        w.set_keys_told(said.as_str().into());
+        w.set_keys_told_bad(*bad);
+    });
+}
+
+/// Keep the window's map with the service, whole: the change replaces this
+/// face's and leaves the page's alone.
+fn save(link: &Link) {
+    let keys = CUSTOM.with(|c| c.borrow().clone());
+    link.send(Ask::Remember {
+        change: scour_settings::Change {
+            keys: [("window".to_string(), keys)].into(),
+            ..Default::default()
+        },
+    });
+}
+
+pub(crate) fn wire(wiring: &Wiring) {
+    let Wiring {
+        window,
+        kept,
+        cat,
+        link,
+        ..
+    } = *wiring;
+    CUSTOM.with(|c| *c.borrow_mut() = kept.keys.get("window").cloned().unwrap_or_default());
+    draw(window, &cat.borrow());
+
+    // The query's key handler asks this first: which line a press is.
+    window.on_key_act(|text, ctrl, alt, shift| {
+        let Some(chord) = chord_of(&text, ctrl, alt, shift) else {
+            return slint::SharedString::new();
+        };
+        CUSTOM
+            .with(|c| shortcuts::action(Face::Window, &c.borrow(), &chord))
+            .unwrap_or("")
+            .into()
+    });
+    // A press on the screen of keys, for the line waiting for one. True when
+    // it is settled, either way; a modifier alone keeps it waiting.
+    {
+        let weak = window.as_weak();
+        let cat = Rc::clone(cat);
+        let link = Rc::clone(link);
+        window.on_key_capture(move |id, text, ctrl, alt, shift| {
+            let Some(w) = weak.upgrade() else {
+                return true;
+            };
+            let Some(chord) = chord_of(&text, ctrl, alt, shift) else {
+                return false;
+            };
+            let cat = cat.borrow().clone();
+            let said = CUSTOM.with(|c| {
+                let mut c = c.borrow_mut();
+                shortcuts::bind(Face::Window, &mut c, &id, &chord)
+            });
+            let told = match said {
+                Err(why) => (format!("{chord}: {}", t(&cat, why)), true),
+                Ok(Some(other)) => (
+                    t(&cat, "{key} was “{what}”; that line has it no more")
+                        .replace("{key}", &chord)
+                        .replace("{what}", &t(&cat, other.msgid)),
+                    false,
+                ),
+                Ok(None) => (String::new(), false),
+            };
+            let moved = !told.1;
+            TOLD.with(|t| *t.borrow_mut() = told);
+            if moved {
+                save(&link);
+            }
+            draw(&w, &cat);
+            true
+        });
+    }
+    // Back to the table: one line, or with no id every one.
+    {
+        let weak = window.as_weak();
+        let cat = Rc::clone(cat);
+        let link = Rc::clone(link);
+        window.on_key_reset(move |id| {
+            let Some(w) = weak.upgrade() else { return };
+            CUSTOM.with(|c| {
+                let mut c = c.borrow_mut();
+                if id.is_empty() {
+                    c.clear();
+                } else {
+                    shortcuts::reset(&mut c, &id);
+                }
+            });
+            TOLD.with(|t| *t.borrow_mut() = (String::new(), false));
+            save(&link);
+            draw(&w, &cat.borrow());
+        });
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use slint::platform::Key;
+
+    fn text(k: Key) -> String {
+        char::from(k).to_string()
+    }
+
+    #[test]
+    fn a_press_is_named_as_the_table_names_it() {
+        assert_eq!(chord_of("h", true, false, false).as_deref(), Some("Ctrl+H"));
+        assert_eq!(
+            chord_of("C", true, false, true).as_deref(),
+            Some("Ctrl+Shift+C")
+        );
+        assert_eq!(
+            chord_of(&text(Key::F1), false, false, false).as_deref(),
+            Some("F1")
+        );
+        assert_eq!(
+            chord_of(&text(Key::DownArrow), false, true, false).as_deref(),
+            Some("Alt+↓")
+        );
+        assert_eq!(
+            chord_of(&text(Key::Backtab), true, false, true).as_deref(),
+            Some("Ctrl+Shift+Tab")
+        );
+        assert_eq!(
+            chord_of(" ", true, false, false).as_deref(),
+            Some("Ctrl+Space")
+        );
+        assert_eq!(chord_of("/", true, false, true).as_deref(), Some("Ctrl+/"));
+        assert_eq!(chord_of(&text(Key::Control), true, false, false), None);
+        assert_eq!(chord_of(&text(Key::Shift), false, false, true), None);
+    }
+
+    /// Every key the table gives the window is one a press can name, or the
+    /// line would show a key that never arrives.
+    #[test]
+    fn every_key_the_window_is_given_can_be_pressed() {
+        let pressable: Vec<String> = (0x20u8..0x7f)
+            .map(|b| (b as char).to_string())
+            .chain(
+                [
+                    Key::F1,
+                    Key::F2,
+                    Key::F3,
+                    Key::F10,
+                    Key::F11,
+                    Key::Delete,
+                    Key::Return,
+                    Key::Tab,
+                    Key::PageUp,
+                    Key::PageDown,
+                    Key::LeftArrow,
+                    Key::RightArrow,
+                    Key::DownArrow,
+                    Key::Menu,
+                ]
+                .map(text),
+            )
+            .collect();
+        for s in shortcuts::KEYS.iter().filter(|s| !s.fixed) {
+            for k in shortcuts::alternatives(s.window) {
+                let found = pressable.iter().any(|p| {
+                    [false, true].iter().any(|&ctrl| {
+                        [false, true].iter().any(|&alt| {
+                            [false, true]
+                                .iter()
+                                .any(|&shift| chord_of(p, ctrl, alt, shift).as_deref() == Some(k))
+                        })
+                    })
+                });
+                assert!(found, "{k} cannot be pressed");
+            }
+        }
+    }
+}

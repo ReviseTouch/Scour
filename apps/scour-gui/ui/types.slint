@@ -34,8 +34,14 @@ export struct Cell {
 /// the first line of each group, empty after it.
 export struct KeyLine {
     heading: string,
+    /// The line's id in `scour_ui::shortcuts`; empty for a term.
+    id: string,
     keys: string,
     what: string,
+    /// A key that cannot be moved, or a term: nothing to click.
+    fixed: bool,
+    /// Not the table's keys: a reset would undo it.
+    changed: bool,
 }
 
 /// One column heading, in the order the table shows them.

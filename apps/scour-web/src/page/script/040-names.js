@@ -383,9 +383,9 @@
   });
 
   q.addEventListener("keydown", (e) => {
-    /* `Alt+↓` opens what was searched before; plain `↓` walks into the
-       results. */
-    if (e.altKey && e.key === "ArrowDown") {
+    /* `Alt+↓`, unless moved, opens what was searched before; plain `↓`
+       walks into the results. */
+    if (keyIs(e, "past")) {
       e.preventDefault();
       if (hintBox.hidden) showHistory(); else hideHints();
       return;

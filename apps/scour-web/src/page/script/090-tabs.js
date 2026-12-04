@@ -114,13 +114,11 @@
     if (t && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); tabSwitch(Number(t.dataset.i)); }
   });
   document.addEventListener("keydown", (e) => {
-    if (!e.altKey || e.ctrlKey || e.metaKey) return;
     if (KEPT && KEPT.tabs_off) return;
-    const k = e.key.toLowerCase();
-    if (k === "t") tabNew();
-    else if (k === "w") tabClose(TAB);
-    else if (e.key === "PageDown") tabStep(1);
-    else if (e.key === "PageUp") tabStep(-1);
+    if (keyIs(e, "tab-new")) tabNew();
+    else if (keyIs(e, "tab-close")) tabClose(TAB);
+    else if (keyIs(e, "tab-next")) tabStep(1);
+    else if (keyIs(e, "tab-prev")) tabStep(-1);
     else return;
     e.preventDefault();
     e.stopPropagation();

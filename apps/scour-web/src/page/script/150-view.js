@@ -161,20 +161,6 @@
   const aboutBtn = document.getElementById("about");
   const helpBox = document.getElementById("help");
 
-  /* From the table the parser and the completions share; `about` is a msgid. */
-  function buildHelpFields() {
-    const dl = document.getElementById("help-fields");
-    const out = [];
-    for (const f of FIELDS) {
-      const dt = document.createElement("dt");
-      dt.textContent = f.eg || f.name;
-      const dd = document.createElement("dd");
-      dd.textContent = T(f.about);
-      out.push(dt, dd);
-    }
-    dl.replaceChildren(...out);
-  }
-
   /* Measured rather than positioned by constant: the bar's height depends on
    * the font and on how the meter wrapped. The clamp keeps it on screen. */
   function placeHelp() {
@@ -295,8 +281,6 @@
     buildFormatters();
     applyMarkup(document);
     buildLangMenu();
-    /* The help's field list is generated, so `applyMarkup` cannot reach it. */
-    buildHelpFields();
     buildHeads();               // the headings, and the picker's title
     syncFacets(parse(q.value)); // the three rails
     drawSelBar();               // the selection bar, if anything is selected
@@ -311,6 +295,7 @@
     if (!settingsBox.hidden) showSection(SECTION);
     if (!disksPanel.hidden) drawDisks();
     /* `drawPeek` returns early for the row it shows, so the labels stay. */
+    showDetails();              // the preview's "Details", written before the words came
     if (PEEK.on && !peek.hidden) {
       const row = focusedRow();
       if (row && row.__row) { peekFactsOf(row.__row); peekFoundOf(row.__row); }

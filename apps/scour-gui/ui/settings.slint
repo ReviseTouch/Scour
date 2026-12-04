@@ -9,6 +9,112 @@ import { Cell, HeadInfo, Found, PlaceLeft, PlaceCrumb, PlaceDir, GrepItem, Row, 
 import { FacetRow, Clip, Tones, Strip, Heading, Note, Tool, TextTool, SearchTabChip, Push, FaceRow, RuleRow, DiskRow, PairButton, Head, Marked, MenuIcon, KindIcon, FileBadge, NavRow, Choice, SettingRow, Card, SectionHead, Field, CalArrow, CalCell } from "widgets.slint";
 
 /// The settings page, over the whole window.
+// A card of lines, a key or a term on the left and what it does on the
+// right, under a heading where a group begins: `scour_ui::shortcuts`. Where
+// it is `editable`, a line that is not fixed takes a click on its keys and
+// then the next press, which Rust settles; Esc leaves it as it was.
+component KeyTable inherits Card {
+    in property <[KeyLine]> lines;
+    in property <bool> editable;
+    in property <string> wait-word;
+    in property <string> none-word;
+    in property <string> back-word;
+    /// The line waiting for a press, by id.
+    in-out property <string> waiting;
+    callback capture(string, string, bool, bool, bool) -> bool;
+    callback back(string);
+    /// The press was taken: the keys go back to the query.
+    callback done();
+    VerticalLayout {
+        padding: 12px;
+        padding-top: 4px;
+        spacing: 0px;
+        // Where a press goes while a line waits; nothing to see.
+        catch := FocusScope {
+            height: 0px;
+            key-pressed(e) => {
+                if (root.waiting == "") {
+                    root.done();
+                    return reject;
+                }
+                if (e.text == Key.Escape && !e.modifiers.control && !e.modifiers.alt
+                        && !e.modifiers.shift) {
+                    root.waiting = "";
+                    root.done();
+                    return accept;
+                }
+                if (root.capture(root.waiting, e.text, e.modifiers.control, e.modifiers.alt,
+                        e.modifiers.shift)) {
+                    root.waiting = "";
+                    root.done();
+                }
+                return accept;
+            }
+            changed has-focus => {
+                if (!self.has-focus) { root.waiting = ""; }
+            }
+        }
+        for l in root.lines: VerticalLayout {
+            spacing: 0px;
+            // A group's heading, with air above all but the first.
+            if l.heading != "": Text {
+                height: 30px;
+                vertical-alignment: bottom;
+                text: l.heading;
+                color: Theme.ink;
+                font-size: 11px;
+                font-weight: 650;
+            }
+            HorizontalLayout {
+                spacing: 12px;
+                min-height: 24px;
+                // The keys, and under the hand a wash that says they move.
+                Rectangle {
+                    width: 190px;
+                    border-radius: 5px;
+                    background: (root.waiting == l.id && l.id != "") || (pick.has-hover && pick.enabled)
+                        ? Theme.hover : transparent;
+                    Text {
+                        x: 6px;
+                        width: parent.width - 12px;
+                        height: parent.height;
+                        // "press the key…" and "no key" are words, not keys:
+                        // the interface's type, and no key colour.
+                        text: root.waiting == l.id && l.id != "" ? root.wait-word
+                            : l.keys == "" ? root.none-word : l.keys;
+                        color: root.waiting == l.id && l.id != "" ? Theme.ink-2
+                            : l.keys == "" ? Theme.ink-3 : Theme.q-key;
+                        font-family: (root.waiting == l.id && l.id != "") || l.keys == "" ? "" : Fonts.mono;
+                        font-size: (root.waiting == l.id && l.id != "") || l.keys == "" ? Fonts.small : 11.5px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    pick := TouchArea {
+                        enabled: root.editable && !l.fixed;
+                        mouse-cursor: self.enabled ? pointer : default;
+                        clicked => {
+                            root.waiting = l.id;
+                            catch.focus();
+                        }
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: l.what;
+                    color: Theme.ink-2;
+                    font-size: 12px;
+                    vertical-alignment: center;
+                    wrap: word-wrap;
+                }
+                if root.editable && l.changed: TextTool {
+                    label: root.back-word;
+                    clicked => { root.back(l.id); }
+                }
+            }
+        }
+    }
+}
+
 export component SettingsPage inherits Rectangle {
     in-out property <string> panel;
     in property <string> settings-title;
@@ -212,10 +318,27 @@ export component SettingsPage inherits Rectangle {
     in property <string> key-preview;
     in property <string> key-later;
     in property <string> set-help;
-    in property <string> help-body;
     /// The keys the window answers, a line each; `keys-said` heads them.
     in property <string> keys-said;
     in property <[KeyLine]> key-lines;
+    in property <bool> keys-moved;
+    in property <string> keys-note;
+    in property <string> keys-wait;
+    in property <string> keys-none;
+    in property <string> keys-back;
+    in property <string> keys-back-all;
+    /// What the last move came to: a key taken from another line, or a no.
+    in property <string> keys-told;
+    in property <bool> keys-told-bad;
+    callback key-capture(string, string, bool, bool, bool) -> bool;
+    callback key-reset(string);
+    callback keys-done();
+    property <string> key-waiting;
+    /// What the query understands, drawn as the keys are, between a sentence
+    /// above and one below.
+    in property <string> terms-lead;
+    in property <[KeyLine]> term-lines;
+    in property <string> terms-note;
     in property <string> set-memory;
     in property <string> set-memory-note;
     in property <[string]> memory-labels;
@@ -1271,55 +1394,57 @@ export component SettingsPage inherits Rectangle {
                                 }
                             }
                             SectionHead { text: root.keys-said; }
-                            Card {
-                                VerticalLayout {
-                                    padding: 12px;
-                                    padding-top: 4px;
-                                    spacing: 0px;
-                                    for l in root.key-lines: VerticalLayout {
-                                        spacing: 0px;
-                                        // A group's heading, with air above all but the first.
-                                        if l.heading != "": Text {
-                                            height: 30px;
-                                            vertical-alignment: bottom;
-                                            text: l.heading;
-                                            color: Theme.ink;
-                                            font-size: 11px;
-                                            font-weight: 650;
-                                        }
-                                        HorizontalLayout {
-                                            spacing: 12px;
-                                            min-height: 22px;
-                                            Text {
-                                                width: 190px;
-                                                text: l.keys;
-                                                color: Theme.q-key;
-                                                font-family: Fonts.mono;
-                                                font-size: 11.5px;
-                                                vertical-alignment: center;
-                                                overflow: elide;
-                                            }
-                                            Text {
-                                                horizontal-stretch: 1;
-                                                text: l.what;
-                                                color: Theme.ink-2;
-                                                font-size: 12px;
-                                                vertical-alignment: center;
-                                                wrap: word-wrap;
-                                            }
-                                        }
-                                    }
+                            // Over the card, where a move is made: a long table
+                            // would put what it came to out of sight.
+                            HorizontalLayout {
+                                spacing: 12px;
+                                Text {
+                                    horizontal-stretch: 1;
+                                    text: root.keys-note;
+                                    color: Theme.ink-3;
+                                    font-size: 12px;
+                                    wrap: word-wrap;
+                                    vertical-alignment: center;
+                                }
+                                if root.keys-moved: Push {
+                                    label: root.keys-back-all;
+                                    clicked => { root.key-reset(""); }
                                 }
                             }
+                            if root.keys-told != "": Text {
+                                text: root.keys-told;
+                                color: root.keys-told-bad ? Theme.q-not : Theme.ink-2;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            KeyTable {
+                                lines: root.key-lines;
+                                editable: true;
+                                waiting <=> root.key-waiting;
+                                wait-word: root.keys-wait;
+                                none-word: root.keys-none;
+                                back-word: root.keys-back;
+                                capture(id, text, ctrl, alt, shift) => {
+                                    return root.key-capture(id, text, ctrl, alt, shift);
+                                }
+                                back(id) => { root.key-reset(id); }
+                                done => { root.keys-done(); }
+                            }
                             SectionHead { text: root.set-help; }
-        Text {
-            text: root.help-body;
-            color: Theme.ink-2;
-            font-size: 12.5px;
-            wrap: word-wrap;
-            vertical-alignment: top;
-        }
-    
+                            Text {
+                                text: root.terms-lead;
+                                color: Theme.ink-2;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+                            KeyTable { lines: root.term-lines; }
+                            Text {
+                                text: root.terms-note;
+                                color: Theme.ink-3;
+                                font-size: 12px;
+                                wrap: word-wrap;
+                            }
+
                         }
 
                         if root.settings-section == "performance": VerticalLayout {

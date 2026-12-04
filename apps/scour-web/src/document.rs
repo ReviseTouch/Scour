@@ -98,13 +98,19 @@ pub(super) fn page() -> &'static str {
                 })
                 .collect(),
         );
-        // The screen of keys: `msgid`s, looked up by the page; keys as they are.
-        let keys = serde_json::Value::Array(
-            scour_ui::shortcuts::lines(scour_ui::faces::Face::Page)
+        // The screen of keys and the map a press is looked up in, as the table
+        // has them: the page asks for the moved ones once it is up.
+        let keys = crate::keys::state(&scour_ui::shortcuts::Custom::new(), serde_json::Value::Null);
+        // And what the query understands, drawn the same way; the example is a
+        // msgid too, where it holds a word.
+        let terms = serde_json::json!({
+            "lead": scour_ui::shortcuts::TERMS_LEAD,
+            "note": scour_ui::shortcuts::TERMS_NOTE,
+            "lines": scour_ui::shortcuts::TERMS
                 .iter()
                 .map(|l| serde_json::json!({ "heading": l.heading, "keys": l.keys, "msgid": l.msgid }))
-                .collect(),
-        );
+                .collect::<Vec<_>>(),
+        });
         // The preview's buttons for each shape of selection, by menu id.
         let peek_buttons = serde_json::json!({
             "file": scour_ui::preview::buttons(false, false),
@@ -117,7 +123,8 @@ pub(super) fn page() -> &'static str {
             1,
         )
         .replacen("/* @MENU@ */ []", &menu.to_string(), 1)
-        .replacen("/* @KEYS@ */ []", &keys.to_string(), 1)
+        .replacen("/* @KEYS@ */ {}", &keys.to_string(), 1)
+        .replacen("/* @TERMS@ */ {}", &terms.to_string(), 1)
         .replacen("/* @MENUICONS@ */ {}", &menu_icons().to_string(), 1)
         .replacen("/* @PEEKBUTTONS@ */ {}", &peek_buttons.to_string(), 1)
         .replacen("/* @DISKS@ */ {}", &disk_words().to_string(), 1)

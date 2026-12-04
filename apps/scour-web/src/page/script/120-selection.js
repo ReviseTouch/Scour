@@ -333,19 +333,21 @@
       }
       return;
     }
-    /* What the menu prints beside its two removals. */
-    if (e.key === "Delete") {
+    /* What the menu prints beside its two removals, as the keys stand. */
+    const removal = keyIs(e, "trash") ? "trash" : keyIs(e, "delete") ? "delete" : "";
+    if (removal) {
       const p = pathOf(row);
       if (!p) return;
       e.preventDefault();
       const picked = SEL.size > 1 && SEL.has(p) ? [...SEL.keys()] : [p];
-      runAct(e.shiftKey ? "delete" : "trash", p, row.__row || null, picked, null);
+      runAct(removal, p, row.__row || null, picked, null);
       return;
     }
-    if (e.key !== "Enter") return;
     const p = pathOf(row);
-    /* Ctrl+Enter as the menu prints it; Shift+Enter as this list always took it. */
-    if (p) { e.preventDefault(); launch(p, e.shiftKey || e.ctrlKey || e.metaKey ? "folder" : "file"); }
+    if (p && keyIs(e, "folder")) { e.preventDefault(); launch(p, "folder"); return; }
+    if (e.key !== "Enter") return;
+    /* Shift+Enter as this list always took it, the folder; Enter, the file. */
+    if (p) { e.preventDefault(); launch(p, e.shiftKey ? "folder" : "file"); }
   });
 
   /* Out of the window, by way of the window's drag tray: Chromium will not
@@ -441,7 +443,8 @@
     for (const it of items.filter((it) => !it.short)) {
       if (last !== null && it.group !== last) html += '<div class="mline"></div>';
       last = it.group;
-      const key = it.key ? `<span class="mkey">${escape_(it.key)}</span>` : "";
+      const printed = menuKey(it.id, it.key);
+      const key = printed ? `<span class="mkey">${escape_(printed)}</span>` : "";
       html += `<button type="button" data-act="${it.id}" class="w-${it.weight}">${icon(it.icon)}${label(it.msgid)}${key}</button>`;
     }
     menu.innerHTML = html;

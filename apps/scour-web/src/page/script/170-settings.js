@@ -402,7 +402,7 @@
   });
   /* Escape closes the page before anything under it; Ctrl+, opens it. */
   document.addEventListener("keydown", (e) => {
-    if (e.key === "," && (e.ctrlKey || e.metaKey)) {
+    if (keyIs(e, "settings")) {
       e.preventDefault();
       if (settingsBox.hidden) openSettings(); else closeSettings();
     } else if (e.key === "Escape" && !settingsBox.hidden) {

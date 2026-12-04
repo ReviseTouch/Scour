@@ -239,6 +239,11 @@ pub struct Settings {
     /// query per keystroke, so the frontend decides what counts as committed.
     #[serde(default)]
     pub history: Vec<String>,
+    /// The keys somebody moved, by face (`window`, `page`): a line's id from
+    /// `scour_ui::shortcuts` and the keys it has now, two spaces apart, empty
+    /// for none. Per face, because a browser keeps keys the window does not.
+    #[serde(default)]
+    pub keys: BTreeMap<String, BTreeMap<String, String>>,
     /// What one kind of window remembers and no other can read. Keyed by frontend —
     /// `web`, `slint`, `tui` — and free-form inside. Nothing here is read across the
     /// boundary: a frontend that wants another's setting needs a shared field above.

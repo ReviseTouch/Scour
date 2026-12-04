@@ -236,10 +236,22 @@ fn the_page_is_served_with_the_menu_the_shared_crate_holds() {
     }
     // The screen of keys, every line of the page's.
     assert!(!served.contains("/* @KEYS@ */"));
-    for l in scour_ui::shortcuts::lines(scour_ui::faces::Face::Page) {
+    for l in scour_ui::shortcuts::lines(
+        scour_ui::faces::Face::Page,
+        &scour_ui::shortcuts::Custom::new(),
+    ) {
         assert!(
             served.contains(&format!("\"msgid\":\"{}\"", l.msgid)),
             "the page was served without the key line {:?}",
+            l.msgid
+        );
+    }
+    // And the terms, every line.
+    assert!(!served.contains("/* @TERMS@ */"));
+    for l in scour_ui::shortcuts::TERMS {
+        assert!(
+            served.contains(&format!("\"msgid\":\"{}\"", l.msgid)),
+            "the page was served without the term {:?}",
             l.msgid
         );
     }

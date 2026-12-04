@@ -781,6 +781,14 @@ export component MainWindow inherits Window {
     pure callback q-at-end(string, int) -> bool;
     /// Alt and a digit: sort by the column in that place. True when it did.
     callback key-sort(string) -> bool;
+    /// The line of `scour_ui::shortcuts` a press is, as the keys stand now:
+    /// the key's text, then Ctrl, Alt, Shift. Empty for none.
+    pure callback key-act(string, bool, bool, bool) -> string;
+    /// The screen of keys: a press for the line waiting for one (its id,
+    /// then as above); true once it is settled. And a line, or with an empty
+    /// id every line, back to the table.
+    callback key-capture(string, string, bool, bool, bool) -> bool;
+    callback key-reset(string);
     /// Ctrl with + or - (1, -1), or 0: everything bigger, smaller, as it was.
     callback zoom-step(int);
     /// The same overlay, holding the column switches instead of row actions.
@@ -1147,9 +1155,19 @@ export component MainWindow inherits Window {
         }
     }
     in property <string> help-title;
-    in property <string> help-body;
     in property <string> keys-said;
     in property <[KeyLine]> key-lines;
+    in property <bool> keys-moved;
+    in property <string> keys-note;
+    in property <string> keys-wait;
+    in property <string> keys-none;
+    in property <string> keys-back;
+    in property <string> keys-back-all;
+    in property <string> keys-told;
+    in property <bool> keys-told-bad;
+    in property <string> terms-lead;
+    in property <[KeyLine]> term-lines;
+    in property <string> terms-note;
     in property <string> lang-title;
     in property <string> rules-title;
     in property <string> language;
@@ -2097,22 +2115,28 @@ export component MainWindow inherits Window {
                     key-pressed(e) => {
                         // While the lens is open the arrows, Tab, Enter and
                         // Escape are its own.
+                        // The line of `scour_ui::shortcuts` this press is, as the keys
+                        // stand, unless the query wants the key for its own text:
+                        // Delete before the end, Ctrl+C over a selection.
+                        let sel = self.anchor-position-byte-offset != self.cursor-position-byte-offset;
+                        let edits = (e.text == Key.Delete && !e.modifiers.control && !e.modifiers.alt
+                                && (sel || (!e.modifiers.shift
+                                    && !root.q-at-end(self.text, self.cursor-position-byte-offset))))
+                            || (e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift
+                                && (e.text == "c" || e.text == "C") && sel);
+                        let act = edits ? "" : root.key-act(e.text, e.modifiers.control, e.modifiers.alt,
+                            e.modifiers.shift);
                         // Backspace and Delete do not take a capsule's frame apart.
                         if (e.text == Key.Backspace && !e.modifiers.control && !e.modifiers.alt
                                 && root.q-backspace()) {
                             return accept;
                         }
-                        // Delete where the query has nothing left to take, past
-                        // its end, is the row's: to the trash, after asking.
-                        // Shift+Delete, which a field has no use for without a
-                        // selection, deletes for good, after asking. A held key
-                        // stops at the end of the text and goes no further.
-                        if (e.text == Key.Delete && !e.modifiers.control && !e.modifiers.alt
-                                && !e.repeat && !root.ask-open && root.panel == ""
-                                && root.rows.length > 0 && root.selected >= 0
-                                && self.anchor-position-byte-offset == self.cursor-position-byte-offset
-                                && (e.modifiers.shift || root.q-at-end(self.text, self.cursor-position-byte-offset))) {
-                            root.key-action(e.modifiers.shift ? "delete" : "trash");
+                        // To the trash, or for good, after asking. Delete is the
+                        // row's only where the query has nothing left to take, and
+                        // a held key stops at the end of the text.
+                        if ((act == "trash" || act == "delete") && !e.repeat && !root.ask-open
+                                && root.panel == "" && root.rows.length > 0 && root.selected >= 0) {
+                            root.key-action(act);
                             return accept;
                         }
                         if (e.text == Key.Delete && !e.modifiers.control && !e.modifiers.alt
@@ -2164,13 +2188,13 @@ export component MainWindow inherits Window {
                         }
                         // Ctrl+Space: the lens of the term under the caret, or
                         // the filters a query can take.
-                        if (e.modifiers.control && e.text == " ") {
+                        if (act == "lens") {
                             root.lens-toggle();
                             return accept;
                         }
                         // F11: the preview over the whole window, and back;
                         // Escape leaves it before anything else.
-                        if (e.text == Key.F11 && root.peeking) {
+                        if (act == "full" && root.peeking) {
                             root.peek-full = !root.peek-full;
                             return accept;
                         }
@@ -2179,8 +2203,7 @@ export component MainWindow inherits Window {
                             return accept;
                         }
                         // Ctrl+P plays the sound or video in the preview, or pauses it.
-                        if (e.modifiers.control && !e.modifiers.alt && (e.text == "p" || e.text == "P")
-                                && root.peeking && root.peek-media != "") {
+                        if (act == "play" && root.peeking && root.peek-media != "") {
                             root.media-toggle();
                             return accept;
                         }
@@ -2195,14 +2218,11 @@ export component MainWindow inherits Window {
                         }
                         // Ctrl+C with nothing selected in either: the path of the
                         // row, or of every row in hand. Ctrl+Shift+C, the names.
-                        if (e.modifiers.control && !e.modifiers.alt && e.modifiers.shift
-                                && (e.text == "c" || e.text == "C") && root.rows.length > 0 && root.selected >= 0) {
+                        if (act == "copy-name" && root.rows.length > 0 && root.selected >= 0) {
                             root.key-action("copy-name");
                             return accept;
                         }
-                        if (e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift
-                                && (e.text == "c" || e.text == "C") && root.rows.length > 0 && root.selected >= 0
-                                && self.anchor-position-byte-offset == self.cursor-position-byte-offset) {
+                        if (act == "copy-path" && root.rows.length > 0 && root.selected >= 0) {
                             root.key-action("copy-path");
                             return accept;
                         }
@@ -2224,41 +2244,39 @@ export component MainWindow inherits Window {
                         }
                         // The keys of `scour_ui::shortcuts`, the ones not kept
                         // anywhere more particular. F1, and again to close.
-                        if (e.text == Key.F1 || (e.modifiers.control && !e.modifiers.alt && e.text == "/")) {
+                        if (act == "keys") {
                             root.tool-clicked("keys");
                             return accept;
                         }
                         // Back to the query, all of it, ready to be typed over.
-                        if (e.text == Key.F3 || (e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift
-                                && (e.text == "f" || e.text == "F" || e.text == "l" || e.text == "L"))) {
+                        if (act == "query") {
                             root.panel = "";
                             self.select-all();
                             return accept;
                         }
-                        if (e.modifiers.control && !e.modifiers.alt && (e.text == "h" || e.text == "H")) {
+                        if (act == "past") {
                             root.past-toggled();
                             return accept;
                         }
-                        if (e.modifiers.alt && !e.modifiers.control
-                                && (e.text == "p" || e.text == "P" || e.text == Key.Return)) {
+                        if (act == "details") {
                             root.peek-toggled();
                             return accept;
                         }
-                        if (e.modifiers.control && !e.modifiers.alt && (e.text == "b" || e.text == "B")) {
+                        if (act == "sidebar") {
                             root.rail-shown = !root.rail-shown;
                             root.panes-changed();
                             return accept;
                         }
-                        if (e.modifiers.control && !e.modifiers.alt && (e.text == "s" || e.text == "S")) {
+                        if (act == "csv") {
                             root.tool-clicked("export");
                             return accept;
                         }
                         // Into the row's folder, and out of the query's one level.
-                        if (e.modifiers.alt && !e.modifiers.control && e.text == Key.RightArrow) {
+                        if (act == "search-here") {
                             root.key-action("search-here");
                             return accept;
                         }
-                        if (e.modifiers.alt && !e.modifiers.control && e.text == Key.LeftArrow) {
+                        if (act == "search-up") {
                             root.key-action("search-up");
                             return accept;
                         }
@@ -2267,7 +2285,7 @@ export component MainWindow inherits Window {
                             return accept;
                         }
                         // The row's menu, from the keyboard, under the row.
-                        if ((e.text == Key.F10 && e.modifiers.shift) || e.text == Key.Menu) {
+                        if (act == "menu") {
                             if (root.rows.length > 0 && root.selected >= 0) {
                                 root.menu-at(root.selected,
                                     list.absolute-position.x + 48px,
@@ -2276,15 +2294,13 @@ export component MainWindow inherits Window {
                             }
                             return accept;
                         }
-                        // The tabs, with a browser's keys. Lower and upper case:
-                        // Slint reads no Caps Lock for us. See `Field`.
+                        // The tabs, with a browser's keys unless moved. The digits
+                        // are a family no one press names, and stay.
+                        if (root.tabs-on && act == "tab-new") { root.tab-new(); return accept; }
+                        if (root.tabs-on && act == "tab-close") { root.tab-closed(root.tab-active); return accept; }
+                        if (root.tabs-on && act == "tab-next") { root.tab-step(1); return accept; }
+                        if (root.tabs-on && act == "tab-prev") { root.tab-step(-1); return accept; }
                         if (root.tabs-on && e.modifiers.control && !e.modifiers.alt) {
-                            if (e.text == "t" || e.text == "T") { root.tab-new(); return accept; }
-                            if (e.text == "w" || e.text == "W") { root.tab-closed(root.tab-active); return accept; }
-                            if (e.text == Key.Tab) { root.tab-step(e.modifiers.shift ? -1 : 1); return accept; }
-                            if (e.text == Key.Backtab) { root.tab-step(-1); return accept; }
-                            if (e.text == Key.PageDown) { root.tab-step(1); return accept; }
-                            if (e.text == Key.PageUp) { root.tab-step(-1); return accept; }
                             if (e.text == "1") { root.tab-picked(0); return accept; }
                             if (e.text == "2") { root.tab-picked(1); return accept; }
                             if (e.text == "3") { root.tab-picked(2); return accept; }
@@ -2294,12 +2310,6 @@ export component MainWindow inherits Window {
                             if (e.text == "7") { root.tab-picked(6); return accept; }
                             if (e.text == "8") { root.tab-picked(7); return accept; }
                             if (e.text == "9") { root.tab-picked(root.tab-labels.length - 1); return accept; }
-                        }
-                        // `Alt+↓` opens what was searched before; plain `↓`
-                        // still walks into the results.
-                        if (e.text == Key.DownArrow && e.modifiers.alt) {
-                            root.past-toggled();
-                            return accept;
                         }
                         // While the list is open the arrows belong to it.
                         if (root.past-open && e.text == Key.DownArrow) {
@@ -2392,18 +2402,16 @@ export component MainWindow inherits Window {
                             root.zoom-step(0);
                             return accept;
                         }
-                        if (e.text == Key.F2) {
+                        if (act == "rename") {
                             root.key-action("rename");
                             return accept;
                         }
                         // Ctrl+G or Ctrl+Shift+F toggles the on-demand Grep capsule.
-                        if (e.modifiers.control && !e.modifiers.alt
-                                && (e.text == "g" || e.text == "G"
-                                    || (e.modifiers.shift && (e.text == "f" || e.text == "F")))) {
+                        if (act == "grep") {
                             root.grep-toggled();
                             return accept;
                         }
-                        if (e.text == Key.Return && e.modifiers.control) {
+                        if (act == "folder") {
                             root.key-action("folder");
                             return accept;
                         }
@@ -2428,7 +2436,7 @@ export component MainWindow inherits Window {
                             return accept;
                         }
                         // Ctrl+, opens the settings, as in most programs.
-                        if (e.text == "," && e.modifiers.control) {
+                        if (act == "settings") {
                             root.tool-clicked("settings");
                             return accept;
                         }
@@ -6851,9 +6859,25 @@ export component MainWindow inherits Window {
         key-preview: root.key-preview;
         key-later: root.key-later;
         set-help: root.set-help;
-        help-body: root.help-body;
+        terms-lead: root.terms-lead;
+        term-lines: root.term-lines;
+        terms-note: root.terms-note;
         keys-said: root.keys-said;
         key-lines: root.key-lines;
+        keys-moved: root.keys-moved;
+        keys-note: root.keys-note;
+        keys-wait: root.keys-wait;
+        keys-none: root.keys-none;
+        keys-back: root.keys-back;
+        keys-back-all: root.keys-back-all;
+        keys-told: root.keys-told;
+        keys-told-bad: root.keys-told-bad;
+        key-capture(id, text, ctrl, alt, shift) => {
+            return root.key-capture(id, text, ctrl, alt, shift);
+        }
+        key-reset(id) => { root.key-reset(id); }
+        // The keys go back where they live once a press was taken.
+        keys-done => { input.focus(); }
         set-memory: root.set-memory;
         set-memory-note: root.set-memory-note;
         memory-labels: root.memory-labels;

@@ -648,7 +648,7 @@
   /* Before every other key handler of the box: while the lens is open the
      arrows, Tab, Enter and Escape are its own. */
   q.addEventListener("keydown", (e) => {
-    if (e.ctrlKey && (e.code === "Space" || e.key === " ")) {
+    if (keyIs(e, "lens")) {
       e.preventDefault();
       e.stopImmediatePropagation();
       if (LENS) lensClose();

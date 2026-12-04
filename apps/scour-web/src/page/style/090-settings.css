@@ -83,15 +83,32 @@
   .set-pad { padding: 12px 14px; }
   /* The help was a dialog of its own: here the section is its title. */
   #set-keys .help-head { display: none; }
-  /* The section's own heading says it; the help's first one would say it twice. */
-  #set-keys h2:first-of-type { display: none; }
   /* The screen of keys, `scour_ui::shortcuts`: the window's card, line for line. */
   .keys-table { padding-top: 4px; }
   .keys-table .kh { padding: 14px 0 4px; font-size: 11px; font-weight: 650; color: var(--ink); }
-  .keys-table .kl { display: flex; gap: 12px; align-items: center; min-height: 22px; }
-  .keys-table .kk { flex: none; width: 190px; font-family: var(--mono); font-size: 11.5px; color: var(--q-key);
-    white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+  .keys-table .kl { display: flex; gap: 12px; align-items: center; min-height: 24px; }
+  .keys-table .kk { flex: none; box-sizing: border-box; width: 190px; padding: 0 6px; border-radius: 5px;
+    font-family: var(--mono); font-size: 11.5px; line-height: 24px; color: var(--q-key);
+    white-space: pre; overflow: hidden; text-overflow: ellipsis; text-align: left; }
+  /* A key that moves: a wash under the hand, as the window's. */
+  .keys-table button.kk { border: 0; background: transparent; cursor: pointer; }
+  .keys-table button.kk:hover, .keys-table .kk.wait { background: var(--hover); }
+  /* "press the key…" and "no key" are words, not keys. */
+  .keys-table .kk.wait, .keys-table .kk.none { font-family: var(--sans); font-size: 12px; color: var(--ink-2); }
+  .keys-table .kk.none { color: var(--ink-3); }
+  .keys-table .kback { flex: none; height: 24px; padding: 0 9px; border: 0; border-radius: 6px;
+    background: transparent; color: var(--ink-3); font: 500 12px var(--sans, inherit); cursor: pointer; }
+  .keys-table .kback:hover { background: var(--panel-2); color: var(--ink); }
+  .keys-head { display: flex; align-items: center; gap: 12px; margin: 0 0 8px; }
+  .keys-head .keys-lead { flex: 1; margin: 0 2px; color: var(--ink-3); }
+  .keys-back-all { flex: none; }
+  .keys-back-all[hidden] { display: none; }
+  .set-note.keys-told { color: var(--ink-2); }
+  .set-note.keys-told.bad { color: var(--q-not); }
   .keys-table .kw { flex: 1; min-width: 0; font-size: 12px; color: var(--ink-2); }
+  /* The sentences above and under the terms, as the window's. */
+  .set-note.keys-lead { margin: 0 2px 8px; font-size: 12px; color: var(--ink-2); }
+  #set-terms-note.keys-lead { margin-top: 8px; color: var(--ink-3); }
   ul.folders { list-style: none; margin: 0 0 8px; padding: 0; }
   ul.folders li { display: flex; align-items: center; gap: 8px; min-height: 30px; padding: 6px 0; border-bottom: 1px solid var(--line-soft); }
   ul.folders .fw { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 2px; }

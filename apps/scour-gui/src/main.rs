@@ -772,6 +772,7 @@ fn main() -> Result<()> {
     wiring::picking::wire(&wiring);
     wiring::opening::wire(&wiring);
     wiring::history::wire(&wiring);
+    wiring::keys::wire(&wiring);
     media::wire(&wiring);
     wiring::menu::wire(&wiring);
     wiring::resources::wire(&wiring);

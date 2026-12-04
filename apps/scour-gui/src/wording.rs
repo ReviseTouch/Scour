@@ -448,9 +448,11 @@ pub(super) fn words(window: &MainWindow, cat: &Catalogue) {
     window.set_rules_hint(t(cat, "a directory name, or a path"));
     window.set_rules_add(t(cat, "add"));
     window.set_rules_off_word(t(cat, "off"));
-    // The keys, from the one table the page draws too, and the menu's printed
-    // keys are checked against.
-    let lines: Vec<KeyLine> = scour_ui::shortcuts::lines(scour_ui::faces::Face::Window)
+    // The keys, from the one table the page draws too, as moved here.
+    crate::wiring::keys::draw(window, cat);
+    // The terms: what clicking cannot teach, drawn as the keys are. The
+    // example is a msgid where it holds a word.
+    let terms: Vec<KeyLine> = scour_ui::shortcuts::TERMS
         .iter()
         .map(|l| KeyLine {
             heading: if l.heading.is_empty() {
@@ -458,41 +460,15 @@ pub(super) fn words(window: &MainWindow, cat: &Catalogue) {
             } else {
                 t(cat, l.heading)
             },
-            keys: l.keys.into(),
+            keys: t(cat, l.keys),
             what: t(cat, l.msgid),
+            fixed: true,
+            ..Default::default()
         })
         .collect();
-    window.set_key_lines(ModelRc::new(VecModel::from(lines)));
-    window.set_keys_said(t(cat, "Shortcuts"));
-    // The terms: what clicking cannot teach. Text as it is — a `<` in `size:`
-    // is a comparison, not markup.
-    window.set_help_body(
-        [
-            "A word matches the name. Several words mean all of them.",
-            "",
-            "  !word           leave it out",
-            "  \"two words\"     as written",
-            "  *.pdf   rep?rt  wildcards",
-            "  a | b           either one",
-            "",
-            "  ext:pdf         extension",
-            "  kind:image      image, video, code, doc, archive, folder…",
-            "  size:>10mb      also <, and kb mb gb",
-            "  dm:7d           changed in the last 7 days — h, w, m, y too",
-            "  dc: da:         created, opened",
-            "  under:/home/a   inside that folder",
-            "  folder:  file:  folders only, files only",
-            "  fuzzy:raporr    give or take a typing mistake",
-            "  letters:scrgui  those letters in that order: scour-gui",
-            "",
-            "The colour down the left of each row is how long ago it changed: warm for minutes, cold for years.",
-        ]
-        .iter()
-        .map(|line| if line.is_empty() { String::new() } else { t(cat, line).to_string() })
-        .collect::<Vec<_>>()
-        .join("\n")
-        .into(),
-    );
+    window.set_term_lines(ModelRc::new(VecModel::from(terms)));
+    window.set_terms_lead(t(cat, scour_ui::shortcuts::TERMS_LEAD));
+    window.set_terms_note(t(cat, scour_ui::shortcuts::TERMS_NOTE));
     let langs: Vec<Facet> = [("English", "en"), ("Türkçe", "tr")]
         .iter()
         .map(|(label, tag)| Facet {
@@ -572,7 +548,7 @@ pub(super) fn menu_parts(
         .map(|item| MenuItem {
             id: item.id.into(),
             label: t(cat, item.short),
-            key: item.key.into(),
+            key: crate::wiring::keys::menu_key(item.id, item.key).into(),
             careful: item.weight == Weight::Careful,
             icon: item.icon.into(),
             ..Default::default()
@@ -588,7 +564,7 @@ pub(super) fn menu_parts(
                 id: item.id.into(),
                 // Through the catalogue's own `{n}`, wherever it puts it.
                 label: t(cat, item.msgid).replace("{n}", &n).into(),
-                key: item.key.into(),
+                key: crate::wiring::keys::menu_key(item.id, item.key).into(),
                 rule,
                 careful: item.weight == Weight::Careful,
                 heavy: item.weight == Weight::Heavy,

@@ -26,11 +26,6 @@
       <button type="button" id="help-x" data-t-title="close" data-t-aria="close">×</button>
     </div>
 
-    <h2 data-t="What you can type"></h2>
-    <p class="help-lead" data-t-html="A word on its own matches the name. Put &lt;code&gt;!&lt;/code&gt; in front of any term to exclude it, and write several to mean all of them at once."></p>
-    <!-- Built from `FIELDS`, so the completions and this are one list. -->
-    <dl class="help-fields" id="help-fields"></dl>
-
     <h2 data-t="Why it looks like this"></h2>
     <!-- The link is inside the msgid: word order is the language's. -->
     <p class="made" data-t-html="Made by &lt;a href=&quot;https://revisetouch.com&quot; target=&quot;_blank&quot; rel=&quot;noreferrer&quot;&gt;revisetouch.com&lt;/a&gt;"></p>
@@ -350,8 +345,21 @@
             <div class="shead" data-t="Keyboard shortcut"></div>
             <div class="set-card set-pad" id="set-hotkey"></div>
             <div class="shead" data-t="Shortcuts"></div>
+            <!-- Over the card, as the window's: a long table would put what a
+                 move came to out of sight. -->
+            <div class="keys-head">
+              <p class="set-note keys-lead" data-t="Click a key to give that line another. Esc leaves it as it was."></p>
+              <div class="keys-back-all" id="set-keys-back-all" hidden>
+                <button type="button" class="set-push" data-t="Put every key back"></button>
+              </div>
+            </div>
+            <p class="set-note keys-told" id="set-keys-told" hidden></p>
             <div class="set-card set-pad keys-table" id="set-shortcuts"></div>
             <div class="shead" data-t="What you can type"></div>
+            <!-- `scour_ui::shortcuts::TERMS`, as the window's. -->
+            <p class="set-note keys-lead" id="set-terms-lead"></p>
+            <div class="set-card set-pad keys-table" id="set-terms"></div>
+            <p class="set-note keys-lead" id="set-terms-note"></p>
             <div id="set-keys"></div>
           </section>
           <section data-sec="index" hidden>

@@ -6,6 +6,7 @@ use super::*;
 pub(crate) mod clicks;
 pub(crate) mod history;
 pub(crate) mod hooks;
+pub(crate) mod keys;
 pub(crate) mod menu;
 pub(crate) mod opening;
 pub(crate) mod picking;

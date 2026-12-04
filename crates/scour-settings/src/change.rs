@@ -98,6 +98,9 @@ pub struct Change {
     /// Put one query at the front instead. The [`HISTORY`] cap is applied here, so no
     /// frontend has to know the number.
     pub remember: Option<String>,
+    /// A face's moved keys, replaced outright for each face named; an empty map
+    /// puts that face back to the table. See [`Settings::keys`].
+    pub keys: BTreeMap<String, BTreeMap<String, String>>,
     /// Frontend-local state, merged into [`Settings::view`] under its name, key by key,
     /// so saving "the side panel is open" says nothing about the window's size. `null`
     /// removes a key, per [RFC 7386](https://www.rfc-editor.org/rfc/rfc7386).
@@ -303,6 +306,13 @@ impl Change {
         }
         if let Some(q) = self.remember {
             to.remember(&q);
+        }
+        for (face, keys) in self.keys {
+            if keys.is_empty() {
+                to.keys.remove(&face);
+            } else {
+                to.keys.insert(face, keys);
+            }
         }
         for (who, what) in self.view {
             merge(to.view.entry(who).or_insert(Value::Null), what);

@@ -323,7 +323,7 @@
     lensSync(true);
   }
   document.addEventListener("keydown", (e) => {
-    if ((e.ctrlKey || e.metaKey) && !e.altKey && (e.key === "g" || e.key === "G" || (e.shiftKey && (e.key === "f" || e.key === "F")))) {
+    if (keyIs(e, "grep")) {
       e.preventDefault();
       setGrepOpen(grepBar.hidden || document.activeElement !== grepInput ? true : false);
     }

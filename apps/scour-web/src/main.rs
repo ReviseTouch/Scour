@@ -27,6 +27,7 @@ mod grep;
 mod hotkey;
 mod http;
 mod icons;
+mod keys;
 mod peer;
 mod resources;
 
@@ -289,6 +290,7 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         || req.path == "/api/held-open"
         || req.path == "/api/pick-folder"
         || (req.path == "/api/settings" && req.param("set").is_some())
+        || (req.path == "/api/keys" && (req.param("bind").is_some() || req.param("reset").is_some()))
         // Reading the desktop's key is a `GET`; writing one carries a body.
         || (req.path == "/api/hotkey" && !req.body.is_empty());
     if req.method != if acting { "POST" } else { "GET" } {
@@ -341,6 +343,7 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         "/api/held-open" => resources::api_held_open(&mut stream, client, &req, doing.launch),
         "/api/rules" => api_rules(&mut stream, client),
         "/api/settings" => api_settings(&mut stream, client, &req),
+        "/api/keys" => keys::api_keys(&mut stream, client, &req),
         "/api/facets" => facets::api_facets(&mut stream, client, &req),
         "/api/usage" => api_usage(&mut stream, client, &req),
         "/api/weighed" => api_weighed(&mut stream, client, &req),

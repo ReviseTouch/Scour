@@ -459,7 +459,7 @@ fn every_offered_kind_has_a_word_in_every_translated_language() {
 /// for a reader of the catalogue: asked here instead.
 #[test]
 fn every_line_of_the_screen_of_keys_has_a_word_in_every_translated_language() {
-    use scour_ui::shortcuts::{Group, KEYS};
+    use scour_ui::shortcuts::{Group, KEYS, TERMS, TERMS_LEAD, TERMS_NOTE};
     let translated: Vec<Catalogue> = scour_i18n::LANGUAGES
         .iter()
         .map(|(tag, _)| Catalogue::for_language(tag))
@@ -469,9 +469,43 @@ fn every_line_of_the_screen_of_keys_has_a_word_in_every_translated_language() {
         let words = KEYS
             .iter()
             .map(|k| k.msgid)
-            .chain(Group::ALL.iter().map(|g| g.msgid()));
-        for msgid in words.chain(["Shortcuts", "the query names no folder"]) {
+            .chain(Group::ALL.iter().map(|g| g.msgid()))
+            .chain(TERMS.iter().map(|l| l.msgid))
+            .chain(TERMS.iter().map(|l| l.heading).filter(|h| !h.is_empty()));
+        for msgid in words.chain([
+            "Shortcuts",
+            "the query names no folder",
+            TERMS_LEAD,
+            TERMS_NOTE,
+            "Click a key to give that line another. Esc leaves it as it was.",
+            "press the key…",
+            "no key",
+            "Put it back",
+            "Put every key back",
+            "{key} was “{what}”; that line has it no more",
+            "That key types or moves in the query; hold Ctrl or Alt with it",
+            "That key is kept for something that cannot move",
+            "The browser keeps that key for itself",
+            "That line cannot be changed",
+        ]) {
             assert!(c.has(msgid), "{} has no word for {msgid:?}", c.locale());
+        }
+    }
+}
+
+/// A term on that screen is one the query reads: the field before the colon
+/// is a field `scour-query` knows, so the screen cannot teach a dead word.
+#[test]
+fn every_term_on_the_screen_of_keys_is_a_field_the_query_reads() {
+    for line in scour_ui::shortcuts::TERMS {
+        for example in scour_ui::shortcuts::alternatives(line.keys) {
+            let Some((name, _)) = example.split_once(':') else {
+                continue;
+            };
+            assert!(
+                scour_query::FIELDS.iter().any(|f| f.name == name),
+                "{example} names no field"
+            );
         }
     }
 }

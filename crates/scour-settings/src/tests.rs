@@ -500,3 +500,27 @@ fn the_office_view_is_drawn_or_text_and_nothing_else() {
     Change::default().apply(&mut s);
     assert_eq!(s.office_view, "text");
 }
+
+/// Each face's keys are its own: the window moving one says nothing about
+/// the page's, and an empty map is the table again.
+#[test]
+fn a_faces_keys_are_replaced_and_no_other_faces() {
+    let mut s = Settings::default();
+    let face = |name: &str, id: &str, keys: &str| Change {
+        keys: [(name.into(), [(id.into(), keys.into())].into())].into(),
+        ..Change::default()
+    };
+    face("window", "rename", "F4").apply(&mut s);
+    face("page", "past", "Alt+H").apply(&mut s);
+    face("window", "grep", "Ctrl+K").apply(&mut s);
+    assert_eq!(s.keys["window"].len(), 1, "replaced, not merged");
+    assert_eq!(s.keys["window"]["grep"], "Ctrl+K");
+    assert_eq!(s.keys["page"]["past"], "Alt+H");
+    Change {
+        keys: [("window".into(), BTreeMap::new())].into(),
+        ..Change::default()
+    }
+    .apply(&mut s);
+    assert!(!s.keys.contains_key("window"));
+    assert!(s.keys.contains_key("page"));
+}
