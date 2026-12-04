@@ -233,3 +233,51 @@ fn the_menu_prints_the_key_in_force() {
     assert_eq!(menu_key(Face::Window, &custom, "open", "Enter"), "Enter");
     assert_eq!(menu_key(Face::Window, &custom, "send", ""), "");
 }
+
+#[test]
+fn a_key_that_opens_scour_is_told_what_it_costs() {
+    let none = Custom::new();
+    let g = |sup, ctrl, alt, shift, key| given(Face::Window, &none, sup, ctrl, alt, shift, key);
+    assert_eq!(
+        g(false, false, false, false, "F").refused,
+        Some(GIVEN_ALONE)
+    );
+    assert_eq!(g(false, false, false, true, "F").refused, Some(GIVEN_ALONE));
+    let free = |x: Given| x.refused.is_none() && !x.everywhere && x.inside.is_none();
+    assert!(free(g(false, false, false, false, "F9")));
+    assert!(free(g(true, false, false, false, "F")));
+    let copy = g(false, true, false, false, "C");
+    assert!(copy.everywhere);
+    let find_it = g(false, true, false, false, "F");
+    assert_eq!(find_it.inside.map(|s| s.id), Some("query"));
+    assert!(free(g(false, true, false, false, "\"")));
+    // A line given another key no longer holds the old one.
+    let mut moved = Custom::new();
+    moved.insert("query".into(), "F3".into());
+    let after = given(Face::Window, &moved, false, true, false, false, "L");
+    assert!(after.inside.is_none());
+}
+
+#[test]
+fn a_key_reads_back_from_the_desktops_spelling() {
+    // `scour-hotkey`'s spelling of each, after it has read the table's name.
+    for (table, desktop) in [
+        ("C", "c"),
+        ("F2", "F2"),
+        ("Space", "space"),
+        ("Enter", "return"),
+        ("Esc", "escape"),
+        ("PgUp", "pageup"),
+        ("PgDn", "pagedown"),
+        ("Delete", "delete"),
+        ("Tab", "tab"),
+        ("\"", "\""),
+        ("/", "/"),
+    ] {
+        assert_eq!(from_desktop(desktop), table);
+    }
+    for (table, desktop) in [("↑", "up"), ("↓", "down"), ("←", "left"), ("→", "right")] {
+        assert_eq!(to_desktop(table), desktop);
+        assert_eq!(from_desktop(desktop), table);
+    }
+}

@@ -399,7 +399,7 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         "/api/open-with" if doing.launch => api_open_with(&mut stream, client, &req),
         "/api/open-with" => http::fail(&mut stream, "403 Forbidden", "launching is off"),
         "/api/duplicates" => dupes::api_duplicates(&mut stream, client, &req),
-        "/api/hotkey" => hotkey::api_hotkey(&mut stream, &req),
+        "/api/hotkey" => hotkey::api_hotkey(&mut stream, client, &req),
         _ => http::fail(&mut stream, "404 Not Found", "no such route"),
     }
 }

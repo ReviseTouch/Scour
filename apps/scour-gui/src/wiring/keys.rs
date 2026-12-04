@@ -17,7 +17,7 @@ thread_local! {
 /// A key's name from what Slint hands the key handler: its own private
 /// characters for the keys with no text, the text otherwise. `None` for a
 /// key that is only a modifier, which a press waits past.
-fn name(text: &str) -> Option<String> {
+pub(crate) fn name(text: &str) -> Option<String> {
     use slint::platform::Key;
     let mut chars = text.chars();
     let c = chars.next()?;
@@ -85,6 +85,11 @@ fn name(text: &str) -> Option<String> {
 /// The key as the table writes it, from one press.
 fn chord_of(text: &str, ctrl: bool, alt: bool, shift: bool) -> Option<String> {
     name(text).map(|key| shortcuts::chord(ctrl, alt, shift, &key))
+}
+
+/// The window's moved keys, as they stand.
+pub(crate) fn custom() -> Custom {
+    CUSTOM.with(|c| c.borrow().clone())
 }
 
 /// What a menu item prints beside itself in this window.

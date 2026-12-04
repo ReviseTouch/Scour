@@ -104,6 +104,19 @@ impl Hotkey {
         Ok(bound.map_or(Status::Unbound, Status::Bound))
     }
 
+    /// The desktop's other keys that already open Scour, each with the name
+    /// the desktop gives it. Only GNOME is read; elsewhere none are known.
+    pub fn others(&self) -> Vec<(String, Key)> {
+        match self.desktop() {
+            Desktop::Gnome => self
+                .gsettings()
+                .ok()
+                .and_then(|g| gnome::others(g).ok())
+                .unwrap_or_default(),
+            _ => Vec::new(),
+        }
+    }
+
     /// Write `key` as the one that runs [`Hotkey::command`].
     pub fn bind(&self, key: &Key) -> Result<Applies, Error> {
         match self.desktop() {

@@ -147,42 +147,27 @@
   /* The desktop's key that opens Scour. GNOME and KDE are written to from
    * here; anywhere else the row can only say what to bind by hand. */
 
-  /* A mirror of `Key::parse`'s modifiers, so a mistake is caught before a
-   * round trip. The server is the authority: when the two disagree its 400
-   * is what the row shows, and these sentences are `KeyError`'s own — the
-   * crate returns English, so a translated copy here would be a second
-   * wording of the same refusal. */
-  const HOTKEY_MODS = new Set([
-    "super", "win", "meta", "cmd", "mod4",
-    "ctrl", "control", "primary",
-    "alt", "option", "mod1",
-    "shift",
-  ]);
+  /* The key is pressed, not typed: a click on the field, then the press,
+   * which the bridge rules on with the window's rule, `shortcuts::given`.
+   * `HK_PRESSED` is its answer, kept until "Bind" writes it. */
+  let HK_WAITING = false;
+  let HK_PRESSED = null;
+  const HK_ARROWS = { "↑": "up", "↓": "down", "←": "left", "→": "right" };
 
-  /* Why this is not a combination, or "" when it is one. */
-  function hotkeyFault(text) {
-    const s = String(text == null ? "" : text).trim();
-    if (!s) return "no key given";
-    let head, key;
-    /* The last `+` separates the key, so `ctrl++` is Ctrl and the plus key. */
-    if (s.endsWith("++")) { head = s.slice(0, -2); key = "+"; }
-    else if (s.endsWith("+")) return "a key has to follow the modifiers";
-    else {
-      const at = s.lastIndexOf("+");
-      head = at < 0 ? "" : s.slice(0, at);
-      key = at < 0 ? s : s.slice(at + 1);
-    }
-    for (const m of head.split("+").filter(Boolean)) {
-      const low = m.toLowerCase();
-      if (!HOTKEY_MODS.has(low)) return "not a modifier: " + low;
-    }
-    return key.trim() ? "" : "modifiers alone are not a key";
+  /* A press in the desktop key's spelling, or null for a modifier alone. */
+  function hotkeyOf(e) {
+    const key = keyName(e);
+    if (!key) return null;
+    return (e.metaKey ? "super+" : "") + (e.ctrlKey ? "ctrl+" : "") + (e.altKey ? "alt+" : "") +
+      (e.shiftKey && !keySign(key) ? "shift+" : "") + (HK_ARROWS[key] || key);
   }
 
-  /* What a press sends, or null when what was typed is not a key. */
-  function hotkeyAsk(what, text) {
-    if (what === "clear") return { clear: true };
-    return hotkeyFault(text) ? null : { set: String(text).trim() };
+  /* The field: waiting, the key pressed, or what to do. */
+  function hotkeyCell() {
+    if (HK_WAITING) return `<button type="button" class="hk-key wait">${esc(T("press the key…"))}</button>`;
+    if (HK_PRESSED && HK_PRESSED.shown && !HK_PRESSED.refused)
+      return `<button type="button" class="hk-key pressed">${esc(HK_PRESSED.shown)}</button>`;
+    return `<button type="button" class="hk-key">${esc(T("Click here, then press the key"))}</button>`;
   }
 
   /* The row from one answer: a key, no key, or a desktop nothing here can
@@ -196,17 +181,18 @@
         `<button type="button" class="hk-copy">${esc(T("Copy"))}</button></div>` +
         `<p class="hk-said" role="status"></p>`;
     }
-    const bound = h.key || "";
+    const bound = h.shown || "";
+    const others = (h.others || []).map((o) =>
+      `<p class="hk-other">${esc(T("Scour also opens with {key} (“{name}” on the desktop)", { key: o.key, name: o.name }))}</p>`).join("");
     return `<p class="hk-now">` +
       (bound ? `<code>${esc(bound)}</code>`
              : `<span class="hk-none">${esc(T("not bound"))}</span>`) +
-      `</p><form class="add hk-set">` +
-      `<input type="text" class="hk-key" value="${esc(bound)}"` +
-      ` aria-label="${esc(T("Keyboard shortcut"))}"` +
-      ` placeholder="${esc(T("for example {a} or {b}", { a: (h.examples || [])[0] || "super+f", b: (h.examples || [])[1] || "ctrl+alt+s" }))}" />` +
+      `</p>${others}<form class="add hk-set">` + hotkeyCell() +
       `<button type="submit">${esc(bound ? T("Change") : T("Bind"))}</button>` +
       (bound ? `<button type="button" class="hk-clear">${esc(T("Remove"))}</button>` : "") +
-      `</form><p class="hk-said" role="status"></p>`;
+      `</form>` +
+      (HK_WAITING ? `<p class="hk-note">${esc(T("A key the desktop already uses does not reach this field: the desktop acts on it instead"))}</p>` : "") +
+      `<p class="hk-said" role="status"></p>`;
   }
 
   const hotkeyBody = document.getElementById("hotkey-body");
@@ -221,9 +207,16 @@
     p.classList.toggle("bad", !!bad && !!text);
   };
 
+  /* What the key pressed would cost, a line each, in the reader's words. */
+  const hotkeyCosts = (p) => (p.warn || []).map((w) =>
+    T(w.msgid, { key: p.shown, what: w.what ? T(w.what) : "" })).join("\n");
+
   const drawHotkey = (said, bad) => {
     hotkeyBody.innerHTML = hotkeyMarkup(HOTKEY);
-    hotkeySaid(said, bad);
+    if (said === undefined && HK_PRESSED) {
+      if (HK_PRESSED.refused) hotkeySaid(T(HK_PRESSED.refused), true);
+      else hotkeySaid(hotkeyCosts(HK_PRESSED));
+    } else hotkeySaid(said, bad);
   };
 
   const loadHotkey = () =>
@@ -235,6 +228,7 @@
     SERVICE.setHotkey(change)
       .then((h) => {
         HOTKEY = h;
+        HK_PRESSED = null;
         /* KDE writes the file; `kglobalaccel` reads it at login. */
         if (h.applies === "after_login") drawHotkey(T("It takes effect after the next login."));
         else drawHotkey(h.error, true);
@@ -243,20 +237,41 @@
 
   hotkeyBody.addEventListener("submit", (e) => {
     e.preventDefault();
-    const box = hotkeyBody.querySelector(".hk-key");
-    const typed = box ? box.value : "";
-    const fault = hotkeyFault(typed);
-    if (fault) { hotkeySaid(fault, true); return; }
-    sendHotkey(hotkeyAsk("set", typed));
+    if (!HK_PRESSED || HK_PRESSED.refused) { hotkeySaid(T("no key given"), true); return; }
+    sendHotkey({ set: HK_PRESSED.key });
   });
 
-  /* Nothing is said while somebody is still typing it. */
-  hotkeyBody.addEventListener("input", (e) => {
-    if (e.target.classList.contains("hk-key")) hotkeySaid("");
+  /* A click anywhere else lets the waiting field go. */
+  document.addEventListener("click", (e) => {
+    if (HK_WAITING && !e.target.closest(".hk-key")) { HK_WAITING = false; drawHotkey(""); }
   });
+
+  /* The press for the waiting field, before anything else on the page hears
+     it, as the screen of keys takes one. Esc leaves it as it was. */
+  addEventListener("keydown", (e) => {
+    if (!HK_WAITING) return;
+    e.preventDefault();
+    e.stopImmediatePropagation();
+    if (e.key === "Escape" && !e.ctrlKey && !e.altKey && !e.shiftKey && !e.metaKey) {
+      HK_WAITING = false;
+      drawHotkey("");
+      return;
+    }
+    const spelt = hotkeyOf(e);
+    if (!spelt) return;
+    HK_WAITING = false;
+    SERVICE.get("hotkey", { check: spelt })
+      .then((p) => { HK_PRESSED = p; drawHotkey(); })
+      .catch((err) => { HK_PRESSED = null; drawHotkey(T(err.message || String(err)), true); });
+  }, true);
 
   hotkeyBody.addEventListener("click", (e) => {
-    if (e.target.closest(".hk-clear")) { sendHotkey(hotkeyAsk("clear")); return; }
+    if (e.target.closest(".hk-key")) {
+      HK_WAITING = !HK_WAITING;
+      drawHotkey("");
+      return;
+    }
+    if (e.target.closest(".hk-clear")) { sendHotkey({ clear: true }); return; }
     const copy = e.target.closest(".hk-copy");
     if (!copy || !HOTKEY) return;
     navigator.clipboard.writeText(HOTKEY.command).then(

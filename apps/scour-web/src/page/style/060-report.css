@@ -518,7 +518,18 @@
   }
   .hk-cmd button:hover { border-color: var(--ink-3); }
   /* One line for both what went wrong and what is merely waiting. */
-  .hk-said { margin: calc(var(--u) * 2) 0 0; font-size: 11px; color: var(--ink-3); }
+  /* The field takes a press: a button drawn as the field, mono once a key is in it. */
+  form.add .hk-key {
+    flex: 1; min-width: 0; text-align: left; color: var(--ink-3);
+    background: var(--panel-2); border: 1px solid var(--line); border-radius: 2px;
+    padding: 3px 6px; font: inherit; font-size: 12px; cursor: pointer;
+  }
+  form.add .hk-key:hover, form.add .hk-key.wait { background: var(--hover); border-color: var(--line); }
+  form.add .hk-key.wait { color: var(--ink-2); }
+  form.add .hk-key.pressed { color: var(--q-key); font-family: var(--mono); font-size: 11.5px; }
+  .hk-other, .hk-note { margin: 0 0 calc(var(--u) * 2); font-size: 11px; color: var(--ink-2); }
+  .hk-note { margin: calc(var(--u) * 2) 0 0; color: var(--ink-3); }
+  .hk-said { margin: calc(var(--u) * 2) 0 0; font-size: 11px; color: var(--ink-2); white-space: pre-line; }
   .hk-said.bad { color: var(--q-bad); }
 
   .help-head { display: flex; align-items: baseline; gap: calc(var(--u) * 3); }

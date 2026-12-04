@@ -1220,18 +1220,24 @@ export component MainWindow inherits Window {
     in property <bool> key-can-bind;
     in property <bool> key-bound;
     in property <string> key-hint;
-    /// The parse error as the combination is typed, and the neutral spelling
-    /// that would be written. Only one of the two is ever set.
+    /// A key refused, or why an action failed; and what the key pressed would
+    /// cost as the one that opens Scour, a line each.
     in property <string> key-error;
-    in property <string> key-preview;
+    in property <string> key-warn;
+    /// The desktop's other keys that already open Scour, a line each.
+    in property <string> key-others;
+    /// The field while it waits, and the line under it then.
+    in property <string> key-wait;
+    in property <string> key-wait-note;
     in property <string> key-bind;
     in property <string> key-remove;
     /// KDE's line, after a binding that is not in force yet.
     in property <string> key-later;
-    in-out property <string> key-typed: "";
-    /// The last combination short enough to draw; see `rule-kept` for why.
-    private property <string> key-kept: "";
-    callback key-typed-changed(string);
+    /// The key pressed in the field, as the table writes keys.
+    in property <string> key-typed: "";
+    /// A press in the field: its text, then Ctrl, Alt, Shift and Super. False
+    /// for a modifier alone, which the field waits past.
+    callback key-captured(string, bool, bool, bool, bool) -> bool;
     callback key-bind-pressed();
     callback key-remove-pressed();
     callback key-command-copied();
@@ -6847,16 +6853,18 @@ export component MainWindow inherits Window {
         key-copy: root.key-copy;
         key-command-copied() => { root.key-command-copied(); }
         key-can-bind: root.key-can-bind;
-        key-typed <=> root.key-typed;
-        key-kept <=> root.key-kept;
-        key-typed-changed(a0) => { root.key-typed-changed(a0); }
+        key-typed: root.key-typed;
+        key-captured(a0, a1, a2, a3, a4) => { return root.key-captured(a0, a1, a2, a3, a4); }
         key-bind-pressed() => { root.key-bind-pressed(); }
         key-hint: root.key-hint;
         key-bind: root.key-bind;
         key-remove: root.key-remove;
         key-remove-pressed() => { root.key-remove-pressed(); }
         key-error: root.key-error;
-        key-preview: root.key-preview;
+        key-warn: root.key-warn;
+        key-others: root.key-others;
+        key-wait: root.key-wait;
+        key-wait-note: root.key-wait-note;
         key-later: root.key-later;
         set-help: root.set-help;
         terms-lead: root.terms-lead;

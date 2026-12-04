@@ -9,6 +9,7 @@
   function drawKeyNudge() {
     const st = KEY_STATE;
     keyNudge.hidden = !(st && st.can_bind && !st.key && !st.error && st.desktop !== "windows"
+      && !(st.others || []).length
       && KEPT && !KEPT.key_hint_seen);
   }
   SERVICE.hotkey()

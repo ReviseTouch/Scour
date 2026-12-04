@@ -306,16 +306,20 @@ export component SettingsPage inherits Rectangle {
     in property <string> key-copy;
     callback key-command-copied();
     in property <bool> key-can-bind;
-    in-out property <string> key-typed;
-    in-out property <string> key-kept;
-    callback key-typed-changed(string);
+    in property <string> key-typed;
+    callback key-captured(string, bool, bool, bool, bool) -> bool;
+    /// The field of the key that opens Scour, waiting for a press.
+    property <bool> hotkey-waiting;
     callback key-bind-pressed();
     in property <string> key-hint;
     in property <string> key-bind;
     in property <string> key-remove;
     callback key-remove-pressed();
     in property <string> key-error;
-    in property <string> key-preview;
+    in property <string> key-warn;
+    in property <string> key-others;
+    in property <string> key-wait;
+    in property <string> key-wait-note;
     in property <string> key-later;
     in property <string> set-help;
     /// The keys the window answers, a line each; `keys-said` heads them.
@@ -1268,6 +1272,12 @@ export component SettingsPage inherits Rectangle {
                 font-size: 11px;
                 wrap: word-wrap;
             }
+            if root.key-others != "": Text {
+                text: root.key-others;
+                color: Theme.ink-2;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
 
             // Nothing here can write the binding, so the command is handed
             // over instead: one line, selectable, and a button that copies.
@@ -1310,53 +1320,59 @@ export component SettingsPage inherits Rectangle {
                 spacing: 6px;
                 height: 26px;
 
+                // The key is pressed, not typed: a click, then the press.
                 Rectangle {
                     border-width: Theme.hair;
                     border-radius: 3px;
                     border-color: Theme.line;
-                    background: Theme.panel;
-                    // A combination is short, but the placeholder is a
-                    // sentence and a layout does not clip its children.
+                    background: root.hotkey-waiting || key-touch.has-hover ? Theme.hover : Theme.panel;
                     clip: true;
 
-                    HorizontalLayout {
-                        padding-left: 8px;
-                        padding-right: 8px;
-
-                        combo := Field {
-                            text <=> root.key-typed;
-                            color: Theme.ink;
-                            font-family: Fonts.mono;
-                            font-size: 11.5px;
-                            single-line: true;
-                            vertical-alignment: center;
-                            selection-background-color: Theme.selection;
-                            selection-foreground-color: Theme.ink;
-                            // Capped like the rule field, and for the same
-                            // reason: the software renderer places glyphs
-                            // at `i16`. A combination is a dozen characters.
-                            edited => {
-                                if (self.text.character-count > 64) {
-                                    self.text = root.key-kept;
-                                } else {
-                                    root.key-kept = self.text;
-                                    root.key-typed-changed(self.text);
-                                }
-                            }
-                            accepted => { root.key-bind-pressed(); }
-                        }
-                    }
-
-                    if combo.text == "": Text {
-                        text: root.key-hint;
-                        color: Theme.ink-3;
-                        font-family: Fonts.mono;
-                        font-size: 11.5px;
-                        vertical-alignment: center;
-                        overflow: elide;
+                    Text {
                         x: 8px;
                         width: parent.width - 16px;
                         height: parent.height;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        // A key in the keys' type; the two sentences in the
+                        // interface's.
+                        text: root.hotkey-waiting ? root.key-wait
+                            : root.key-typed != "" ? root.key-typed : root.key-hint;
+                        color: root.hotkey-waiting ? Theme.ink-2
+                            : root.key-typed != "" ? Theme.q-key : Theme.ink-3;
+                        font-family: !root.hotkey-waiting && root.key-typed != "" ? Fonts.mono : "";
+                        font-size: !root.hotkey-waiting && root.key-typed != "" ? 11.5px : Fonts.small;
+                    }
+                    key-touch := TouchArea {
+                        mouse-cursor: pointer;
+                        clicked => {
+                            root.hotkey-waiting = true;
+                            key-catch.focus();
+                        }
+                    }
+                    key-catch := FocusScope {
+                        width: 0px;
+                        height: 0px;
+                        key-pressed(e) => {
+                            if (!root.hotkey-waiting) {
+                                return reject;
+                            }
+                            if (e.text == Key.Escape && !e.modifiers.control && !e.modifiers.alt
+                                    && !e.modifiers.shift && !e.modifiers.meta) {
+                                root.hotkey-waiting = false;
+                                root.keys-done();
+                                return accept;
+                            }
+                            if (root.key-captured(e.text, e.modifiers.control, e.modifiers.alt,
+                                    e.modifiers.shift, e.modifiers.meta)) {
+                                root.hotkey-waiting = false;
+                                root.keys-done();
+                            }
+                            return accept;
+                        }
+                        changed has-focus => {
+                            if (!self.has-focus) { root.hotkey-waiting = false; }
+                        }
                     }
                 }
 
@@ -1378,11 +1394,18 @@ export component SettingsPage inherits Rectangle {
                 wrap: word-wrap;
             }
 
-            if root.key-preview != "": Text {
-                text: "→ " + root.key-preview;
+            if root.hotkey-waiting: Text {
+                text: root.key-wait-note;
                 color: Theme.ink-3;
-                font-family: Fonts.mono;
-                font-size: 11.5px;
+                font-size: 11px;
+                wrap: word-wrap;
+            }
+
+            if root.key-warn != "": Text {
+                text: root.key-warn;
+                color: Theme.ink-2;
+                font-size: 11px;
+                wrap: word-wrap;
             }
 
             if root.key-later != "": Text {

@@ -33,6 +33,37 @@ pub(crate) fn current(gsettings: &Path) -> Result<Option<Key>, Error> {
         .ok_or(Error::Unreadable(binding))
 }
 
+/// The other custom keybindings that run Scour, somebody's own or an older
+/// installer's: their names and keys. One that cannot be read is passed over.
+pub(crate) fn others(gsettings: &Path) -> Result<Vec<(String, Key)>, Error> {
+    let list = run(gsettings, &["get", SCHEMA, "custom-keybindings"])?;
+    let mut found = Vec::new();
+    for path in parse_list(&list).into_iter().filter(|p| p != PATH) {
+        let e = format!("{SCHEMA}.custom-keybinding:{path}");
+        let read = |field: &str| run(gsettings, &["get", &e, field]).map(|v| unquote(&v));
+        let Ok(command) = read("command") else {
+            continue;
+        };
+        if !runs_scour(&command) {
+            continue;
+        }
+        let Some(key) = read("binding").ok().and_then(|b| Key::from_gnome(&b)) else {
+            continue;
+        };
+        found.push((read("name").unwrap_or_default(), key));
+    }
+    Ok(found)
+}
+
+/// A command that starts one of Scour's programs.
+fn runs_scour(command: &str) -> bool {
+    command.split_whitespace().any(|word| {
+        let word = word.trim_matches(|c| c == '\'' || c == '"');
+        let base = word.rsplit('/').next().unwrap_or(word);
+        base == "scour" || base.starts_with("scour-") || word.contains("com.revisetouch.Scour")
+    })
+}
+
 /// Write the entry and make sure the list names it.
 pub(crate) fn bind(gsettings: &Path, key: &Key, command: &str) -> Result<(), Error> {
     let e = entry();
@@ -130,5 +161,15 @@ mod tests {
         assert_eq!(two, vec!["/org/a/", "/org/b/"]);
         assert_eq!(format_list(&two), "['/org/a/', '/org/b/']");
         assert_eq!(format_list(&[]), "@as []");
+    }
+
+    #[test]
+    fn a_command_that_starts_scour_is_known_by_its_program() {
+        assert!(runs_scour("/home/a/.local/bin/scour-open"));
+        assert!(runs_scour("scour-gui"));
+        assert!(runs_scour("flatpak run com.revisetouch.Scour"));
+        assert!(!runs_scour("/home/a/.local/bin/ekran-kapat"));
+        assert!(!runs_scour("flatpak run it.mijorus.smile"));
+        assert!(!runs_scour("scourge"));
     }
 }

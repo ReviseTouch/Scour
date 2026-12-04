@@ -7,9 +7,12 @@
 
 use std::net::TcpStream;
 
-use scour_hotkey::{Applies, Hotkey, Key, Status};
+use scour_hotkey::{Applies, Hotkey, Key, Modifier, Status};
+use scour_proto::{Request, Response};
+use scour_ui::faces::Face;
+use scour_ui::shortcuts::{self, Custom};
 
-use crate::http;
+use crate::{Pool, call, http};
 
 /// The route's answer before it reaches a socket. A refusal carries its own
 /// status line: a combination that is not one is the caller's mistake, a tool
@@ -26,7 +29,21 @@ fn detected() -> &'static Hotkey {
     HOTKEY.get_or_init(Hotkey::detect)
 }
 
-pub fn api_hotkey(stream: &mut TcpStream, req: &http::Req) {
+pub fn api_hotkey(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
+    // A key pressed in the field, asked about before anything is written.
+    if req.method != "POST"
+        && let Some(text) = req.param("check")
+    {
+        let custom: Custom = match call(client, Request::Settings {}) {
+            Ok(Response::Settings(s)) => s.keys.get("page").cloned().unwrap_or_default(),
+            _ => Custom::new(),
+        };
+        match check(text, &custom) {
+            Answer::Ok(body) => http::json(stream, &body),
+            Answer::Fail(status, why) => http::fail(stream, status, &why),
+        }
+        return;
+    }
     match answer(detected(), &req.method, &req.body) {
         Answer::Ok(body) => http::json(stream, &body),
         Answer::Fail(status, why) => http::fail(stream, status, &why),
@@ -66,21 +83,74 @@ pub fn answer(hk: &Hotkey, method: &str, body: &str) -> Answer {
     )
 }
 
+/// The key as the table writes keys: `Super+F`, `Ctrl+Alt+S`.
+fn label(key: &Key) -> String {
+    let has = |m| key.modifiers().contains(&m);
+    shortcuts::desktop_label(
+        has(Modifier::Super),
+        has(Modifier::Ctrl),
+        has(Modifier::Alt),
+        has(Modifier::Shift),
+        key.key(),
+    )
+}
+
+/// What a key would cost as the one that opens Scour, `shortcuts::given`:
+/// msgids, which the page looks up, and the key as it is shown.
+pub fn check(text: &str, custom: &Custom) -> Answer {
+    let key = match Key::parse(text) {
+        Ok(k) => k,
+        Err(e) => return Answer::Fail("400 Bad Request", e.to_string()),
+    };
+    let has = |m| key.modifiers().contains(&m);
+    let given = shortcuts::given(
+        Face::Page,
+        custom,
+        has(Modifier::Super),
+        has(Modifier::Ctrl),
+        has(Modifier::Alt),
+        has(Modifier::Shift),
+        &shortcuts::from_desktop(key.key()),
+    );
+    let mut warn = Vec::new();
+    if given.everywhere {
+        warn.push(serde_json::json!({ "msgid": shortcuts::GIVEN_EVERYWHERE }));
+    }
+    if let Some(s) = given.inside {
+        warn.push(serde_json::json!({ "msgid": shortcuts::GIVEN_INSIDE, "what": s.msgid }));
+    }
+    Answer::Ok(serde_json::json!({
+        "key": key.to_string(),
+        "shown": label(&key),
+        "refused": given.refused,
+        "warn": warn,
+    }))
+}
+
 /// What the desktop says now. `applies` is only on a binding just written.
 fn state(hk: &Hotkey, applies: Option<Applies>) -> serde_json::Value {
     // A binding in a spelling this crate does not read is a fact about the
     // desktop, not a failed request: the row still has a command to show.
     let (key, error) = match hk.status() {
-        Ok(Status::Bound(k)) => (Some(k.to_string()), None),
+        Ok(Status::Bound(k)) => (Some(k), None),
         Ok(Status::Unbound | Status::CannotBind { .. }) => (None, None),
         Err(e) => (None, Some(e.to_string())),
     };
+    let others: Vec<serde_json::Value> = hk
+        .others()
+        .iter()
+        .map(|(name, k)| serde_json::json!({ "name": name, "key": label(k) }))
+        .collect();
     let mut out = serde_json::json!({
         "desktop": hk.desktop().name().to_ascii_lowercase(),
         // What the field shows before anything is typed, for this system.
         "examples": hk.tools().os.examples(),
         "can_bind": hk.can_bind(),
-        "key": key,
+        "key": key.as_ref().map(Key::to_string),
+        // The same key as the table writes keys.
+        "shown": key.as_ref().map(label),
+        // The desktop's other keys that already open Scour.
+        "others": others,
         "command": hk.command(),
         "error": error,
     });
@@ -103,6 +173,26 @@ mod tests {
             Answer::Ok(v) => v,
             Answer::Fail(status, why) => panic!("{status}: {why}"),
         }
+    }
+
+    #[test]
+    fn a_key_pressed_is_answered_with_what_it_would_cost() {
+        let none = Custom::new();
+        let find = ok(check("ctrl+f", &none));
+        assert_eq!(find["shown"], "Ctrl+F");
+        assert_eq!(find["key"], "ctrl+f");
+        assert!(find["refused"].is_null());
+        let warn = find["warn"].as_array().expect("warn");
+        assert_eq!(warn.len(), 2, "{find}");
+        assert_eq!(warn[1]["what"], "Back to the query, all of it selected");
+        assert_eq!(ok(check("k", &none))["refused"], shortcuts::GIVEN_ALONE);
+        assert!(
+            ok(check("super+j", &none))["warn"]
+                .as_array()
+                .expect("warn")
+                .is_empty()
+        );
+        assert_eq!(refused(check("hyper+f", &none)).0, "400 Bad Request");
     }
 
     fn refused(a: Answer) -> (&'static str, String) {

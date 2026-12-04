@@ -534,5 +534,117 @@ fn tidy(face: Face, custom: &mut Custom, s: &Shortcut) {
     }
 }
 
+// ---- the key that opens Scour from anywhere --------------------------------
+
+/// Why a key cannot open Scour from anywhere: on its own it types.
+pub const GIVEN_ALONE: &str = "A key alone types everywhere; hold Super, Ctrl or Alt with it";
+/// `{key}`: a key nearly every program has, which the desktop would take from all.
+pub const GIVEN_EVERYWHERE: &str =
+    "{key} is used by nearly every program; as the key that opens Scour, no program would get it";
+/// `{key}`, `{what}`: a key Scour itself answers, which the desktop would take first.
+pub const GIVEN_INSIDE: &str =
+    "Inside Scour {key} is “{what}”; as the key that opens Scour, it would not do that";
+/// Under the field while it waits: a key the desktop holds never arrives.
+pub const GIVEN_UNSEEN: &str =
+    "A key the desktop already uses does not reach this field: the desktop acts on it instead";
+/// `{key}`, `{name}`: another of the desktop's keys that already opens Scour.
+pub const GIVEN_OTHER: &str = "Scour also opens with {key} (“{name}” on the desktop)";
+/// The empty field.
+pub const GIVEN_CLICK: &str = "Click here, then press the key";
+
+/// What a key given to the desktop, to open Scour from anywhere, would cost.
+#[derive(Debug, Default)]
+pub struct Given {
+    /// Why it cannot be that key at all, a msgid.
+    pub refused: Option<&'static str>,
+    /// Nearly every program has it, and the desktop would take it from all.
+    pub everywhere: bool,
+    /// The line of Scour's own that has it on this face, as the keys stand.
+    pub inside: Option<&'static Shortcut>,
+}
+
+/// `key` as the table names it: `C`, `F2`, `Space`, `↓`, `"`. Super is what
+/// no key of Scour's own holds, so a key with it costs nothing inside.
+pub fn given(
+    face: Face,
+    custom: &Custom,
+    sup: bool,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    key: &str,
+) -> Given {
+    let function = key.starts_with('F') && key[1..].parse::<u8>().is_ok();
+    let alone = function || matches!(key, "Print" | "Pause" | "Menu" | "Insert");
+    if !sup && !ctrl && !alt && !alone {
+        return Given {
+            refused: Some(GIVEN_ALONE),
+            ..Given::default()
+        };
+    }
+    if sup {
+        return Given::default();
+    }
+    let chord = chord(ctrl, alt, shift, key);
+    let letter = key.chars().count() == 1 && key.chars().all(|c| c.is_ascii_alphabetic());
+    let everywhere =
+        ctrl && !alt && !shift && letter && "ACFNOPQRSTVWXYZ".contains(&key.to_uppercase());
+    let inside = lines(face, custom)
+        .iter()
+        .find(|r| alternatives(&r.keys).any(|k| k == chord))
+        .and_then(|r| find(r.id));
+    Given {
+        refused: None,
+        everywhere,
+        inside,
+    }
+}
+
+/// The desktop's key as the table writes keys: `Super+F`, `Ctrl+Alt+S`.
+/// `key` is in the desktop key's spelling.
+pub fn desktop_label(sup: bool, ctrl: bool, alt: bool, shift: bool, key: &str) -> String {
+    let rest = chord(ctrl, alt, shift, &from_desktop(key));
+    if sup { format!("Super+{rest}") } else { rest }
+}
+
+/// A key of the table in the desktop key's spelling (`scour-hotkey`'s),
+/// which reads every name here but the arrows.
+pub fn to_desktop(key: &str) -> &str {
+    match key {
+        "↑" => "up",
+        "↓" => "down",
+        "←" => "left",
+        "→" => "right",
+        other => other,
+    }
+}
+
+/// The desktop key's spelling of a key, as the table names it.
+pub fn from_desktop(key: &str) -> String {
+    let named = match key {
+        "space" => "Space",
+        "return" => "Enter",
+        "escape" => "Esc",
+        "pageup" => "PgUp",
+        "pagedown" => "PgDn",
+        "up" => "↑",
+        "down" => "↓",
+        "left" => "←",
+        "right" => "→",
+        "delete" => "Delete",
+        "insert" => "Insert",
+        "backspace" => "Backspace",
+        "tab" => "Tab",
+        "home" => "Home",
+        "end" => "End",
+        "menu" => "Menu",
+        "print" => "Print",
+        "pause" => "Pause",
+        other if other.chars().count() == 1 => return other.to_uppercase(),
+        other => other,
+    };
+    named.to_string()
+}
+
 #[cfg(test)]
 mod tests;

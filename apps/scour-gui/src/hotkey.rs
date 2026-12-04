@@ -1,14 +1,16 @@
 //! The desktop's key that opens Scour, as the window shows it. Every
 //! `scour-hotkey` call spawns a process, so each runs on a thread of its own
 //! and comes back as [`Got::Key`]; what the row says about a state is a
-//! function of that state alone — [`shown`], [`read_back`], [`nudge`].
+//! function of that state alone — [`shown`], [`costs`], [`nudge`].
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
 use scour_core::Catalog;
-use scour_hotkey::{Applies, Error, Hotkey, Key, KeyError, Status};
+use scour_hotkey::{Applies, Error, Hotkey, Key, KeyError, Modifier, Status};
 use scour_i18n::Catalogue;
+use scour_ui::faces::Face;
+use scour_ui::shortcuts;
 use slint::ComponentHandle;
 
 use crate::link::{Ask, Got, Link};
@@ -16,10 +18,6 @@ use crate::{MainWindow, t};
 
 /// What the first-run line offers, in the neutral spelling.
 pub const OFFERED: &str = "super+f";
-
-/// A combination is a dozen characters; the cap is the field's, for the same
-/// reason the rule field has one — see `rule-kept` in the interface.
-const TYPED_CAP: usize = 64;
 
 /// What a worker was asked to do.
 pub enum Deed {
@@ -39,6 +37,8 @@ pub enum Done {
     Looked {
         status: Result<Status, Error>,
         can_bind: bool,
+        /// The desktop's other keys that already open Scour, by name.
+        others: Vec<(String, Key)>,
     },
     Bound {
         outcome: Result<Applies, Error>,
@@ -57,10 +57,13 @@ struct Desk {
     seen: bool,
     /// A binding written on KDE, which is not in force until the next login.
     later: bool,
-    /// The line under the field: a parse error, or why an action failed.
+    /// The line under the field: a key refused, or why an action failed.
     error: String,
-    /// The neutral spelling of what is typed, while it parses.
-    preview: String,
+    /// What the key pressed would cost, a line each; empty when nothing.
+    warn: String,
+    /// The key pressed in the field, which "Bind" writes.
+    captured: Option<Key>,
+    others: Vec<(String, Key)>,
     /// Why the first-run bind failed. The strip stays to say it.
     nudge_error: String,
 }
@@ -78,6 +81,7 @@ pub fn work(deed: Deed) {
             Deed::Look => Done::Looked {
                 status: hk.status(),
                 can_bind: hk.can_bind(),
+                others: hk.others(),
             },
             Deed::Bind { key, nudge } => Done::Bound {
                 outcome: hk.bind(&key),
@@ -100,13 +104,9 @@ pub fn words(w: &MainWindow, cat: &Catalogue) {
     w.set_key_title(t(cat, "Keyboard shortcut"));
     w.set_key_copy(t(cat, "Copy"));
     w.set_key_remove(t(cat, "Remove"));
-    let [first, second] = scour_hotkey::Os::this().examples();
-    w.set_key_hint(
-        cat.get("for example {a} or {b}")
-            .replace("{a}", first)
-            .replace("{b}", second)
-            .into(),
-    );
+    w.set_key_hint(t(cat, shortcuts::GIVEN_CLICK));
+    w.set_key_wait(t(cat, "press the key…"));
+    w.set_key_wait_note(t(cat, shortcuts::GIVEN_UNSEEN));
     // On Windows the first-run line asks the other thing worth asking once:
     // nothing here can bind a key there, and a service that starts with the
     // system is what keeps the index current between windows.
@@ -132,9 +132,14 @@ pub fn landed(w: &MainWindow, cat: &Catalogue, done: Done) {
     let look_again = DESK.with(|d| {
         let mut d = d.borrow_mut();
         match done {
-            Done::Looked { status, can_bind } => {
+            Done::Looked {
+                status,
+                can_bind,
+                others,
+            } => {
                 d.can_bind = can_bind;
                 d.status = Some(status);
+                d.others = others;
                 false
             }
             Done::Bound {
@@ -143,7 +148,8 @@ pub fn landed(w: &MainWindow, cat: &Catalogue, done: Done) {
             } => {
                 d.later = applies == Applies::AfterLogin;
                 d.error.clear();
-                d.preview.clear();
+                d.warn.clear();
+                d.captured = None;
                 d.nudge_error.clear();
                 true
             }
@@ -162,7 +168,8 @@ pub fn landed(w: &MainWindow, cat: &Catalogue, done: Done) {
             Done::Cleared(Ok(())) => {
                 d.later = false;
                 d.error.clear();
-                d.preview.clear();
+                d.warn.clear();
+                d.captured = None;
                 true
             }
             Done::Cleared(Err(e)) => {
@@ -181,20 +188,39 @@ pub fn landed(w: &MainWindow, cat: &Catalogue, done: Done) {
 
 /// The five presses the row and the first-run line make.
 pub fn wire(w: &MainWindow, link: &Rc<Link>, cat: &Rc<RefCell<Rc<Catalogue>>>) {
+    // The field takes a press, not text: the key as it was pressed, told
+    // what it would cost before anything is written.
     {
         let weak = w.as_weak();
         let cat = Rc::clone(cat);
-        w.on_key_typed_changed(move |text| {
-            let Some(w) = weak.upgrade() else { return };
+        w.on_key_captured(move |text, ctrl, alt, shift, sup| {
+            let Some(w) = weak.upgrade() else {
+                return true;
+            };
+            let Some(name) = crate::wiring::keys::name(&text) else {
+                return false;
+            };
             let cat = cat.borrow().clone();
-            let (error, preview) = read_back(&cat, &text);
+            let custom = crate::wiring::keys::custom();
+            let given = shortcuts::given(Face::Window, &custom, sup, ctrl, alt, shift, &name);
+            let key = Key::parse(&spelling(sup, ctrl, alt, shift, &name));
             DESK.with(|d| {
                 let mut d = d.borrow_mut();
-                d.error = error;
-                d.preview = preview;
                 d.nudge_error.clear();
+                d.error.clear();
+                d.warn.clear();
+                d.captured = None;
+                match (key, given.refused) {
+                    (_, Some(why)) => d.error = cat.get(why).into_owned(),
+                    (Err(e), None) => d.error = spelt(&cat, &e),
+                    (Ok(key), None) => {
+                        d.warn = costs(&cat, &given, &label(&key));
+                        d.captured = Some(key);
+                    }
+                }
             });
             draw(&w, &cat);
+            true
         });
     }
     {
@@ -203,11 +229,10 @@ pub fn wire(w: &MainWindow, link: &Rc<Link>, cat: &Rc<RefCell<Rc<Catalogue>>>) {
         w.on_key_bind_pressed(move || {
             let Some(w) = weak.upgrade() else { return };
             let cat = cat.borrow().clone();
-            let typed = w.get_key_typed().to_string();
-            match Key::parse(&typed) {
-                Ok(key) => work(Deed::Bind { key, nudge: false }),
-                Err(e) => {
-                    DESK.with(|d| d.borrow_mut().error = spelt(&cat, &e));
+            match DESK.with(|d| d.borrow().captured.clone()) {
+                Some(key) => work(Deed::Bind { key, nudge: false }),
+                None => {
+                    DESK.with(|d| d.borrow_mut().error = spelt(&cat, &KeyError::Empty));
                     draw(&w, &cat);
                 }
             }
@@ -252,7 +277,6 @@ pub fn wire(w: &MainWindow, link: &Rc<Link>, cat: &Rc<RefCell<Rc<Catalogue>>>) {
             if yes && crate::autostart::OFFERED {
                 w.invoke_service_switch();
             } else if yes && let Ok(key) = Key::parse(OFFERED) {
-                w.set_key_typed(OFFERED.into());
                 work(Deed::Bind { key, nudge: true });
             }
             draw(&w, &cat);
@@ -306,12 +330,14 @@ fn draw(w: &MainWindow, cat: &Catalogue) {
             slint::SharedString::new()
         });
         w.set_key_error(d.error.as_str().into());
-        w.set_key_preview(d.preview.as_str().into());
+        w.set_key_warn(d.warn.as_str().into());
+        w.set_key_typed(d.captured.as_ref().map(label).unwrap_or_default().into());
+        w.set_key_others(others(cat, &d.others).into());
         w.set_key_nudge(if crate::autostart::OFFERED {
             // Asked already, in effect, when the service is what runs.
             !d.seen && !crate::service_mode::active()
         } else {
-            nudge(d.status.as_ref(), d.can_bind, d.seen)
+            nudge(d.status.as_ref(), d.can_bind, d.seen, !d.others.is_empty())
         });
         w.set_key_nudge_error(d.nudge_error.as_str().into());
     });
@@ -335,7 +361,7 @@ pub fn shown(cat: &Catalogue, status: Option<&Result<Status, Error>>) -> Shown {
     match status {
         None => plain(String::new()),
         Some(Ok(Status::Bound(key))) => Shown {
-            state: key.to_string(),
+            state: label(key),
             command: String::new(),
             bound: true,
         },
@@ -351,22 +377,75 @@ pub fn shown(cat: &Catalogue, status: Option<&Result<Status, Error>>) -> Shown {
     }
 }
 
-/// What the field says back as it is typed: the error, or what will be written.
-/// Only one of the two is ever set.
-pub fn read_back(cat: &Catalogue, typed: &str) -> (String, String) {
-    if typed.len() > TYPED_CAP || typed.trim().is_empty() {
-        return (String::new(), String::new());
-    }
-    match Key::parse(typed) {
-        Ok(key) => (String::new(), key.to_string()),
-        Err(e) => (spelt(cat, &e), String::new()),
-    }
+/// The key as the table writes keys: `Super+F`, `Ctrl+Alt+S`.
+pub fn label(key: &Key) -> String {
+    let has = |m| key.modifiers().contains(&m);
+    shortcuts::desktop_label(
+        has(Modifier::Super),
+        has(Modifier::Ctrl),
+        has(Modifier::Alt),
+        has(Modifier::Shift),
+        key.key(),
+    )
 }
 
-/// The first-run line: only where a key can be written, where none is, and
-/// where no face has offered it before.
-pub fn nudge(status: Option<&Result<Status, Error>>, can_bind: bool, seen: bool) -> bool {
-    !seen && can_bind && matches!(status, Some(Ok(Status::Unbound)))
+/// A press in the desktop key's spelling. A sign drops the Shift that made
+/// it, as the table writes keys.
+fn spelling(sup: bool, ctrl: bool, alt: bool, shift: bool, name: &str) -> String {
+    let sign = name.chars().count() == 1 && !name.chars().all(char::is_alphabetic);
+    let mut out = String::new();
+    for (on, m) in [
+        (sup, "super+"),
+        (ctrl, "ctrl+"),
+        (alt, "alt+"),
+        (shift && !sign, "shift+"),
+    ] {
+        if on {
+            out.push_str(m);
+        }
+    }
+    out.push_str(shortcuts::to_desktop(name));
+    out
+}
+
+/// What a key would cost as the one that opens Scour, a line each.
+pub fn costs(cat: &Catalogue, given: &shortcuts::Given, shown: &str) -> String {
+    let mut lines = Vec::new();
+    if given.everywhere {
+        lines.push(cat.get(shortcuts::GIVEN_EVERYWHERE).replace("{key}", shown));
+    }
+    if let Some(s) = given.inside {
+        lines.push(
+            cat.get(shortcuts::GIVEN_INSIDE)
+                .replace("{key}", shown)
+                .replace("{what}", &cat.get(s.msgid)),
+        );
+    }
+    lines.join("\n")
+}
+
+/// The desktop's other keys that open Scour, a line each.
+fn others(cat: &Catalogue, others: &[(String, Key)]) -> String {
+    others
+        .iter()
+        .map(|(name, key)| {
+            cat.get(shortcuts::GIVEN_OTHER)
+                .replace("{key}", &label(key))
+                .replace("{name}", name)
+        })
+        .collect::<Vec<_>>()
+        .join("\n")
+}
+
+/// The first-run line: only where a key can be written, where none is, not
+/// even another of the desktop's, and where no face has offered it before.
+pub fn nudge(
+    status: Option<&Result<Status, Error>>,
+    can_bind: bool,
+    seen: bool,
+    others: bool,
+) -> bool {
+    !seen && can_bind && !others && matches!(status, Some(Ok(Status::Unbound)))
 }
 
 /// A parse failure in the reader's language. The two carrying a word keep it.

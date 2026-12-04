@@ -342,8 +342,8 @@ test('a group shows every path on demand, and the way back', () => {
   assert.ok(long.includes('show fewer'), long);
 });
 
-// The desktop's key: the three states of the row, the grammar it checks
-// before a round trip, and what a press puts in the body.
+// The desktop's key: the three states of the row, the desktop's other keys,
+// and a press spelt the way the bridge reads it.
 function hotkeyContext() {
   const c = context();
   Object.assign(c, {
@@ -355,32 +355,38 @@ function hotkeyContext() {
     esc: (v) => String(v).replace(/[&<>"]/g, (ch) =>
       ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]),
   });
-  vm.runInContext(section('  const HOTKEY_MODS = new Set([', '\n  const hotkeyBody ='), c);
+  vm.runInContext(section('  const KEY_NAMES = {', '\n  /* A press named as the table names it'), c);
+  vm.runInContext(section('  let HK_WAITING = false;', '\n  const hotkeyBody ='), c);
   return c;
 }
 
 test('the row says what is bound, what is not, and what cannot be', () => {
   const c = hotkeyContext();
 
-  const bound = c.hotkeyMarkup({ desktop: 'gnome', can_bind: true, key: 'super+f', command: '/opt/scour-gui' });
-  assert.ok(bound.includes('<code>super+f</code>'), bound);
-  assert.ok(bound.includes('value="super+f"'), bound);
+  const bound = c.hotkeyMarkup({ desktop: 'gnome', can_bind: true, key: 'super+f', shown: 'Super+F',
+    command: '/opt/scour-gui', others: [{ name: 'Scour (Ctrl+")', key: 'Ctrl+"' }] });
+  assert.ok(bound.includes('<code>Super+F</code>'), bound);
   assert.ok(bound.includes('>Change<'), bound);
   assert.ok(bound.includes('>Remove<'), bound);
   assert.ok(!bound.includes('>Bind<'), bound);
+  // The field takes a press: a button, and no text to type into.
+  assert.ok(bound.includes('class="hk-key"') && bound.includes('Click here, then press the key'), bound);
+  assert.ok(!bound.includes('<input'), bound);
+  // Another of the desktop's keys that opens Scour is said.
+  assert.ok(bound.includes('Scour also opens with Ctrl+&quot; (“Scour (Ctrl+&quot;)” on the desktop)'), bound);
 
   const free = c.hotkeyMarkup({ desktop: 'kde', can_bind: true, key: null, command: 'scour-gui' });
   assert.ok(free.includes('not bound'), free);
   assert.ok(free.includes('>Bind<'), free);
   // Nothing to remove, so no button that would send a clear for nothing.
   assert.ok(!free.includes('hk-clear'), free);
-  assert.ok(free.includes('for example super+f or ctrl+alt+s'), free);
+  assert.ok(!free.includes('hk-other'), free);
 
   const cannot = c.hotkeyMarkup({ desktop: 'other', can_bind: false, key: null, command: 'scour-gui' });
   assert.ok(cannot.includes('This desktop cannot be bound from here.'), cannot);
   assert.ok(cannot.includes('<code>scour-gui</code>'), cannot);
   assert.ok(cannot.includes('>Copy<'), cannot);
-  // No field: there is nothing this page could do with what was typed in it.
+  // No field: there is nothing this page could do with a press.
   assert.ok(!cannot.includes('hk-key'), cannot);
 
   // Every state keeps the line a refusal is written into.
@@ -395,34 +401,19 @@ test('a command with markup in it reaches the row as text', () => {
   assert.ok(!drawn.includes('<b>'), drawn);
 });
 
-test('the combination is checked against the same grammar the service parses', () => {
+test('a press is spelt for the desktop as the window spells it', () => {
   const c = hotkeyContext();
-  for (const good of ['super+f', 'Super+F', 'ctrl+alt+s', 'win+space', 'super+F2',
-                      'Control+Option+Enter', 'ctrl+"', 'ctrl++', 'f', 'cmd+meta+x',
-                      '  super+f  ']) {
-    assert.equal(c.hotkeyFault(good), '', good);
-  }
-  assert.equal(c.hotkeyFault(''), 'no key given');
-  assert.equal(c.hotkeyFault('   '), 'no key given');
-  assert.equal(c.hotkeyFault(null), 'no key given');
-  assert.equal(c.hotkeyFault('ctrl+'), 'a key has to follow the modifiers');
-  assert.equal(c.hotkeyFault('ctrl+alt+'), 'a key has to follow the modifiers');
-  assert.equal(c.hotkeyFault('hyper+f'), 'not a modifier: hyper');
-  assert.equal(c.hotkeyFault('Hyper+f'), 'not a modifier: hyper');
-  assert.equal(c.hotkeyFault('super+ctrl+wat+f'), 'not a modifier: wat');
-});
-
-test('a press sends the body the route reads, and sends nothing for a mistake', () => {
-  const c = hotkeyContext();
-  // The body as it goes over the wire: the object itself is another realm's.
-  const sent = (what, text) => JSON.stringify(c.hotkeyAsk(what, text));
-  assert.equal(sent('set', '  Super+F  '), '{"set":"Super+F"}');
-  assert.equal(sent('clear'), '{"clear":true}');
-  // Not a combination: nothing to send, so the row says so instead.
-  assert.equal(c.hotkeyAsk('set', 'hyper+f'), null);
-  assert.equal(c.hotkeyAsk('set', ''), null);
-  // A clear is a clear whatever is in the field.
-  assert.equal(sent('clear', 'hyper+f'), '{"clear":true}');
+  const press = (e) => c.hotkeyOf({ ctrlKey: false, altKey: false, shiftKey: false, metaKey: false, ...e });
+  assert.equal(press({ key: 'f', code: 'KeyF', metaKey: true }), 'super+F');
+  assert.equal(press({ key: 'S', code: 'KeyS', ctrlKey: true, altKey: true, shiftKey: true }), 'ctrl+alt+shift+S');
+  // A sign drops the Shift that made it.
+  assert.equal(press({ key: '"', code: 'Quote', ctrlKey: true, shiftKey: true }), 'ctrl+"');
+  assert.equal(press({ key: 'ArrowDown', code: 'ArrowDown', altKey: true }), 'alt+down');
+  assert.equal(press({ key: 'F2', code: 'F2' }), 'F2');
+  assert.equal(press({ key: ' ', code: 'Space', ctrlKey: true }), 'ctrl+Space');
+  // A modifier alone is not a press yet.
+  assert.equal(press({ key: 'Control', code: 'ControlLeft', ctrlKey: true }), null);
+  assert.equal(press({ key: 'Meta', code: 'MetaLeft', metaKey: true }), null);
 });
 
 // The report's numbers — `scour-chart` mirrored in JavaScript — and the markup

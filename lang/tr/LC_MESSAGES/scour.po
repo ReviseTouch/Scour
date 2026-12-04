@@ -3691,3 +3691,22 @@ msgstr "Tarayıcı bu tuşu kendine ayırıyor"
 
 msgid "That line cannot be changed"
 msgstr "Bu satırın tuşu değiştirilemez"
+
+# The key that opens Scour from anywhere, pressed into its field.
+msgid "A key alone types everywhere; hold Super, Ctrl or Alt with it"
+msgstr "Tek başına bir tuş her yerde yazar; Super, Ctrl ya da Alt ile birlikte basın"
+
+msgid "{key} is used by nearly every program; as the key that opens Scour, no program would get it"
+msgstr "{key} neredeyse her programda kullanılıyor; Scour'u açan tuş olursa hiçbir program onu alamaz"
+
+msgid "Inside Scour {key} is “{what}”; as the key that opens Scour, it would not do that"
+msgstr "Scour'un içinde {key} “{what}” işini yapıyor; Scour'u açan tuş olursa bunu yapamaz"
+
+msgid "A key the desktop already uses does not reach this field: the desktop acts on it instead"
+msgstr "Masaüstünün zaten kullandığı bir tuş buraya ulaşmaz; masaüstü onu kendisi çalıştırır"
+
+msgid "Scour also opens with {key} (“{name}” on the desktop)"
+msgstr "Scour {key} ile de açılıyor (masaüstünde “{name}”)"
+
+msgid "Click here, then press the key"
+msgstr "Buraya tıklayın, sonra tuşa basın"
