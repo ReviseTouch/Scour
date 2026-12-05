@@ -17,7 +17,7 @@ const SERVICE_ONLY: &[&str] = &[
 /// Reached by the engine on the service's behalf; a face asks over the socket.
 const BEHIND_THE_ENGINE: &[&str] = &["scour-grep", "scour-dupes", "scour-export"];
 
-const FACES: &[&str] = &["scour", "scour-gui", "scour-tui", "scour-web", "scour-mcp"];
+const FACES: &[&str] = &["scour", "scour-gui", "scour-tui", "scour-web", "scour-mcp", "scour-android"];
 
 /// Crates that know nothing of Scour, so another program could take them.
 /// They may share four: `scour-extract`, which reads containers,

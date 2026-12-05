@@ -52,6 +52,7 @@ members = [
     "apps/scour-web",
     "apps/scour-gui",
     "apps/scour-tui",
+    "apps/scour-android",
     "apps/scour-watch",
     "apps/scour-extractor",
     # A preview plugin: its own program, linked by no face.
@@ -108,6 +109,7 @@ scour-name           = { path = "crates/scour-name" }
 scour-openers        = { path = "crates/scour-openers" }
 scour-apps           = { path = "crates/scour-apps" }
 scour-archive        = { path = "crates/scour-archive" }
+scour-websearch      = { path = "crates/scour-websearch" }
 scour-sendto         = { path = "crates/scour-sendto" }
 scour-export        = { path = "crates/scour-export" }
 scour-settings      = { path = "crates/scour-settings" }

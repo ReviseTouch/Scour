@@ -1,0 +1,630 @@
+// The phone's window. The query sits at the bottom, above the keyboard; the
+// applications stand on it and the rows above them, so the best of each is
+// under the thumb and the list grows upwards. Nothing animates: a pressed
+// thing takes its colour in one step.
+
+import { Theme } from "../../scour-gui/ui/theme.slint";
+// Rust fills the two schemes, as the desktop window does.
+export { Theme, Scheme } from "../../scour-gui/ui/theme.slint";
+
+export struct AppCell {
+    // Where it is in what Rust holds as shown.
+    at: int,
+    name: string,
+    letter: string,
+    icon: image,
+    iconed: bool,
+}
+
+export struct AppRow {
+    cells: [AppCell],
+}
+
+export struct Line {
+    // 0 a sum, 1 the words to the web, 2 an address, 3 a suggestion.
+    kind: int,
+    title: string,
+    detail: string,
+}
+
+export struct Choice {
+    label: string,
+    on: bool,
+}
+
+component Glyph inherits Path {
+    in property <brush> ink: Theme.ink-2;
+    width: 20px;
+    height: 20px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: ink;
+    stroke-width: 1.6px;
+    stroke-line-cap: round;
+}
+
+component IconButton inherits Rectangle {
+    in property <string> commands;
+    in property <bool> dots;
+    callback clicked;
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background: touch.pressed ? Theme.hover : transparent;
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    if !root.dots: Glyph {
+        commands: root.commands;
+    }
+    if root.dots: VerticalLayout {
+        alignment: center;
+        spacing: 3.5px;
+        for i in [0, 1, 2]: HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 3.4px;
+                height: 3.4px;
+                border-radius: 1.7px;
+                background: Theme.ink-2;
+            }
+        }
+    }
+}
+
+// One application: its icon, or its first letter on a tile, and its name.
+// Held for half a second, it asks for its sheet instead of starting.
+component Tile inherits Rectangle {
+    in property <AppCell> cell;
+    callback tapped(int);
+    callback held(int);
+    property <bool> fired;
+    height: 87px;
+    border-radius: 12px;
+    background: touch.pressed ? Theme.hover : transparent;
+    hold := Timer {
+        interval: 450ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.fired = true;
+            root.held(root.cell.at);
+        }
+    }
+    touch := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.fired = false;
+                hold.start();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                hold.stop();
+            }
+        }
+        clicked => {
+            if !root.fired {
+                root.tapped(root.cell.at);
+            }
+            root.fired = false;
+        }
+    }
+    VerticalLayout {
+        alignment: center;
+        spacing: 8px;
+        padding-left: 4px;
+        padding-right: 4px;
+        HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 48px;
+                height: 48px;
+                border-radius: 14px;
+                background: root.cell.iconed ? transparent : Theme.panel-2;
+                border-width: root.cell.iconed ? 0 : Theme.hair;
+                border-color: Theme.line;
+                if root.cell.iconed: Image {
+                    source: root.cell.icon;
+                    width: 48px;
+                    height: 48px;
+                    image-fit: contain;
+                }
+                if !root.cell.iconed: Text {
+                    text: root.cell.letter;
+                    font-size: 19px;
+                    font-weight: 500;
+                    color: Theme.ink-2;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Text {
+            text: root.cell.name;
+            font-size: 12.5px;
+            color: Theme.ink;
+            horizontal-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component LineRow inherits Rectangle {
+    in property <Line> line;
+    in property <int> index;
+    callback tapped(int);
+    height: 60px;
+    background: touch.pressed ? Theme.hover : Theme.panel;
+    touch := TouchArea {
+        clicked => {
+            root.tapped(root.index);
+        }
+    }
+    Rectangle {
+        y: 0;
+        height: Theme.hair;
+        background: Theme.line-soft;
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            HorizontalLayout {
+                alignment: center;
+                width: 32px;
+                Glyph {
+                    commands: root.line.kind == 0 ? "M5 9h14M5 15h14"
+                        : root.line.kind == 2 ? "M7 17L17 7M9 7h8v8"
+                        : "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M15.5 15.5L20 20";
+                }
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            Text {
+                text: root.line.title;
+                font-size: 15px;
+                color: Theme.ink;
+                overflow: elide;
+            }
+            if root.line.detail != "": Text {
+                text: root.line.detail;
+                font-size: 12.5px;
+                color: Theme.ink-3;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+component Segment inherits Rectangle {
+    in property <[Choice]> choices;
+    callback picked(int);
+    height: 40px;
+    border-radius: 7px;
+    border-width: Theme.hair;
+    border-color: Theme.line;
+    background: Theme.panel-2;
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+        for c[i] in root.choices: Rectangle {
+            horizontal-stretch: 1;
+            border-radius: 5px;
+            border-width: c.on ? Theme.hair : 0;
+            border-color: Theme.line;
+            background: c.on ? Theme.panel : transparent;
+            TouchArea {
+                clicked => {
+                    root.picked(i);
+                }
+            }
+            Text {
+                text: c.label;
+                font-size: 12.5px;
+                color: c.on ? Theme.ink : Theme.ink-2;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+    }
+}
+
+export component Phone inherits Window {
+    preferred-width: 390px;
+    preferred-height: 844px;
+    background: Theme.panel;
+    title: "Scour";
+
+    // The search.
+    in property <[AppCell]> strip;
+    in property <[AppRow]> grid;
+    in property <bool> only-apps;
+    in property <[Line]> lines;
+    in property <string> hint;
+    in-out property <string> query;
+    // 0 the search, 1 the settings.
+    in property <int> page;
+    // The sheet an application's long press opens.
+    in property <bool> sheet;
+    in property <string> sheet-title;
+    in property <[string]> sheet-acts;
+    // The settings.
+    in property <string> settings-title;
+    in property <string> web-title;
+    in property <string> web-lead;
+    in property <string> engine-label;
+    in property <[Choice]> engines;
+    in property <string> suggest-label;
+    in property <string> suggest-note;
+    in property <[Choice]> suggest;
+
+    callback edited(string);
+    callback go();
+    callback app(int);
+    callback app-held(int);
+    callback line(int);
+    callback act(int);
+    callback close-sheet();
+    callback menu();
+    // Back, or Escape on a desktop: closes the innermost thing open, and
+    // says no when nothing is, so the system takes the phone home.
+    callback back() -> bool;
+    callback pick-engine(int);
+    callback pick-suggest(int);
+
+    property <length> top: root.safe-area-insets.top;
+    property <length> bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
+    property <length> cell: (root.width - 28px) / 4;
+
+    public function focus-query() {
+        input.focus();
+    }
+
+    keys := FocusScope {
+        key-pressed(e) => {
+            if (e.text == Key.Back || e.text == Key.Escape) && root.back() {
+                return accept;
+            }
+            reject
+        }
+        VerticalLayout {
+            width: root.width;
+            height: root.height;
+            Rectangle {
+                height: root.top;
+                background: Theme.panel;
+            }
+            // The rows, anchored to what is below them.
+            Rectangle {
+                vertical-stretch: 1;
+                background: Theme.panel;
+                clip: true;
+                if !root.only-apps: VerticalLayout {
+                    alignment: end;
+                    for l[i] in root.lines: LineRow {
+                        line: l;
+                        index: i;
+                        tapped(n) => {
+                            root.line(n);
+                        }
+                    }
+                }
+                if root.only-apps: Flickable {
+                    content-width: self.width;
+                    content-height: max(self.height, rows.preferred-height);
+                    changed content-height => {
+                        self.content-y = min(0px, self.height - self.content-height);
+                    }
+                    rows := VerticalLayout {
+                        alignment: end;
+                        padding: 8px;
+                        spacing: 4px;
+                        height: max(parent.height, self.preferred-height);
+                        for r in root.grid: HorizontalLayout {
+                            spacing: 4px;
+                            alignment: start;
+                            for c in r.cells: Tile {
+                                width: root.cell;
+                                cell: c;
+                                tapped(n) => {
+                                    root.app(n);
+                                }
+                                held(n) => {
+                                    root.app-held(n);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if root.strip.length > 0 && !root.only-apps: Rectangle {
+                height: 104px;
+                background: Theme.panel;
+                Rectangle {
+                    y: 0;
+                    height: Theme.hair;
+                    background: Theme.line;
+                }
+                // Placed, not laid out: the tiles' width comes from the
+                // window's, and a layout would ask the window back.
+                HorizontalLayout {
+                    x: 8px;
+                    y: 8px;
+                    height: parent.height - 16px;
+                    spacing: 4px;
+                    alignment: start;
+                    for c in root.strip: Tile {
+                        width: root.cell;
+                        cell: c;
+                        tapped(n) => {
+                            root.app(n);
+                        }
+                        held(n) => {
+                            root.app-held(n);
+                        }
+                    }
+                }
+            }
+            // The query.
+            Rectangle {
+                height: 56px;
+                background: Theme.panel;
+                Rectangle {
+                    y: 0;
+                    height: Theme.hair;
+                    background: Theme.line;
+                }
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 4px;
+                    spacing: 2px;
+                    Rectangle {
+                        horizontal-stretch: 1;
+                        if root.query == "": Text {
+                            x: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            text: root.hint;
+                            font-size: 17px;
+                            color: Theme.ink-3;
+                            vertical-alignment: center;
+                        }
+                        input := TextInput {
+                            x: 0;
+                            width: parent.width;
+                            height: parent.height;
+                            text <=> root.query;
+                            font-size: 17px;
+                            font-weight: 500;
+                            color: Theme.ink;
+                            selection-background-color: Theme.selection;
+                            vertical-alignment: center;
+                            single-line: true;
+                            edited => {
+                                root.edited(self.text);
+                            }
+                            accepted => {
+                                root.go();
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            dots: true;
+                            clicked => {
+                                root.menu();
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: root.bottom;
+                background: Theme.panel;
+            }
+        }
+    }
+
+    if root.sheet: Rectangle {
+        width: root.width;
+        height: root.height;
+        background: #00000052;
+        TouchArea {
+            clicked => {
+                root.close-sheet();
+            }
+        }
+        Rectangle {
+            x: 8px;
+            width: root.width - 16px;
+            height: acts.preferred-height;
+            y: root.height - self.height - root.bottom - 8px;
+            border-radius: 12px;
+            background: Theme.panel;
+            TouchArea { }
+            acts := VerticalLayout {
+                padding-top: 6px;
+                padding-bottom: 6px;
+                Text {
+                    height: 44px;
+                    text: root.sheet-title;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+                for a[i] in root.sheet-acts: Rectangle {
+                    height: 52px;
+                    background: pressed.pressed ? Theme.hover : transparent;
+                    Rectangle {
+                        y: 0;
+                        height: Theme.hair;
+                        background: Theme.line-soft;
+                    }
+                    pressed := TouchArea {
+                        clicked => {
+                            root.act(i);
+                        }
+                    }
+                    Text {
+                        x: 20px;
+                        width: parent.width - 40px;
+                        text: a;
+                        font-size: 15px;
+                        color: Theme.ink;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
+
+    if root.page == 1: Rectangle {
+        width: root.width;
+        height: root.height;
+        background: Theme.ground;
+        TouchArea { }
+        VerticalLayout {
+            Rectangle {
+                height: root.top;
+                background: Theme.panel;
+            }
+            Rectangle {
+                height: 56px;
+                background: Theme.panel;
+                Rectangle {
+                    y: parent.height - self.height;
+                    height: Theme.hair;
+                    background: Theme.line;
+                }
+                HorizontalLayout {
+                    padding-left: 4px;
+                    spacing: 4px;
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            commands: "M15 5l-7 7 7 7";
+                            clicked => {
+                                root.back();
+                            }
+                        }
+                    }
+                    Text {
+                        text: root.settings-title;
+                        font-size: 17px;
+                        font-weight: 500;
+                        color: Theme.ink;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+            Flickable {
+                content-width: self.width;
+                content-height: body.preferred-height;
+                body := VerticalLayout {
+                    padding-left: 16px;
+                    padding-right: 16px;
+                    padding-top: 24px;
+                    padding-bottom: 24px;
+                    spacing: 4px;
+                    Text {
+                        text: root.web-title;
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Theme.ink;
+                    }
+                    Text {
+                        text: root.web-lead;
+                        font-size: 12.5px;
+                        color: Theme.ink-2;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: 6px;
+                    }
+                    Rectangle {
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: Theme.line;
+                        background: Theme.panel;
+                        height: card.preferred-height;
+                        card := VerticalLayout {
+                            padding: 2px;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                Text {
+                                    text: root.engine-label;
+                                    font-size: 15px;
+                                    color: Theme.ink;
+                                }
+                                for e[i] in root.engines: Rectangle {
+                                    height: 44px;
+                                    border-radius: 7px;
+                                    border-width: Theme.hair;
+                                    border-color: e.on ? Theme.line : transparent;
+                                    background: e.on ? Theme.panel-2 : pick.pressed ? Theme.hover : transparent;
+                                    pick := TouchArea {
+                                        clicked => {
+                                            root.pick-engine(i);
+                                        }
+                                    }
+                                    Text {
+                                        x: 12px;
+                                        width: parent.width - 24px;
+                                        text: e.label;
+                                        font-size: 14px;
+                                        color: e.on ? Theme.ink : Theme.ink-2;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                height: Theme.hair;
+                                background: Theme.line-soft;
+                            }
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 2px;
+                                Text {
+                                    text: root.suggest-label;
+                                    font-size: 15px;
+                                    color: Theme.ink;
+                                }
+                                Text {
+                                    text: root.suggest-note;
+                                    font-size: 12.5px;
+                                    color: Theme.ink-3;
+                                    wrap: word-wrap;
+                                }
+                                Rectangle {
+                                    height: 8px;
+                                }
+                                Segment {
+                                    choices: root.suggest;
+                                    picked(i) => {
+                                        root.pick-suggest(i);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            Rectangle {
+                height: root.safe-area-insets.bottom;
+                background: Theme.ground;
+            }
+        }
+    }
+}

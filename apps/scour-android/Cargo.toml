@@ -1,0 +1,44 @@
+[package]
+name        = "scour-android"
+description = "Scour on a phone: a launcher's search over applications, files and the web"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# A `cdylib` for the phone, where `android_main` is the door; the same code as
+# a library for `scour-phone`, the window the size of a phone on the desktop,
+# to see the face before a phone does. No desktop face links this crate.
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[[bin]]
+name = "scour-phone"
+path = "src/main.rs"
+
+[dependencies]
+scour-apps      = { workspace = true }
+scour-core      = { workspace = true }
+scour-i18n      = { workspace = true }
+scour-ui        = { workspace = true }
+scour-websearch = { workspace = true }
+# The window's pin and the desktop's features, so a workspace build gives the
+# desktop window the same Slint it had.
+slint = { version = "=1.19.1", default-features = false, features = ["compat-1-2", "std"] }
+
+# Slint's own Android backend, which draws with Skia and nothing else.
+[target.'cfg(target_os = "android")'.dependencies]
+slint       = { version = "=1.19.1", default-features = false, features = ["backend-android-activity-06"] }
+jni         = "0.22"
+ndk-context = "0.1"
+
+[target.'cfg(not(target_os = "android"))'.dependencies]
+slint = { version = "=1.19.1", default-features = false, features = ["backend-winit", "renderer-software"] }
+
+[build-dependencies]
+slint-build = "=1.19.1"

@@ -3732,3 +3732,44 @@ msgstr "Mağaza uygulaması"
 
 msgid "could not start {name}: {why}"
 msgstr "{name} başlatılamadı: {why}"
+
+# The phone's face (apps/scour-android).
+
+msgid "Web search"
+msgstr "Web'de arama"
+
+msgid "What a query sends to the web, and where."
+msgstr "Bir sorgunun web'e ne gönderdiği ve nereye."
+
+msgid "Search engine"
+msgstr "Arama motoru"
+
+msgid "The phone's search"
+msgstr "Telefonun araması"
+
+msgid "Suggestions while typing"
+msgstr "Yazarken öneriler"
+
+msgid "Every letter typed goes to {engine}."
+msgstr "Yazılan her harf şuraya gider: {engine}."
+
+msgid "{engine} offers no suggestions."
+msgstr "{engine} öneri sunmuyor."
+
+msgid "Search the web for “{words}”"
+msgstr "Web'de ara: “{words}”"
+
+msgid "With {engine}"
+msgstr "Arama: {engine}"
+
+msgid "Open {address}"
+msgstr "Aç: {address}"
+
+msgid "Tap to copy"
+msgstr "Kopyalamak için dokunun"
+
+msgid "App info"
+msgstr "Uygulama bilgisi"
+
+msgid "Uninstall"
+msgstr "Kaldır"
