@@ -95,10 +95,10 @@ fn stands_on_crypt(device: &str, depth: u8) -> bool {
         .any(|s| stands_on_crypt(&s.file_name().to_string_lossy(), depth + 1))
 }
 
-/// Android: the phone's own storage is encrypted on every device the app
-/// installs on — file-based encryption is required since Android 10, and
-/// the app asks for 16 — shared storage with it, which stands on
-/// `/data/media`. A card or a stick is not known.
+/// Android: shared storage (`/storage/emulated`) is `/data/media` behind
+/// FUSE, on the one partition the app's own folder is on, encrypted with it
+/// — file-based encryption is required of every phone since Android 10. A
+/// card or a stick is not known.
 #[cfg(target_os = "android")]
 fn encrypted(path: &Path) -> Option<bool> {
     let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());

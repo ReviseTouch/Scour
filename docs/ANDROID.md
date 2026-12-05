@@ -524,6 +524,35 @@ Chosen without asking, for the owner to change (5 December 2026):
   (`scourd::texts_taken`, counted where the service hands them to the
   search). Measured on the phone: 7,155 files in 4.4 s, the second
   search.
+- **What a search inside sends** leaves folders and pictures out
+  (`found::readable`: `file: !kind:image` after the query): a folder holds
+  no text and a picture is never opened (`scour_grep`'s header-only kinds),
+  but both were counted, and "7,155 read" was mostly them. Sounds and films
+  stay: their tags and subtitles are read. The rows found are the same.
+- **Read ahead** (setting, default "While charging"; "Off"). The service's
+  `texts_ahead`, the desktop's reading ahead, told by the phone at each
+  start (`kept::ahead`). The service reads only while
+  `scour_device::charging()` says so (`scourd::read_ahead_only_when`),
+  after five minutes without a search, at the desktop's pace. Why on: the
+  first `content:sozlesme` on the phone (2311DRK48G, 7,155 files) took
+  27.4 s and stopped at the 15 s grant with 2,624 files looked at; the
+  same search from the kept text took 1.0 s. Nearly all of the first was
+  PDF and Office text taken out by the extractor, CPU work: 113 documents,
+  105 s of the readers' time waiting on it. On the charger nobody pays
+  that. What it cannot do yet: the app's process lives in the background
+  (seen 13 minutes behind Chrome, not frozen; HyperOS's freezer is off),
+  but with the screen off the CPU sleeps unless something holds it awake,
+  so the reading goes on only while the screen is on. Through the night it
+  needs §3's charging `JobService`, a Java class, and goes with it.
+- **Four extractors on a phone, not two** (`documents::extractors`: half
+  the cores, at most four; a desktop keeps a quarter). Measured on the
+  2311DRK48G (MT6897: 4 big cores, 4 small): its 202 PDF, DOC and XLS
+  files (709 MB) fed to the APK's own extractor by a program that does what
+  the pool does (long-lived processes, one queue, the pool's priority).
+  One at a time 50.4 s, two 26.1 and 26.0 s, three 19.1 s, four 15.9 and
+  15.7 s, all for the same 50 s of CPU; eight 12.0 s for 61 s of CPU and
+  every core. The slowest document, 25 MB, took 5.3 s. The phone's
+  searches have four readers, so four is also as many as can be waiting.
 - **Typing the content field's words in after a move**: a text the app
   changes itself, or the focus moving between the name field and the
   content row, leaves the keyboard on its old word ("raporx"): Slint's one

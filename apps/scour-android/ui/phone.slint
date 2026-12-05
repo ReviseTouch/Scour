@@ -375,6 +375,10 @@ export component Phone inherits Window {
     in property <string> cache-note;
     in property <[Choice]> cache-sizes;
     in property <string> cache-clear-label;
+    // Documents read before they are searched for, on the charger.
+    in property <string> ahead-label;
+    in property <string> ahead-note;
+    in property <[Choice]> ahead;
 
     // The field's text typed; a capsule tapped, its × pressed; Backspace
     // with the field empty.
@@ -419,6 +423,7 @@ export component Phone inherits Window {
     callback file-peek(int);
     callback pick-tap(int);
     callback pick-remember(int);
+    callback pick-ahead(int);
     callback pick-cache(int);
     callback cache-clear();
     callback intro();
@@ -1227,6 +1232,34 @@ export component Phone inherits Window {
                                         color: Theme.ink;
                                         horizontal-alignment: center;
                                         vertical-alignment: center;
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                height: Theme.hair;
+                                background: Theme.line-soft;
+                            }
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 2px;
+                                Text {
+                                    text: root.ahead-label;
+                                    font-size: 15px;
+                                    color: Theme.ink;
+                                }
+                                Text {
+                                    text: root.ahead-note;
+                                    font-size: 12.5px;
+                                    color: Theme.ink-3;
+                                    wrap: word-wrap;
+                                }
+                                Rectangle {
+                                    height: 8px;
+                                }
+                                Segment {
+                                    choices: root.ahead;
+                                    picked(i) => {
+                                        root.pick-ahead(i);
                                     }
                                 }
                             }

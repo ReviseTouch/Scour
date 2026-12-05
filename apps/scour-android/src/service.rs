@@ -26,6 +26,10 @@ pub(crate) fn start() {
     // the APK carries as a library: the only kind Android lets an app run.
     #[cfg(target_os = "android")]
     scourd::name_extractor(scour_device::programs().join("libscour_extractor.so"));
+    // Reading ahead costs the battery what a search inside would: on a phone
+    // only on its charger (docs/ANDROID.md §8).
+    #[cfg(target_os = "android")]
+    scourd::read_ahead_only_when(scour_device::charging);
     let socket = crate::found::socket();
     let _ = std::thread::Builder::new()
         .name("scourd".into())

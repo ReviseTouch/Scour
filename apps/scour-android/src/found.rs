@@ -72,11 +72,31 @@ pub(crate) fn ask(query: String, sort: String, done: impl FnOnce(Answer) + Send 
     });
 }
 
+/// What a reading never opens, as the engine passes it by on every face
+/// (`scour_engine` `files_of`, `class_of`): folders and pictures. Left out of
+/// a `content:` query as it is sent, the files it counts as read are the
+/// files it can read; the rows are the same, as neither holds the words.
+const UNREAD: &str = "file: !kind:image";
+
+/// A `content:` query as it is sent: without what its reading never opens.
+/// Any other as it is — a lone `!content:` too, which names no files to
+/// read. The query typed, shown and remembered is unchanged.
+pub(crate) fn readable(query: &str) -> String {
+    let reads = scour_ui::lens::terms(query)
+        .iter()
+        .any(|t| t.field == Some("content") && !t.not && !t.value.trim().is_empty());
+    if reads {
+        format!("{} {UNREAD}", query.trim_end())
+    } else {
+        query.to_owned()
+    }
+}
+
 /// The same question, answered on this thread.
 pub(crate) fn search(query: String, sort: &str) -> Answer {
     let (sort, descending) = order(sort);
     let request = Request::Search {
-        query,
+        query: readable(&query),
         sort,
         descending,
         page: Page {
@@ -117,7 +137,7 @@ pub(crate) fn search(query: String, sort: &str) -> Answer {
 pub(crate) fn candidates(query: &str) -> Option<u64> {
     let rest = scour_query::without(query, &["content"])?;
     match pool().call(Request::Count {
-        query: rest.trim().to_owned(),
+        query: format!("{} {UNREAD}", rest.trim()).trim().to_owned(),
         cap: u32::MAX,
     }) {
         Ok(Response::Count { total, .. }) => Some(total),
@@ -286,7 +306,20 @@ fn line_parts(text: &str, at: (u32, u32), marks: &[(u32, u32)], before: usize) -
 
 #[cfg(test)]
 mod tests {
-    use super::line_parts;
+    use super::{line_parts, readable};
+
+    #[test]
+    fn a_reading_is_sent_without_folders_and_pictures() {
+        assert_eq!(readable("content:x "), "content:x file: !kind:image");
+        assert_eq!(
+            readable("content:\"a b\" ext:pdf"),
+            "content:\"a b\" ext:pdf file: !kind:image"
+        );
+        // Nothing read: as typed.
+        assert_eq!(readable("rapor "), "rapor ");
+        assert_eq!(readable("content: ext:pdf"), "content: ext:pdf");
+        assert_eq!(readable("!content:x"), "!content:x");
+    }
 
     #[test]
     fn a_line_is_cut_ahead_of_its_find() {

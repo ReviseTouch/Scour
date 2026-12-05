@@ -23,6 +23,9 @@ pub(crate) struct Settings {
     /// Searches are remembered, in the list every face shares, and the
     /// empty field offers them again.
     pub remember: bool,
+    /// Documents read before they are searched for, on the charger only:
+    /// the service's `texts_ahead`, told at each start.
+    pub ahead: bool,
 }
 
 /// The orders the status line's word goes through, a tap each.
@@ -37,6 +40,7 @@ impl Default for Settings {
             peek_on_tap: true,
             sort: SORTS[0].to_owned(),
             remember: true,
+            ahead: true,
         }
     }
 }
@@ -55,6 +59,7 @@ impl Settings {
                 "tap" => s.peek_on_tap = value.trim() != "open",
                 "sort" if SORTS.contains(&value.trim()) => s.sort = value.trim().to_owned(),
                 "history" => s.remember = value.trim() != "off",
+                "ahead" => s.ahead = value.trim() != "off",
                 _ => {}
             }
         }
@@ -63,13 +68,14 @@ impl Settings {
 
     pub fn save(&self, home: &Path) {
         let text = format!(
-            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\n",
+            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\n",
             self.engine,
             if self.suggest { "on" } else { "off" },
             if self.welcomed { "yes" } else { "no" },
             if self.peek_on_tap { "preview" } else { "open" },
             self.sort,
             if self.remember { "on" } else { "off" },
+            if self.ahead { "charging" } else { "off" },
         );
         let part = file(home).with_extension("part");
         let _ = std::fs::create_dir_all(home);
@@ -81,4 +87,25 @@ impl Settings {
 
 fn file(home: &Path) -> PathBuf {
     home.join("phone.conf")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reading_ahead_is_on_until_turned_off_and_stays_off() {
+        let home = std::env::temp_dir().join(format!("scour-phone-conf-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&home);
+        std::fs::write(file(&home), "history=on\n").unwrap();
+        assert!(Settings::load(&home).ahead);
+        let off = Settings {
+            ahead: false,
+            ..Settings::default()
+        };
+        off.save(&home);
+        assert_eq!(Settings::load(&home), off);
+        let _ = std::fs::remove_file(file(&home));
+        let _ = std::fs::remove_dir(&home);
+    }
 }

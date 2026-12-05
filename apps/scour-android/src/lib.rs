@@ -309,6 +309,7 @@ fn setup(window: &Phone, threaded: bool) {
     }
     if threaded {
         past::load(window);
+        kept::ahead(with(|s| s.settings.ahead).unwrap_or(true));
     }
     draw_field(window);
     show(window);
@@ -394,6 +395,11 @@ fn label(w: &Phone) {
         );
         w.set_cache_label(t.get("Text of documents kept").into());
         w.set_cache_clear_label(t.get("Forget the kept text").into());
+        w.set_ahead_label(t.get("Read ahead").into());
+        w.set_ahead_note(
+            t.get("Documents are read before they are searched for, so the first search inside is as quick as the second: only while the phone charges and Scour is not in use.")
+                .into(),
+        );
     });
     settings_page(w);
 }
@@ -448,6 +454,16 @@ fn settings_page(w: &Phone) {
             Choice {
                 label: t.get("Off").into(),
                 on: !s.settings.remember,
+            },
+        ]));
+        w.set_ahead(model(vec![
+            Choice {
+                label: t.get("While charging").into(),
+                on: s.settings.ahead,
+            },
+            Choice {
+                label: t.get("Off").into(),
+                on: !s.settings.ahead,
             },
         ]));
         let mark = scour_ui::format::decimal_mark(if t.comma() { "tr" } else { "en" });
@@ -838,6 +854,17 @@ fn wire(w: &Phone) {
         });
         settings_page(&w);
         past::draw(&w);
+    });
+    let weak = w.as_weak();
+    w.on_pick_ahead(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        let on = i == 0;
+        with(|s| {
+            s.settings.ahead = on;
+            s.settings.save(&s.home);
+        });
+        kept::ahead(on);
+        settings_page(&w);
     });
     let weak = w.as_weak();
     w.on_pick_cache(move |i| {

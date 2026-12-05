@@ -231,6 +231,13 @@ pub fn name_extractor(path: std::path::PathBuf) {
     documents::name_extractor(path);
 }
 
+/// Documents are read ahead (`Settings::texts_ahead`) only while `may`
+/// says so, beside the machine's load: a phone's app says "only on the
+/// charger". Called before [`serve_here`].
+pub fn read_ahead_only_when(may: fn() -> bool) {
+    documents::ahead::only_when(may);
+}
+
 /// Documents searches took from the kept text, and documents they read,
 /// since the service started: a face in the same process tells one
 /// search's share from the difference.

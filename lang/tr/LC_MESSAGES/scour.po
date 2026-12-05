@@ -4097,5 +4097,14 @@ msgstr "Kapalı: her içerik araması dosyaları yeniden okur."
 msgid "{n} documents kept, {size}: a second search inside them opens no file."
 msgstr "{n} belge saklı, {size}: ikinci aramada bu dosyalar yeniden açılmaz."
 
+msgid "Read ahead"
+msgstr "Önden oku"
+
+msgid "Documents are read before they are searched for, so the first search inside is as quick as the second: only while the phone charges and Scour is not in use."
+msgstr "Belgeler aranmadan önce okunur; içerikte ilk arama da ikincisi kadar hızlı olur. Yalnız telefon şarj olurken ve Scour kullanılmıyorken."
+
+msgid "While charging"
+msgstr "Şarjdayken"
+
 msgid "{n} files from the kept text"
 msgstr "{n} dosya önbellekten"

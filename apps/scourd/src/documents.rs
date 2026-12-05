@@ -102,13 +102,28 @@ fn extractor() -> Option<PathBuf> {
     path.is_file().then_some(path)
 }
 
+/// How many extractors at once. A desktop keeps three quarters of its cores
+/// for what is at the desk. A phone's search inside is what the person is
+/// waiting on, and its four readers each hand documents over: on a
+/// 2311DRK48G (4 big cores, 4 small) the 202 PDF, DOC and XLS files of its
+/// storage took 50 s through one, 26 s through two, 19 s through three and
+/// 16 s through four, the same 50 s of CPU each time; eight took 12 s for a
+/// fifth more CPU and every core.
+fn extractors(cores: usize) -> usize {
+    if cfg!(target_os = "android") {
+        (cores / 2).clamp(1, 4)
+    } else {
+        (cores / 4).clamp(1, 4)
+    }
+}
+
 /// Started once; None when no extractor is installed, and documents are then
 /// counted as having no reader rather than as broken.
 pub fn start(settings: &scour_settings::Settings, state_dir: &Path) -> Option<Arc<Documents>> {
     let exe = extractor()?;
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     let documents = Arc::new(Documents {
-        pool: Pool::new(exe, (cores / 4).clamp(1, 4)),
+        pool: Pool::new(exe, extractors(cores)),
         keep: RwLock::new(None),
         from_kept: AtomicU64::new(0),
         read_now: AtomicU64::new(0),

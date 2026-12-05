@@ -140,6 +140,28 @@ pub fn copy(content: &str) -> io::Result<()> {
     })
 }
 
+/// On the charger: `BatteryManager.isCharging`, which is also true when the
+/// battery is full and still plugged in. Not known counts as not.
+pub fn charging() -> bool {
+    on_context(|env, ctx| {
+        let name = env.new_string("batterymanager")?;
+        let battery = env
+            .call_method(
+                ctx,
+                jni_str!("getSystemService"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                &[JValue::Object(&name)],
+            )?
+            .l()?;
+        if battery.is_null() {
+            return Ok(false);
+        }
+        env.call_method(&battery, jni_str!("isCharging"), jni_sig!("()Z"), &[])?
+            .z()
+    })
+    .unwrap_or(false)
+}
+
 /// The keyboard told to start over on the field it types into. A text the
 /// app changed itself — a word settled into a capsule, moved to another
 /// row — is otherwise still the keyboard's word in progress, and the next
