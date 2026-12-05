@@ -56,13 +56,15 @@ pub(crate) fn shoot(path: &str) -> Result<(), PlatformError> {
         crate::service::start();
         let mut answer = crate::found::search(q.clone());
         for _ in 0..50 {
-            if answer.1 > 0 {
+            if answer.total > 0 && !answer.reading {
                 break;
             }
             std::thread::sleep(Duration::from_millis(100));
             answer = crate::found::search(q.clone());
         }
-        let (mut hits, total) = answer;
+        let crate::found::Answer {
+            mut hits, total, ..
+        } = answer;
         hits.reverse();
         crate::with(|s| {
             s.hits = hits;

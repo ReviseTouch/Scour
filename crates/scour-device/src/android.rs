@@ -228,6 +228,31 @@ pub fn bin_home() -> PathBuf {
     .unwrap_or_else(|_| home().join("bin"))
 }
 
+/// Where Android put the app's own programs, `lib/<abi>` out of the APK: the
+/// one folder an app may run a file from.
+pub fn programs() -> PathBuf {
+    on_context(|env, ctx| {
+        let info = env
+            .call_method(
+                ctx,
+                jni_str!("getApplicationInfo"),
+                jni_sig!("()Landroid/content/pm/ApplicationInfo;"),
+                &[],
+            )?
+            .l()?;
+        let dir = env
+            .get_field(
+                &info,
+                jni_str!("nativeLibraryDir"),
+                jni_sig!("Ljava/lang/String;"),
+            )?
+            .l()?;
+        text(env, &dir)
+    })
+    .map(PathBuf::from)
+    .unwrap_or_default()
+}
+
 /// Where members opened out of archives are written; Android empties it
 /// when it needs room.
 pub fn cache() -> PathBuf {

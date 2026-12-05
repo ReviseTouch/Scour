@@ -24,10 +24,12 @@
         </intent>
     </queries>
 
+    <!-- Libraries put out on disk: the document reader is a program shipped
+         as lib/<abi>/libscour_extractor.so, and a program runs from a file. -->
     <application
         android:label="Scour"
         android:hasCode="false"
-        android:extractNativeLibs="false"
+        android:extractNativeLibs="true"
         android:allowBackup="false">
         <activity
             android:name="android.app.NativeActivity"

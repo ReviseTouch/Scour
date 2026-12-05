@@ -52,14 +52,30 @@ if [[ ${1:-} != --manifest-only ]]; then
     [[ $profile == dev ]] && flag=
     # Linked against the oldest Android it runs on, so no newer symbol slips in.
     (cd "$root" && cargo ndk "${targets[@]}" -P $min -o "$stage/lib" build -p scour-android --lib $flag)
+    # The document reader, a program the service starts for PDF, legacy
+    # Office and e-mail. Android runs only what it put out of lib/<abi>, and
+    # puts out only what is named lib*.so.
+    (cd "$root" && cargo ndk "${targets[@]}" -P $min build -p scour-extractor --bin scour-extractor $flag)
     strip=$(ls -d "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin | head -1)/llvm-strip
+    built=release
+    [[ $profile == dev ]] && built=debug
     for abi in $abis; do
         so=$stage/lib/$abi/libscour_android.so
         test -f "$so"
         # cargo-ndk copies every shared library the build left, a dependency's
         # own cdylib too (sevenz-rust2's, 8 MB); Scour's links nothing of them.
         find "$stage/lib/$abi" -name '*.so' ! -name libscour_android.so -delete
-        [[ $profile == dev ]] && "$strip" --strip-debug "$so"
+        case $abi in
+            arm64-v8a) triple=aarch64-linux-android ;;
+            armeabi-v7a) triple=armv7-linux-androideabi ;;
+            x86_64) triple=x86_64-linux-android ;;
+            x86) triple=i686-linux-android ;;
+        esac
+        reader=$stage/lib/$abi/libscour_extractor.so
+        cp "$root/target/$triple/$built/scour-extractor" "$reader"
+        if [[ $profile == dev ]]; then
+            "$strip" --strip-debug "$so" "$reader"
+        fi
     done
 fi
 

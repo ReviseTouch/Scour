@@ -16,6 +16,13 @@ export struct FileRow {
     chosen: bool,
     // A share of a whole, 0 to 1, drawn as a bar; below 0, none.
     fill: float,
+    // Where a `content:` term found its text, a line in five parts: the
+    // finds marked as the desktop marks them. Empty `hit`, no line.
+    pre: string,
+    hit: string,
+    mid: string,
+    hit2: string,
+    post: string,
 }
 
 export struct PlaceRow {
@@ -163,9 +170,62 @@ component Bar inherits Rectangle {
     }
 }
 
+// A find inside a line, on the desktop's mark.
+component Mark inherits Rectangle {
+    in property <string> text;
+    border-radius: 3px;
+    background: Theme.mark;
+    HorizontalLayout {
+        padding-left: 2px;
+        padding-right: 2px;
+        Text {
+            text: root.text;
+            font-size: 12.5px;
+            color: Theme.mark-ink;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// The line a `content:` term found, cut to what fits after its find.
+component Snippet inherits Rectangle {
+    in property <FileRow> file;
+    height: 18px;
+    clip: true;
+    HorizontalLayout {
+        alignment: start;
+        Text {
+            text: root.file.pre;
+            font-size: 12.5px;
+            color: Theme.ink-2;
+            vertical-alignment: center;
+        }
+        Mark {
+            text: root.file.hit;
+        }
+        Text {
+            text: root.file.mid;
+            font-size: 12.5px;
+            color: Theme.ink-2;
+            vertical-alignment: center;
+        }
+        if root.file.hit2 != "": Mark {
+            text: root.file.hit2;
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.file.post;
+            font-size: 12.5px;
+            color: Theme.ink-2;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
 export component FileItem inherits Holdable {
     in property <FileRow> file;
-    height: 56px;
+    height: root.file.hit == "" ? 56px : 76px;
     background: root.file.chosen ? Theme.selection : root.pressed ? Theme.hover : Theme.panel;
     HorizontalLayout {
         padding-left: 16px;
@@ -197,6 +257,9 @@ export component FileItem inherits Holdable {
             if root.file.fill >= 0: Bar {
                 fill: root.file.fill;
                 ink: root.file.tint;
+            }
+            if root.file.hit != "": Snippet {
+                file: root.file;
             }
         }
     }

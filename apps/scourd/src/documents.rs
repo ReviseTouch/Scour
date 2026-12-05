@@ -74,8 +74,21 @@ impl Held {
     }
 }
 
-/// The extractor beside this program, if it was shipped.
+/// Named by an app that carries the service in its own process, as the
+/// phone does: there this program is the system's, and nothing is beside it.
+static NAMED: OnceLock<PathBuf> = OnceLock::new();
+
+/// Where the extractor is when it is not beside this program; set before the
+/// service starts, and only once.
+pub fn name_extractor(path: PathBuf) {
+    let _ = NAMED.set(path);
+}
+
+/// The extractor named, or beside this program, if it was shipped.
 fn extractor() -> Option<PathBuf> {
+    if let Some(path) = NAMED.get() {
+        return path.is_file().then(|| path.clone());
+    }
     let exe = std::env::current_exe().ok()?;
     let path = exe
         .parent()?

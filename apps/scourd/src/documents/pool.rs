@@ -236,7 +236,13 @@ fn bound(command: &mut Command) {
                 rlim_cur: MEMORY as _,
                 rlim_max: MEMORY as _,
             };
+            // Its address space; on Android the memory it writes, since the
+            // allocator there reserves 8 GB of address space at the start
+            // and dies under the bound.
+            #[cfg(not(target_os = "android"))]
             libc::setrlimit(libc::RLIMIT_AS, &limit);
+            #[cfg(target_os = "android")]
+            libc::setrlimit(libc::RLIMIT_DATA, &limit);
             libc::setpriority(libc::PRIO_PROCESS, 0, 10);
             Ok(())
         });

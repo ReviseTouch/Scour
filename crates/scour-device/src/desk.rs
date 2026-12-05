@@ -27,6 +27,14 @@ pub fn bin_home() -> PathBuf {
     home().join("bin")
 }
 
+/// Where the app's own programs are: beside this one.
+pub fn programs() -> PathBuf {
+    std::env::current_exe()
+        .ok()
+        .and_then(|exe| exe.parent().map(Path::to_path_buf))
+        .unwrap_or_default()
+}
+
 /// Where members opened out of archives are written.
 pub fn cache() -> PathBuf {
     home().join("cache")

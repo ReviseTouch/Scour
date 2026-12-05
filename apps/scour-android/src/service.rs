@@ -22,6 +22,10 @@ pub(crate) fn start() {
         eprintln!("scour: the service's settings could not be written: {e}");
         return;
     }
+    // PDF, legacy Office and e-mail are read by a program of their own, which
+    // the APK carries as a library: the only kind Android lets an app run.
+    #[cfg(target_os = "android")]
+    scourd::name_extractor(scour_device::programs().join("libscour_extractor.so"));
     let socket = crate::found::socket();
     let _ = std::thread::Builder::new()
         .name("scourd".into())

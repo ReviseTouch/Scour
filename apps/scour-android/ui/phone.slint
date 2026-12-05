@@ -36,6 +36,45 @@ export struct Choice {
     on: bool,
 }
 
+// One capsule under the query: what it writes, and whether the query holds
+// it. `reads` takes the colour of a term that reads inside files.
+export struct Capsule {
+    label: string,
+    on: bool,
+    reads: bool,
+}
+
+export struct ChipRow {
+    chips: [Choice],
+}
+
+// A capsule: lit by its colour alone, its weight and size the same either
+// way, so nothing beside it moves.
+component CapsuleItem inherits Rectangle {
+    in property <Capsule> capsule;
+    callback tapped();
+    border-radius: self.height / 2;
+    border-width: Theme.hair;
+    border-color: !root.capsule.on ? Theme.line : root.capsule.reads ? Theme.cap-read-ring : Theme.cap-ring;
+    background: !root.capsule.on ? (touch.pressed ? Theme.hover : transparent) : root.capsule.reads ? Theme.cap-read : Theme.cap;
+    touch := TouchArea {
+        clicked => {
+            root.tapped();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 14px;
+        Text {
+            text: root.capsule.label;
+            font-size: 13.5px;
+            font-weight: 500;
+            color: root.capsule.on ? Theme.ink : Theme.ink-2;
+            vertical-alignment: center;
+        }
+    }
+}
+
 // One application: its icon, or its first letter on a tile, and its name.
 // Held for half a second, it asks for its sheet instead of starting.
 component Tile inherits Rectangle {
@@ -226,6 +265,9 @@ export component Phone inherits Window {
     in property <string> suggest-label;
     in property <string> suggest-note;
     in property <[Choice]> suggest;
+    // The capsules under the query; the extension sheet's chips.
+    in property <[Capsule]> capsules;
+    in property <[ChipRow]> sheet-chips;
 
     callback edited(string);
     callback go();
@@ -244,6 +286,8 @@ export component Phone inherits Window {
     callback back() -> bool;
     callback pick-engine(int);
     callback pick-suggest(int);
+    callback capsule(int);
+    callback chip(int);
 
     property <length> top: root.safe-area-insets.top;
     property <length> bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
@@ -251,6 +295,20 @@ export component Phone inherits Window {
 
     public function focus-query() {
         input.focus();
+    }
+
+    // The query to be typed in, the keyboard up: focusing it again is not
+    // enough once Back has put the keyboard away, so the focus leaves first.
+    public function type-query() {
+        if root.virtual-keyboard-size.height == 0 {
+            keys.focus();
+        }
+        input.focus();
+    }
+
+    // The caret at a byte offset of the query: after what a capsule wrote.
+    public function caret-to(at: int) {
+        input.set-selection-offsets(at, at);
     }
 
     // Away from the query, so the keyboard goes; Back still reaches `keys`.
@@ -430,6 +488,27 @@ export component Phone inherits Window {
                             clicked => {
                                 root.menu();
                             }
+                        }
+                    }
+                }
+            }
+            // The capsules: the desktop's kind rail for a thumb, scrolled
+            // sideways. Each writes its term into the query above.
+            Flickable {
+                height: 46px;
+                content-height: self.height;
+                content-width: max(self.width, caps.preferred-width);
+                caps := HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 2px;
+                    padding-bottom: 12px;
+                    spacing: 8px;
+                    alignment: start;
+                    for c[i] in root.capsules: CapsuleItem {
+                        capsule: c;
+                        tapped => {
+                            root.capsule(i);
                         }
                     }
                 }
@@ -616,6 +695,33 @@ export component Phone inherits Window {
                     vertical-alignment: center;
                     horizontal-alignment: center;
                     overflow: elide;
+                }
+                for r[ri] in root.sheet-chips: HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-bottom: 8px;
+                    spacing: 8px;
+                    for c[ci] in r.chips: Rectangle {
+                        width: (root.width - 16px - 24px - 3 * 8px) / 4;
+                        height: 40px;
+                        border-radius: 7px;
+                        border-width: Theme.hair;
+                        border-color: c.on ? Theme.cap-ring : Theme.line;
+                        background: c.on ? Theme.cap : chip.pressed ? Theme.hover : transparent;
+                        chip := TouchArea {
+                            clicked => {
+                                root.chip(ri * 4 + ci);
+                            }
+                        }
+                        Text {
+                            text: c.label;
+                            font-size: 14px;
+                            font-weight: 500;
+                            color: c.on ? Theme.ink : Theme.ink-2;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
                 }
                 for a[i] in root.sheet-acts: Rectangle {
                     height: 52px;

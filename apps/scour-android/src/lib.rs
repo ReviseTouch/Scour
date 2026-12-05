@@ -18,9 +18,12 @@ mod ui {
     slint::include_modules!();
 }
 
-use ui::{AppCell, AppRow, Choice, Explorer, FileRow, Line, Phone, Scheme, Theme};
+use ui::{
+    AppCell, AppRow, Capsule, ChipRow, Choice, Explorer, FileRow, Line, Phone, Scheme, Theme,
+};
 
 mod apps;
+mod capsules;
 mod files;
 mod found;
 mod service;
@@ -54,6 +57,13 @@ const STALE: Duration = Duration::from_secs(10);
 /// Android 16 sends the key down the queue and calls the activity's back
 /// callback as well, which Slint hands on as a key of its own.
 const TWICE: Duration = Duration::from_millis(200);
+/// While the service reads files for a `content:` term, what it found is
+/// asked for this often…
+const AGAIN: Duration = Duration::from_millis(400);
+/// …for this long: the service itself reads for 15 s nobody has asked for.
+const READING: Duration = Duration::from_secs(20);
+/// Extension chips to a row of their sheet.
+const CHIPS: usize = 4;
 
 /// What an item of the open sheet does.
 enum Sheet {
@@ -62,6 +72,8 @@ enum Sheet {
     File(files::Act),
     /// What a found file's sheet does, and to which.
     Found(Hit, usize),
+    /// Every extension out of the query.
+    NoExts,
 }
 
 /// The items of a found file's sheet.
@@ -92,6 +104,8 @@ struct State {
     listed: Option<Instant>,
     /// When Back last closed something.
     backed: Option<Instant>,
+    /// The extensions the open sheet offers, by chip.
+    chips: Vec<String>,
 }
 
 thread_local! {
@@ -149,6 +163,7 @@ fn setup(window: &Phone, threaded: bool) {
         suggested: (String::new(), Vec::new()),
         listed: None,
         backed: None,
+        chips: Vec::new(),
     };
     STATE.with(|s| *s.borrow_mut() = Some(state));
     label(window);
@@ -329,12 +344,15 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_act(move |i| {
         let Some(w) = weak.upgrade() else { return };
-        w.set_sheet(false);
-        let item = with(|s| {
-            let mut items = std::mem::take(&mut s.sheet);
-            (i >= 0 && (i as usize) < items.len()).then(|| items.swap_remove(i as usize))
-        });
-        match item.flatten() {
+        let mut items = with(|s| std::mem::take(&mut s.sheet)).unwrap_or_default();
+        close_sheet(&w);
+        let item = (i >= 0 && (i as usize) < items.len()).then(|| items.swap_remove(i as usize));
+        match item {
+            Some(Sheet::NoExts) => {
+                if let Some(q) = with(|s| capsules::no_exts(&s.query)) {
+                    put_query(&w, q, false);
+                }
+            }
             Some(Sheet::File(act)) => file_act(&w, act),
             Some(Sheet::Found(hit, what)) => found_act(&w, &hit, what),
             Some(which) => {
@@ -351,10 +369,33 @@ fn wire(w: &Phone) {
         }
     });
     let weak = w.as_weak();
+    w.on_capsule(move |at| {
+        let Some(w) = weak.upgrade() else { return };
+        let Some(text) = with(|s| s.query.clone()) else {
+            return;
+        };
+        match capsules::tap(&text, at as usize) {
+            capsules::Tap::Query(q) => put_query(&w, q, false),
+            capsules::Tap::Type(q) => put_query(&w, q, true),
+            capsules::Tap::Exts => ext_sheet(&w),
+        }
+    });
+    let weak = w.as_weak();
+    w.on_chip(move |at| {
+        let Some(w) = weak.upgrade() else { return };
+        let q = with(|s| {
+            let ext = s.chips.get(at as usize)?;
+            Some(capsules::flip_ext(&s.query, ext))
+        });
+        if let Some(Some(q)) = q {
+            put_query(&w, q, false);
+            ext_sheet(&w);
+        }
+    });
+    let weak = w.as_weak();
     w.on_close_sheet(move || {
         if let Some(w) = weak.upgrade() {
-            w.set_sheet(false);
-            with(|s| s.sheet.clear());
+            close_sheet(&w);
         }
     });
     let weak = w.as_weak();
@@ -430,8 +471,7 @@ fn wire(w: &Phone) {
             return true;
         }
         if w.get_sheet() {
-            w.set_sheet(false);
-            with(|s| s.sheet.clear());
+            close_sheet(&w);
         } else if w.get_page() == 2 {
             if with(|s| s.files.back()) == Some(true) {
                 render_files(&w);
@@ -491,7 +531,111 @@ fn open_sheet(w: &Phone, title: String, items: Vec<(String, Sheet)>) {
     with(|s| s.sheet = items.into_iter().map(|(_, k)| k).collect());
     w.set_sheet_title(title.into());
     w.set_sheet_acts(model(labels));
+    w.set_sheet_chips(model(Vec::new()));
     w.set_sheet(true);
+}
+
+/// Extensions a chip each, four to a row; a tap puts one in the query's
+/// `ext:` list or takes it out, and the sheet stays for the next. One the
+/// query asks for that is not offered gets a chip of its own. Clear is
+/// always there, so the sheet keeps its height and no chip moves from under
+/// the finger.
+fn ext_sheet(w: &Phone) {
+    let Some((title, rows, clear)) = with(|s| {
+        let asked = capsules::exts(&s.query);
+        let mut chips: Vec<String> = capsules::EXTS.iter().map(|e| (*e).to_owned()).collect();
+        chips.extend(
+            asked
+                .iter()
+                .filter(|e| !chips.contains(e))
+                .cloned()
+                .collect::<Vec<_>>(),
+        );
+        let rows: Vec<ChipRow> = chips
+            .chunks(CHIPS)
+            .map(|row| ChipRow {
+                chips: model(
+                    row.iter()
+                        .map(|e| Choice {
+                            label: format!(".{e}").into(),
+                            on: asked.contains(e),
+                        })
+                        .collect(),
+                ),
+            })
+            .collect();
+        s.chips = chips;
+        s.sheet = vec![Sheet::NoExts];
+        (s.words.get("Extension"), rows, s.words.get("Clear"))
+    }) else {
+        return;
+    };
+    w.set_sheet_title(title.into());
+    w.set_sheet_acts(model(vec![clear.into()]));
+    w.set_sheet_chips(model(rows));
+    w.set_sheet(true);
+}
+
+/// The query as a capsule wrote it, searched at once; the caret after it,
+/// and the keyboard up when a word is to be typed there.
+fn put_query(w: &Phone, q: String, typing: bool) {
+    w.set_query(q.as_str().into());
+    if typing {
+        w.invoke_type_query();
+    }
+    w.invoke_caret_to(i32::try_from(q.len()).unwrap_or(i32::MAX));
+    with(|s| s.query = q);
+    show(w);
+    ask_files(w);
+}
+
+/// The sheet gone, and what its items and chips did forgotten.
+fn close_sheet(w: &Phone) {
+    w.set_sheet(false);
+    with(|s| {
+        s.sheet.clear();
+        s.chips.clear();
+    });
+}
+
+/// The capsules under the query, each lit when the query holds its term.
+fn fill_capsules(w: &Phone) {
+    let Some(caps) = with(|s| {
+        let q = &s.query;
+        (0..capsules::CAPSULES)
+            .map(|at| {
+                let on = capsules::on(q, at);
+                let label = match at {
+                    0 => s.words.get("Search inside"),
+                    n if n <= capsules::KINDS.len() => {
+                        let kind = capsules::KINDS[n - 1];
+                        s.words
+                            .get(scour_ui::lens::kind_label(kind).unwrap_or(kind))
+                    }
+                    _ => {
+                        let asked = capsules::exts(q);
+                        if asked.is_empty() {
+                            s.words.get("Extension")
+                        } else {
+                            asked
+                                .iter()
+                                .map(|e| format!(".{e}"))
+                                .collect::<Vec<_>>()
+                                .join(" ")
+                        }
+                    }
+                };
+                Capsule {
+                    label: label.into(),
+                    on,
+                    reads: at == 0,
+                }
+            })
+            .collect::<Vec<_>>()
+    }) else {
+        return;
+    };
+    w.set_capsules(model(caps));
 }
 
 fn file_sheet(w: &Phone, next: Option<(String, Vec<(String, files::Act)>)>) {
@@ -688,14 +832,16 @@ fn show(w: &Phone) {
         w.set_grid(model(Vec::new()));
     }
     w.set_lines(model(lines));
+    fill_capsules(w);
 }
 
-/// Asks the service for the query's files; an empty query, or one for the
-/// applications alone, shows none at once.
+/// Asks the service for the query's files; an empty query, `content:` with
+/// no word yet, or one for the applications alone, shows none at once.
 fn ask_files(w: &Phone) {
     let Some(query) = with(|s| {
         let q = s.query.trim().to_owned();
         if q.is_empty()
+            || capsules::waiting(&q)
             || matches!(
                 scour_ui::apps::ask_from_a_letter(&q),
                 scour_ui::apps::Ask::Only(_)
@@ -713,8 +859,20 @@ fn ask_files(w: &Phone) {
         show(w);
         return;
     };
+    ask_query(w, query, Instant::now());
+}
+
+/// Asks the service for `query`'s files and shows them, and while it reads
+/// files for a `content:` term, asks again for what it has found since —
+/// until `READING` after `begun`.
+fn ask_query(w: &Phone, query: String, begun: Instant) {
     let weak = w.as_weak();
-    found::ask(query.clone(), move |mut hits, total| {
+    found::ask(query.clone(), move |answer| {
+        let found::Answer {
+            mut hits,
+            total,
+            reading,
+        } = answer;
         hits.reverse();
         let _ = weak.upgrade_in_event_loop(move |w| {
             let current = with(|s| {
@@ -725,8 +883,21 @@ fn ask_files(w: &Phone) {
                 }
                 current
             });
-            if current == Some(true) {
-                show(&w);
+            if current != Some(true) {
+                return;
+            }
+            show(&w);
+            // The service is still reading files for a `content:` term:
+            // asked again, it has found more. A newer query drops this one.
+            if reading && begun.elapsed() < READING {
+                let weak = w.as_weak();
+                slint::Timer::single_shot(AGAIN, move || {
+                    if let Some(w) = weak.upgrade()
+                        && with(|s| s.query.trim() == query) == Some(true)
+                    {
+                        ask_query(&w, query, begun);
+                    }
+                });
             }
         });
     });

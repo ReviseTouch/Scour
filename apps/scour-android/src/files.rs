@@ -239,6 +239,7 @@ fn file_row(e: &Entry, chosen: bool, w: &Words) -> FileRow {
         tint: tint(&e.ext(), e.dir),
         chosen,
         fill: -1.0,
+        ..FileRow::default()
     }
 }
 
@@ -337,6 +338,7 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
                         ),
                         chosen: false,
                         fill: -1.0,
+                        ..FileRow::default()
                     })
                     .collect(),
             ));
@@ -368,6 +370,7 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
                         ),
                         chosen: false,
                         fill: x.bytes as f32 / most,
+                        ..FileRow::default()
                     })
                     .collect(),
             ));

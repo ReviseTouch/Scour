@@ -225,6 +225,12 @@ pub fn serve_here(config: std::path::PathBuf, socket: String) -> Result<()> {
     })
 }
 
+/// Where the document reader is, for an app whose programs are not beside
+/// the service: called before [`serve_here`].
+pub fn name_extractor(path: std::path::PathBuf) {
+    documents::name_extractor(path);
+}
+
 /// Everything after the arguments: the same for a console start and a service.
 pub(crate) fn run(args: Args) -> Result<()> {
     resources::mark_start();

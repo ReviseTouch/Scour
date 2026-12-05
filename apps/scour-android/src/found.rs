@@ -31,21 +31,30 @@ fn pool() -> Arc<Pool> {
         .clone()
 }
 
-/// Asks for `query`'s files on a thread; `done` gets them, and the total,
-/// unless a newer query was asked meanwhile. A service that does not answer
-/// is no files.
-pub(crate) fn ask(query: String, done: impl FnOnce(Vec<Hit>, u64) + Send + 'static) {
+/// What the service answered: the files, how many there are, and whether
+/// it is still reading files for a `content:` term — asked again, it has
+/// found more.
+pub(crate) struct Answer {
+    pub hits: Vec<Hit>,
+    pub total: u64,
+    pub reading: bool,
+}
+
+/// Asks for `query`'s files on a thread; `done` gets the answer unless a
+/// newer query was asked meanwhile. A service that does not answer is no
+/// files.
+pub(crate) fn ask(query: String, done: impl FnOnce(Answer) + Send + 'static) {
     let asked = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
-        let (hits, total) = search(query);
+        let answer = search(query);
         if ASKED.load(Ordering::SeqCst) == asked {
-            done(hits, total);
+            done(answer);
         }
     });
 }
 
 /// The same question, answered on this thread.
-pub(crate) fn search(query: String) -> (Vec<Hit>, u64) {
+pub(crate) fn search(query: String) -> Answer {
     let request = Request::Search {
         query,
         sort: SortKey::Modified,
@@ -57,8 +66,18 @@ pub(crate) fn search(query: String) -> (Vec<Hit>, u64) {
         },
     };
     match pool().call(request) {
-        Ok(Response::Search(r)) => (r.hits, r.total),
-        _ => (Vec::new(), 0),
+        Ok(Response::Search(r)) => Answer {
+            reading: r
+                .reading
+                .is_some_and(|g| g.stage == scour_core::ReadingStage::Running),
+            hits: r.hits,
+            total: r.total,
+        },
+        _ => Answer {
+            hits: Vec::new(),
+            total: 0,
+            reading: false,
+        },
     }
 }
 
@@ -89,6 +108,13 @@ pub(crate) fn row(hit: &Hit, w: &Words, volumes: &[scour_device::Volume]) -> Fil
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
         .unwrap_or_default();
+    // Where a `content:` term found its text: the first line, as the
+    // desktop's row shows it.
+    let [pre, hit_1, mid, hit_2, post] = hit
+        .found
+        .first()
+        .map(|f| line_parts(&f.text, f.at, &f.marks, BEFORE))
+        .unwrap_or_default();
     FileRow {
         name: name.as_str().into(),
         detail: detail.into(),
@@ -97,5 +123,66 @@ pub(crate) fn row(hit: &Hit, w: &Words, volumes: &[scour_device::Volume]) -> Fil
         tint: crate::files::tint(&ext, hit.is_dir),
         chosen: false,
         fill: -1.0,
+        pre: pre.into(),
+        hit: hit_1.into(),
+        mid: mid.into(),
+        hit2: hit_2.into(),
+        post: post.into(),
+    }
+}
+
+/// Characters kept ahead of the first find: a phone's line is short.
+const BEFORE: usize = 16;
+
+/// A line out of a file in five parts, its first two finds marked: tabs and
+/// line ends as spaces, the indent gone, and only the last `before`
+/// characters ahead of the first find, so it is in sight however far into
+/// the line it is. The desktop's `line_parts`, with two finds for three.
+fn line_parts(text: &str, at: (u32, u32), marks: &[(u32, u32)], before: usize) -> [String; 5] {
+    let tidy = |s: &str| s.replace(['\t', '\r', '\n'], " ");
+    let one = [at];
+    let marks: Vec<(usize, usize)> = (if marks.is_empty() { &one[..] } else { marks })
+        .iter()
+        .map(|&(a, l)| (a as usize, (a + l) as usize))
+        .filter(|&(a, b)| a < b && text.get(a..b).is_some())
+        .collect();
+    let mut parts: [String; 5] = Default::default();
+    if marks.is_empty() {
+        parts[0] = tidy(text).trim().to_owned();
+        return parts;
+    }
+    let mut from = 0;
+    for (k, &(a, b)) in marks.iter().take(2).enumerate() {
+        parts[k * 2] = tidy(&text[from..a]);
+        parts[k * 2 + 1] = tidy(&text[a..b]);
+        from = b;
+    }
+    parts[4] = tidy(&text[from..]);
+    let pre = parts[0].trim_start().to_owned();
+    let kept = pre.chars().count();
+    parts[0] = if kept > before {
+        let cut: String = pre.chars().skip(kept - before).collect();
+        format!("…{}", cut.trim_start())
+    } else {
+        pre
+    };
+    parts
+}
+
+#[cfg(test)]
+mod tests {
+    use super::line_parts;
+
+    #[test]
+    fn a_line_is_cut_ahead_of_its_find() {
+        let text = "\t  Bu yılın gelirler tablosu ve giderler";
+        let at = text.find("gelirler").unwrap() as u32;
+        let [pre, hit, mid, hit2, post] = line_parts(text, (at, 8), &[], 16);
+        assert_eq!((pre.as_str(), hit.as_str()), ("Bu yılın ", "gelirler"));
+        assert_eq!((mid.as_str(), hit2.as_str()), ("", ""));
+        assert_eq!(post, " tablosu ve giderler");
+        let long = format!("{}gelirler", "a".repeat(40));
+        let [pre, ..] = line_parts(&long, (40, 8), &[], 16);
+        assert_eq!(pre, format!("…{}", "a".repeat(16)));
     }
 }

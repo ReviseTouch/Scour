@@ -3940,3 +3940,8 @@ msgstr "Çıkarılıyor…"
 
 msgid "Weighing…"
 msgstr "Ölçülüyor…"
+
+# The capsules under the phone's query (apps/scour-android/src/capsules.rs).
+
+msgid "Search inside"
+msgstr "İçerikte ara"

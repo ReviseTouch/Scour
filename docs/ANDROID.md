@@ -31,6 +31,17 @@ One APK, one process, two halves joined by the socket they already speak:
   child processes past 32 across all apps and those that burn CPU in the
   background; a second Android process (`android:process`) needs a Java
   `Service` class. A thread pays neither.
+- **Documents are read by a program of their own, as on the desktop.** PDF,
+  legacy Office and e-mail go to `scour-extractor`, which the APK carries as
+  `lib/<abi>/libscour_extractor.so` — `nativeLibraryDir` is the one folder an
+  app may run a file from, and the manifest's `extractNativeLibs="true"` puts
+  it on disk (the main library with it: about 45 MB more on the phone). The
+  host names it to the service (`scourd::name_extractor`) before starting it.
+  It is held to 2 GB of written memory (`RLIMIT_DATA`), not of address space
+  as on Linux: Android's allocator, Scudo, reserves 8 GB of address space
+  before the first allocation, and under `RLIMIT_AS` every start aborted. It
+  is a child process, so Android 12's phantom-process limit applies to it;
+  the pool starts one again when it dies.
 - **The face still does not link the engine.** A new host crate,
   `apps/scour-android` (`cdylib`, `android_main`), is the wiring for both
   halves, as `scourd/src/wire.rs` is today: it starts the service on its
@@ -372,6 +383,20 @@ Decided, and not settings:
   builds Skia itself (`FORCE_SKIA_BUILD=1`) — slow, to be tried on their build
   server early.
 - **14 · Android.** Android 11 (API 30) and later, aimed at 17 (API 37); §2. Was 16 until 5 December 2026: too few phones have it.
+
+Chosen without asking, for the owner to change (5 December 2026):
+
+- **The capsules under the query**, the desktop's kind rail for a thumb, in
+  this order: Search inside, Document, Image, Video, Audio, Archive, Folder,
+  Extension (`capsules.rs`). Each writes the desktop's own term into the
+  query — `content:`, `kind:doc`, `ext:pdf;docx` — so the service is the
+  same; a kind replaces another kind, Search inside turns the plain words
+  into `content:` terms and back. Extension opens a sheet of sixteen chips
+  (pdf docx xlsx pptx · txt jpg png heic · mp4 mp3 m4a zip · apk epub csv
+  odt), several at once.
+- **A row found inside a file** shows the first line found under its folder,
+  the last 16 characters before the find and the find on the desktop's mark;
+  the row is asked again every 400 ms while the service reads, for 20 s.
 
 ---
 
