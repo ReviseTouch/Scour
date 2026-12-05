@@ -231,6 +231,22 @@ pub fn name_extractor(path: std::path::PathBuf) {
     documents::name_extractor(path);
 }
 
+/// Documents searches took from the kept text, and documents they read,
+/// since the service started: a face in the same process tells one
+/// search's share from the difference.
+pub fn texts_taken() -> (u64, u64) {
+    documents::shared().map_or((0, 0), |d| d.taken())
+}
+
+/// Every document's text read so far written to disk now. A phone stops
+/// its app without warning, sooner than the service's own write every few
+/// minutes, and what was read would be read again.
+pub fn keep_texts() {
+    if let Some(documents) = documents::shared() {
+        documents.flush();
+    }
+}
+
 /// Everything after the arguments: the same for a console start and a service.
 pub(crate) fn run(args: Args) -> Result<()> {
     resources::mark_start();

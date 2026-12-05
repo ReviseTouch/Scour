@@ -32,6 +32,7 @@ scour-formats   = { workspace = true }
 scour-i18n      = { workspace = true }
 scour-proto     = { workspace = true }
 scour-query     = { workspace = true }
+scour-settings  = { workspace = true }
 scour-tags      = { workspace = true }
 scour-ui        = { workspace = true }
 scour-websearch = { workspace = true }

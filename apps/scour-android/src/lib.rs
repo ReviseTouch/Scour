@@ -20,14 +20,17 @@ mod ui {
 
 use ui::{
     AppCell, AppRow, Capsule, ChipRow, Choice, Disk, Example, Explorer, Fact, FileRow, Line, Peek,
-    Phone, QPiece, Scheme, TextLine, Theme, Welcome,
+    Phone, QPiece, Scheme, SheetRow, TextLine, Theme, Welcome,
 };
 
+mod add;
 mod apps;
 mod capsules;
 mod field;
 mod files;
 mod found;
+mod kept;
+mod past;
 mod peek;
 mod service;
 mod settings;
@@ -72,6 +75,9 @@ const READING: Duration = Duration::from_secs(90);
 /// A search out this long is said on the status line: one answered sooner
 /// would only flicker there.
 const SLOW: Duration = Duration::from_millis(150);
+/// How long after the app changes a field's text the keyboard is told to
+/// start over: Slint hands the new text on first.
+const KEYBOARD: Duration = Duration::from_millis(60);
 /// Extension chips to a row of their sheet.
 const CHIPS: usize = 4;
 /// The service is asked how far the index is this often.
@@ -135,6 +141,12 @@ struct State {
     volumes: Vec<scour_device::Volume>,
     /// The pieces the field last drew: an unchanged layout is not drawn again.
     drawn: Vec<QPiece>,
+    /// The searches remembered, newest first: every face's list.
+    past: Vec<String>,
+    /// What the rows of the "+" sheet do.
+    picks: Vec<add::Pick>,
+    /// The service's cache of documents' text, as last asked.
+    kept: Option<kept::Kept>,
     /// The files shown, kept as one model so a picture coming in changes a
     /// row and not the list.
     rows_found: Rc<VecModel<FileRow>>,
@@ -170,6 +182,10 @@ struct Read {
     stopped: bool,
     /// From the first question to the answer that ended it.
     took: Option<Duration>,
+    /// The service's count of documents taken from the kept text and read,
+    /// when this reading began; and this reading's own share, once ended.
+    base: (u64, u64),
+    documents: Option<(u64, u64)>,
 }
 
 impl Read {
@@ -240,6 +256,9 @@ fn setup(window: &Phone, threaded: bool) {
         read: Read::default(),
         volumes: scour_device::volumes(),
         drawn: Vec::new(),
+        past: Vec::new(),
+        picks: Vec::new(),
+        kept: None,
         rows_found: Rc::new(VecModel::default()),
         thumbs: thumbs::Thumbs::default(),
         status: None,
@@ -285,7 +304,11 @@ fn setup(window: &Phone, threaded: bool) {
         });
     }
     if let Ok(q) = std::env::var("SCOUR_PHONE_QUERY") {
-        with(|s| s.query = field::tidy(&q));
+        let (name, row) = field::split(&q);
+        with(|s| s.query = field::merged(&field::tidy(&name), row.as_deref()).0);
+    }
+    if threaded {
+        past::load(window);
     }
     draw_field(window);
     show(window);
@@ -296,6 +319,8 @@ fn setup(window: &Phone, threaded: bool) {
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
     to_logcat();
+    let activity = app.clone();
+    scour_device::set_activity(move || activity.activity_as_ptr());
     if let Err(e) = slint::android::init(app) {
         eprintln!("scour: the window could not start: {e}");
         return;
@@ -359,6 +384,16 @@ fn label(w: &Phone) {
         w.set_suggest_label(t.get("Suggestions while typing").into());
         w.set_tap_label(t.get("Tapping a found file").into());
         w.set_intro_label(t.get("How Scour works").into());
+        w.set_inside_hint(t.get("Words to find inside files").into());
+        w.set_past_title(t.get("Recent searches").into());
+        w.set_past_clear(t.get("Clear history").into());
+        w.set_remember_label(t.get("Remember searches").into());
+        w.set_remember_note(
+            t.get("Kept with the desktop's: opening a file or pressing Enter remembers the query.")
+                .into(),
+        );
+        w.set_cache_label(t.get("Text of documents kept").into());
+        w.set_cache_clear_label(t.get("Forget the kept text").into());
     });
     settings_page(w);
 }
@@ -405,6 +440,39 @@ fn settings_page(w: &Phone) {
                 on: !s.settings.peek_on_tap,
             },
         ]));
+        w.set_remember(model(vec![
+            Choice {
+                label: t.get("On").into(),
+                on: s.settings.remember,
+            },
+            Choice {
+                label: t.get("Off").into(),
+                on: !s.settings.remember,
+            },
+        ]));
+        let mark = scour_ui::format::decimal_mark(if t.comma() { "tr" } else { "en" });
+        let max = s.kept.as_ref().map_or(0, |k| k.max_mb);
+        w.set_cache_sizes(model(
+            kept::SIZES
+                .iter()
+                .map(|&mb| Choice {
+                    label: scour_ui::format::size(u64::from(mb) << 20, mark).into(),
+                    on: mb == max,
+                })
+                .collect(),
+        ));
+        let note = match &s.kept {
+            None => String::new(),
+            Some(k) if !k.on => t.get("Off: every search inside reads the files again."),
+            Some(k) => t.with(
+                "{n} documents kept, {size}: a second search inside them opens no file.",
+                &[
+                    ("n", &t.grouped(k.documents)),
+                    ("size", &scour_ui::format::size(k.disk, mark)),
+                ],
+            ),
+        };
+        w.set_cache_note(note.into());
     });
 }
 
@@ -413,17 +481,22 @@ fn wire(w: &Phone) {
     w.on_edited(move |text| {
         let Some(w) = weak.upgrade() else { return };
         let q = with(|s| {
-            let laid = field::lay(&s.query);
-            field::tidy(&field::typed(&s.query, &laid, &text))
+            let (name, row) = field::split(&s.query);
+            let name = field::tidy(&field::typed(&name, &field::lay(&name), &text));
+            field::merged(&name, row.as_deref())
         });
-        if let Some(q) = q {
+        if let Some((q, moved)) = q {
             set_query(&w, q);
+            // `content:` typed in the name field: its words are the row's.
+            if moved {
+                w.invoke_focus_content();
+            }
         }
     });
     let weak = w.as_weak();
     w.on_piece_tapped(move |at| {
         let Some(w) = weak.upgrade() else { return };
-        let q = with(|s| field::edit(&s.query, &field::lay(&s.query), at as usize));
+        let q = with(|s| on_name(&s.query, |n| field::edit(n, &field::lay(n), at as usize)));
         if let Some(Some(q)) = q {
             put_query(&w, q, true);
         }
@@ -431,22 +504,96 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_piece_removed(move |at| {
         let Some(w) = weak.upgrade() else { return };
-        let q = with(|s| field::without(&s.query, &field::lay(&s.query), at as usize));
+        let q = with(|s| on_name(&s.query, |n| field::without(n, &field::lay(n), at as usize)));
         if let Some(Some(q)) = q {
-            put_query(&w, field::tidy(&q), false);
+            put_query(&w, q, false);
         }
     });
     let weak = w.as_weak();
     w.on_field_back(move || {
         let Some(w) = weak.upgrade() else { return };
-        let q = with(|s| field::back(&s.query, &field::lay(&s.query)));
+        let q = with(|s| on_name(&s.query, |n| field::back(n, &field::lay(n))));
         if let Some(Some(q)) = q {
             put_query(&w, q, true);
         }
     });
     let weak = w.as_weak();
+    w.on_content_edited(move |text| {
+        let Some(w) = weak.upgrade() else { return };
+        let q = with(|s| field::join(&field::split(&s.query).0, Some(&text)));
+        if let Some(q) = q {
+            set_query(&w, q);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_content_closed(move || {
+        let Some(w) = weak.upgrade() else { return };
+        if let Some(q) = with(|s| field::split(&s.query).0) {
+            set_query(&w, q);
+            w.invoke_focus_query();
+        }
+    });
+    let weak = w.as_weak();
+    w.on_content_act(move || {
+        if let Some(w) = weak.upgrade() {
+            stop_or_go_on(&w);
+        }
+    });
+    w.on_typing_moved(restart_keyboard);
+    let weak = w.as_weak();
+    w.on_content_done(move || {
+        let Some(w) = weak.upgrade() else { return };
+        past::remember(&w);
+        w.invoke_focus_keys();
+    });
+    let weak = w.as_weak();
+    w.on_cleared(move || {
+        let Some(w) = weak.upgrade() else { return };
+        set_query(&w, String::new());
+        w.invoke_type_query();
+    });
+    let weak = w.as_weak();
+    w.on_add(move || {
+        if let Some(w) = weak.upgrade() {
+            add::fields(&w);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_sheet_row(move |i| {
+        if let Some(w) = weak.upgrade() {
+            add::picked(&w, i as usize);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_sheet_up(move || {
+        if let Some(w) = weak.upgrade() {
+            add::fields(&w);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_past_taken(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        // A space after it, so its last filter is a capsule and not being written.
+        if let Some(Some(q)) = with(|s| s.past.get(i as usize).cloned()) {
+            put_query(&w, format!("{} ", q.trim_end()), true);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_past_removed(move |i| {
+        if let Some(w) = weak.upgrade() {
+            past::forget(&w, Some(i as usize));
+        }
+    });
+    let weak = w.as_weak();
+    w.on_past_cleared(move || {
+        if let Some(w) = weak.upgrade() {
+            past::forget(&w, None);
+        }
+    });
+    let weak = w.as_weak();
     w.on_go(move || {
         let Some(w) = weak.upgrade() else { return };
+        past::remember(&w);
         let first = with(|s| (!s.shown.is_empty() && !w.get_only_apps(), s.rows.len()));
         match first {
             Some((true, _)) => start(&w, 0),
@@ -512,6 +659,25 @@ fn wire(w: &Phone) {
         let Some(text) = with(|s| s.query.clone()) else {
             return;
         };
+        // Inside files: the words go down to the content row, or back up.
+        if at == 0 {
+            let open = field::split(&text).1.is_some();
+            put_query(
+                &w,
+                if open {
+                    field::words_up(&text)
+                } else {
+                    field::words_down(&text)
+                },
+                false,
+            );
+            if open {
+                w.invoke_focus_query();
+            } else {
+                w.invoke_focus_content();
+            }
+            return;
+        }
         match capsules::tap(&text, at as usize) {
             capsules::Tap::Query(q) => put_query(&w, q, false),
             capsules::Tap::Type(q) => put_query(&w, q, true),
@@ -539,6 +705,7 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_file(move |i| {
         let Some(w) = weak.upgrade() else { return };
+        past::remember(&w);
         let at = i as usize;
         let Some(Some((hit, peeks))) =
             with(|s| Some((s.hits.get(at)?.clone(), s.settings.peek_on_tap)))
@@ -556,6 +723,7 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_file_peek(move |i| {
         if let Some(w) = weak.upgrade() {
+            past::remember(&w);
             peek::open(&w, i as usize);
         }
     });
@@ -574,6 +742,7 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_menu(move || {
         if let Some(w) = weak.upgrade() {
+            kept::load(&w);
             settings_page(&w);
             w.set_page(1);
             w.invoke_focus_keys();
@@ -597,7 +766,9 @@ fn wire(w: &Phone) {
         if with(|s| s.backed.is_some_and(|t| now.duration_since(t) < TWICE)) == Some(true) {
             return true;
         }
-        if w.get_sheet() {
+        if w.get_sheet() && w.get_sheet_back() {
+            add::fields(&w);
+        } else if w.get_sheet() {
             close_sheet(&w);
         } else if w.get_welcome() {
             close_welcome(&w);
@@ -613,10 +784,8 @@ fn wire(w: &Phone) {
             w.set_page(0);
             w.invoke_focus_query();
         } else if with(|s| !s.query.is_empty()) == Some(true) {
-            with(|s| s.query.clear());
-            draw_field(&w);
             // The files found for it go too, as when the query is typed away.
-            ask_files(&w);
+            set_query(&w, String::new());
         } else {
             return false;
         }
@@ -661,44 +830,37 @@ fn wire(w: &Phone) {
         settings_page(&w);
     });
     let weak = w.as_weak();
+    w.on_pick_remember(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| {
+            s.settings.remember = i == 0;
+            s.settings.save(&s.home);
+        });
+        settings_page(&w);
+        past::draw(&w);
+    });
+    let weak = w.as_weak();
+    w.on_pick_cache(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        if let Some(&mb) = kept::SIZES.get(i as usize) {
+            kept::resize(&w, mb);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_cache_clear(move || {
+        if let Some(w) = weak.upgrade() {
+            kept::forget(&w);
+        }
+    });
+    let weak = w.as_weak();
     w.on_intro(move || {
         if let Some(w) = weak.upgrade() {
             open_welcome(&w);
         }
     });
-    let weak = w.as_weak();
-    w.on_status_tapped(move || {
-        let Some(w) = weak.upgrade() else { return };
+    w.on_status_tapped(|| {
         if with(|s| s.access) == Some(false) {
             let _ = scour_device::ask_all_files();
-            return;
-        }
-        // Stop: what was found stays, and nothing more is asked for; the
-        // service's own reading ends when its time runs out.
-        let Some((running, stopped)) = with(|s| (s.read.running(), s.read.stage.is_some())) else {
-            return;
-        };
-        if running {
-            with(|s| {
-                s.read.stopped = true;
-                s.read.took = None;
-            });
-            status_line(&w);
-            return;
-        }
-        // Go on: the service reads on from where it stopped.
-        if stopped {
-            with(|s| {
-                s.read.stopped = false;
-                s.read.took = None;
-                s.read.stage = Some(scour_core::ReadingStage::Running);
-            });
-            status_line(&w);
-            let weak = w.as_weak();
-            std::thread::spawn(move || {
-                found::read_on();
-                let _ = weak.upgrade_in_event_loop(|w| ask_files(&w));
-            });
         }
     });
     let weak = w.as_weak();
@@ -726,6 +888,8 @@ fn open_sheet(w: &Phone, title: String, items: Vec<(String, Sheet)>) {
     w.set_sheet_title(title.into());
     w.set_sheet_acts(model(labels));
     w.set_sheet_chips(model(Vec::new()));
+    w.set_sheet_rows(model(Vec::new()));
+    w.set_sheet_back(false);
     w.set_sheet(true);
 }
 
@@ -767,6 +931,8 @@ fn ext_sheet(w: &Phone) {
     w.set_sheet_title(title.into());
     w.set_sheet_acts(model(vec![clear.into()]));
     w.set_sheet_chips(model(rows));
+    w.set_sheet_rows(model(Vec::new()));
+    w.set_sheet_back(false);
     w.set_sheet(true);
 }
 
@@ -776,11 +942,60 @@ fn put_query(w: &Phone, q: String, typing: bool) {
     if typing {
         w.invoke_type_query();
     }
-    set_query(w, field::tidy(&q));
+    let (name, row) = field::split(&q);
+    set_query(w, field::merged(&field::tidy(&name), row.as_deref()).0);
+}
+
+/// The query with its name field's text changed by `f`, the content row's
+/// words kept.
+fn on_name(q: &str, f: impl FnOnce(&str) -> Option<String>) -> Option<String> {
+    let (name, row) = field::split(q);
+    let name = f(&name)?;
+    Some(field::merged(&name, row.as_deref()).0)
+}
+
+/// The content row's button: Stop keeps what was found and asks for no
+/// more, the service's own reading ending when its time runs out; Go on
+/// has the service read on from where it stopped.
+/// The documents a reading took from the kept text and read, since `base`.
+fn documents_since(base: (u64, u64)) -> (u64, u64) {
+    let (kept, read) = scourd::texts_taken();
+    (kept.saturating_sub(base.0), read.saturating_sub(base.1))
+}
+
+fn stop_or_go_on(w: &Phone) {
+    let Some((running, stopped)) = with(|s| (s.read.running(), s.read.stage.is_some())) else {
+        return;
+    };
+    if running {
+        with(|s| {
+            s.read.stopped = true;
+            s.read.took = None;
+            s.read.documents = Some(documents_since(s.read.base));
+        });
+        status_line(w);
+        kept::write();
+        return;
+    }
+    if stopped {
+        with(|s| {
+            s.read.stopped = false;
+            s.read.took = None;
+            s.read.documents = None;
+            s.read.stage = Some(scour_core::ReadingStage::Running);
+        });
+        status_line(w);
+        let weak = w.as_weak();
+        std::thread::spawn(move || {
+            found::read_on();
+            let _ = weak.upgrade_in_event_loop(|w| ask_files(&w));
+        });
+    }
 }
 
 /// The query changed: drawn in its field, and searched.
 fn set_query(w: &Phone, q: String) {
+    let q = field::normal(&q);
     let begun = with(|s| {
         let begun = s.query.trim().is_empty() && !q.trim().is_empty();
         s.query = q;
@@ -798,8 +1013,9 @@ fn set_query(w: &Phone, q: String) {
 /// The query laid out in its field: the capsules and words before it, the
 /// filter being written, and the field's own text with the caret at its end.
 fn draw_field(w: &Phone) {
-    let Some((pieces, head, draft)) = with(|s| {
-        let q = &s.query;
+    let Some((pieces, head, draft, row, on)) = with(|s| {
+        let (q, row) = field::split(&s.query);
+        let q = &q;
         let laid = field::lay(q);
         let pieces: Vec<QPiece> = laid
             .pieces
@@ -835,7 +1051,13 @@ fn draw_field(w: &Phone) {
         if changed {
             s.drawn = pieces.clone();
         }
-        (changed.then_some(pieces), head, laid.draft(q).to_owned())
+        (
+            changed.then_some(pieces),
+            head,
+            laid.draft(q).to_owned(),
+            row,
+            !s.query.is_empty(),
+        )
     }) else {
         return;
     };
@@ -844,19 +1066,46 @@ fn draw_field(w: &Phone) {
     }
     w.set_writing(head.is_some());
     w.set_head(head.unwrap_or_default());
+    // Set only when the query says otherwise than the field: what was typed
+    // is already there. The keyboard starts over, or its word in progress
+    // would take the next letter.
+    let mut restart = false;
     if w.get_draft().as_str() != draft {
         w.set_draft(draft.as_str().into());
         w.invoke_caret_to(i32::try_from(draft.len()).unwrap_or(i32::MAX));
+        restart = true;
     }
     w.invoke_field_end();
+    w.set_query_on(on);
+    w.set_inside(row.is_some());
+    let words = row.unwrap_or_default();
+    // Its own text, set back only when the query says otherwise: setting it
+    // as typed would move the caret.
+    if w.get_inside_draft().as_str() != words {
+        w.set_inside_draft(words.as_str().into());
+        w.invoke_inside_caret_to(i32::try_from(words.len()).unwrap_or(i32::MAX));
+        restart = true;
+    }
+    if restart {
+        restart_keyboard();
+    }
+}
+
+/// The keyboard started over on the field, once Slint has handed it the
+/// field's new text: started sooner, it takes the old word up again.
+fn restart_keyboard() {
+    slint::Timer::single_shot(KEYBOARD, scour_device::restart_input);
 }
 
 /// The sheet gone, and what its items and chips did forgotten.
 fn close_sheet(w: &Phone) {
     w.set_sheet(false);
+    w.set_sheet_rows(model(Vec::new()));
+    w.set_sheet_back(false);
     with(|s| {
         s.sheet.clear();
         s.chips.clear();
+        s.picks.clear();
     });
 }
 
@@ -1245,10 +1494,6 @@ fn status_line(w: &Phone) {
             return (parts.join(" · "), false, String::new(), sort);
         }
         let read = (s.read.query == q && s.read.stage.is_some()).then_some(&s.read);
-        let files = |r: &Read| match r.of {
-            Some(of) => format!("{} / {}", grouped(r.files), grouped(of.max(r.files))),
-            None => grouped(r.files),
-        };
         if s.total == 0 && !read.is_some_and(Read::running) {
             parts.push(t.get("Nothing found"));
         } else if s.total > 0 {
@@ -1260,41 +1505,74 @@ fn status_line(w: &Phone) {
                 parts.push(format!("{ms} ms"));
             }
         }
-        let mut act = String::new();
-        if let Some(r) = read {
-            use scour_core::ReadingStage;
-            if r.running() {
-                parts.push(t.with("reading inside: {n} files", &[("n", &files(r))]));
-                act = t.get("Stop");
-            } else if r.stopped || r.stage == Some(ReadingStage::Paused) {
-                parts.push(t.with("stopped: {n} files read", &[("n", &files(r))]));
-                act = t.get("Go on");
-            } else {
-                parts.push(t.with(scour_ui::READ_ALL, &[("n", &grouped(r.files))]));
-            }
-            if let Some(took) = r.took.filter(|_| !r.running()) {
-                parts.push(if took < Duration::from_secs(1) {
-                    format!("{} ms", took.as_millis())
-                } else {
-                    let sec = format!("{:.1}", took.as_secs_f64());
-                    let sec = if t.comma() {
-                        sec.replace('.', ",")
-                    } else {
-                        sec
-                    };
-                    t.with("{n} s", &[("n", &sec)])
-                });
-            }
+        // What the kept text saved: documents not opened again.
+        if let Some((kept, now)) = read.and_then(|r| r.documents)
+            && kept + now > 0
+        {
+            parts.push(t.with("{n} documents from the kept text", &[("n", &grouped(kept))]));
+            parts.push(t.with("{n} read", &[("n", &grouped(now))]));
         }
         parts.extend(scanning);
-        (parts.join(" · "), false, act, sort)
+        (parts.join(" · "), false, String::new(), sort)
     }) else {
         return;
     };
+    inside_line(w);
     w.set_status(said.into());
     w.set_status_warn(warn);
     w.set_status_act(act.into());
     w.set_sort_label(sort.into());
+}
+
+/// The content row's own line: how far the reading is, and its button —
+/// 1 Stop, 2 Go on, 0 none.
+fn inside_line(w: &Phone) {
+    let Some((said, act)) = with(|s| {
+        let t = &s.words;
+        let grouped = |n: u64| t.grouped(n);
+        let q = s.query.trim();
+        let r = &s.read;
+        if !scour_ui::lens::reads(q) || r.query != q || r.stage.is_none() {
+            return (String::new(), 0);
+        }
+        let files = match r.of {
+            Some(of) => format!("{} / {}", grouped(r.files), grouped(of.max(r.files))),
+            None => grouped(r.files),
+        };
+        use scour_core::ReadingStage;
+        if r.running() {
+            return (t.with("reading inside: {n} files", &[("n", &files)]), 1);
+        }
+        if r.stopped {
+            return (t.with("stopped: {n} files read", &[("n", &files)]), 2);
+        }
+        if r.stage == Some(ReadingStage::Paused) {
+            return (t.with("left halfway: {n} files read", &[("n", &files)]), 2);
+        }
+        let n = format!("{}{}", grouped(s.total), if s.capped { "+" } else { "" });
+        let mut parts = vec![
+            t.with("{n} found", &[("n", &n)]),
+            t.with("{n} files", &[("n", &grouped(r.files))]),
+        ];
+        if let Some(took) = r.took {
+            parts.push(if took < Duration::from_secs(1) {
+                format!("{} ms", took.as_millis())
+            } else {
+                let sec = format!("{:.1}", took.as_secs_f64());
+                let sec = if t.comma() {
+                    sec.replace('.', ",")
+                } else {
+                    sec
+                };
+                t.with("{n} s", &[("n", &sec)])
+            });
+        }
+        (parts.join(" · "), 0)
+    }) else {
+        return;
+    };
+    w.set_inside_said(said.into());
+    w.set_inside_act(act);
 }
 
 /// Every `TICK`: how far the index is, and whether access was given in the
@@ -1578,7 +1856,7 @@ fn ask_files(w: &Phone) {
         let sent = if q.is_empty() {
             HOME.to_owned()
         } else {
-            q.clone()
+            field::sendable(&q)
         };
         Some((q, sent, s.settings.sort.clone()))
     }) else {
@@ -1599,6 +1877,7 @@ fn ask_files(w: &Phone) {
         if fresh {
             s.read = Read {
                 query: typed.clone(),
+                base: scourd::texts_taken(),
                 ..Read::default()
             };
         }
@@ -1655,6 +1934,7 @@ fn ask_query(w: &Phone, typed: String, sent: String, sort: String, begun: Instan
         } = answer;
         hits.reverse();
         let _ = weak.upgrade_in_event_loop(move |w| {
+            let mut finished = false;
             let current = with(|s| {
                 let current = s.query.trim() == typed && s.settings.sort == sort;
                 if current {
@@ -1670,11 +1950,16 @@ fn ask_query(w: &Phone, typed: String, sent: String, sort: String, begun: Instan
                         s.read.stage = stage;
                         if !reading && s.read.took.is_none() {
                             s.read.took = Some(begun.elapsed());
+                            s.read.documents = Some(documents_since(s.read.base));
+                            finished = true;
                         }
                     }
                 }
                 (current, !s.read.stopped)
             });
+            if finished {
+                kept::write();
+            }
             let Some((true, asking)) = current else {
                 return;
             };

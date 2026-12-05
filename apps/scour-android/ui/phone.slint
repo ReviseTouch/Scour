@@ -8,14 +8,14 @@ import { Glyph, IconButton } from "parts.slint";
 import { FilesPage, FileItem, FileRow } from "files.slint";
 import { PreviewPage } from "preview.slint";
 import { WelcomeCard } from "welcome.slint";
-import { QPiece, PieceCap, CapHead, Tones } from "query.slint";
+import { QPiece, PieceCap, CapHead, Tones, InsideRow, PastRow, SheetRow, SheetItem, Cross } from "query.slint";
 // Rust fills the two schemes, as the desktop window does, and the file
 // manager's global.
 export { Theme, Scheme } from "../../scour-gui/ui/theme.slint";
 export { Explorer, FileRow, PlaceRow, TabChip, Tool } from "files.slint";
 export { Peek, Fact, TextLine } from "preview.slint";
 export { Welcome, Example } from "welcome.slint";
-export { QPiece } from "query.slint";
+export { QPiece, SheetRow } from "query.slint";
 
 export struct AppCell {
     // Where it is in what Rust holds as shown.
@@ -319,12 +319,27 @@ export component Phone inherits Window {
     in property <bool> writing;
     in property <QPiece> head;
     in-out property <string> draft;
+    // The query holds something: its × is shown, in a place kept for it.
+    in property <bool> query-on;
+    // The content row: open, its words, how far its reading is, its button.
+    in property <bool> inside;
+    in-out property <string> inside-draft;
+    in property <string> inside-hint;
+    in property <string> inside-said;
+    in property <int> inside-act;
+    // The searches remembered, offered while the field is empty and focused.
+    in property <[string]> past;
+    in property <string> past-title;
+    in property <string> past-clear;
     // 0 the search, 1 the settings, 2 the files, 3 a found file's preview.
     in property <int> page;
     // The sheet an application's long press opens.
     in property <bool> sheet;
     in property <string> sheet-title;
     in property <[string]> sheet-acts;
+    // The "+" sheet's rows, and its way back to the filters from one's choices.
+    in property <[SheetRow]> sheet-rows;
+    in property <bool> sheet-back;
     // The settings.
     in property <string> settings-title;
     in property <string> web-title;
@@ -352,6 +367,14 @@ export component Phone inherits Window {
     in property <string> tap-label;
     in property <[Choice]> tap;
     in property <string> intro-label;
+    // Searches remembered, and the kept text of documents.
+    in property <string> remember-label;
+    in property <string> remember-note;
+    in property <[Choice]> remember;
+    in property <string> cache-label;
+    in property <string> cache-note;
+    in property <[Choice]> cache-sizes;
+    in property <string> cache-clear-label;
 
     // The field's text typed; a capsule tapped, its × pressed; Backspace
     // with the field empty.
@@ -359,6 +382,19 @@ export component Phone inherits Window {
     callback piece-tapped(int);
     callback piece-removed(int);
     callback field-back();
+    callback content-edited(string);
+    callback content-closed();
+    callback content-act();
+    callback content-done();
+    // The keyboard moved from one field to the other: it starts over there.
+    callback typing-moved();
+    callback cleared();
+    callback add();
+    callback sheet-row(int);
+    callback sheet-up();
+    callback past-taken(int);
+    callback past-removed(int);
+    callback past-cleared();
     callback go();
     callback app(int);
     callback app-held(int);
@@ -382,6 +418,9 @@ export component Phone inherits Window {
     // The icon of a found file: its preview.
     callback file-peek(int);
     callback pick-tap(int);
+    callback pick-remember(int);
+    callback pick-cache(int);
+    callback cache-clear();
     callback intro();
 
     property <length> top: root.safe-area-insets.top;
@@ -402,8 +441,27 @@ export component Phone inherits Window {
     }
 
     // The caret at a byte offset of the field's text.
+    // Placed only in the focused input: Slint shows a caret wherever one
+    // is placed. The field's place waits for it to be typed in again.
+    property <int> caret-then: -1;
     public function caret-to(at: int) {
-        input.set-selection-offsets(at, at);
+        if input.has-focus {
+            input.set-selection-offsets(at, at);
+        } else {
+            caret-then = at;
+        }
+    }
+
+    // The content row's words to be typed, the keyboard up.
+    public function focus-content() {
+        if root.virtual-keyboard-size.height == 0 {
+            keys.focus();
+        }
+        inside-row.type-in();
+    }
+
+    public function inside-caret-to(at: int) {
+        inside-row.caret-to(at);
     }
 
     // The field in sight: the capsules scrolled away to its left.
@@ -451,6 +509,11 @@ export component Phone inherits Window {
                     changed content-height => {
                         self.content-y = min(0px, self.height - self.content-height);
                     }
+                    // The keyboard up, the list shorter: its bottom, the
+                    // searches remembered with it, stays in sight.
+                    changed height => {
+                        self.content-y = min(0px, self.height - self.content-height);
+                    }
                     found := VerticalLayout {
                         alignment: end;
                         height: max(parent.height, self.preferred-height);
@@ -488,6 +551,56 @@ export component Phone inherits Window {
                             index: i;
                             tapped(n) => {
                                 root.line(n);
+                            }
+                        }
+                        // The searches remembered, nearest the thumb, while
+                        // the field is empty and being typed in.
+                        if !root.query-on && input.has-focus && root.past.length > 0: VerticalLayout {
+                            Rectangle {
+                                height: 36px;
+                                background: Theme.panel;
+                                HorizontalLayout {
+                                    padding-left: 16px;
+                                    padding-right: 8px;
+                                    Text {
+                                        horizontal-stretch: 1;
+                                        text: root.past-title;
+                                        font-size: 12.5px;
+                                        font-weight: 600;
+                                        color: Theme.ink-2;
+                                        vertical-alignment: center;
+                                    }
+                                    Rectangle {
+                                        width: forget-text.preferred-width + 20px;
+                                        border-radius: 7px;
+                                        background: forget.pressed ? Theme.hover : transparent;
+                                        forget := TouchArea {
+                                            clicked => {
+                                                root.past-cleared();
+                                            }
+                                        }
+                                        forget-text := Text {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            horizontal-alignment: center;
+                                            text: root.past-clear;
+                                            font-size: 12.5px;
+                                            font-weight: 500;
+                                            color: Theme.ink-2;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                            }
+                            for p[i] in root.past: PastRow {
+                                query: p;
+                                index: i;
+                                tapped(n) => {
+                                    root.past-taken(n);
+                                }
+                                removed(n) => {
+                                    root.past-removed(n);
+                                }
                             }
                         }
                     }
@@ -642,6 +755,13 @@ export component Phone inherits Window {
                             height: parent.height;
                             content-height: self.height;
                             content-width: max(self.width, qrow.preferred-width);
+                            // Under the words: a press anywhere on the field
+                            // types in it, the content row's input left.
+                            TouchArea {
+                                clicked => {
+                                    root.type-query();
+                                }
+                            }
                             qrow := HorizontalLayout {
                                 alignment: start;
                                 spacing: 6px;
@@ -688,39 +808,60 @@ export component Phone inherits Window {
                                             if root.writing: CapHead {
                                                 piece: root.head;
                                             }
-                                            input := TextInput {
+                                            // Android draws a caret's drag handle only where the
+                                            // caret's top lies inside the input's parent: the
+                                            // parent is a line of no height under the field, and
+                                            // the input stands above it, so no drop hangs under
+                                            // the caret and nothing else changes.
+                                            Rectangle {
                                                 min-width: 2px;
-                                                text <=> root.draft;
-                                                font-size: root.writing ? 15px : 17px;
-                                                font-weight: 500;
-                                                color: Theme.ink;
-                                                // The drag handle under the caret takes this
-                                                // colour, alpha made whole, when the field is
-                                                // focused: the field's own ground hides it, and
-                                                // a selection is still drawn.
-                                                selection-background-color: self.anchor-position-byte-offset != self.cursor-position-byte-offset ? Theme.selection : Theme.panel;
-                                                vertical-alignment: center;
-                                                single-line: true;
-                                                // A query is typed as written: `ext:pdf`, not
-                                                // `Ext:pdf`, and no word put in its place.
-                                                input-method-hints: {
-                                                    capitalization: CapitalizationMode.none,
-                                                    auto-correct: false,
-                                                    auto-complete: false,
-                                                };
-                                                edited => {
-                                                    root.edited(self.text);
-                                                    root.field-end();
-                                                }
-                                                accepted => {
-                                                    root.go();
-                                                }
-                                                key-pressed(e) => {
-                                                    if e.text == Key.Backspace && self.text == "" {
-                                                        root.field-back();
-                                                        return accept;
+                                                preferred-width: input.preferred-width;
+                                                Rectangle {
+                                                    y: parent.height;
+                                                    width: parent.width;
+                                                    height: 0px;
+                                                    input := TextInput {
+                                                        y: -parent.y;
+                                                        width: parent.width;
+                                                        height: parent.y;
+                                                        text <=> root.draft;
+                                                        font-size: root.writing ? 15px : 17px;
+                                                        font-weight: 500;
+                                                        color: Theme.ink;
+                                                        selection-background-color: Theme.selection;
+                                                        vertical-alignment: center;
+                                                        single-line: true;
+                                                        // A query is typed as written: `ext:pdf`, not
+                                                        // `Ext:pdf`, and no word put in its place.
+                                                        input-method-hints: {
+                                                            capitalization: CapitalizationMode.none,
+                                                            auto-correct: false,
+                                                            auto-complete: false,
+                                                        };
+                                                        changed has-focus => {
+                                                            if self.has-focus {
+                                                                if root.caret-then >= 0 {
+                                                                    self.set-selection-offsets(root.caret-then, root.caret-then);
+                                                                    root.caret-then = -1;
+                                                                }
+                                                                root.typing-moved();
+                                                            }
+                                                        }
+                                                        edited => {
+                                                            root.edited(self.text);
+                                                            root.field-end();
+                                                        }
+                                                        accepted => {
+                                                            root.go();
+                                                        }
+                                                        key-pressed(e) => {
+                                                            if e.text == Key.Backspace && self.text == "" {
+                                                                root.field-back();
+                                                                return accept;
+                                                            }
+                                                            reject
+                                                        }
                                                     }
-                                                    reject
                                                 }
                                             }
                                         }
@@ -745,6 +886,38 @@ export component Phone inherits Window {
                             }
                         }
                     }
+                    // The whole query cleared, capsules and content row with
+                    // it; the keyboard stays. Its place is kept while there
+                    // is nothing to clear, so nothing beside it moves.
+                    Rectangle {
+                        width: 36px;
+                        clear := TouchArea {
+                            enabled: root.query-on;
+                            clicked => {
+                                root.cleared();
+                            }
+                        }
+                        if root.query-on: Rectangle {
+                            width: 22px;
+                            height: 22px;
+                            border-radius: 11px;
+                            background: clear.pressed ? Theme.ink-2 : Theme.ink-3;
+                            Cross {
+                                width: 10px;
+                                height: 10px;
+                                ink: Theme.panel;
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
+                            commands: "M12 5.5v13M5.5 12h13";
+                            clicked => {
+                                root.add();
+                            }
+                        }
+                    }
                     VerticalLayout {
                         alignment: center;
                         IconButton {
@@ -763,6 +936,30 @@ export component Phone inherits Window {
                             }
                         }
                     }
+                }
+            }
+            // Reading inside files: a row of its own under the name field.
+            inside-row := InsideRow {
+                height: root.inside ? 60px : 0px;
+                visible: root.inside;
+                hint: root.inside-hint;
+                said: root.inside-said;
+                act: root.inside-act;
+                draft <=> root.inside-draft;
+                edited(text) => {
+                    root.content-edited(text);
+                }
+                accepted => {
+                    root.content-done();
+                }
+                acted => {
+                    root.content-act();
+                }
+                closed => {
+                    root.content-closed();
+                }
+                focused => {
+                    root.typing-moved();
                 }
             }
             // The capsules: the desktop's kind rail for a thumb, scrolled
@@ -952,6 +1149,93 @@ export component Phone inherits Window {
                         height: 16px;
                     }
                     Rectangle {
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: Theme.line;
+                        background: Theme.panel;
+                        height: kept.preferred-height;
+                        kept := VerticalLayout {
+                            padding: 2px;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 2px;
+                                Text {
+                                    text: root.remember-label;
+                                    font-size: 15px;
+                                    color: Theme.ink;
+                                }
+                                Text {
+                                    text: root.remember-note;
+                                    font-size: 12.5px;
+                                    color: Theme.ink-3;
+                                    wrap: word-wrap;
+                                }
+                                Rectangle {
+                                    height: 8px;
+                                }
+                                Segment {
+                                    choices: root.remember;
+                                    picked(i) => {
+                                        root.pick-remember(i);
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                height: Theme.hair;
+                                background: Theme.line-soft;
+                            }
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 2px;
+                                Text {
+                                    text: root.cache-label;
+                                    font-size: 15px;
+                                    color: Theme.ink;
+                                }
+                                Text {
+                                    text: root.cache-note;
+                                    font-size: 12.5px;
+                                    color: Theme.ink-3;
+                                    wrap: word-wrap;
+                                }
+                                Rectangle {
+                                    height: 8px;
+                                }
+                                Segment {
+                                    choices: root.cache-sizes;
+                                    picked(i) => {
+                                        root.pick-cache(i);
+                                    }
+                                }
+                                Rectangle {
+                                    height: 8px;
+                                }
+                                Rectangle {
+                                    height: 40px;
+                                    border-radius: 7px;
+                                    border-width: Theme.hair;
+                                    border-color: Theme.line;
+                                    background: forget-texts.pressed ? Theme.hover : transparent;
+                                    forget-texts := TouchArea {
+                                        clicked => {
+                                            root.cache-clear();
+                                        }
+                                    }
+                                    Text {
+                                        text: root.cache-clear-label;
+                                        font-size: 14px;
+                                        color: Theme.ink;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        height: 16px;
+                    }
+                    Rectangle {
                         height: 48px;
                         border-radius: 8px;
                         border-width: Theme.hair;
@@ -1021,15 +1305,32 @@ export component Phone inherits Window {
             acts := VerticalLayout {
                 padding-top: 6px;
                 padding-bottom: 6px;
-                Text {
+                Rectangle {
                     height: 44px;
-                    text: root.sheet-title;
-                    font-size: 15px;
-                    font-weight: 600;
-                    color: Theme.ink;
-                    vertical-alignment: center;
-                    horizontal-alignment: center;
-                    overflow: elide;
+                    Text {
+                        x: 52px;
+                        width: parent.width - 104px;
+                        text: root.sheet-title;
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.ink;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                        overflow: elide;
+                    }
+                    if root.sheet-back: IconButton {
+                        x: 4px;
+                        commands: "M15 5l-7 7 7 7";
+                        clicked => {
+                            root.sheet-up();
+                        }
+                    }
+                }
+                for r[i] in root.sheet-rows: SheetItem {
+                    line: r;
+                    tapped => {
+                        root.sheet-row(i);
+                    }
                 }
                 for r[ri] in root.sheet-chips: HorizontalLayout {
                     padding-left: 12px;

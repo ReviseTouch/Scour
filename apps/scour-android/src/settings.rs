@@ -20,6 +20,9 @@ pub(crate) struct Settings {
     /// The order found files come in: `modified`, newest first; `name`;
     /// `size`, biggest first.
     pub sort: String,
+    /// Searches are remembered, in the list every face shares, and the
+    /// empty field offers them again.
+    pub remember: bool,
 }
 
 /// The orders the status line's word goes through, a tap each.
@@ -33,6 +36,7 @@ impl Default for Settings {
             welcomed: false,
             peek_on_tap: true,
             sort: SORTS[0].to_owned(),
+            remember: true,
         }
     }
 }
@@ -50,6 +54,7 @@ impl Settings {
                 "welcomed" => s.welcomed = value.trim() == "yes",
                 "tap" => s.peek_on_tap = value.trim() != "open",
                 "sort" if SORTS.contains(&value.trim()) => s.sort = value.trim().to_owned(),
+                "history" => s.remember = value.trim() != "off",
                 _ => {}
             }
         }
@@ -58,12 +63,13 @@ impl Settings {
 
     pub fn save(&self, home: &Path) {
         let text = format!(
-            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\n",
+            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\n",
             self.engine,
             if self.suggest { "on" } else { "off" },
             if self.welcomed { "yes" } else { "no" },
             if self.peek_on_tap { "preview" } else { "open" },
             self.sort,
+            if self.remember { "on" } else { "off" },
         );
         let part = file(home).with_extension("part");
         let _ = std::fs::create_dir_all(home);

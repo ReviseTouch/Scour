@@ -95,7 +95,22 @@ fn stands_on_crypt(device: &str, depth: u8) -> bool {
         .any(|s| stands_on_crypt(&s.file_name().to_string_lossy(), depth + 1))
 }
 
-#[cfg(not(target_os = "linux"))]
+/// Android: the phone's own storage is encrypted on every device the app
+/// installs on — file-based encryption is required since Android 10, and
+/// the app asks for 16 — shared storage with it, which stands on
+/// `/data/media`. A card or a stick is not known.
+#[cfg(target_os = "android")]
+fn encrypted(path: &Path) -> Option<bool> {
+    let path = std::fs::canonicalize(path).unwrap_or_else(|_| path.to_path_buf());
+    on_phone_storage(&path).then_some(true)
+}
+
+#[cfg(any(target_os = "android", test))]
+fn on_phone_storage(path: &Path) -> bool {
+    path.starts_with("/data") || path.starts_with("/storage/emulated")
+}
+
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 fn encrypted(_path: &Path) -> Option<bool> {
     None
 }
@@ -117,6 +132,18 @@ mod tests {
         assert!(decide(None, no, || true));
         assert!(!decide(yes, None, || false));
         assert!(decide(yes, None, || true));
+    }
+
+    #[test]
+    fn a_phones_own_storage_is_known_and_a_card_is_not() {
+        assert!(on_phone_storage(Path::new(
+            "/storage/emulated/0/Download/a.pdf"
+        )));
+        assert!(on_phone_storage(Path::new(
+            "/data/user/0/app/files/state/texts"
+        )));
+        assert!(!on_phone_storage(Path::new("/storage/1A2B-3C4D/a.pdf")));
+        assert!(!on_phone_storage(Path::new("/storage/emulatedx/a.pdf")));
     }
 
     #[test]

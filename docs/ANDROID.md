@@ -390,8 +390,8 @@ Chosen without asking, for the owner to change (5 December 2026):
   this order: Search inside, Document, Image, Video, Audio, Archive, Folder,
   Extension (`capsules.rs`). Each writes the desktop's own term into the
   query — `content:`, `kind:doc`, `ext:pdf;docx` — so the service is the
-  same; a kind replaces another kind, Search inside turns the plain words
-  into `content:` terms and back. Extension opens a sheet of sixteen chips
+  same; a kind replaces another kind, Search inside takes the plain words
+  down into the content row and back. Extension opens a sheet of sixteen chips
   (pdf docx xlsx pptx · txt jpg png heic · mp4 mp3 m4a zip · apk epub csv
   odt), several at once.
 - **A row found inside a file** shows the first line found under its folder,
@@ -434,9 +434,9 @@ Chosen without asking, for the owner to change (5 December 2026):
   a ×. Its colour is the query palette's class: filter, reads inside files,
   excluded, not readable yet. Plain words stay words. A term settles when a
   space follows it.
-  - The filter being written holds the field inside its capsule. `content:`
-    is the reading picture with the word typed after it, and `:.` opens the
-    extension's capsule at once.
+  - The filter being written holds the field inside its capsule, and `:.`
+    opens the extension's capsule at once. `content:` goes down to the
+    content row.
   - A capsule tapped is taken out and written last in the field, its value
     editable. Backspace with the field empty first takes the head of the
     filter being written, then opens the last capsule.
@@ -447,17 +447,88 @@ Chosen without asking, for the owner to change (5 December 2026):
   - The caret's drag handle takes the field's own colour, so a tap on a
     capsule shows no blue drop under the caret. A selection is still drawn,
     but its two handles are as faint.
-- **The status line while searching and reading.** "Searching…" once a
-  search has been out 150 ms; never sooner, so a quick answer does not
-  flicker. For a `content:` query it shows:
-  - while reading: "reading inside: 120 / 450 files" with **Stop**. The second
-    number is a count of the rest of the query, the files the reading has to
-    go through.
-  - after Stop, or when the service paused for want of asking: "stopped: …"
-    with **Go on**, which asks the service to read on.
-  - when done: "4 found · 450 files read · 2.3 s".
+- **The status line while searching.** "Searching…" once a search has been
+  out 150 ms; never sooner, so a quick answer does not flicker. Found and
+  what it cost otherwise; while files are read, only how many were found.
+- **Reading inside files in a row of its own** (`InsideRow`), under the name
+  field, as the window's content line stands under its query: the reading
+  picture, its own input, and under the words how far the reading is. The
+  name field holds names and capsules only.
+  - The query text stays the one truth. The row is the first `content:`
+    term without `!`, written first in the query (`content:"yıllık gelir"
+    rapor`), so the name field's text, its trailing space with it, is the
+    query's end. An empty row is not sent.
+  - It opens from "+" → Search inside, from the Search inside capsule
+    (which takes the plain words of the name field down into it, and a
+    second tap puts them back), or by typing `content:` in the name field,
+    whose words go down to the row. The × closes it.
+  - Its second line while reading: "reading inside: 120 / 450 files" and a
+    square, Stop. Stopped from here: "stopped: …" and a triangle, Go on;
+    the service's own pause after 15 s unasked: "left halfway: …" and Go
+    on. Done: "4 found · 450 files · 2.3 s". The button's place is kept
+    when there is none.
+  - The second number is a count of the rest of the query, the files the
+    reading has to go through.
+- **No drag handle under a caret.** Android draws it only where the caret's
+  top lies inside the input's parent (`ime_properties`' `clip_rect`), so
+  both inputs stand above a parent of no height. The handle is sent off
+  the screen; text, caret, selection and touch are as before.
+- **"+" beside the field** (`add.rs`). It stays in one place, left of the
+  folder, rather than after the last capsule: there it would move with
+  every word typed. A sheet: Kind, Extension, Date, Size, Location, Search
+  inside, each with what the query holds of it. A filter opens on its
+  choices, counted as the desktop's lens counts them, over the query less
+  that filter, and shown once counted so no row moves under the finger:
+  - Kind: the desktop's thirteen, those the query's files have.
+  - Extension: the ten most common.
+  - Date: today, yesterday, 7 days, 30 days, a year (`dm:`).
+  - Size: the size lens's five.
+  - Location: the disks, then the eight fullest folders of the phone's
+    storage.
 
-  Stop ends the asking. The service's own reading ends when its 15 s are up.
+  A choice writes the desktop's term (`kind:`, `ext:`, `dm:`, `size:`,
+  `under:`) and closes the sheet. One the query holds is marked, and a tap
+  takes it out. The capsules under the query stay: one tap for the kinds a
+  phone holds most is quicker than two.
+- **× clears the query**, capsules and content row with it; the keyboard
+  stays up. Its place is kept while the query is empty, so "+", the folder
+  and ⋯ never move. Back on a query still clears it first.
+- **Searches remembered** (`past.rs`), in the list every face shares
+  (`Settings::history`, `Change::remember`, at most 100). A query is
+  remembered when a file it found is opened or previewed, or Enter is
+  pressed, never as it is typed. With the field empty and focused, the
+  last five stand nearest the thumb, under the newest files, "Recent
+  searches · Clear history" over them. A tap writes one back, capsules and
+  content row with it. Its × or a press held half a second forgets one.
+  Setting "Remember searches", default on.
+- **Text of documents kept**: the service's own cache
+  (`scourd::documents`, 1 GB by default) in the app's data folder
+  (`files/state/texts`), beside the index. The settings say how many
+  documents are kept and how much room they take, offer 256 MB / 1 GB /
+  4 GB (`texts_max_mb`), and forget it (`forget-texts`). Two things kept it
+  empty on a phone, measured on the emulator:
+  - It keeps an encrypted volume's text only in an encrypted cache, and
+    where that is not known only from the cache's own volume. Android is
+    not `target_os = "linux"`, so nothing was known, and shared storage
+    (`/storage/emulated`) is another volume than the app's folder: no
+    document was kept. On Android, `/data` and `/storage/emulated` are
+    known encrypted (file-based encryption is required since Android 10);
+    a card or a stick is still not known (`documents/crypt.rs`).
+  - The service writes what it read every five minutes and on the way
+    down; Android stops an app without one. The app has it written when a
+    reading ends or is stopped (`scourd::keep_texts`).
+
+  The status line says, once a reading ends, how many documents came from
+  the kept text and how many were read: "2 found · 2 documents from the
+  kept text · 0 read" (`scourd::texts_taken`, counted where the service
+  hands documents to the search).
+- **Typing the content field's words in after a move**: a text the app
+  changes itself, or the focus moving between the name field and the
+  content row, leaves the keyboard on its old word ("raporx"): Slint's one
+  input view restarts the keyboard only when the kind of field changes.
+  The app restarts it itself, 60 ms after (`scour_device::restart_input`,
+  on the activity: the glue's context is the application, which has no
+  focused view). A press anywhere on the name field types in it again.
 - **Android's thumbnail folders** (`.thumbnails`, in `DCIM` and `Pictures`)
   are a default skip rule on Android (`platform_defaults`), as `.cache` is on
   the desktop. They filled a search for images with copies.

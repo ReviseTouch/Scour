@@ -4066,3 +4066,36 @@ msgstr "Devam"
 
 msgid "{n} s"
 msgstr "{n} sn"
+
+msgid "Date"
+msgstr "Tarih"
+
+msgid "Words to find inside files"
+msgstr "Dosyaların içinde aranacak kelime"
+
+msgid "left halfway: {n} files read"
+msgstr "yarıda kaldı: {n} dosya okundu"
+
+msgid "Recent searches"
+msgstr "Son aramalar"
+
+msgid "Remember searches"
+msgstr "Aramaları hatırla"
+
+msgid "Kept with the desktop's: opening a file or pressing Enter remembers the query."
+msgstr "Masaüstüyle ortak liste: bir dosya açılınca ya da Enter'a basılınca arama hatırlanır."
+
+msgid "Text of documents kept"
+msgstr "Belge metinleri önbelleği"
+
+msgid "Forget the kept text"
+msgstr "Önbelleği temizle"
+
+msgid "Off: every search inside reads the files again."
+msgstr "Kapalı: her içerik araması dosyaları yeniden okur."
+
+msgid "{n} documents kept, {size}: a second search inside them opens no file."
+msgstr "{n} belge saklı, {size}: ikinci aramada bu dosyalar yeniden açılmaz."
+
+msgid "{n} documents from the kept text"
+msgstr "{n} belge önbellekten"

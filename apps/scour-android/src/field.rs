@@ -273,6 +273,135 @@ pub(crate) fn back(query: &str, laid: &Laid) -> Option<String> {
     edit(query, laid, last)
 }
 
+/// The term the content row holds: the first `content:` without `!` that
+/// stands alone. Any other is drawn in the name field as a capsule.
+fn row_term(query: &str) -> Option<Term> {
+    lens::terms(query).into_iter().find(|t| {
+        let raw = &query[t.start..t.end];
+        // A `|` inside the quotes is one of the words, not a group.
+        let grouped = !raw.contains('"') && raw.contains('|');
+        t.field == Some("content")
+            && !t.not
+            && !grouped
+            && (t.start == 0 || query[..t.start].ends_with(char::is_whitespace))
+            && (t.end == query.len() || query[t.end..].starts_with(char::is_whitespace))
+            && !query[..t.start].trim_end().ends_with('|')
+            && !query[t.end..].trim_start().starts_with('|')
+    })
+}
+
+/// The query parted for its two rows: the name field's text, and the
+/// content row's words when the query reads inside files. What followed the
+/// term closes up behind it, so the field's text is as it was typed.
+pub(crate) fn split(query: &str) -> (String, Option<String>) {
+    let Some(t) = row_term(query) else {
+        return (query.to_owned(), None);
+    };
+    let end = query[t.end..]
+        .find(|c: char| !c.is_whitespace())
+        .map_or(query.len(), |k| t.end + k);
+    let mut name = query.to_owned();
+    name.replace_range(t.start..end, "");
+    (name, Some(t.value))
+}
+
+/// The row's words as a term writes them: quoted when a space would cut
+/// them, and no quote of their own to end the term early.
+fn content_term(words: &str) -> String {
+    let words = words.replace('"', "");
+    if words.contains([' ', '\t', '|', ';']) {
+        format!("content:\"{words}\"")
+    } else {
+        format!("content:{words}")
+    }
+}
+
+/// The two rows written back as one query: the content term first, so the
+/// name field's text, its trailing space with it, is the query's end.
+pub(crate) fn join(name: &str, row: Option<&str>) -> String {
+    match row {
+        None => name.to_owned(),
+        Some(words) if name.is_empty() => content_term(words),
+        Some(words) => format!("{} {name}", content_term(words)),
+    }
+}
+
+/// The query as the two rows hold it.
+pub(crate) fn normal(query: &str) -> String {
+    let (name, row) = split(query);
+    join(&name, row.as_deref())
+}
+
+/// The name field's text after an edit, put back beside the row's words. A
+/// `content:` written in the field goes down to the row, its words after
+/// any the row already had; true when one did.
+pub(crate) fn merged(name: &str, row: Option<&str>) -> (String, bool) {
+    let (name, moved) = split(name);
+    let words = match (row, moved.as_deref()) {
+        (Some(r), Some(m)) if !r.trim().is_empty() && !m.trim().is_empty() => {
+            Some(format!("{} {}", r.trim_end(), m.trim_start()))
+        }
+        (Some(r), Some(m)) if m.trim().is_empty() => Some(r.to_owned()),
+        (_, Some(m)) => Some(m.to_owned()),
+        (r, None) => r.map(str::to_owned),
+    };
+    (join(&name, words.as_deref()), moved.is_some())
+}
+
+/// What is sent: the query without the content row while it is empty, as
+/// the service would leave the empty term out.
+pub(crate) fn sendable(query: &str) -> String {
+    match split(query) {
+        (name, Some(words)) if words.trim().is_empty() => name,
+        _ => query.to_owned(),
+    }
+}
+
+/// The plain words of the name field go down to the content row, as the
+/// "Search inside" capsule did to them: read inside files, not in names.
+/// With none, the row opens empty for the words to be typed.
+pub(crate) fn words_down(query: &str) -> String {
+    let (name, row) = split(query);
+    let terms = lens::terms(&name);
+    let plain: Vec<&Term> = terms
+        .iter()
+        .filter(|t| {
+            let raw = &name[t.start..t.end];
+            t.field.is_none()
+                && !t.not
+                && field_of(&name, t).is_none()
+                && !raw.starts_with(':')
+                && alone(&name, t)
+        })
+        .collect();
+    let mut words: Vec<String> = row.into_iter().filter(|r| !r.trim().is_empty()).collect();
+    words.extend(plain.iter().map(|t| t.value.clone()));
+    let mut rest = name.clone();
+    for t in plain.iter().rev() {
+        let end = rest[t.end..]
+            .find(|c: char| !c.is_whitespace())
+            .map_or(rest.len(), |k| t.end + k);
+        rest.replace_range(t.start..end, "");
+    }
+    join(rest.trim_start(), Some(&words.join(" ")))
+}
+
+/// The content row's words back up into the name field as words.
+pub(crate) fn words_up(query: &str) -> String {
+    let (name, row) = split(query);
+    let words = row.unwrap_or_default();
+    let words = words.trim();
+    if words.is_empty() {
+        return name;
+    }
+    let name = name.trim_end();
+    if name.is_empty() {
+        format!("{words} ")
+    } else {
+        format!("{name} {words} ")
+    }
+}
+
 /// What a capsule shows: its picture, the field's name where it has none,
 /// and its value in words.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -545,5 +674,55 @@ mod tests {
         assert_eq!(l("dc:2026").icon, "clock");
         let named = l("path:rapor");
         assert_eq!((named.icon, named.name.as_str()), ("", "path"));
+    }
+
+    #[test]
+    fn the_content_row_holds_the_first_content_term_written_first() {
+        assert_eq!(
+            split("content:fatura rapor"),
+            ("rapor".into(), Some("fatura".into()))
+        );
+        // The field's trailing space is kept: it settles what was typed.
+        assert_eq!(
+            split("content:\"yıllık gelir\" rapor "),
+            ("rapor ".into(), Some("yıllık gelir".into()))
+        );
+        assert_eq!(split("a content:x b"), ("a b".into(), Some("x".into())));
+        assert_eq!(split("!content:x a"), ("!content:x a".into(), None));
+        assert_eq!(normal("rapor content:x"), "content:x rapor ");
+        assert_eq!(join("rapor", Some("a b")), "content:\"a b\" rapor");
+        assert_eq!(join("", Some("")), "content:");
+        assert_eq!(join("", Some("a\"b")), "content:ab");
+        // An empty row is not sent: the service would leave it out.
+        assert_eq!(sendable("content: rapor"), "rapor");
+        assert_eq!(sendable("content:x rapor"), "content:x rapor");
+        assert_eq!(split("content: rapor"), ("rapor".into(), Some("".into())));
+        // The row's words come back as typed, a space at their end too.
+        for words in ["a ", "yıllık gelir ", "a;b", "x|y"] {
+            assert_eq!(split(&join("rapor", Some(words))).1.as_deref(), Some(words));
+        }
+    }
+
+    #[test]
+    fn content_typed_in_the_name_field_goes_down_to_the_row() {
+        assert_eq!(
+            merged("rapor content:", None),
+            ("content: rapor ".into(), true)
+        );
+        assert_eq!(
+            merged("rapor content:gen", Some("yıl")),
+            ("content:\"yıl gen\" rapor ".into(), true)
+        );
+        assert_eq!(
+            merged("rapor", Some("x")),
+            ("content:x rapor".into(), false)
+        );
+        assert_eq!(
+            words_down("ext:pdf yıllık rapor"),
+            "content:\"yıllık rapor\" ext:pdf "
+        );
+        assert_eq!(words_down("ext:pdf "), "content: ext:pdf ");
+        assert_eq!(words_up("content:\"a b\" ext:pdf"), "ext:pdf a b ");
+        assert_eq!(words_up("content: x"), "x");
     }
 }

@@ -140,6 +140,66 @@ pub fn copy(content: &str) -> io::Result<()> {
     })
 }
 
+/// The keyboard told to start over on the field it types into. A text the
+/// app changed itself — a word settled into a capsule, moved to another
+/// row — is otherwise still the keyboard's word in progress, and the next
+/// letter lands on the old word. Slint's one input view restarts the
+/// keyboard only when the kind of field changes. Android hands the restart
+/// to the view's own thread.
+pub fn restart_input() {
+    let Some(activity) = ACTIVITY.get().map(|f| f()) else {
+        return;
+    };
+    if activity.is_null() {
+        return;
+    }
+    let r = on_context(|env, ctx| {
+        // SAFETY: the glue's global reference to the activity, alive while
+        // it is; a `JObject` does not delete it.
+        let activity = unsafe { JObject::from_raw(env, activity.cast()) };
+        let view = env
+            .call_method(
+                &activity,
+                jni_str!("getCurrentFocus"),
+                jni_sig!("()Landroid/view/View;"),
+                &[],
+            )?
+            .l()?;
+        if view.is_null() {
+            return Ok(());
+        }
+        let name = env.new_string("input_method")?;
+        let keyboard = env
+            .call_method(
+                ctx,
+                jni_str!("getSystemService"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                &[JValue::Object(&name)],
+            )?
+            .l()?;
+        env.call_method(
+            &keyboard,
+            jni_str!("restartInput"),
+            jni_sig!("(Landroid/view/View;)V"),
+            &[JValue::Object(&view)],
+        )?;
+        Ok(())
+    });
+    if let Err(e) = r {
+        eprintln!("scour: the keyboard was not started over: {e}");
+    }
+}
+
+/// Where the activity is found: the glue's context is the application,
+/// which has no focused view. Set once by the app's door.
+static ACTIVITY: std::sync::OnceLock<Box<dyn Fn() -> *mut std::ffi::c_void + Send + Sync>> =
+    std::sync::OnceLock::new();
+
+/// The app tells where its activity is (`AndroidApp::activity_as_ptr`).
+pub fn set_activity(f: impl Fn() -> *mut std::ffi::c_void + Send + Sync + 'static) {
+    let _ = ACTIVITY.set(Box::new(f));
+}
+
 /// One GET, on the calling thread: suggestions alone use it.
 pub fn fetch(url: &str) -> io::Result<Vec<u8>> {
     on_context(|env, _| {

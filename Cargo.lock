@@ -5317,6 +5317,7 @@ dependencies = [
  "scour-i18n",
  "scour-proto",
  "scour-query",
+ "scour-settings",
  "scour-tags",
  "scour-ui",
  "scour-websearch",

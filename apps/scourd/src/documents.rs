@@ -7,6 +7,7 @@ mod crypt;
 mod pool;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -39,6 +40,10 @@ fn readers_version() -> u32 {
 pub struct Documents {
     pool: Pool,
     keep: RwLock<Option<Keep>>,
+    /// Documents a search took from the kept text, and documents it read:
+    /// counted since the start, for a face to tell one search's share.
+    from_kept: AtomicU64,
+    read_now: AtomicU64,
 }
 
 struct Keep {
@@ -104,6 +109,8 @@ pub fn start(settings: &scour_settings::Settings, state_dir: &Path) -> Option<Ar
     let documents = Arc::new(Documents {
         pool: Pool::new(exe, (cores / 4).clamp(1, 4)),
         keep: RwLock::new(None),
+        from_kept: AtomicU64::new(0),
+        read_now: AtomicU64::new(0),
     });
     documents.configure(settings, state_dir);
     let tidy = Arc::downgrade(&documents);
@@ -180,6 +187,14 @@ impl Documents {
             },
             stats: keep.as_ref().map(|k| k.store.stats()).unwrap_or_default(),
         }
+    }
+
+    /// Documents taken from the kept text and documents read, since the start.
+    pub fn taken(&self) -> (u64, u64) {
+        (
+            self.from_kept.load(Ordering::Relaxed),
+            self.read_now.load(Ordering::Relaxed),
+        )
     }
 
     /// Forget every kept text.
@@ -281,6 +296,7 @@ impl Texts for Documents {
     fn kept(&self, doc: &Doc<'_>) -> Option<DocText> {
         let keep = self.keep.read();
         let kept = keep.as_ref()?.store.get(&key_of(doc), readers_version())?;
+        self.from_kept.fetch_add(1, Ordering::Relaxed);
         Some(doc_text(kept))
     }
 
@@ -297,6 +313,9 @@ impl Texts for Documents {
         };
         let keys: Vec<Key> = docs.iter().map(key_of).collect();
         k.store.get_each(&keys, readers_version(), |i, kept| {
+            if kept.is_some() {
+                self.from_kept.fetch_add(1, Ordering::Relaxed);
+            }
             each(i, kept.map(doc_text))
         });
     }
@@ -316,6 +335,7 @@ impl Texts for Documents {
     }
 
     fn read(&self, doc: &Doc<'_>, bytes: &[u8]) -> DocText {
+        self.read_now.fetch_add(1, Ordering::Relaxed);
         let (text, kept) = match self.pool.extract(doc.extension, bytes) {
             Answer::Words(words) => {
                 let words = scour_extract::composed(&words);

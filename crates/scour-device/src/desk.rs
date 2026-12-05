@@ -123,6 +123,12 @@ pub fn web_search(_words: &str, fallback: &str) -> io::Result<()> {
     open(fallback)
 }
 
+/// A desktop's keyboard has no word in progress to start over.
+pub fn restart_input() {}
+
+/// A desktop has no activity to tell of.
+pub fn set_activity(_: impl Fn() -> *mut std::ffi::c_void + Send + Sync + 'static) {}
+
 pub fn copy(text: &str) -> io::Result<()> {
     eprintln!("scour-phone: copied {text:?}");
     Ok(())
