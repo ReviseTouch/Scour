@@ -163,7 +163,7 @@ component Bar inherits Rectangle {
     }
 }
 
-component FileItem inherits Holdable {
+export component FileItem inherits Holdable {
     in property <FileRow> file;
     height: 56px;
     background: root.file.chosen ? Theme.selection : root.pressed ? Theme.hover : Theme.panel;

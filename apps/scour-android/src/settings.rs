@@ -15,14 +15,19 @@ pub(crate) struct Settings {
 
 impl Default for Settings {
     fn default() -> Settings {
-        Settings { engine: scour_websearch::DEFAULT.to_owned(), suggest: false }
+        Settings {
+            engine: scour_websearch::DEFAULT.to_owned(),
+            suggest: false,
+        }
     }
 }
 
 impl Settings {
     pub fn load(home: &Path) -> Settings {
         let mut s = Settings::default();
-        let Ok(text) = std::fs::read_to_string(file(home)) else { return s };
+        let Ok(text) = std::fs::read_to_string(file(home)) else {
+            return s;
+        };
         for (key, value) in text.lines().filter_map(|l| l.split_once('=')) {
             match key.trim() {
                 "engine" => s.engine = value.trim().to_owned(),
@@ -34,7 +39,11 @@ impl Settings {
     }
 
     pub fn save(&self, home: &Path) {
-        let text = format!("engine={}\nsuggest={}\n", self.engine, if self.suggest { "on" } else { "off" });
+        let text = format!(
+            "engine={}\nsuggest={}\n",
+            self.engine,
+            if self.suggest { "on" } else { "off" }
+        );
         let part = file(home).with_extension("part");
         let _ = std::fs::create_dir_all(home);
         if std::fs::write(&part, text).is_ok() {

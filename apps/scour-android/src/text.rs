@@ -9,7 +9,9 @@ pub(crate) struct Words {
 
 impl Words {
     pub fn new(language: &str) -> Words {
-        Words { cat: Catalogue::for_language(language) }
+        Words {
+            cat: Catalogue::for_language(language),
+        }
     }
 
     pub fn get(&self, msgid: &str) -> String {
@@ -18,7 +20,9 @@ impl Words {
 
     /// `msgid` with each `{key}` filled.
     pub fn with(&self, msgid: &str, fill: &[(&str, &str)]) -> String {
-        fill.iter().fold(self.get(msgid), |s, (k, v)| s.replace(&format!("{{{k}}}"), v))
+        fill.iter().fold(self.get(msgid), |s, (k, v)| {
+            s.replace(&format!("{{{k}}}"), v)
+        })
     }
 
     /// A decimal written with a comma, as Turkish writes it.

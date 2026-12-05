@@ -5,7 +5,7 @@
 
 import { Theme } from "../../scour-gui/ui/theme.slint";
 import { Glyph, IconButton } from "parts.slint";
-import { FilesPage } from "files.slint";
+import { FilesPage, FileItem, FileRow } from "files.slint";
 // Rust fills the two schemes, as the desktop window does, and the file
 // manager's global.
 export { Theme, Scheme } from "../../scour-gui/ui/theme.slint";
@@ -207,6 +207,8 @@ export component Phone inherits Window {
     in property <[AppRow]> grid;
     in property <bool> only-apps;
     in property <[Line]> lines;
+    // The files the query finds, the newest lowest.
+    in property <[FileRow]> found;
     in property <string> hint;
     in-out property <string> query;
     // 0 the search, 1 the settings, 2 the files.
@@ -230,6 +232,8 @@ export component Phone inherits Window {
     callback app(int);
     callback app-held(int);
     callback line(int);
+    callback file(int);
+    callback file-held(int);
     callback act(int);
     callback close-sheet();
     callback menu();
@@ -273,13 +277,33 @@ export component Phone inherits Window {
                 vertical-stretch: 1;
                 background: Theme.panel;
                 clip: true;
-                if !root.only-apps: VerticalLayout {
-                    alignment: end;
-                    for l[i] in root.lines: LineRow {
-                        line: l;
-                        index: i;
-                        tapped(n) => {
-                            root.line(n);
+                // The files, then the web's rows nearest the strip; scrolled
+                // from the bottom, as the list grows upwards.
+                if !root.only-apps: Flickable {
+                    content-width: self.width;
+                    content-height: max(self.height, found.preferred-height);
+                    changed content-height => {
+                        self.content-y = min(0px, self.height - self.content-height);
+                    }
+                    found := VerticalLayout {
+                        alignment: end;
+                        height: max(parent.height, self.preferred-height);
+                        for f[i] in root.found: FileItem {
+                            file: f;
+                            index: i;
+                            tapped(n) => {
+                                root.file(n);
+                            }
+                            held(n) => {
+                                root.file-held(n);
+                            }
+                        }
+                        for l[i] in root.lines: LineRow {
+                            line: l;
+                            index: i;
+                            tapped(n) => {
+                                root.line(n);
+                            }
                         }
                     }
                 }

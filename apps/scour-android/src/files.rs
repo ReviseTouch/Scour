@@ -6,7 +6,8 @@
 use crate::text::Words;
 use crate::ui::{Explorer, FileRow, Phone, PlaceRow, TabChip, Tool};
 use scour_explorer::{
-    Bin, Binned, Bookmarks, Conflict, Desk, Entry, Opened, Pane, Place, Progress, Report, Sort, Weight, browsable,
+    Bin, Binned, Bookmarks, Conflict, Desk, Entry, Opened, Pane, Place, Progress, Report, Sort,
+    Weight, browsable,
 };
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::path::{Path, PathBuf};
@@ -17,7 +18,16 @@ use std::time::{Duration, Instant};
 static STOP: AtomicBool = AtomicBool::new(false);
 
 /// The folders a phone keeps, offered under its own storage when they exist.
-const COMMON: &[&str] = &["Download", "Downloads", "DCIM", "Documents", "Pictures", "Movies", "Videos", "Music"];
+const COMMON: &[&str] = &[
+    "Download",
+    "Downloads",
+    "DCIM",
+    "Documents",
+    "Pictures",
+    "Movies",
+    "Videos",
+    "Music",
+];
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum View {
@@ -102,7 +112,8 @@ impl Files {
         Files {
             desk: None,
             view: View::Places,
-            marks: Bookmarks::load(&home.join("bookmarks")).unwrap_or_else(|_| Bookmarks::empty(&home.join("bookmarks"))),
+            marks: Bookmarks::load(&home.join("bookmarks"))
+                .unwrap_or_else(|_| Bookmarks::empty(&home.join("bookmarks"))),
             bin: Bin::open(&scour_device::bin_home()).ok(),
             targets: Vec::new(),
             tools: Vec::new(),
@@ -144,11 +155,18 @@ impl Files {
         match self.view {
             View::Places => false,
             View::Bin | View::Weigh => {
-                self.view = if self.desk.is_some() { View::Pane } else { View::Places };
+                self.view = if self.desk.is_some() {
+                    View::Pane
+                } else {
+                    View::Places
+                };
                 true
             }
             View::Pane => {
-                let roots: Vec<PathBuf> = scour_device::volumes().into_iter().map(|v| v.path).collect();
+                let roots: Vec<PathBuf> = scour_device::volumes()
+                    .into_iter()
+                    .map(|v| v.path)
+                    .collect();
                 let Some(pane) = self.front() else {
                     self.view = View::Places;
                     return true;
@@ -168,13 +186,16 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 }
 
 /// The colour a kind of file is drawn in, by its extension.
-fn tint(ext: &str, dir: bool) -> slint::Brush {
+pub(crate) fn tint(ext: &str, dir: bool) -> slint::Brush {
     let token = if dir {
         "folder"
     } else if browsable(Path::new(&format!("x.{ext}"))) || matches!(ext, "apk" | "jar") {
         "archive"
     } else {
-        match scour_formats::of(ext).and_then(|f| f.mime).map(|m| m.split('/').next().unwrap_or("")) {
+        match scour_formats::of(ext)
+            .and_then(|f| f.mime)
+            .map(|m| m.split('/').next().unwrap_or(""))
+        {
             Some("image") => "image",
             Some("video") => "video",
             Some("audio") => "audio",
@@ -188,7 +209,7 @@ fn tint(ext: &str, dir: bool) -> slint::Brush {
 }
 
 /// A path as a person reads it: a disk's mount point given the disk's name.
-fn shown(path: &str, volumes: &[scour_device::Volume]) -> String {
+pub(crate) fn shown(path: &str, volumes: &[scour_device::Volume]) -> String {
     for v in volumes {
         let root = v.path.to_string_lossy();
         if let Some(rest) = path.strip_prefix(root.as_ref())
@@ -223,7 +244,10 @@ fn file_row(e: &Entry, chosen: bool, w: &Words) -> FileRow {
 
 fn pane_rows(pane: &Pane, w: &Words) -> Vec<FileRow> {
     let chosen: Vec<&str> = pane.chosen().iter().map(|e| e.name.as_str()).collect();
-    pane.entries().iter().map(|e| file_row(e, chosen.contains(&e.name.as_str()), w)).collect()
+    pane.entries()
+        .iter()
+        .map(|e| file_row(e, chosen.contains(&e.name.as_str()), w))
+        .collect()
 }
 
 /// Everything the page shows, from the state.
@@ -252,15 +276,28 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
             if let Some(pane) = f.desk.as_ref().map(Desk::front) {
                 let place = pane.place();
                 let title = match place {
-                    Place::Folder(p) => p.file_name().map_or_else(|| p.to_string_lossy(), |n| n.to_string_lossy()).into_owned(),
-                    Place::Archive { file, inner } if inner.is_empty() => {
-                        file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+                    Place::Folder(p) => p
+                        .file_name()
+                        .map_or_else(|| p.to_string_lossy(), |n| n.to_string_lossy())
+                        .into_owned(),
+                    Place::Archive { file, inner } if inner.is_empty() => file
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
+                    Place::Archive { inner, .. } => {
+                        inner.rsplit('/').next().unwrap_or(inner).to_owned()
                     }
-                    Place::Archive { inner, .. } => inner.rsplit('/').next().unwrap_or(inner).to_owned(),
                 };
-                let title = volumes.iter().find(|v| matches!(place, Place::Folder(p) if *p == v.path)).map_or(title, |v| v.label.clone());
+                let title = volumes
+                    .iter()
+                    .find(|v| matches!(place, Place::Folder(p) if *p == v.path))
+                    .map_or(title, |v| v.label.clone());
                 let chosen = pane.chosen().len();
-                let title = if chosen > 0 { w.with("{n} selected", &[("n", &chosen.to_string())]) } else { title };
+                let title = if chosen > 0 {
+                    w.with("{n} selected", &[("n", &chosen.to_string())])
+                } else {
+                    title
+                };
                 ex.set_title(title.into());
                 ex.set_path(shown(&place.shown(), &volumes).into());
                 ex.set_rows(model(pane_rows(pane, w)));
@@ -269,17 +306,35 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
         View::Bin => {
             ex.set_title(w.get("Bin").into());
             ex.set_path("".into());
-            let items: Vec<Binned> = f.bin.as_ref().map(|b| b.items().iter().rev().cloned().collect()).unwrap_or_default();
+            let items: Vec<Binned> = f
+                .bin
+                .as_ref()
+                .map(|b| b.items().iter().rev().cloned().collect())
+                .unwrap_or_default();
             ex.set_empty_note(w.get("The bin is empty").into());
             ex.set_rows(model(
                 items
                     .iter()
                     .map(|b| FileRow {
                         name: b.name().into(),
-                        detail: format!("{} · {}", scour_ui::format::size(b.bytes, mark), shown(&b.from.parent().unwrap_or(&b.from).to_string_lossy(), &volumes)).into(),
+                        detail: format!(
+                            "{} · {}",
+                            scour_ui::format::size(b.bytes, mark),
+                            shown(
+                                &b.from.parent().unwrap_or(&b.from).to_string_lossy(),
+                                &volumes
+                            )
+                        )
+                        .into(),
                         dir: b.dir,
                         badge: scour_ui::format::badge_of(&b.name()).into(),
-                        tint: tint(&Path::new(&b.name()).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default(), b.dir),
+                        tint: tint(
+                            &Path::new(&b.name())
+                                .extension()
+                                .map(|e| e.to_string_lossy().to_lowercase())
+                                .unwrap_or_default(),
+                            b.dir,
+                        ),
                         chosen: false,
                         fill: -1.0,
                     })
@@ -296,10 +351,21 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
                     .iter()
                     .map(|x| FileRow {
                         name: x.name.as_str().into(),
-                        detail: format!("{} · {}", scour_ui::format::size(x.bytes, mark), w.with("{n} files", &[("n", &x.files.to_string())])).into(),
+                        detail: format!(
+                            "{} · {}",
+                            scour_ui::format::size(x.bytes, mark),
+                            w.with("{n} files", &[("n", &x.files.to_string())])
+                        )
+                        .into(),
                         dir: x.dir,
                         badge: scour_ui::format::badge_of(&x.name).into(),
-                        tint: tint(&Path::new(&x.name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default(), x.dir),
+                        tint: tint(
+                            &Path::new(&x.name)
+                                .extension()
+                                .map(|e| e.to_string_lossy().to_lowercase())
+                                .unwrap_or_default(),
+                            x.dir,
+                        ),
                         chosen: false,
                         fill: x.bytes as f32 / most,
                     })
@@ -316,15 +382,28 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
                 .enumerate()
                 .map(|(i, p)| {
                     let name = match p.place() {
-                        Place::Folder(dir) => dir.file_name().map_or_else(|| dir.to_string_lossy(), |n| n.to_string_lossy()).into_owned(),
-                        Place::Archive { file, .. } => file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                        Place::Folder(dir) => dir
+                            .file_name()
+                            .map_or_else(|| dir.to_string_lossy(), |n| n.to_string_lossy())
+                            .into_owned(),
+                        Place::Archive { file, .. } => file
+                            .file_name()
+                            .map(|n| n.to_string_lossy().into_owned())
+                            .unwrap_or_default(),
                     };
-                    TabChip { title: name.into(), front: i == d.front_index() }
+                    TabChip {
+                        title: name.into(),
+                        front: i == d.front_index(),
+                    }
                 })
                 .collect()
         })
         .unwrap_or_default();
-    ex.set_tabs(model(if f.view == View::Pane { tabs } else { Vec::new() }));
+    ex.set_tabs(model(if f.view == View::Pane {
+        tabs
+    } else {
+        Vec::new()
+    }));
     let other = f.desk.as_ref().and_then(Desk::other);
     ex.set_split(other.is_some() && f.view == View::Pane);
     if let Some(o) = other {
@@ -333,7 +412,16 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
     }
     bar(&ex, f, w);
     ex.set_notice(f.notice.as_str().into());
-    ex.set_notice_act(if f.busy { w.get("Stop") } else if f.can_undo { w.get("Undo") } else { String::new() }.into());
+    ex.set_notice_act(
+        if f.busy {
+            w.get("Stop")
+        } else if f.can_undo {
+            w.get("Undo")
+        } else {
+            String::new()
+        }
+        .into(),
+    );
     if !f.busy {
         ex.set_progress(-1.0);
     }
@@ -350,10 +438,21 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
             if !ex.get_prompt() {
                 let text = match asked {
                     Asked::NewFolder(_) => String::new(),
-                    Asked::Rename(p) => p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                    Asked::Rename(p) => p
+                        .file_name()
+                        .map(|n| n.to_string_lossy().into_owned())
+                        .unwrap_or_default(),
                     Asked::Zip(paths, dir) => {
-                        let base = if paths.len() == 1 { paths[0].file_stem() } else { dir.file_name() };
-                        format!("{}.zip", base.map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| "archive".into()))
+                        let base = if paths.len() == 1 {
+                            paths[0].file_stem()
+                        } else {
+                            dir.file_name()
+                        };
+                        format!(
+                            "{}.zip",
+                            base.map(|n| n.to_string_lossy().into_owned())
+                                .unwrap_or_else(|| "archive".into())
+                        )
                     }
                 };
                 ex.set_prompt_text(text.into());
@@ -364,13 +463,20 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
     }
 }
 
-fn places(f: &Files, w: &Words, volumes: &[scour_device::Volume], mark: char) -> (Vec<PlaceRow>, Vec<Target>) {
+fn places(
+    f: &Files,
+    w: &Words,
+    volumes: &[scour_device::Volume],
+    mark: char,
+) -> (Vec<PlaceRow>, Vec<Target>) {
     let mut rows = Vec::new();
     let mut targets = Vec::new();
     if !scour_device::all_files() {
         rows.push(PlaceRow {
             title: w.get("Allow access to all files").into(),
-            detail: w.get("Without it, only the app's own files can be seen.").into(),
+            detail: w
+                .get("Without it, only the app's own files can be seen.")
+                .into(),
             kind: 4,
             fill: -1.0,
         });
@@ -381,35 +487,60 @@ fn places(f: &Files, w: &Words, volumes: &[scour_device::Volume], mark: char) ->
             Ok(s) if s.total > 0 => (
                 w.with(
                     "{free} free of {total}",
-                    &[("free", &scour_ui::format::size(s.available, mark)), ("total", &scour_ui::format::size(s.total, mark))],
+                    &[
+                        ("free", &scour_ui::format::size(s.available, mark)),
+                        ("total", &scour_ui::format::size(s.total, mark)),
+                    ],
                 ),
                 s.used() as f32 / s.total as f32,
             ),
             _ => (v.path.to_string_lossy().into_owned(), -1.0),
         };
-        rows.push(PlaceRow { title: v.label.as_str().into(), detail: detail.into(), kind: 0, fill });
+        rows.push(PlaceRow {
+            title: v.label.as_str().into(),
+            detail: detail.into(),
+            kind: 0,
+            fill,
+        });
         targets.push(Target::Folder(v.path.clone()));
     }
     if let Some(main) = volumes.iter().find(|v| !v.removable) {
         for name in COMMON {
             let p = main.path.join(name);
             if p.is_dir() {
-                rows.push(PlaceRow { title: (*name).into(), detail: shown(&p.to_string_lossy(), volumes).into(), kind: 1, fill: -1.0 });
+                rows.push(PlaceRow {
+                    title: (*name).into(),
+                    detail: shown(&p.to_string_lossy(), volumes).into(),
+                    kind: 1,
+                    fill: -1.0,
+                });
                 targets.push(Target::Folder(p));
             }
         }
     }
     for b in f.marks.items() {
-        rows.push(PlaceRow { title: b.name.as_str().into(), detail: shown(&b.path.to_string_lossy(), volumes).into(), kind: 2, fill: -1.0 });
+        rows.push(PlaceRow {
+            title: b.name.as_str().into(),
+            detail: shown(&b.path.to_string_lossy(), volumes).into(),
+            kind: 2,
+            fill: -1.0,
+        });
         targets.push(Target::Folder(b.path.clone()));
     }
-    let (n, bytes) = f.bin.as_ref().map_or((0, 0), |b| (b.items().len(), b.bytes()));
+    let (n, bytes) = f
+        .bin
+        .as_ref()
+        .map_or((0, 0), |b| (b.items().len(), b.bytes()));
     rows.push(PlaceRow {
         title: w.get("Bin").into(),
         detail: if n == 0 {
             w.get("Empty")
         } else {
-            format!("{} · {}", w.with("{n} items", &[("n", &n.to_string())]), scour_ui::format::size(bytes, mark))
+            format!(
+                "{} · {}",
+                w.with("{n} items", &[("n", &n.to_string())]),
+                scour_ui::format::size(bytes, mark)
+            )
         }
         .into(),
         kind: 3,
@@ -430,7 +561,10 @@ fn bar(ex: &Explorer, f: &mut Files, w: &Words) {
             Do::Extract => ("Extract", "M12 4v11M7 10l5 5 5-5M5 20h14"),
             Do::Paste => ("Paste here", "M8 4h8v3H8zM6 6H5v14h14V6h-1"),
         };
-        Tool { label: w.get(label).into(), glyph: glyph.into() }
+        Tool {
+            label: w.get(label).into(),
+            glyph: glyph.into(),
+        }
     };
     f.tools.clear();
     let mut label = String::new();
@@ -441,10 +575,21 @@ fn bar(ex: &Explorer, f: &mut Files, w: &Words) {
             .map(Desk::front)
             .map_or((0, false), |p| (p.chosen().len(), !p.place().on_disk()));
         if n > 0 {
-            f.tools = if in_archive { vec![Do::Extract] } else { vec![Do::Copy, Do::Move, Do::Share, Do::Bin, Do::More] };
+            f.tools = if in_archive {
+                vec![Do::Extract]
+            } else {
+                vec![Do::Copy, Do::Move, Do::Share, Do::Bin, Do::More]
+            };
         } else if let Some(clip) = &f.clip {
             let n = clip.paths.len().to_string();
-            label = w.with(if clip.moving { "{n} to move" } else { "{n} to copy" }, &[("n", &n)]);
+            label = w.with(
+                if clip.moving {
+                    "{n} to move"
+                } else {
+                    "{n} to copy"
+                },
+                &[("n", &n)],
+            );
             if !in_archive {
                 f.tools = vec![Do::Paste];
             }
@@ -460,25 +605,48 @@ pub(crate) fn menu(f: &Files, w: &Words) -> Vec<(String, Act)> {
     let mut acts = Vec::new();
     match f.view {
         View::Pane => {
-            let Some(desk) = f.desk.as_ref() else { return acts };
+            let Some(desk) = f.desk.as_ref() else {
+                return acts;
+            };
             let pane = desk.front();
             match pane.place() {
                 Place::Folder(dir) => {
                     acts.push((w.get("New folder"), Act::NewFolder));
                     let marked = f.marks.has(dir);
-                    acts.push((w.get(if marked { "Remove from bookmarks" } else { "Add to bookmarks" }), Act::Mark(!marked)));
+                    acts.push((
+                        w.get(if marked {
+                            "Remove from bookmarks"
+                        } else {
+                            "Add to bookmarks"
+                        }),
+                        Act::Mark(!marked),
+                    ));
                     acts.push((w.get("What fills this folder"), Act::Weigh));
                 }
                 Place::Archive { .. } => acts.push((w.get("Extract here"), Act::ExtractHere)),
             }
-            acts.push((w.get(if pane.show_hidden { "Hide hidden files" } else { "Show hidden files" }), Act::Hidden));
+            acts.push((
+                w.get(if pane.show_hidden {
+                    "Hide hidden files"
+                } else {
+                    "Show hidden files"
+                }),
+                Act::Hidden,
+            ));
             acts.push((w.get("Sort by…"), Act::SortMenu));
             acts.push((w.get("Select all"), Act::ChooseAll));
             acts.push((w.get("New tab"), Act::NewTab));
             if desk.tabs().len() > 1 {
                 acts.push((w.get("Close tab"), Act::CloseTab));
             }
-            acts.push((w.get(if desk.other().is_some() { "One pane" } else { "Split the screen" }), Act::Split));
+            acts.push((
+                w.get(if desk.other().is_some() {
+                    "One pane"
+                } else {
+                    "Split the screen"
+                }),
+                Act::Split,
+            ));
         }
         View::Bin | View::Places => {
             if f.bin.as_ref().is_some_and(|b| !b.items().is_empty()) {
@@ -492,18 +660,43 @@ pub(crate) fn menu(f: &Files, w: &Words) -> Vec<(String, Act)> {
 
 /// The sort sheet: each order, the chosen one marked, and the turn.
 pub(crate) fn sort_menu(f: &Files, w: &Words) -> Vec<(String, Act)> {
-    let Some(pane) = f.desk.as_ref().map(Desk::front) else { return Vec::new() };
-    let mut acts: Vec<(String, Act)> = [(Sort::Name, "Name"), (Sort::Size, "Size"), (Sort::Modified, "Modified"), (Sort::Type, "Type")]
-        .into_iter()
-        .map(|(s, label)| (if pane.sort == s { format!("• {}", w.get(label)) } else { w.get(label) }, Act::SortBy(s)))
-        .collect();
-    acts.push((if pane.descending { format!("• {}", w.get("Reverse order")) } else { w.get("Reverse order") }, Act::Reverse));
+    let Some(pane) = f.desk.as_ref().map(Desk::front) else {
+        return Vec::new();
+    };
+    let mut acts: Vec<(String, Act)> = [
+        (Sort::Name, "Name"),
+        (Sort::Size, "Size"),
+        (Sort::Modified, "Modified"),
+        (Sort::Type, "Type"),
+    ]
+    .into_iter()
+    .map(|(s, label)| {
+        (
+            if pane.sort == s {
+                format!("• {}", w.get(label))
+            } else {
+                w.get(label)
+            },
+            Act::SortBy(s),
+        )
+    })
+    .collect();
+    acts.push((
+        if pane.descending {
+            format!("• {}", w.get("Reverse order"))
+        } else {
+            w.get("Reverse order")
+        },
+        Act::Reverse,
+    ));
     acts
 }
 
 /// The sheet of what can be done with the chosen beyond the bar.
 fn more_menu(f: &Files, w: &Words) -> Vec<(String, Act)> {
-    let Some(pane) = f.desk.as_ref().map(Desk::front) else { return Vec::new() };
+    let Some(pane) = f.desk.as_ref().map(Desk::front) else {
+        return Vec::new();
+    };
     let chosen = pane.chosen();
     let mut acts = Vec::new();
     if chosen.len() == 1 {
@@ -566,11 +759,18 @@ pub(crate) fn open(f: &mut Files, i: usize, w: &Words) -> Option<(String, Vec<(S
                 Ok(Opened::Moved) => {}
                 Ok(Opened::File(path)) => {
                     if let Err(e) = scour_device::open_file(&path) {
-                        let why = if e.kind() == std::io::ErrorKind::NotFound { w.get("The phone has not seen this file yet; tap it again in a moment.") } else { e.to_string() };
+                        let why = if e.kind() == std::io::ErrorKind::NotFound {
+                            w.get("The phone has not seen this file yet; tap it again in a moment.")
+                        } else {
+                            e.to_string()
+                        };
                         f.say(w.with("Could not open: {why}", &[("why", &why)]), false);
                     }
                 }
-                Err(e) => f.say(w.with("Could not open: {why}", &[("why", &e.to_string())]), false),
+                Err(e) => f.say(
+                    w.with("Could not open: {why}", &[("why", &e.to_string())]),
+                    false,
+                ),
             }
             None
         }
@@ -578,7 +778,13 @@ pub(crate) fn open(f: &mut Files, i: usize, w: &Words) -> Option<(String, Vec<(S
             let items: Vec<Binned> = f.bin.as_ref()?.items().iter().rev().cloned().collect();
             let b = items.get(i)?;
             let at = f.bin.as_ref()?.items().iter().position(|x| x.id == b.id)?;
-            Some((b.name(), vec![(w.get("Restore"), Act::Restore(at)), (w.get("Delete for good"), Act::Forget(at))]))
+            Some((
+                b.name(),
+                vec![
+                    (w.get("Restore"), Act::Restore(at)),
+                    (w.get("Delete for good"), Act::Forget(at)),
+                ],
+            ))
         }
         View::Weigh => {
             let weight = f.weights.1.get(i)?.clone();
@@ -634,7 +840,11 @@ pub(crate) fn cancel_bar(f: &mut Files) {
 }
 
 fn chosen_paths(f: &Files) -> Vec<PathBuf> {
-    f.desk.as_ref().map(Desk::front).map(|p| p.chosen().iter().map(|e| e.path.clone()).collect()).unwrap_or_default()
+    f.desk
+        .as_ref()
+        .map(Desk::front)
+        .map(|p| p.chosen().iter().map(|e| e.path.clone()).collect())
+        .unwrap_or_default()
 }
 
 fn front_dir(f: &Files) -> Option<PathBuf> {
@@ -652,7 +862,12 @@ fn other_dir(f: &Files) -> Option<PathBuf> {
 }
 
 /// A tool on the bar. Returns a sheet to open, when it opens one.
-pub(crate) fn tool(win: &Phone, f: &mut Files, i: usize, w: &Words) -> Option<(String, Vec<(String, Act)>)> {
+pub(crate) fn tool(
+    win: &Phone,
+    f: &mut Files,
+    i: usize,
+    w: &Words,
+) -> Option<(String, Vec<(String, Act)>)> {
     let d = *f.tools.get(i)?;
     match d {
         Do::Copy | Do::Move => {
@@ -678,13 +893,18 @@ pub(crate) fn tool(win: &Phone, f: &mut Files, i: usize, w: &Words) -> Option<(S
             f.front()?.clear_choice();
             to_bin(f, &paths, w);
         }
-        Do::More => return Some((w.with("{n} selected", &[("n", &chosen_paths(f).len().to_string())]), more_menu(f, w))),
+        Do::More => {
+            return Some((
+                w.with("{n} selected", &[("n", &chosen_paths(f).len().to_string())]),
+                more_menu(f, w),
+            ));
+        }
         Do::Extract => extract_chosen(win, f, w),
     }
     None
 }
 
-fn to_bin(f: &mut Files, paths: &[PathBuf], w: &Words) {
+pub(crate) fn to_bin(f: &mut Files, paths: &[PathBuf], w: &Words) {
     let Some(bin) = f.bin.as_mut() else {
         f.say(w.get("The bin cannot be opened."), false);
         return;
@@ -700,7 +920,10 @@ fn to_bin(f: &mut Files, paths: &[PathBuf], w: &Words) {
     scour_device::scanned(paths);
     let mut text = w.with("{n} moved to the bin", &[("n", &ids.len().to_string())]);
     if failed > 0 {
-        text = format!("{text} · {}", w.with("{n} failed", &[("n", &failed.to_string())]));
+        text = format!(
+            "{text} · {}",
+            w.with("{n} failed", &[("n", &failed.to_string())])
+        );
     }
     f.undo = ids;
     f.say(text, !f.undo.is_empty());
@@ -726,12 +949,20 @@ pub(crate) fn notice_tapped(f: &mut Files, w: &Words) {
         }
     }
     scour_device::scanned(&back);
-    f.say(w.with("{n} restored", &[("n", &back.len().to_string())]), false);
+    f.say(
+        w.with("{n} restored", &[("n", &back.len().to_string())]),
+        false,
+    );
     refresh(f);
 }
 
 /// A sheet's item, for the file manager.
-pub(crate) fn act(win: &Phone, f: &mut Files, act: Act, w: &Words) -> Option<(String, Vec<(String, Act)>)> {
+pub(crate) fn act(
+    win: &Phone,
+    f: &mut Files,
+    act: Act,
+    w: &Words,
+) -> Option<(String, Vec<(String, Act)>)> {
     match act {
         Act::NewFolder => f.asked = Some(Asked::NewFolder(front_dir(f)?)),
         Act::Mark(add) => {
@@ -739,7 +970,11 @@ pub(crate) fn act(win: &Phone, f: &mut Files, act: Act, w: &Words) -> Option<(St
                 [one] if add => one.clone(),
                 _ => front_dir(f)?,
             };
-            let _ = if add { f.marks.add(&target) } else { f.marks.remove(&target) };
+            let _ = if add {
+                f.marks.add(&target)
+            } else {
+                f.marks.remove(&target)
+            };
             f.front()?.clear_choice();
         }
         Act::Hidden => {
@@ -772,7 +1007,9 @@ pub(crate) fn act(win: &Phone, f: &mut Files, act: Act, w: &Words) -> Option<(St
         Act::Split => split(f)?,
         Act::Weigh => weigh(win, f, front_dir(f)?, w),
         Act::ExtractHere => {
-            let Place::Archive { file, .. } = f.desk.as_ref()?.front().place().clone() else { return None };
+            let Place::Archive { file, .. } = f.desk.as_ref()?.front().place().clone() else {
+                return None;
+            };
             extract_all(win, f, file, w);
         }
         Act::Rename => f.asked = Some(Asked::Rename(chosen_paths(f).into_iter().next()?)),
@@ -781,14 +1018,20 @@ pub(crate) fn act(win: &Phone, f: &mut Files, act: Act, w: &Words) -> Option<(St
             f.asked = Some(Asked::Zip(paths, front_dir(f)?));
         }
         Act::CopyPath => {
-            let paths: Vec<String> = chosen_paths(f).iter().map(|p| p.to_string_lossy().into_owned()).collect();
+            let paths: Vec<String> = chosen_paths(f)
+                .iter()
+                .map(|p| p.to_string_lossy().into_owned())
+                .collect();
             let _ = scour_device::copy(&paths.join("\n"));
             f.front()?.clear_choice();
         }
         Act::ChooseAll => f.front()?.choose_all(),
         Act::EmptyBin => {
             let n = f.bin.as_mut()?.empty(i64::MAX).unwrap_or(0);
-            f.say(w.with("{n} deleted for good", &[("n", &n.to_string())]), false);
+            f.say(
+                w.with("{n} deleted for good", &[("n", &n.to_string())]),
+                false,
+            );
         }
         Act::Restore(at) => {
             let id = f.bin.as_ref()?.items().get(at)?.id.clone();
@@ -816,20 +1059,36 @@ pub(crate) fn named(win: &Phone, f: &mut Files, name: &str, w: &Words) {
     match asked {
         Asked::NewFolder(dir) => match scour_explorer::new_folder(&dir, name) {
             Ok(_) => refresh(f),
-            Err(e) => f.say(w.with("Could not do it: {why}", &[("why", &e.to_string())]), false),
+            Err(e) => f.say(
+                w.with("Could not do it: {why}", &[("why", &e.to_string())]),
+                false,
+            ),
         },
         Asked::Rename(path) => match scour_explorer::rename(&path, name) {
             Ok(to) => {
                 scour_device::scanned(&[path, to]);
                 refresh(f);
             }
-            Err(e) => f.say(w.with("Could not do it: {why}", &[("why", &e.to_string())]), false),
+            Err(e) => f.say(
+                w.with("Could not do it: {why}", &[("why", &e.to_string())]),
+                false,
+            ),
         },
         Asked::Zip(paths, dir) => {
-            let name = if name.to_lowercase().ends_with(".zip") { name.to_owned() } else { format!("{name}.zip") };
+            let name = if name.to_lowercase().ends_with(".zip") {
+                name.to_owned()
+            } else {
+                format!("{name}.zip")
+            };
             let to = dir.join(name);
             if to.exists() {
-                f.say(w.with("Could not do it: {why}", &[("why", &w.get("the name is taken"))]), false);
+                f.say(
+                    w.with(
+                        "Could not do it: {why}",
+                        &[("why", &w.get("the name is taken"))],
+                    ),
+                    false,
+                );
                 return;
             }
             if let Some(pane) = f.front() {
@@ -842,7 +1101,22 @@ pub(crate) fn named(win: &Phone, f: &mut Files, name: &str, w: &Words) {
                     done += 1;
                     tick(done as f32 / total as f32)
                 });
-                Outcome { changed: vec![to.clone()], said: made.map(|n| (Said::Zipped(to.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(), n), None)).unwrap_or_else(|e| (Said::Failed(e.to_string()), None)) }
+                Outcome {
+                    changed: vec![to.clone()],
+                    said: made
+                        .map(|n| {
+                            (
+                                Said::Zipped(
+                                    to.file_name()
+                                        .map(|n| n.to_string_lossy().into_owned())
+                                        .unwrap_or_default(),
+                                    n,
+                                ),
+                                None,
+                            )
+                        })
+                        .unwrap_or_else(|e| (Said::Failed(e.to_string()), None)),
+                }
             });
         }
     }
@@ -851,7 +1125,9 @@ pub(crate) fn named(win: &Phone, f: &mut Files, name: &str, w: &Words) {
 /// Files under `path`, for the share a zip's progress is counted against.
 fn tally(path: &Path) -> u64 {
     match std::fs::symlink_metadata(path) {
-        Ok(m) if m.is_dir() => std::fs::read_dir(path).map(|it| it.flatten().map(|e| tally(&e.path())).sum()).unwrap_or(0),
+        Ok(m) if m.is_dir() => std::fs::read_dir(path)
+            .map(|it| it.flatten().map(|e| tally(&e.path())).sum())
+            .unwrap_or(0),
         Ok(_) => 1,
         Err(_) => 0,
     }
@@ -874,7 +1150,12 @@ struct Outcome {
 /// Runs `job` on a thread of its own, the notice showing `label` and the
 /// progress `job` reports, Stop asking it to end. When it ends, what changed
 /// is told to MediaStore and the panes read again.
-fn run(win: &Phone, f: &mut Files, label: String, job: impl FnOnce(&mut dyn FnMut(f32) -> bool) -> Outcome + Send + 'static) {
+fn run(
+    win: &Phone,
+    f: &mut Files,
+    label: String,
+    job: impl FnOnce(&mut dyn FnMut(f32) -> bool) -> Outcome + Send + 'static,
+) {
     if f.busy {
         return;
     }
@@ -889,7 +1170,8 @@ fn run(win: &Phone, f: &mut Files, label: String, job: impl FnOnce(&mut dyn FnMu
         let mut tick = move |share: f32| {
             if last.elapsed() > Duration::from_millis(100) {
                 last = Instant::now();
-                let _ = tick_weak.upgrade_in_event_loop(move |w| w.global::<Explorer>().set_progress(share));
+                let _ = tick_weak
+                    .upgrade_in_event_loop(move |w| w.global::<Explorer>().set_progress(share));
             }
             !STOP.load(Ordering::SeqCst)
         };
@@ -916,7 +1198,10 @@ fn run(win: &Phone, f: &mut Files, label: String, job: impl FnOnce(&mut dyn FnMu
 fn words_for(said: Said, w: &Words) -> String {
     match said {
         Said::Report(r, moving) => {
-            let mut parts = vec![w.with(if moving { "{n} moved" } else { "{n} copied" }, &[("n", &(r.files).to_string())])];
+            let mut parts = vec![w.with(
+                if moving { "{n} moved" } else { "{n} copied" },
+                &[("n", &(r.files).to_string())],
+            )];
             if !r.skipped.is_empty() {
                 parts.push(w.with("{n} skipped", &[("n", &r.skipped.len().to_string())]));
             }
@@ -929,28 +1214,53 @@ fn words_for(said: Said, w: &Words) -> String {
             parts.join(" · ")
         }
         Said::Extracted(n) => w.with("{n} extracted", &[("n", &n.to_string())]),
-        Said::Zipped(name, n) => w.with("{name}: {n} files packed", &[("name", &name), ("n", &n.to_string())]),
+        Said::Zipped(name, n) => w.with(
+            "{name}: {n} files packed",
+            &[("name", &name), ("n", &n.to_string())],
+        ),
         Said::Weighed => String::new(),
         Said::Failed(why) => w.with("Could not do it: {why}", &[("why", &why)]),
     }
 }
 
-fn transfer(win: &Phone, f: &mut Files, paths: Vec<PathBuf>, into: PathBuf, moving: bool, w: &Words) {
+fn transfer(
+    win: &Phone,
+    f: &mut Files,
+    paths: Vec<PathBuf>,
+    into: PathBuf,
+    moving: bool,
+    w: &Words,
+) {
     let label = w.get(if moving { "Moving…" } else { "Copying…" });
     run(win, f, label, move |tick| {
-        let mut go_on = |p: &Progress| tick(if p.total_bytes > 0 { p.bytes as f32 / p.total_bytes as f32 } else { 0.0 });
+        let mut go_on = |p: &Progress| {
+            tick(if p.total_bytes > 0 {
+                p.bytes as f32 / p.total_bytes as f32
+            } else {
+                0.0
+            })
+        };
         let report = if moving {
             scour_explorer::move_to(&paths, &into, Conflict::KeepBoth, &mut go_on)
         } else {
             scour_explorer::copy(&paths, &into, Conflict::KeepBoth, &mut go_on)
         };
-        let mut changed: Vec<PathBuf> = paths.iter().filter_map(|p| p.file_name().map(|n| into.join(n))).collect();
+        let mut changed: Vec<PathBuf> = paths
+            .iter()
+            .filter_map(|p| p.file_name().map(|n| into.join(n)))
+            .collect();
         if moving {
             changed.extend(paths.iter().cloned());
         }
         match report {
-            Ok(r) => Outcome { changed, said: (Said::Report(r, moving), None) },
-            Err(e) => Outcome { changed, said: (Said::Failed(e.to_string()), None) },
+            Ok(r) => Outcome {
+                changed,
+                said: (Said::Report(r, moving), None),
+            },
+            Err(e) => Outcome {
+                changed,
+                said: (Said::Failed(e.to_string()), None),
+            },
         }
     });
 }
@@ -958,9 +1268,17 @@ fn transfer(win: &Phone, f: &mut Files, paths: Vec<PathBuf>, into: PathBuf, movi
 /// The chosen members of an archive, written beside it: files as they are,
 /// a folder with all it holds.
 fn extract_chosen(win: &Phone, f: &mut Files, w: &Words) {
-    let Some(pane) = f.desk.as_ref().map(Desk::front) else { return };
-    let Place::Archive { file, .. } = pane.place().clone() else { return };
-    let wanted: Vec<(String, bool)> = pane.chosen().iter().filter_map(|e| e.inner.clone().map(|i| (i, e.dir))).collect();
+    let Some(pane) = f.desk.as_ref().map(Desk::front) else {
+        return;
+    };
+    let Place::Archive { file, .. } = pane.place().clone() else {
+        return;
+    };
+    let wanted: Vec<(String, bool)> = pane
+        .chosen()
+        .iter()
+        .filter_map(|e| e.inner.clone().map(|i| (i, e.dir)))
+        .collect();
     let into = file.parent().map(Path::to_path_buf).unwrap_or_default();
     if let Some(pane) = f.front() {
         pane.clear_choice();
@@ -968,12 +1286,25 @@ fn extract_chosen(win: &Phone, f: &mut Files, w: &Words) {
     run(win, f, w.get("Extracting…"), move |tick| {
         let members = match scour_archive::list(&file) {
             Ok(m) => m,
-            Err(e) => return Outcome { changed: Vec::new(), said: (Said::Failed(e.to_string()), None) },
+            Err(e) => {
+                return Outcome {
+                    changed: Vec::new(),
+                    said: (Said::Failed(e.to_string()), None),
+                };
+            }
         };
         let picked: Vec<&scour_archive::Member> = members
             .iter()
             .filter(|m| !m.dir)
-            .filter(|m| wanted.iter().any(|(inner, dir)| if *dir { m.path.starts_with(&format!("{inner}/")) } else { &m.path == inner }))
+            .filter(|m| {
+                wanted.iter().any(|(inner, dir)| {
+                    if *dir {
+                        m.path.starts_with(&format!("{inner}/"))
+                    } else {
+                        &m.path == inner
+                    }
+                })
+            })
             .collect();
         let mut done = 0u64;
         let mut changed = Vec::new();
@@ -982,7 +1313,9 @@ fn extract_chosen(win: &Phone, f: &mut Files, w: &Words) {
                 break;
             }
             // Kept under the chosen member's own folder, as it was inside.
-            let base = wanted.iter().find(|(inner, dir)| *dir && m.path.starts_with(&format!("{inner}/")) || !*dir && &m.path == inner);
+            let base = wanted.iter().find(|(inner, dir)| {
+                *dir && m.path.starts_with(&format!("{inner}/")) || !*dir && &m.path == inner
+            });
             let rel = match base {
                 Some((inner, true)) => {
                     let top = inner.rsplit('/').next().unwrap_or(inner);
@@ -1002,31 +1335,57 @@ fn extract_chosen(win: &Phone, f: &mut Files, w: &Words) {
                 changed.push(to);
             }
         }
-        Outcome { changed, said: (Said::Extracted(done), None) }
+        Outcome {
+            changed,
+            said: (Said::Extracted(done), None),
+        }
     });
 }
 
 /// The whole archive into a folder beside it named after it.
 fn extract_all(win: &Phone, f: &mut Files, file: PathBuf, w: &Words) {
-    let stem = file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    let stem = ["tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tgz", "zip", "7z", "rar", "tar", "gz", "bz2", "xz", "zst", "jar", "cbz"]
-        .iter()
-        .find_map(|e| stem.to_lowercase().strip_suffix(&format!(".{e}")).map(|s| stem[..s.len()].to_owned()))
-        .unwrap_or(stem);
-    let mut into = file.parent().map(Path::to_path_buf).unwrap_or_default().join(stem);
+    let stem = file
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let stem = [
+        "tar.gz", "tar.bz2", "tar.xz", "tar.zst", "tgz", "zip", "7z", "rar", "tar", "gz", "bz2",
+        "xz", "zst", "jar", "cbz",
+    ]
+    .iter()
+    .find_map(|e| {
+        stem.to_lowercase()
+            .strip_suffix(&format!(".{e}"))
+            .map(|s| stem[..s.len()].to_owned())
+    })
+    .unwrap_or(stem);
+    let mut into = file
+        .parent()
+        .map(Path::to_path_buf)
+        .unwrap_or_default()
+        .join(stem);
     if into.exists() {
         into = free(&into);
     }
     run(win, f, w.get("Extracting…"), move |tick| {
-        let total = scour_archive::list(&file).map(|m| m.len()).unwrap_or(1).max(1) as f32;
+        let total = scour_archive::list(&file)
+            .map(|m| m.len())
+            .unwrap_or(1)
+            .max(1) as f32;
         let mut k = 0f32;
         let done = scour_archive::extract_all(&file, &into, &mut |_| {
             k += 1.0;
             tick(k / total)
         });
         match done {
-            Ok(u) => Outcome { changed: vec![into.clone()], said: (Said::Extracted(u.files), None) },
-            Err(e) => Outcome { changed: vec![into.clone()], said: (Said::Failed(e.to_string()), None) },
+            Ok(u) => Outcome {
+                changed: vec![into.clone()],
+                said: (Said::Extracted(u.files), None),
+            },
+            Err(e) => Outcome {
+                changed: vec![into.clone()],
+                said: (Said::Failed(e.to_string()), None),
+            },
         }
     });
 }
@@ -1038,17 +1397,32 @@ fn weigh(win: &Phone, f: &mut Files, dir: PathBuf, w: &Words) {
             seen = n as f32;
             tick((seen / 100_000.0).min(0.95))
         }) {
-            Ok((weights, _)) => Outcome { changed: Vec::new(), said: (Said::Weighed, Some((dir.clone(), weights))) },
-            Err(e) => Outcome { changed: Vec::new(), said: (Said::Failed(e.to_string()), None) },
+            Ok((weights, _)) => Outcome {
+                changed: Vec::new(),
+                said: (Said::Weighed, Some((dir.clone(), weights))),
+            },
+            Err(e) => Outcome {
+                changed: Vec::new(),
+                said: (Said::Failed(e.to_string()), None),
+            },
         }
     });
 }
 
 /// The first of `name (2).ext`, `name (3).ext`, … that is free.
 fn free(path: &Path) -> PathBuf {
-    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
-    (2..).map(|n| path.with_file_name(format!("{stem} ({n}){ext}"))).find(|p| !p.exists()).unwrap_or_else(|| path.to_path_buf())
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
+    (2..)
+        .map(|n| path.with_file_name(format!("{stem} ({n}){ext}")))
+        .find(|p| !p.exists())
+        .unwrap_or_else(|| path.to_path_buf())
 }
 
 /// The last notice cleared, unless work is running under it.
@@ -1075,7 +1449,14 @@ pub(crate) fn refresh(f: &mut Files) {
 
 /// `SCOUR_PHONE_FILES`: the page opened at a folder, for the snapshot.
 pub(crate) fn open_at(f: &mut Files, dir: &Path) {
-    let place = if dir.is_file() { Place::Archive { file: dir.to_path_buf(), inner: String::new() } } else { Place::Folder(dir.to_path_buf()) };
+    let place = if dir.is_file() {
+        Place::Archive {
+            file: dir.to_path_buf(),
+            inner: String::new(),
+        }
+    } else {
+        Place::Folder(dir.to_path_buf())
+    };
     let mut pane = Pane::new(place, f.cache.clone());
     if pane.refresh().is_ok() {
         f.desk = Some(Desk::new(pane));

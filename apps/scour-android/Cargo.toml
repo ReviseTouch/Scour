@@ -24,13 +24,17 @@ path = "src/main.rs"
 [dependencies]
 scour-apps      = { workspace = true }
 scour-archive   = { workspace = true }
+scour-client    = { workspace = true }
 scour-core      = { workspace = true }
 scour-device    = { workspace = true }
 scour-explorer  = { workspace = true }
 scour-formats   = { workspace = true }
 scour-i18n      = { workspace = true }
+scour-proto     = { workspace = true }
 scour-ui        = { workspace = true }
 scour-websearch = { workspace = true }
+# The service, run on threads of this process: one APK, one process.
+scourd          = { path = "../scourd" }
 # The window's pin and the desktop's features, so a workspace build gives the
 # desktop window the same Slint it had.
 slint = { version = "=1.19.1", default-features = false, features = ["compat-1-2", "std"] }
@@ -41,6 +45,9 @@ slint = { version = "=1.19.1", default-features = false, features = ["backend-an
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 slint = { version = "=1.19.1", default-features = false, features = ["backend-winit", "renderer-software"] }
+
+[dev-dependencies]
+scour-config    = { workspace = true }
 
 [build-dependencies]
 slint-build = "=1.19.1"

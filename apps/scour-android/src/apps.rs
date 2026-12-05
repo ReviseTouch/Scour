@@ -15,7 +15,11 @@ pub(crate) struct Apps {
 
 impl Apps {
     pub fn new(home: &Path) -> Apps {
-        Apps { installed: Vec::new(), runs: Runs::open(&home.join("runs")), icons: HashMap::new() }
+        Apps {
+            installed: Vec::new(),
+            runs: Runs::open(&home.join("runs")),
+            icons: HashMap::new(),
+        }
     }
 
     /// What `query` names, and whether it asked for applications alone: four
@@ -27,18 +31,33 @@ impl Apps {
             .iter()
             .map(|a| {
                 let r = self.runs.get(&a.id).unwrap_or_default();
-                Named { name: &a.name, also: &a.also, count: r.count, last: r.last }
+                Named {
+                    name: &a.name,
+                    also: &a.also,
+                    count: r.count,
+                    last: r.last,
+                }
             })
             .collect();
         let (only, picked) = match ask_from_a_letter(query) {
             Ask::Above(words) => (false, order(&words, &named, now, STRIP)),
             Ask::Only(words) => (true, order(&words, &named, now, ONLY)),
-            Ask::No if query.trim().is_empty() => {
-                (false, order(&[], &named, now, STRIP).into_iter().filter(|&i| named[i].count > 0).collect())
-            }
+            Ask::No if query.trim().is_empty() => (
+                false,
+                order(&[], &named, now, STRIP)
+                    .into_iter()
+                    .filter(|&i| named[i].count > 0)
+                    .collect(),
+            ),
             Ask::No => (false, Vec::new()),
         };
-        (only, picked.into_iter().map(|i| self.installed[i].clone()).collect())
+        (
+            only,
+            picked
+                .into_iter()
+                .map(|i| self.installed[i].clone())
+                .collect(),
+        )
     }
 
     pub fn cell(&mut self, at: usize, app: &App) -> AppCell {
@@ -46,7 +65,13 @@ impl Apps {
         AppCell {
             at: at as i32,
             name: app.name.as_str().into(),
-            letter: app.name.chars().next().map(|c| c.to_uppercase().collect::<String>()).unwrap_or_default().into(),
+            letter: app
+                .name
+                .chars()
+                .next()
+                .map(|c| c.to_uppercase().collect::<String>())
+                .unwrap_or_default()
+                .into(),
             iconed: icon.is_some(),
             icon: icon.unwrap_or_default(),
         }
@@ -58,7 +83,10 @@ impl Apps {
         if !path.starts_with('/') {
             return None;
         }
-        self.icons.entry(path.to_owned()).or_insert_with(|| slint::Image::load_from_path(Path::new(path)).ok()).clone()
+        self.icons
+            .entry(path.to_owned())
+            .or_insert_with(|| slint::Image::load_from_path(Path::new(path)).ok())
+            .clone()
     }
 
     pub fn started(&mut self, app: &App, now: i64) {
@@ -69,8 +97,12 @@ impl Apps {
 /// The grid in rows of four, the first four — the most started — in the
 /// bottom row, under the thumb.
 pub(crate) fn rows(cells: Vec<AppCell>) -> Vec<AppRow> {
-    let mut rows: Vec<AppRow> =
-        cells.chunks(4).map(|c| AppRow { cells: ModelRc::new(VecModel::from(c.to_vec())) }).collect();
+    let mut rows: Vec<AppRow> = cells
+        .chunks(4)
+        .map(|c| AppRow {
+            cells: ModelRc::new(VecModel::from(c.to_vec())),
+        })
+        .collect();
     rows.reverse();
     rows
 }

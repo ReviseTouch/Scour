@@ -5307,13 +5307,17 @@ version = "0.2.0-alpha.14"
 dependencies = [
  "scour-apps",
  "scour-archive",
+ "scour-client",
+ "scour-config",
  "scour-core",
  "scour-device",
  "scour-explorer",
  "scour-formats",
  "scour-i18n",
+ "scour-proto",
  "scour-ui",
  "scour-websearch",
+ "scourd",
  "slint",
  "slint-build",
 ]

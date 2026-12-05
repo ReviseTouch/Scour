@@ -32,20 +32,53 @@ impl Platform for Headless {
 
 pub(crate) fn shoot(path: &str) -> Result<(), PlatformError> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
-    slint::platform::set_platform(Box::new(Headless { window: window.clone(), began: Instant::now() }))
-        .map_err(|e| PlatformError::Other(e.to_string()))?;
+    slint::platform::set_platform(Box::new(Headless {
+        window: window.clone(),
+        began: Instant::now(),
+    }))
+    .map_err(|e| PlatformError::Other(e.to_string()))?;
     let phone = Phone::new()?;
-    let scale: f32 = std::env::var("SCOUR_PHONE_SCALE").ok().and_then(|v| v.parse().ok()).unwrap_or(2.0);
-    phone.window().dispatch_event(WindowEvent::ScaleFactorChanged { scale_factor: scale });
+    let scale: f32 = std::env::var("SCOUR_PHONE_SCALE")
+        .ok()
+        .and_then(|v| v.parse().ok())
+        .unwrap_or(2.0);
+    phone
+        .window()
+        .dispatch_event(WindowEvent::ScaleFactorChanged {
+            scale_factor: scale,
+        });
     let (w, h) = ((390.0 * scale) as u32, (844.0 * scale) as u32);
     phone.window().set_size(PhysicalSize::new(w, h));
     crate::setup(&phone, false);
+    // The files asked for here, with no event loop to bring an answer back;
+    // the service started in this process waited for, its first walk too.
+    if let Ok(q) = std::env::var("SCOUR_PHONE_QUERY") {
+        crate::service::start();
+        let mut answer = crate::found::search(q.clone());
+        for _ in 0..50 {
+            if answer.1 > 0 {
+                break;
+            }
+            std::thread::sleep(Duration::from_millis(100));
+            answer = crate::found::search(q.clone());
+        }
+        let (mut hits, total) = answer;
+        hits.reverse();
+        crate::with(|s| {
+            s.hits = hits;
+            s.total = total;
+        });
+        crate::show(&phone);
+    }
     match std::env::var("SCOUR_PHONE_PAGE").as_deref() {
         Ok("1") => phone.invoke_menu(),
         Ok("2") => files(&phone),
         _ => {}
     }
-    if let Some(at) = std::env::var("SCOUR_PHONE_HOLD").ok().and_then(|v| v.parse().ok()) {
+    if let Some(at) = std::env::var("SCOUR_PHONE_HOLD")
+        .ok()
+        .and_then(|v| v.parse().ok())
+    {
         phone.invoke_app_held(at);
     }
     phone.show()?;
@@ -74,7 +107,11 @@ fn files(phone: &Phone) {
         if var("SCOUR_PHONE_SPLIT").is_some() {
             files::split(f);
         }
-        for i in var("SCOUR_PHONE_CHOOSE").unwrap_or_default().split(',').filter_map(|i| i.trim().parse().ok()) {
+        for i in var("SCOUR_PHONE_CHOOSE")
+            .unwrap_or_default()
+            .split(',')
+            .filter_map(|i| i.trim().parse().ok())
+        {
             files::held(f, i);
         }
     });

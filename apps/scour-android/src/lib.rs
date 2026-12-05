@@ -9,14 +9,21 @@
 /// The interface, as `slint-build` generated it, wrapped in a module so the
 /// workspace's lints stop at the generated boundary.
 mod ui {
-    #![allow(missing_debug_implementations, clippy::all, clippy::pedantic, unused_qualifications)]
+    #![allow(
+        missing_debug_implementations,
+        clippy::all,
+        clippy::pedantic,
+        unused_qualifications
+    )]
     slint::include_modules!();
 }
 
-use ui::{AppCell, AppRow, Choice, Explorer, Line, Phone, Scheme, Theme};
+use ui::{AppCell, AppRow, Choice, Explorer, FileRow, Line, Phone, Scheme, Theme};
 
 mod apps;
 mod files;
+mod found;
+mod service;
 mod settings;
 #[cfg(not(target_os = "android"))]
 mod snap;
@@ -25,6 +32,7 @@ mod theme;
 mod web;
 
 use apps::Apps;
+use scour_core::Hit;
 use settings::Settings;
 use slint::{ComponentHandle, ModelRc, VecModel};
 use std::cell::RefCell;
@@ -48,7 +56,16 @@ enum Sheet {
     AppInfo,
     Uninstall,
     File(files::Act),
+    /// What a found file's sheet does, and to which.
+    Found(Hit, usize),
 }
+
+/// The items of a found file's sheet.
+const FOUND_OPEN: usize = 0;
+const FOUND_FOLDER: usize = 1;
+const FOUND_SHARE: usize = 2;
+const FOUND_PATH: usize = 3;
+const FOUND_BIN: usize = 4;
 
 struct State {
     home: PathBuf,
@@ -62,6 +79,9 @@ struct State {
     /// What the strip or the grid shows, by `AppCell::at`.
     shown: Vec<scour_apps::App>,
     rows: Vec<Row>,
+    /// The files found, in the order drawn: the newest last.
+    hits: Vec<Hit>,
+    total: u64,
     held: Option<usize>,
     /// The engine's suggestions, and the words they answer.
     suggested: (String, Vec<String>),
@@ -80,7 +100,9 @@ fn with<T>(f: impl FnOnce(&mut State) -> T) -> Option<T> {
 }
 
 fn now() -> i64 {
-    SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_secs() as i64)
+    SystemTime::now()
+        .duration_since(UNIX_EPOCH)
+        .map_or(0, |d| d.as_secs() as i64)
 }
 
 fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
@@ -93,6 +115,7 @@ pub fn run() -> Result<(), slint::PlatformError> {
     if let Ok(path) = std::env::var("SCOUR_PHONE_SNAP") {
         return snap::shoot(&path);
     }
+    service::start();
     let window = Phone::new()?;
     setup(&window, true);
     window.invoke_focus_query();
@@ -114,6 +137,8 @@ fn setup(window: &Phone, threaded: bool) {
         query: String::new(),
         shown: Vec::new(),
         rows: Vec::new(),
+        hits: Vec::new(),
+        total: 0,
         held: None,
         suggested: (String::new(), Vec::new()),
         listed: None,
@@ -146,6 +171,11 @@ fn android_main(app: slint::android::AndroidApp) {
         eprintln!("scour: the window could not start: {e}");
         return;
     }
+    // `directories` finds no home on Android, and what reads `HOME` would
+    // write at the root: the app's own folder stands in, as docs/ANDROID.md
+    // §1 says. SAFETY: before any thread of Scour's starts; the activity's
+    // own threads read no environment.
+    unsafe { std::env::set_var("HOME", scour_device::home()) };
     if let Err(e) = run() {
         eprintln!("scour: {e}");
     }
@@ -167,20 +197,33 @@ fn label(w: &Phone) {
 fn settings_page(w: &Phone) {
     with(|s| {
         let t = &s.words;
-        let mut engines = vec![Choice { label: t.get("The phone's search").into(), on: s.settings.engine == scour_websearch::SYSTEM }];
-        engines.extend(
-            scour_websearch::ENGINES.iter().map(|e| Choice { label: e.name.into(), on: s.settings.engine == e.id }),
-        );
+        let mut engines = vec![Choice {
+            label: t.get("The phone's search").into(),
+            on: s.settings.engine == scour_websearch::SYSTEM,
+        }];
+        engines.extend(scour_websearch::ENGINES.iter().map(|e| Choice {
+            label: e.name.into(),
+            on: s.settings.engine == e.id,
+        }));
         w.set_engines(model(engines));
         w.set_suggest(model(vec![
-            Choice { label: t.get("On").into(), on: s.settings.suggest },
-            Choice { label: t.get("Off").into(), on: !s.settings.suggest },
+            Choice {
+                label: t.get("On").into(),
+                on: s.settings.suggest,
+            },
+            Choice {
+                label: t.get("Off").into(),
+                on: !s.settings.suggest,
+            },
         ]));
         let from = web::suggester(&s.settings);
         let note = if from.suggest("x").is_none() {
             t.with("{engine} offers no suggestions.", &[("engine", from.name)])
         } else {
-            t.with("Every letter typed goes to {engine}.", &[("engine", from.name)])
+            t.with(
+                "Every letter typed goes to {engine}.",
+                &[("engine", from.name)],
+            )
         };
         w.set_suggest_note(note.into());
     });
@@ -199,6 +242,7 @@ fn wire(w: &Phone) {
             list(&w);
         }
         show(&w);
+        ask_files(&w);
         ask_suggestions(&w);
     });
     let weak = w.as_weak();
@@ -222,7 +266,15 @@ fn wire(w: &Phone) {
         let Some(w) = weak.upgrade() else { return };
         let named = with(|s| {
             s.held = Some(at as usize);
-            s.shown.get(at as usize).map(|a| (a.name.clone(), vec![(s.words.get("App info"), Sheet::AppInfo), (s.words.get("Uninstall"), Sheet::Uninstall)]))
+            s.shown.get(at as usize).map(|a| {
+                (
+                    a.name.clone(),
+                    vec![
+                        (s.words.get("App info"), Sheet::AppInfo),
+                        (s.words.get("Uninstall"), Sheet::Uninstall),
+                    ],
+                )
+            })
         });
         if let Some(Some((name, items))) = named {
             open_sheet(&w, name, items);
@@ -238,10 +290,15 @@ fn wire(w: &Phone) {
         });
         match item.flatten() {
             Some(Sheet::File(act)) => file_act(&w, act),
+            Some(Sheet::Found(hit, what)) => found_act(&w, &hit, what),
             Some(which) => {
                 let app = with(|s| s.held.take().and_then(|at| s.shown.get(at).cloned())).flatten();
                 if let Some(app) = app {
-                    let _ = if matches!(which, Sheet::AppInfo) { details(&app) } else { uninstall(&app) };
+                    let _ = if matches!(which, Sheet::AppInfo) {
+                        details(&app)
+                    } else {
+                        uninstall(&app)
+                    };
                 }
             }
             None => {}
@@ -252,6 +309,46 @@ fn wire(w: &Phone) {
         if let Some(w) = weak.upgrade() {
             w.set_sheet(false);
             with(|s| s.sheet.clear());
+        }
+    });
+    let weak = w.as_weak();
+    w.on_file(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        if let Some(Some(hit)) = with(|s| s.hits.get(i as usize).cloned()) {
+            found_act(&w, &hit, FOUND_OPEN);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_file_held(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        let sheet = with(|s| {
+            let hit = s.hits.get(i as usize)?.clone();
+            let t = &s.words;
+            let name = std::path::Path::new(&hit.path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            let mut items = vec![
+                (t.get("Open"), FOUND_OPEN),
+                (t.get("Open the folder"), FOUND_FOLDER),
+            ];
+            if !hit.is_dir {
+                items.push((t.get("Share"), FOUND_SHARE));
+            }
+            items.extend([
+                (t.get("Copy path"), FOUND_PATH),
+                (t.get("To the bin"), FOUND_BIN),
+            ]);
+            Some((
+                name,
+                items
+                    .into_iter()
+                    .map(|(l, k)| (l, Sheet::Found(hit.clone(), k)))
+                    .collect(),
+            ))
+        });
+        if let Some(Some((name, items))) = sheet {
+            open_sheet(&w, name, items);
         }
     });
     let weak = w.as_weak();
@@ -276,7 +373,9 @@ fn wire(w: &Phone) {
     });
     let weak = w.as_weak();
     w.on_back(move || {
-        let Some(w) = weak.upgrade() else { return false };
+        let Some(w) = weak.upgrade() else {
+            return false;
+        };
         if w.get_sheet() {
             w.set_sheet(false);
             with(|s| s.sheet.clear());
@@ -304,7 +403,10 @@ fn wire(w: &Phone) {
         with(|s| {
             s.settings.engine = match i {
                 0 => scour_websearch::SYSTEM.to_owned(),
-                n => scour_websearch::ENGINES.get(n as usize - 1).map_or(scour_websearch::DEFAULT, |e| e.id).to_owned(),
+                n => scour_websearch::ENGINES
+                    .get(n as usize - 1)
+                    .map_or(scour_websearch::DEFAULT, |e| e.id)
+                    .to_owned(),
             };
             s.suggested = (String::new(), Vec::new());
             s.settings.save(&s.home);
@@ -339,7 +441,14 @@ fn open_sheet(w: &Phone, title: String, items: Vec<(String, Sheet)>) {
 
 fn file_sheet(w: &Phone, next: Option<(String, Vec<(String, files::Act)>)>) {
     if let Some((title, items)) = next {
-        open_sheet(w, title, items.into_iter().map(|(l, a)| (l, Sheet::File(a))).collect());
+        open_sheet(
+            w,
+            title,
+            items
+                .into_iter()
+                .map(|(l, a)| (l, Sheet::File(a)))
+                .collect(),
+        );
     }
 }
 
@@ -378,7 +487,12 @@ fn wire_files(w: &Phone) {
     let weak = w.as_weak();
     ex.on_menu(move || {
         let Some(w) = weak.upgrade() else { return };
-        let next = with(|s| (w.global::<Explorer>().get_title().to_string(), files::menu(&s.files, &s.words)));
+        let next = with(|s| {
+            (
+                w.global::<Explorer>().get_title().to_string(),
+                files::menu(&s.files, &s.words),
+            )
+        });
         file_sheet(&w, next);
     });
     let weak = w.as_weak();
@@ -476,16 +590,40 @@ fn list(w: &Phone) {
 
 fn show(w: &Phone) {
     let now = now();
-    let Some((only, cells, lines)) = with(|s| {
+    let Some((only, cells, lines, files)) = with(|s| {
         let (only, apps) = s.apps.pick(&s.query, now);
-        let cells: Vec<AppCell> = apps.iter().enumerate().map(|(i, a)| s.apps.cell(i, a)).collect();
-        let suggested = if s.suggested.0 == s.query.trim() { s.suggested.1.clone() } else { Vec::new() };
-        s.rows = web::rows(&s.query, apps.len(), &s.settings, &suggested, &s.words);
+        let cells: Vec<AppCell> = apps
+            .iter()
+            .enumerate()
+            .map(|(i, a)| s.apps.cell(i, a))
+            .collect();
+        let suggested = if s.suggested.0 == s.query.trim() {
+            s.suggested.1.clone()
+        } else {
+            Vec::new()
+        };
+        let found = apps.len() + usize::try_from(s.total).unwrap_or(usize::MAX);
+        s.rows = web::rows(&s.query, found, &s.settings, &suggested, &s.words);
         s.shown = apps;
-        (only, cells, s.rows.iter().map(|r| r.line.clone()).collect::<Vec<Line>>())
+        let volumes = scour_device::volumes();
+        let files: Vec<FileRow> = if only {
+            Vec::new()
+        } else {
+            s.hits
+                .iter()
+                .map(|h| found::row(h, &s.words, &volumes))
+                .collect()
+        };
+        (
+            only,
+            cells,
+            s.rows.iter().map(|r| r.line.clone()).collect::<Vec<Line>>(),
+            files,
+        )
     }) else {
         return;
     };
+    w.set_found(model(files));
     w.set_only_apps(only);
     if only {
         w.set_grid(model(apps::rows(cells)));
@@ -497,16 +635,92 @@ fn show(w: &Phone) {
     w.set_lines(model(lines));
 }
 
+/// Asks the service for the query's files; an empty query, or one for the
+/// applications alone, shows none at once.
+fn ask_files(w: &Phone) {
+    let Some(query) = with(|s| {
+        let q = s.query.trim().to_owned();
+        if q.is_empty()
+            || matches!(
+                scour_ui::apps::ask_from_a_letter(&q),
+                scour_ui::apps::Ask::Only(_)
+            )
+        {
+            s.hits.clear();
+            s.total = 0;
+            return None;
+        }
+        Some(q)
+    }) else {
+        return;
+    };
+    let Some(query) = query else {
+        show(w);
+        return;
+    };
+    let weak = w.as_weak();
+    found::ask(query.clone(), move |mut hits, total| {
+        hits.reverse();
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            let current = with(|s| {
+                let current = s.query.trim() == query;
+                if current {
+                    s.hits = hits;
+                    s.total = total;
+                }
+                current
+            });
+            if current == Some(true) {
+                show(&w);
+            }
+        });
+    });
+}
+
+/// A found file's sheet, or a tap on it: opened, its folder opened in the
+/// file manager, shared, its path copied, or put in the bin.
+fn found_act(w: &Phone, hit: &Hit, what: usize) {
+    let path = PathBuf::from(&hit.path);
+    let folder = |w: &Phone, at: &std::path::Path| {
+        with(|s| files::open_at(&mut s.files, at));
+        render_files(w);
+        w.set_page(2);
+    };
+    match what {
+        FOUND_OPEN if hit.is_dir => folder(w, &path),
+        FOUND_OPEN => {
+            let _ = scour_device::open_file(&path);
+        }
+        FOUND_FOLDER => folder(w, path.parent().unwrap_or(&path)),
+        FOUND_SHARE => {
+            let _ = scour_device::share(std::slice::from_ref(&path));
+        }
+        FOUND_PATH => {
+            let _ = scour_device::copy(&hit.path);
+        }
+        FOUND_BIN => {
+            with(|s| files::to_bin(&mut s.files, std::slice::from_ref(&path), &s.words));
+            ask_files(w);
+        }
+        _ => {}
+    }
+}
+
 /// Asks the engine for suggestions when they are on and the query is words
 /// the web would be offered.
 fn ask_suggestions(w: &Phone) {
     let Some(Some((words, url))) = with(|s| {
         let words = s.query.trim().to_owned();
-        let plain = s.rows.iter().any(|r| matches!(r.does, Does::Search(_)) && r.line.kind == 1);
+        let plain = s
+            .rows
+            .iter()
+            .any(|r| matches!(r.does, Does::Search(_)) && r.line.kind == 1);
         if !s.settings.suggest || !plain {
             return None;
         }
-        web::suggester(&s.settings).suggest(&words).map(|url| (words, url))
+        web::suggester(&s.settings)
+            .suggest(&words)
+            .map(|url| (words, url))
     }) else {
         return;
     };
@@ -517,7 +731,9 @@ fn ask_suggestions(w: &Phone) {
         if ASKED.load(Ordering::SeqCst) != asked {
             return;
         }
-        let Ok(answer) = scour_device::fetch(&url) else { return };
+        let Ok(answer) = scour_device::fetch(&url) else {
+            return;
+        };
         let found = scour_websearch::suggestions(&answer, &words, SUGGESTIONS);
         let _ = weak.upgrade_in_event_loop(move |w| {
             if ASKED.load(Ordering::SeqCst) != asked {
@@ -538,7 +754,9 @@ fn ask_suggestions(w: &Phone) {
 }
 
 fn start(w: &Phone, at: usize) {
-    let Some(Some(app)) = with(|s| s.shown.get(at).cloned()) else { return };
+    let Some(Some(app)) = with(|s| s.shown.get(at).cloned()) else {
+        return;
+    };
     if scour_apps::start(&app).is_ok() {
         with(|s| {
             s.apps.started(&app, now());
@@ -563,11 +781,14 @@ fn line(w: &Phone, i: usize) {
         Does::Copy(text) => scour_device::copy(&text),
         Does::Open(url) => scour_device::open(&url),
         Does::Search(words) => {
-            let Some(chosen) = with(|s| web::chosen(&s.settings)) else { return };
+            let Some(chosen) = with(|s| web::chosen(&s.settings)) else {
+                return;
+            };
             match chosen {
                 Some(engine) => scour_device::open(&engine.search(&words)),
                 None => {
-                    let fallback = scour_websearch::engine(scour_websearch::FALLBACK).map(|e| e.search(&words));
+                    let fallback = scour_websearch::engine(scour_websearch::FALLBACK)
+                        .map(|e| e.search(&words));
                     scour_device::web_search(&words, &fallback.unwrap_or_default())
                 }
             }
