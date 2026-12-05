@@ -252,7 +252,7 @@ through the host's JNI door (§1).
 | `App.icon` | `loadIcon` / `getBadgedIcon` → `Drawable` drawn into a `Bitmap` → RGBA bytes → `slint::SharedPixelBuffer`. Not a path: `App.icon` gains a pixels arm, or the face asks by id |
 | `App.from` | `Installed`; a work-profile app says so; `Flatpak`/`Snap`/`Store` never occur |
 | `start` | `Intent` with the component, `FLAG_ACTIVITY_NEW_TASK`, `context.startActivity` — or `LauncherApps.startMainActivity` for another profile |
-| `actions` | app shortcuts (`LauncherApps.getShortcuts`) are given only to the default home app: none while Scour is a helper, there once the person makes it the home app (§8, 11; `hasShortcutHostPermission` says which) |
+| `actions` | app shortcuts (`LauncherApps.getShortcuts`, the manifest's and the dynamic, six at most) are given only to the default home app: `scour_apps::shortcuts` is `None` while Scour is a helper and the list once the person makes it the home app (`hasShortcutHostPermission` says which); `declares_shortcuts` reads the manifest's `android.app.shortcuts` meta-data, which needs no permission (§11, C3) |
 | `Freshness` | no folder to watch: `PackageManager.getChangedPackages(sequence)` (API 26) says whether anything was installed or removed since the last reading |
 | `portable()` | `None`: an `.apk` in the index is a file, opened by the system's installer like any file |
 | `Runs` | `runs.tsv` beside the index, as now (once §1's `HOME` is set) |
@@ -868,9 +868,9 @@ copied — no code, text or icon; only the ideas, each written here anew.
 | A3 | A phone number → "Call …", the dialler with it in it, nothing called | done | on: ten digits or more, or seven after `+`, so a year, a date or a file's number is not taken for one |
 | A4 | An address → "Open …" | done | on: it was already there (`scour_websearch::offer`) |
 | B | A settings page by its words, in Turkish and English: Wi-Fi, Bluetooth, pil, ekran, depolama, geliştirici, uçak modu, ses, erişilebilirlik, uygulamalar… | done | on: three at most, a word written whole first; a page the phone lacks opens the settings' first page |
-| C1 | Aliases by role: telefon/ara, mesaj/sms, saat/alarm/sayaç, mağaza/market, tarayıcı/web/internet, posta/eposta, rehber/kişiler | to do | |
-| C2 | A loose name as the last resort: `ffx` Firefox, `wtsp` WhatsApp | to do | |
-| C3 | An app's shortcuts, given only to the home app | to do | |
+| C1 | Aliases by role: telefon/ara, mesaj/sms, saat/alarm/sayaç, mağaza/market, tarayıcı/web/internet, posta/eposta, rehber/kişiler; also kamera, galeri, hesap makinesi, harita, takvim, müzik, dosyalar | done | on: the system is asked which apps answer each role — `DIAL tel:`, `SHOW_ALARMS`, `STILL_IMAGE_CAMERA`, the `APP_*` categories — so the words follow whatever app plays it, not a package. A role ranks below a name's own word, above a word inside one; two letters at least |
+| C2 | A loose name as the last resort: `ffx` Firefox, `wtsp` WhatsApp, `ytb` YouTube | done | on: lowest of all, three letters at least, the first beginning the name or one of its words — `fx` is not Netflix. Phone side only (`scour_ui::apps::order_with`), the desktop's order unchanged |
+| C3 | An app's shortcuts in its sheet, under Open; started by `LauncherApps.startShortcut` | done | Android gives them to the home app only. Otherwise an app whose manifest declares some shows one line, "Shortcuts: make Scour the home app", which opens the system's choice. The manifest now lets Scour be chosen (`HOME`); installing chooses nothing, the emulator's home stayed the Pixel launcher |
 | D1 | Hide an app; "Hidden" in the settings | to do | |
 | D2 | Rename and tag an app; `tag:banka` | to do | |
 | D3 | Pin an app in the strip | to do | |

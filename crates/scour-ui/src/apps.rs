@@ -125,6 +125,18 @@ pub fn used(count: u32, last: i64, now: i64) -> u32 {
 /// The fit decides, then use, then the shorter name. No words is every item,
 /// by use and then by name: what `app:` alone lists.
 pub fn order(words: &[String], items: &[Named], now: i64, limit: usize) -> Vec<usize> {
+    order_with(words, items, now, limit, |_| None)
+}
+
+/// As [`order`], with one more way an item is named: `beside(i)` is item
+/// `i`'s own score for these words, taken where the fit is lower or none.
+pub fn order_with(
+    words: &[String],
+    items: &[Named],
+    now: i64,
+    limit: usize,
+    beside: impl Fn(usize) -> Option<u32>,
+) -> Vec<usize> {
     let mut scored: Vec<(u32, u32, usize)> = items
         .iter()
         .enumerate()
@@ -132,7 +144,10 @@ pub fn order(words: &[String], items: &[Named], now: i64, limit: usize) -> Vec<u
             let f = if words.is_empty() {
                 0
             } else {
-                fit(words, n.name, n.also)?
+                match (fit(words, n.name, n.also), beside(i)) {
+                    (Some(a), Some(b)) => a.max(b),
+                    (a, b) => a.or(b)?,
+                }
             };
             Some((f, used(n.count, n.last, now), i))
         })
@@ -269,5 +284,22 @@ mod tests {
         // No words: every one, the used first.
         assert_eq!(order(&[], &items, now, 10), vec![3, 2, 1, 0]);
         assert_eq!(order(&w("fi"), &items, now, 1), vec![2]);
+    }
+
+    #[test]
+    fn another_way_of_naming_ranks_by_its_own_score() {
+        let none: Vec<String> = vec![];
+        let items = [
+            Named { name: "Firefox", also: &none, count: 0, last: 0 },
+            Named { name: "Phone", also: &none, count: 0, last: 0 },
+            Named { name: "Gimp", also: &none, count: 0, last: 0 },
+        ];
+        // `ara` names none of them; the phone answers it all the same.
+        let dials = |i: usize| (i == 1).then_some(60);
+        assert_eq!(order_with(&w("ara"), &items, 0, 4, dials), vec![1]);
+        // Where the fit is higher it stands: `fi` begins Firefox.
+        let low = |i: usize| (i == 2).then_some(10);
+        assert_eq!(order_with(&w("fi"), &items, 0, 4, low), vec![0, 2]);
+        assert_eq!(order(&w("ara"), &items, 0, 4), Vec::<usize>::new());
     }
 }

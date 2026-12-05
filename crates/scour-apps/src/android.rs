@@ -2,7 +2,7 @@
 //! component. The JVM and the context come from `ndk-context`, which the
 //! activity's glue fills; the manifest's `<queries>` makes the list visible.
 
-use crate::{App, From, Start};
+use crate::{Action, App, From, Start};
 use jni::errors::{Error, Result};
 use jni::objects::{JObject, JString};
 use jni::{Env, JValue, JavaVM, jni_sig, jni_str};
@@ -13,6 +13,16 @@ use std::path::{Path, PathBuf};
 const ICON: i32 = 144;
 const NEW_TASK: i32 = 0x1000_0000;
 const RESET_TASK_IF_NEEDED: i32 = 0x0020_0000;
+/// An action's start that is a shortcut: this, its package, a line feed, its
+/// id. A component never begins so.
+const SHORTCUT: &str = "shortcut:";
+/// `ShortcutQuery`: the dynamic and the manifest's, not those pinned to a
+/// home screen.
+const MATCH_DYNAMIC: i32 = 1;
+const MATCH_MANIFEST: i32 = 8;
+/// The most shortcuts offered, as launchers do.
+const MOST_SHORTCUTS: usize = 6;
+const GET_META_DATA: i32 = 0x80;
 
 pub(crate) fn installed() -> Vec<App> {
     on_context(list).unwrap_or_default()
@@ -81,6 +91,32 @@ pub(crate) fn start(how: &Start, _: &str) -> std::io::Result<()> {
     let Start::Packaged(component) = how else {
         return Err(std::io::ErrorKind::Unsupported.into());
     };
+    if let Some(rest) = component.strip_prefix(SHORTCUT) {
+        let (package, id) = rest
+            .split_once('\n')
+            .ok_or(std::io::ErrorKind::InvalidInput)?;
+        return on_context(|env, ctx| {
+            let apps = launcher_apps(env, ctx)?;
+            let (package, id) = (env.new_string(package)?, env.new_string(id)?);
+            let user = my_user(env)?;
+            let none = JObject::null();
+            env.call_method(
+                &apps,
+                jni_str!("startShortcut"),
+                jni_sig!(
+                    "(Ljava/lang/String;Ljava/lang/String;Landroid/graphics/Rect;Landroid/os/Bundle;Landroid/os/UserHandle;)V"
+                ),
+                &[
+                    JValue::Object(&package),
+                    JValue::Object(&id),
+                    JValue::Object(&none),
+                    JValue::Object(&none),
+                    JValue::Object(&user),
+                ],
+            )?;
+            Ok(())
+        });
+    }
     let (package, class) = component
         .split_once('/')
         .ok_or(std::io::ErrorKind::InvalidInput)?;
@@ -128,6 +164,269 @@ fn about_package(how: &Start, action: &str) -> std::io::Result<()> {
         )?;
         start_activity(env, ctx, &intent)
     })
+}
+
+/// The application's own shortcuts — "New message", "Scan" — as actions,
+/// the manifest's first, each by its rank. `None` while Scour may not read
+/// them: Android gives them to the home app alone.
+pub(crate) fn shortcuts(how: &Start) -> Option<Vec<Action>> {
+    let Start::Packaged(component) = how else {
+        return Some(Vec::new());
+    };
+    let package = component.split_once('/')?.0.to_owned();
+    on_context(|env, ctx| {
+        let apps = launcher_apps(env, ctx)?;
+        let host = env
+            .call_method(&apps, jni_str!("hasShortcutHostPermission"), jni_sig!("()Z"), &[])?
+            .z()?;
+        if !host {
+            return Ok(None);
+        }
+        let query = env.new_object(
+            jni_str!("android/content/pm/LauncherApps$ShortcutQuery"),
+            jni_sig!("()V"),
+            &[],
+        )?;
+        let name = env.new_string(&package)?;
+        env.call_method(
+            &query,
+            jni_str!("setPackage"),
+            jni_sig!("(Ljava/lang/String;)Landroid/content/pm/LauncherApps$ShortcutQuery;"),
+            &[JValue::Object(&name)],
+        )?;
+        env.call_method(
+            &query,
+            jni_str!("setQueryFlags"),
+            jni_sig!("(I)Landroid/content/pm/LauncherApps$ShortcutQuery;"),
+            &[JValue::Int(MATCH_DYNAMIC | MATCH_MANIFEST)],
+        )?;
+        let user = my_user(env)?;
+        let list = env
+            .call_method(
+                &apps,
+                jni_str!("getShortcuts"),
+                jni_sig!(
+                    "(Landroid/content/pm/LauncherApps$ShortcutQuery;Landroid/os/UserHandle;)Ljava/util/List;"
+                ),
+                &[JValue::Object(&query), JValue::Object(&user)],
+            )?
+            .l()?;
+        if list.is_null() {
+            return Ok(Some(Vec::new()));
+        }
+        let n = env
+            .call_method(&list, jni_str!("size"), jni_sig!("()I"), &[])?
+            .i()?;
+        let mut found: Vec<(bool, i32, String, String)> = Vec::new();
+        for i in 0..n {
+            let one = env.with_local_frame(8, |env| -> Result<Option<(bool, i32, String, String)>> {
+                let info = env
+                    .call_method(
+                        &list,
+                        jni_str!("get"),
+                        jni_sig!("(I)Ljava/lang/Object;"),
+                        &[JValue::Int(i)],
+                    )?
+                    .l()?;
+                let on = env
+                    .call_method(&info, jni_str!("isEnabled"), jni_sig!("()Z"), &[])?
+                    .z()?;
+                let label = env
+                    .call_method(
+                        &info,
+                        jni_str!("getShortLabel"),
+                        jni_sig!("()Ljava/lang/CharSequence;"),
+                        &[],
+                    )?
+                    .l()?;
+                if !on || label.is_null() {
+                    return Ok(None);
+                }
+                let label = text(env, &label)?;
+                let id = env
+                    .call_method(&info, jni_str!("getId"), jni_sig!("()Ljava/lang/String;"), &[])?
+                    .l()?;
+                let id = text(env, &id)?;
+                let manifest = env
+                    .call_method(&info, jni_str!("isDeclaredInManifest"), jni_sig!("()Z"), &[])?
+                    .z()?;
+                let rank = env
+                    .call_method(&info, jni_str!("getRank"), jni_sig!("()I"), &[])?
+                    .i()?;
+                Ok(Some((!manifest, rank, label, id)))
+            })?;
+            found.extend(one);
+        }
+        found.sort();
+        Ok(Some(
+            found
+                .into_iter()
+                .take(MOST_SHORTCUTS)
+                .map(|(_, _, name, id)| Action {
+                    name,
+                    start: Start::Packaged(format!("{SHORTCUT}{package}\n{id}")),
+                })
+                .collect(),
+        ))
+    })
+    .ok()
+    .flatten()
+}
+
+/// Whether the application's manifest declares shortcuts: known without
+/// being the home app, so the sheet can say they wait for it.
+pub(crate) fn declares_shortcuts(how: &Start) -> bool {
+    let Start::Packaged(component) = how else {
+        return false;
+    };
+    let Some((package, class)) = component.split_once('/') else {
+        return false;
+    };
+    on_context(|env, ctx| {
+        let pm = env
+            .call_method(
+                ctx,
+                jni_str!("getPackageManager"),
+                jni_sig!("()Landroid/content/pm/PackageManager;"),
+                &[],
+            )?
+            .l()?;
+        let (package, class) = (env.new_string(package)?, env.new_string(class)?);
+        let name = env.new_object(
+            jni_str!("android/content/ComponentName"),
+            jni_sig!("(Ljava/lang/String;Ljava/lang/String;)V"),
+            &[JValue::Object(&package), JValue::Object(&class)],
+        )?;
+        let info = env
+            .call_method(
+                &pm,
+                jni_str!("getActivityInfo"),
+                jni_sig!("(Landroid/content/ComponentName;I)Landroid/content/pm/ActivityInfo;"),
+                &[JValue::Object(&name), JValue::Int(GET_META_DATA)],
+            )?
+            .l()?;
+        let meta = env
+            .get_field(&info, jni_str!("metaData"), jni_sig!("Landroid/os/Bundle;"))?
+            .l()?;
+        if meta.is_null() {
+            return Ok(false);
+        }
+        let key = env.new_string("android.app.shortcuts")?;
+        env.call_method(
+            &meta,
+            jni_str!("containsKey"),
+            jni_sig!("(Ljava/lang/String;)Z"),
+            &[JValue::Object(&key)],
+        )?
+        .z()
+    })
+    .unwrap_or(false)
+}
+
+fn launcher_apps<'l>(env: &mut Env<'l>, ctx: &JObject) -> Result<JObject<'l>> {
+    let name = env.new_string("launcherapps")?;
+    env.call_method(
+        ctx,
+        jni_str!("getSystemService"),
+        jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+        &[JValue::Object(&name)],
+    )?
+    .l()
+}
+
+fn my_user<'l>(env: &mut Env<'l>) -> Result<JObject<'l>> {
+    env.call_static_method(
+        jni_str!("android/os/Process"),
+        jni_str!("myUserHandle"),
+        jni_sig!("()Landroid/os/UserHandle;"),
+        &[],
+    )?
+    .l()
+}
+
+/// The activities that answer an intent — `action`, with `data` and
+/// `category` when not empty — as `package/class`: which apps dial, browse
+/// or keep the time. Empty when the system cannot be asked.
+pub(crate) fn answering(action: &str, data: &str, category: &str) -> Vec<String> {
+    on_context(|env, ctx| {
+        let pm = env
+            .call_method(
+                ctx,
+                jni_str!("getPackageManager"),
+                jni_sig!("()Landroid/content/pm/PackageManager;"),
+                &[],
+            )?
+            .l()?;
+        let action = env.new_string(action)?;
+        let intent = if data.is_empty() {
+            env.new_object(
+                jni_str!("android/content/Intent"),
+                jni_sig!("(Ljava/lang/String;)V"),
+                &[JValue::Object(&action)],
+            )?
+        } else {
+            let text = env.new_string(data)?;
+            let uri = env
+                .call_static_method(
+                    jni_str!("android/net/Uri"),
+                    jni_str!("parse"),
+                    jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+                    &[JValue::Object(&text)],
+                )?
+                .l()?;
+            env.new_object(
+                jni_str!("android/content/Intent"),
+                jni_sig!("(Ljava/lang/String;Landroid/net/Uri;)V"),
+                &[JValue::Object(&action), JValue::Object(&uri)],
+            )?
+        };
+        if !category.is_empty() {
+            let category = env.new_string(category)?;
+            env.call_method(
+                &intent,
+                jni_str!("addCategory"),
+                jni_sig!("(Ljava/lang/String;)Landroid/content/Intent;"),
+                &[JValue::Object(&category)],
+            )?;
+        }
+        let found = env
+            .call_method(
+                &pm,
+                jni_str!("queryIntentActivities"),
+                jni_sig!("(Landroid/content/Intent;I)Ljava/util/List;"),
+                &[JValue::Object(&intent), JValue::Int(0)],
+            )?
+            .l()?;
+        let n = env
+            .call_method(&found, jni_str!("size"), jni_sig!("()I"), &[])?
+            .i()?;
+        let mut ids = Vec::new();
+        for i in 0..n {
+            let id = env.with_local_frame(8, |env| -> Result<String> {
+                let info = env
+                    .call_method(
+                        &found,
+                        jni_str!("get"),
+                        jni_sig!("(I)Ljava/lang/Object;"),
+                        &[JValue::Int(i)],
+                    )?
+                    .l()?;
+                let activity = env
+                    .get_field(
+                        &info,
+                        jni_str!("activityInfo"),
+                        jni_sig!("Landroid/content/pm/ActivityInfo;"),
+                    )?
+                    .l()?;
+                let package = string_field(env, &activity, jni_str!("packageName"))?;
+                let class = string_field(env, &activity, jni_str!("name"))?;
+                Ok(format!("{package}/{class}"))
+            })?;
+            ids.push(id);
+        }
+        Ok(ids)
+    })
+    .unwrap_or_default()
 }
 
 /// Runs `f` on this thread attached to the VM, with the app's context. A Java

@@ -4396,3 +4396,6 @@ msgstr "Ana ekran uygulaması"
 
 msgid "About phone"
 msgstr "Telefon hakkında"
+
+msgid "Shortcuts: make Scour the home app"
+msgstr "Kısayollar: Scour'u ana ekran yap"

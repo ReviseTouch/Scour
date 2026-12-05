@@ -108,6 +108,10 @@ const MENU: &[&str] = &[
 enum Sheet {
     /// The held application, started.
     Open,
+    /// One of the held application's shortcuts, by where it is among them.
+    Shortcut(usize),
+    /// Shortcuts are the home app's: the system's page that chooses it.
+    MakeHome,
     AppInfo,
     Uninstall,
     File(files::Act),
@@ -131,6 +135,8 @@ struct State {
     query: String,
     /// What the strip or the grid shows, by `AppCell::at`.
     shown: Vec<scour_apps::App>,
+    /// The held application's shortcuts, as its sheet offers them.
+    shortcuts: Vec<scour_apps::Action>,
     rows: Vec<Row>,
     /// The files found, in the order drawn: the newest last.
     hits: Vec<Hit>,
@@ -262,6 +268,7 @@ fn setup(window: &Phone, threaded: bool) {
         home,
         query: String::new(),
         shown: Vec::new(),
+        shortcuts: Vec::new(),
         rows: Vec::new(),
         hits: Vec::new(),
         total: 0,
@@ -323,10 +330,11 @@ fn setup(window: &Phone, threaded: bool) {
     if threaded {
         list(window);
     } else {
-        let installed = scour_apps::installed();
+        let (installed, roles) = apps::listed();
         let since = scour_apps::first_installed();
         with(|s| {
             s.apps.installed = installed;
+            s.apps.roles = roles;
             s.apps.since = since;
             s.listed = Some(Instant::now());
         });
@@ -687,19 +695,32 @@ fn wire(w: &Phone) {
         let Some(w) = weak.upgrade() else { return };
         let named = with(|s| {
             s.held = Some(at as usize);
-            usize::try_from(at)
-                .ok()
-                .and_then(|at| s.shown.get(at))
-                .map(|a| {
-                    (
-                        a.name.clone(),
-                        vec![
-                            (s.words.get("Open"), Sheet::Open),
-                            (s.words.get("App info"), Sheet::AppInfo),
-                            (s.words.get("Uninstall"), Sheet::Uninstall),
-                        ],
-                    )
-                })
+            let app = usize::try_from(at).ok().and_then(|at| s.shown.get(at))?;
+            let mut items = vec![(s.words.get("Open"), Sheet::Open)];
+            // Its shortcuts below Open; while another app is the home app,
+            // which alone is given them, one line that says so where the
+            // app has some.
+            s.shortcuts = match shortcuts(app) {
+                Some(given) => given,
+                None => {
+                    if declares_shortcuts(app) {
+                        items.push((
+                            s.words.get("Shortcuts: make Scour the home app"),
+                            Sheet::MakeHome,
+                        ));
+                    }
+                    Vec::new()
+                }
+            };
+            items.extend(
+                s.shortcuts
+                    .iter()
+                    .enumerate()
+                    .map(|(i, a)| (a.name.clone(), Sheet::Shortcut(i))),
+            );
+            items.push((s.words.get("App info"), Sheet::AppInfo));
+            items.push((s.words.get("Uninstall"), Sheet::Uninstall));
+            Some((app.name.clone(), items))
         });
         if let Some(Some((name, items))) = named {
             open_sheet(&w, name, items);
@@ -724,6 +745,24 @@ fn wire(w: &Phone) {
                 if let Some(Some(at)) = with(|s| s.held.take()) {
                     start(&w, at);
                 }
+            }
+            Some(Sheet::Shortcut(i)) => {
+                let held = with(|s| {
+                    let app = s.held.take().and_then(|at| s.shown.get(at).cloned())?;
+                    Some((app, s.shortcuts.get(i).cloned()?))
+                })
+                .flatten();
+                if let Some((app, action)) = held
+                    && scour_apps::start_action(&app, &action).is_ok()
+                {
+                    with(|s| s.query.clear());
+                    draw_field(&w);
+                    show(&w);
+                }
+            }
+            Some(Sheet::MakeHome) => {
+                with(|s| s.held = None);
+                let _ = scour_device::open_settings("android.settings.HOME_SETTINGS");
             }
             Some(which) => {
                 let app = with(|s| s.held.take().and_then(|at| s.shown.get(at).cloned())).flatten();
@@ -1471,11 +1510,12 @@ fn list(w: &Phone) {
     with(|s| s.listed = Some(Instant::now()));
     let weak = w.as_weak();
     std::thread::spawn(move || {
-        let installed = scour_apps::installed();
+        let (installed, roles) = apps::listed();
         let since = scour_apps::first_installed();
         let _ = weak.upgrade_in_event_loop(move |w| {
             with(|s| {
                 s.apps.installed = installed;
+                s.apps.roles = roles;
                 s.apps.since = since;
             });
             show(&w);
@@ -2361,6 +2401,26 @@ fn details(app: &scour_apps::App) -> std::io::Result<()> {
 #[cfg(target_os = "android")]
 fn uninstall(app: &scour_apps::App) -> std::io::Result<()> {
     scour_apps::uninstall(app)
+}
+
+#[cfg(target_os = "android")]
+fn shortcuts(app: &scour_apps::App) -> Option<Vec<scour_apps::Action>> {
+    scour_apps::shortcuts(app)
+}
+
+#[cfg(target_os = "android")]
+fn declares_shortcuts(app: &scour_apps::App) -> bool {
+    scour_apps::declares_shortcuts(app)
+}
+
+#[cfg(not(target_os = "android"))]
+fn shortcuts(app: &scour_apps::App) -> Option<Vec<scour_apps::Action>> {
+    Some(app.actions.clone())
+}
+
+#[cfg(not(target_os = "android"))]
+fn declares_shortcuts(_: &scour_apps::App) -> bool {
+    false
 }
 
 #[cfg(not(target_os = "android"))]

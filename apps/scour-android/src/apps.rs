@@ -3,7 +3,7 @@
 use crate::text::Words;
 use crate::{AppCell, AppRow, Letter};
 use scour_apps::{App, Runs};
-use scour_ui::apps::{Ask, Named, STRIP, ask_from_a_letter, order};
+use scour_ui::apps::{Ask, Named, STRIP, ask_from_a_letter, fold, order_with};
 use slint::{ModelRc, VecModel};
 use std::cmp::Reverse;
 use std::collections::HashMap;
@@ -12,8 +12,222 @@ use std::path::Path;
 /// Where the tile that lists every application stands among the cells.
 pub(crate) const ALL: i32 = -1;
 
+/// What an application is for, asked of the system — which activities
+/// answer an intent — and the words it is then found by besides its name:
+/// `telefon` finds whatever dials, whatever it is called. In Turkish and
+/// English, with and without the Turkish letters.
+struct Role {
+    action: &'static str,
+    data: &'static str,
+    category: &'static str,
+    words: &'static [&'static str],
+}
+
+const MAIN: &str = "android.intent.action.MAIN";
+
+const ROLES: &[Role] = &[
+    Role {
+        action: "android.intent.action.DIAL",
+        data: "tel:",
+        category: "",
+        words: &["telefon", "ara", "arama", "phone", "dialer", "call"],
+    },
+    Role {
+        action: MAIN,
+        data: "",
+        category: "android.intent.category.APP_MESSAGING",
+        words: &["mesaj", "mesajlar", "sms", "messages"],
+    },
+    Role {
+        action: "android.intent.action.SHOW_ALARMS",
+        data: "",
+        category: "",
+        words: &[
+            "saat",
+            "alarm",
+            "sayaç",
+            "sayac",
+            "zamanlayıcı",
+            "zamanlayici",
+            "clock",
+            "timer",
+        ],
+    },
+    Role {
+        action: MAIN,
+        data: "",
+        category: "android.intent.category.APP_MARKET",
+        words: &["mağaza", "magaza", "market", "store"],
+    },
+    Role {
+        action: MAIN,
+        data: "",
+        category: "android.intent.category.APP_BROWSER",
+        words: &["tarayıcı", "tarayici", "web", "internet", "browser"],
+    },
+    Role {
+        action: MAIN,
+        data: "",
+        category: "android.intent.category.APP_EMAIL",
+        words: &["posta", "eposta", "e-posta", "mail", "email"],
+    },
+    Role {
+        action: MAIN,
+        data: "",
+        category: "android.intent.category.APP_CONTACTS",
+        words: &["rehber", "kişiler", "kisiler", "contacts"],
+    },
+    Role {
+        action: "android.media.action.STILL_IMAGE_CAMERA",
+        data: "",
+        category: "",
+        words: &["kamera", "camera"],
+    },
+    Role {
+        action: MAIN,
+        data: "",
+        category: "android.intent.category.APP_GALLERY",
+        words: &["galeri", "fotoğraflar", "fotograflar", "gallery", "photos"],
+    },
+    Role {
+        action: MAIN,
+        data: "",
+        category: "android.intent.category.APP_CALCULATOR",
+        words: &["hesap makinesi", "calculator"],
+    },
+    Role {
+        action: MAIN,
+        data: "",
+        category: "android.intent.category.APP_MAPS",
+        words: &["harita", "haritalar", "navigasyon", "maps"],
+    },
+    Role {
+        action: MAIN,
+        data: "",
+        category: "android.intent.category.APP_CALENDAR",
+        words: &["takvim", "calendar"],
+    },
+    Role {
+        action: MAIN,
+        data: "",
+        category: "android.intent.category.APP_MUSIC",
+        words: &["müzik", "muzik", "music"],
+    },
+    Role {
+        action: MAIN,
+        data: "",
+        category: "android.intent.category.APP_FILES",
+        words: &["dosyalar", "files"],
+    },
+];
+
+/// A role's word answering every typed word ranks below a name's own word
+/// and above a word inside it.
+const BY_ROLE: u32 = 60;
+/// A loose name, its letters in order — `ffx` Firefox — is the last resort.
+const LOOSE: u32 = 5;
+
+/// The applications as the system lists them, and the role words each
+/// answers to.
+pub(crate) fn listed() -> (Vec<App>, HashMap<String, Vec<&'static str>>) {
+    let installed = scour_apps::installed();
+    let answered: Vec<(&'static [&'static str], Vec<String>)> = ROLES
+        .iter()
+        .map(|r| (r.words, answering(r.action, r.data, r.category)))
+        .collect();
+    let ids: Vec<&str> = installed.iter().map(|a| a.id.as_str()).collect();
+    let roles = roles_of(&ids, &answered);
+    (installed, roles)
+}
+
+#[cfg(target_os = "android")]
+fn answering(action: &str, data: &str, category: &str) -> Vec<String> {
+    scour_apps::answering(action, data, category)
+}
+
+#[cfg(not(target_os = "android"))]
+fn answering(_: &str, _: &str, _: &str) -> Vec<String> {
+    Vec::new()
+}
+
+/// The role words of each application, by its id: the entry that answered,
+/// or — where what answered is not one the launcher lists, as the clock's
+/// alarms are not — every entry of its package.
+fn roles_of(
+    ids: &[&str],
+    answered: &[(&'static [&'static str], Vec<String>)],
+) -> HashMap<String, Vec<&'static str>> {
+    let package = |id: &str| id.split_once('/').map_or(id, |(p, _)| p).to_owned();
+    let mut out: HashMap<String, Vec<&'static str>> = HashMap::new();
+    for (words, answers) in answered {
+        for answer in answers {
+            let exact: Vec<&str> = ids.iter().copied().filter(|id| id == answer).collect();
+            let chosen = if exact.is_empty() {
+                let p = package(answer);
+                ids.iter().copied().filter(|id| package(id) == p).collect()
+            } else {
+                exact
+            };
+            for id in chosen {
+                let have = out.entry(id.to_owned()).or_default();
+                for w in *words {
+                    if !have.contains(w) {
+                        have.push(w);
+                    }
+                }
+            }
+        }
+    }
+    out
+}
+
+/// How `words` name an application besides its names: by a role it plays,
+/// or loosely, its letters in order. `None` when neither.
+fn beside(words: &[String], name: &str, roles: &[&str]) -> Option<u32> {
+    let letters: usize = words.iter().map(|w| w.chars().count()).sum();
+    if letters < 2 {
+        return None;
+    }
+    let pieces: Vec<String> = roles
+        .iter()
+        .flat_map(|r| r.split(|c: char| !c.is_alphanumeric()))
+        .filter(|p| !p.is_empty())
+        .map(fold)
+        .collect();
+    if words
+        .iter()
+        .all(|w| pieces.iter().any(|p| p.starts_with(w.as_str())))
+    {
+        return Some(BY_ROLE);
+    }
+    (letters >= 3 && loosely(&words.concat(), name)).then_some(LOOSE)
+}
+
+/// `typed`'s letters in `name` in order, the first beginning the name or one
+/// of its words: `ffx` Firefox, `wtsp` WhatsApp — not `fx` in Netflix.
+fn loosely(typed: &str, name: &str) -> bool {
+    let name: Vec<char> = fold(name).chars().collect();
+    let typed: Vec<char> = typed.chars().collect();
+    let Some(&first) = typed.first() else {
+        return false;
+    };
+    (0..name.len())
+        .filter(|&i| name[i] == first && (i == 0 || !name[i - 1].is_alphanumeric()))
+        .any(|i| {
+            let mut rest = typed[1..].iter().peekable();
+            for c in &name[i + 1..] {
+                if rest.peek() == Some(&c) {
+                    rest.next();
+                }
+            }
+            rest.peek().is_none()
+        })
+}
+
 pub(crate) struct Apps {
     pub installed: Vec<App>,
+    /// The role words each application answers to, by its id.
+    pub roles: HashMap<String, Vec<&'static str>>,
     /// When each package was first installed, in seconds; empty where the
     /// system does not say, and every application is then as old.
     pub since: HashMap<String, i64>,
@@ -25,6 +239,7 @@ impl Apps {
     pub fn new(home: &Path) -> Apps {
         Apps {
             installed: Vec::new(),
+            roles: HashMap::new(),
             since: HashMap::new(),
             runs: Runs::open(&home.join("runs")),
             icons: HashMap::new(),
@@ -50,15 +265,30 @@ impl Apps {
                 }
             })
             .collect();
+        let besides = |words: &[String]| {
+            let words = words.to_vec();
+            move |i: usize| {
+                let app = &self.installed[i];
+                let roles = self.roles.get(&app.id).map_or(&[][..], Vec::as_slice);
+                beside(&words, &app.name, roles)
+            }
+        };
         let (only, picked) = match ask_from_a_letter(query) {
-            Ask::Above(words) => (false, order(&words, &named, now, STRIP)),
+            Ask::Above(words) => (
+                false,
+                order_with(&words, &named, now, STRIP, besides(&words)),
+            ),
             Ask::Only(words) => (
                 true,
-                self.sorted(order(&words, &named, now, usize::MAX), sort, language),
+                self.sorted(
+                    order_with(&words, &named, now, usize::MAX, besides(&words)),
+                    sort,
+                    language,
+                ),
             ),
             Ask::No if query.trim().is_empty() => (
                 false,
-                order(&[], &named, now, STRIP - 1)
+                order_with(&[], &named, now, STRIP - 1, |_| None)
                     .into_iter()
                     .filter(|&i| named[i].count > 0)
                     .collect(),
@@ -341,6 +571,54 @@ mod tests {
         let mut v: Vec<String> = names.iter().map(|n| (*n).to_owned()).collect();
         v.sort_by_cached_key(|n| alphabet(n, turkish));
         v
+    }
+
+    #[test]
+    fn a_role_names_whatever_plays_it() {
+        let ids = [
+            "com.dialer/.Main",
+            "com.dialer/.People",
+            "com.clock/.Main",
+            "org.browser/.Main",
+        ];
+        let answered: Vec<(&'static [&'static str], Vec<String>)> = vec![
+            // The dialler's own entry answered: the people's entry beside it
+            // in the same package is not the phone.
+            (&["telefon", "ara"], vec!["com.dialer/.Main".into()]),
+            // The clock answered from a page the launcher does not list.
+            (&["saat", "alarm"], vec!["com.clock/.Alarms".into()]),
+            (&["tarayıcı", "web"], vec!["org.browser/.Main".into()]),
+        ];
+        let roles = roles_of(&ids, &answered);
+        assert_eq!(roles["com.dialer/.Main"], ["telefon", "ara"]);
+        assert!(!roles.contains_key("com.dialer/.People"));
+        assert_eq!(roles["com.clock/.Main"], ["saat", "alarm"]);
+        let w = |s: &str| s.split_whitespace().map(fold).collect::<Vec<_>>();
+        assert_eq!(
+            beside(&w("tele"), "Phone", &roles["com.dialer/.Main"]),
+            Some(BY_ROLE)
+        );
+        assert_eq!(
+            beside(&w("TARAY"), "Chrome", &roles["org.browser/.Main"]),
+            Some(BY_ROLE)
+        );
+        assert_eq!(beside(&w("t"), "Phone", &roles["com.dialer/.Main"]), None);
+        assert_eq!(
+            beside(&w("rehber"), "Phone", &roles["com.dialer/.Main"]),
+            None
+        );
+    }
+
+    #[test]
+    fn a_loose_name_keeps_its_letters_in_order() {
+        assert!(loosely("ffx", "Firefox"));
+        assert!(loosely("wtsp", "WhatsApp"));
+        assert!(loosely("gmp", "Google Maps"));
+        assert!(loosely("mps", "Google Maps"));
+        assert!(!loosely("fx", "Netflix"));
+        assert!(!loosely("xff", "Firefox"));
+        assert_eq!(beside(&["ffx".into()], "Firefox", &[]), Some(LOOSE));
+        assert_eq!(beside(&["fx".into()], "Firefox", &[]), None);
     }
 
     #[test]

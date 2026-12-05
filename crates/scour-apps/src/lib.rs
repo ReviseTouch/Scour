@@ -204,6 +204,26 @@ pub fn uninstall(app: &App) -> std::io::Result<()> {
     os::uninstall(&app.start)
 }
 
+/// Android: its own shortcuts as actions, started by [`start_action`];
+/// `None` while Scour is not the home app, to which alone they are given.
+#[cfg(target_os = "android")]
+pub fn shortcuts(app: &App) -> Option<Vec<Action>> {
+    os::shortcuts(&app.start)
+}
+
+/// Android: its manifest declares shortcuts, known without being the home
+/// app.
+#[cfg(target_os = "android")]
+pub fn declares_shortcuts(app: &App) -> bool {
+    os::declares_shortcuts(&app.start)
+}
+
+/// Android: the activities that answer an intent, as `package/class`.
+#[cfg(target_os = "android")]
+pub fn answering(action: &str, data: &str, category: &str) -> Vec<String> {
+    os::answering(action, data, category)
+}
+
 /// Start one of its actions.
 pub fn start_action(app: &App, action: &Action) -> std::io::Result<()> {
     os::start(&action.start, &app.id)
