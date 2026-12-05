@@ -377,13 +377,282 @@ pub fn ask_all_files() -> io::Result<()> {
             )?
             .l()?;
         let package = text(env, &package)?;
-        let intent = intent_with_uri(
+        let own = intent_with_uri(
             env,
             "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION",
             &format!("package:{package}"),
         )?;
+        let action = env.new_string("android.settings.MANAGE_ALL_FILES_ACCESS_PERMISSION")?;
+        let list = env.new_object(
+            jni_str!("android/content/Intent"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&action)],
+        )?;
+        // The app's own switch, where the system's settings answer it. HyperOS
+        // hands it to its security centre, which has no switch: where the two
+        // are answered by different apps, the list of every app's switch.
+        let pm = env
+            .call_method(
+                ctx,
+                jni_str!("getPackageManager"),
+                jni_sig!("()Landroid/content/pm/PackageManager;"),
+                &[],
+            )?
+            .l()?;
+        let by_own = answered_by(env, &pm, &own)?;
+        let by_list = answered_by(env, &pm, &list)?;
+        let intent = if by_own.is_some() && (by_own == by_list || by_list.is_none()) {
+            own
+        } else {
+            list
+        };
         start(env, ctx, &intent)
     })
+}
+
+/// The package whose activity would take `intent`, if one would.
+fn answered_by(env: &mut Env, pm: &JObject, intent: &JObject) -> Result<Option<String>> {
+    let info = env
+        .call_method(
+            pm,
+            jni_str!("resolveActivity"),
+            jni_sig!("(Landroid/content/Intent;I)Landroid/content/pm/ResolveInfo;"),
+            &[JValue::Object(intent), JValue::Int(0)],
+        )?
+        .l()?;
+    if info.is_null() {
+        return Ok(None);
+    }
+    let activity = env
+        .get_field(
+            &info,
+            jni_str!("activityInfo"),
+            jni_sig!("Landroid/content/pm/ActivityInfo;"),
+        )?
+        .l()?;
+    if activity.is_null() {
+        return Ok(None);
+    }
+    let package = env
+        .get_field(
+            &activity,
+            jni_str!("packageName"),
+            jni_sig!("Ljava/lang/String;"),
+        )?
+        .l()?;
+    Ok(Some(text(env, &package)?))
+}
+
+/// The system's picture of a file, at most `edge` pixels on its long side:
+/// a photo turned upright, a film's frame, a song's cover. `ThumbnailUtils`
+/// reads the file itself, so a file MediaStore has not seen yet has one too.
+pub fn picture_of(path: &Path, media: crate::Media, edge: u32) -> Option<crate::Picture> {
+    on_context(|env, _| {
+        let name = env.new_string(path.to_string_lossy().as_ref())?;
+        let file = env.new_object(
+            jni_str!("java/io/File"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&name)],
+        )?;
+        let edge = i32::try_from(edge).unwrap_or(512);
+        let size = env.new_object(
+            jni_str!("android/util/Size"),
+            jni_sig!("(II)V"),
+            &[JValue::Int(edge), JValue::Int(edge)],
+        )?;
+        let none = JObject::null();
+        let method = match media {
+            crate::Media::Image => jni_str!("createImageThumbnail"),
+            crate::Media::Video => jni_str!("createVideoThumbnail"),
+            crate::Media::Audio => jni_str!("createAudioThumbnail"),
+        };
+        let bitmap = env
+            .call_static_method(
+                jni_str!("android/media/ThumbnailUtils"),
+                method,
+                jni_sig!("(Ljava/io/File;Landroid/util/Size;Landroid/os/CancellationSignal;)Landroid/graphics/Bitmap;"),
+                &[JValue::Object(&file), JValue::Object(&size), JValue::Object(&none)],
+            )?
+            .l()?;
+        pixels(env, &bitmap)
+    })
+    .ok()
+    .flatten()
+}
+
+/// How many pages a PDF has, as Android's own renderer counts them.
+pub fn pdf_pages(path: &Path) -> Option<u32> {
+    on_context(|env, _| {
+        let Some(renderer) = pdf_renderer(env, path)? else {
+            return Ok(None);
+        };
+        let n = env
+            .call_method(&renderer, jni_str!("getPageCount"), jni_sig!("()I"), &[])?
+            .i()?;
+        env.call_method(&renderer, jni_str!("close"), jni_sig!("()V"), &[])?;
+        Ok(u32::try_from(n).ok())
+    })
+    .ok()
+    .flatten()
+}
+
+/// Page `page` of a PDF, counted from zero, drawn `width` pixels wide on
+/// white, by Android's own renderer.
+pub fn pdf_page(path: &Path, page: u32, width: u32) -> Option<crate::Picture> {
+    on_context(|env, _| {
+        let Some(renderer) = pdf_renderer(env, path)? else {
+            return Ok(None);
+        };
+        let drawn = draw_page(env, &renderer, page, width);
+        env.call_method(&renderer, jni_str!("close"), jni_sig!("()V"), &[])?;
+        drawn
+    })
+    .ok()
+    .flatten()
+}
+
+fn pdf_renderer<'local>(env: &mut Env<'local>, path: &Path) -> Result<Option<JObject<'local>>> {
+    let name = env.new_string(path.to_string_lossy().as_ref())?;
+    let file = env.new_object(
+        jni_str!("java/io/File"),
+        jni_sig!("(Ljava/lang/String;)V"),
+        &[JValue::Object(&name)],
+    )?;
+    // `ParcelFileDescriptor.MODE_READ_ONLY`.
+    const READ_ONLY: i32 = 0x1000_0000;
+    let fd = env
+        .call_static_method(
+            jni_str!("android/os/ParcelFileDescriptor"),
+            jni_str!("open"),
+            jni_sig!("(Ljava/io/File;I)Landroid/os/ParcelFileDescriptor;"),
+            &[JValue::Object(&file), JValue::Int(READ_ONLY)],
+        )?
+        .l()?;
+    // A damaged or locked PDF throws here; the caller clears it and has none.
+    let renderer = env.new_object(
+        jni_str!("android/graphics/pdf/PdfRenderer"),
+        jni_sig!("(Landroid/os/ParcelFileDescriptor;)V"),
+        &[JValue::Object(&fd)],
+    )?;
+    Ok(Some(renderer))
+}
+
+fn draw_page(
+    env: &mut Env,
+    renderer: &JObject,
+    page: u32,
+    width: u32,
+) -> Result<Option<crate::Picture>> {
+    let count = env
+        .call_method(renderer, jni_str!("getPageCount"), jni_sig!("()I"), &[])?
+        .i()?;
+    let at = i32::try_from(page).unwrap_or(i32::MAX);
+    if at >= count {
+        return Ok(None);
+    }
+    let sheet = env
+        .call_method(
+            renderer,
+            jni_str!("openPage"),
+            jni_sig!("(I)Landroid/graphics/pdf/PdfRenderer$Page;"),
+            &[JValue::Int(at)],
+        )?
+        .l()?;
+    let w = env
+        .call_method(&sheet, jni_str!("getWidth"), jni_sig!("()I"), &[])?
+        .i()?;
+    let h = env
+        .call_method(&sheet, jni_str!("getHeight"), jni_sig!("()I"), &[])?
+        .i()?;
+    let width = i32::try_from(width).unwrap_or(1080).max(1);
+    let height = ((h.max(1) as i64 * width as i64) / w.max(1) as i64).clamp(1, 20_000) as i32;
+    let config = env
+        .get_static_field(
+            jni_str!("android/graphics/Bitmap$Config"),
+            jni_str!("ARGB_8888"),
+            jni_sig!("Landroid/graphics/Bitmap$Config;"),
+        )?
+        .l()?;
+    let bitmap = env
+        .call_static_method(
+            jni_str!("android/graphics/Bitmap"),
+            jni_str!("createBitmap"),
+            jni_sig!("(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;"),
+            &[
+                JValue::Int(width),
+                JValue::Int(height),
+                JValue::Object(&config),
+            ],
+        )?
+        .l()?;
+    // A page is drawn on nothing: white behind it, as paper.
+    env.call_method(
+        &bitmap,
+        jni_str!("eraseColor"),
+        jni_sig!("(I)V"),
+        &[JValue::Int(-1)],
+    )?;
+    let none = JObject::null();
+    // `Page.RENDER_MODE_FOR_DISPLAY`.
+    env.call_method(
+        &sheet,
+        jni_str!("render"),
+        jni_sig!("(Landroid/graphics/Bitmap;Landroid/graphics/Rect;Landroid/graphics/Matrix;I)V"),
+        &[
+            JValue::Object(&bitmap),
+            JValue::Object(&none),
+            JValue::Object(&none),
+            JValue::Int(1),
+        ],
+    )?;
+    env.call_method(&sheet, jni_str!("close"), jni_sig!("()V"), &[])?;
+    pixels(env, &bitmap)
+}
+
+/// A bitmap's pixels, straight RGBA; the bitmap recycled after.
+fn pixels(env: &mut Env, bitmap: &JObject) -> Result<Option<crate::Picture>> {
+    if bitmap.is_null() {
+        return Ok(None);
+    }
+    let w = env
+        .call_method(bitmap, jni_str!("getWidth"), jni_sig!("()I"), &[])?
+        .i()?;
+    let h = env
+        .call_method(bitmap, jni_str!("getHeight"), jni_sig!("()I"), &[])?
+        .i()?;
+    if w <= 0 || h <= 0 {
+        return Ok(None);
+    }
+    let n = (w as usize) * (h as usize);
+    let ints = env.new_int_array(n)?;
+    // `getPixels` answers in straight ARGB whatever the bitmap holds.
+    env.call_method(
+        bitmap,
+        jni_str!("getPixels"),
+        jni_sig!("([IIIIIII)V"),
+        &[
+            JValue::Object(&ints),
+            JValue::Int(0),
+            JValue::Int(w),
+            JValue::Int(0),
+            JValue::Int(0),
+            JValue::Int(w),
+            JValue::Int(h),
+        ],
+    )?;
+    let mut argb = vec![0i32; n];
+    ints.get_region(env, 0, &mut argb)?;
+    env.call_method(bitmap, jni_str!("recycle"), jni_sig!("()V"), &[])?;
+    let mut rgba = Vec::with_capacity(n * 4);
+    for p in argb {
+        let p = p as u32;
+        rgba.extend_from_slice(&[(p >> 16) as u8, (p >> 8) as u8, p as u8, (p >> 24) as u8]);
+    }
+    Ok(Some(crate::Picture {
+        width: w as u32,
+        height: h as u32,
+        rgba,
+    }))
 }
 
 /// The file in the app that opens its kind, through MediaStore's address
@@ -415,6 +684,60 @@ pub fn open_file(path: &Path) -> io::Result<()> {
             &[JValue::Int(GRANT_READ)],
         )?;
         start(env, ctx, &intent)?;
+        Ok(true)
+    })?;
+    if opened {
+        Ok(())
+    } else {
+        scanned(&[path.to_path_buf()]);
+        Err(io::ErrorKind::NotFound.into())
+    }
+}
+
+/// The file in an app the person picks each time: the system's chooser
+/// over what opens its kind, `title` at its head.
+pub fn open_with(path: &Path, title: &str) -> io::Result<()> {
+    let opened = on_context(|env, ctx| {
+        let Some(uri) = media_uri(env, ctx, path)? else {
+            return Ok(false);
+        };
+        let mime = mime_of(env, path)?;
+        let action = env.new_string("android.intent.action.VIEW")?;
+        let intent = env.new_object(
+            jni_str!("android/content/Intent"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&action)],
+        )?;
+        env.call_method(
+            &intent,
+            jni_str!("setDataAndType"),
+            jni_sig!("(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;"),
+            &[JValue::Object(&uri), JValue::Object(&mime)],
+        )?;
+        env.call_method(
+            &intent,
+            jni_str!("addFlags"),
+            jni_sig!("(I)Landroid/content/Intent;"),
+            &[JValue::Int(GRANT_READ)],
+        )?;
+        let title = env.new_string(title)?;
+        let chooser = env
+            .call_static_method(
+                jni_str!("android/content/Intent"),
+                jni_str!("createChooser"),
+                jni_sig!(
+                    "(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;"
+                ),
+                &[JValue::Object(&intent), JValue::Object(&title)],
+            )?
+            .l()?;
+        env.call_method(
+            &chooser,
+            jni_str!("addFlags"),
+            jni_sig!("(I)Landroid/content/Intent;"),
+            &[JValue::Int(GRANT_READ)],
+        )?;
+        start(env, ctx, &chooser)?;
         Ok(true)
     })?;
     if opened {

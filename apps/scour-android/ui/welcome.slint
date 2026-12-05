@@ -1,0 +1,206 @@
+// The first screen: what Scour does, the one permission it needs and the
+// button that asks for it, what is read, and queries to try with a tap.
+// Shown until it is closed once with access given, and again from the
+// settings. Rust fills the `Welcome` global and answers its callbacks.
+
+import { Theme } from "../../scour-gui/ui/theme.slint";
+
+// A query to try: what to type, and what it finds.
+export struct Example {
+    query: string,
+    said: string,
+}
+
+export global Welcome {
+    in property <string> title;
+    in property <string> lead;
+    in property <string> access-title;
+    in property <string> access-body;
+    in property <string> access-button;
+    // Given already: the access block says so, and asks nothing.
+    in property <bool> access;
+    in property <string> access-done;
+    in property <string> scan-title;
+    in property <string> scan-body;
+    // How far the index is: its entries, a scan running.
+    in property <string> scan-state;
+    in property <string> examples-title;
+    in property <[Example]> examples;
+    in property <string> start;
+
+    callback ask-access();
+    // Whether access was given meanwhile, asked every second while the card
+    // is up: the system's switch is on another screen.
+    callback check();
+    callback try(int);
+    callback close();
+}
+
+component Block inherits Rectangle {
+    in property <string> title;
+    border-radius: 9px;
+    border-width: Theme.hair;
+    border-color: Theme.line;
+    background: Theme.panel;
+    height: inner.preferred-height;
+    inner := VerticalLayout {
+        padding: 16px;
+        spacing: 8px;
+        Text {
+            text: root.title;
+            font-size: 16px;
+            font-weight: 600;
+            color: Theme.ink;
+        }
+        @children
+    }
+}
+
+component Button inherits Rectangle {
+    in property <string> label;
+    in property <bool> primary;
+    callback clicked();
+    height: 48px;
+    border-radius: 9px;
+    border-width: root.primary ? 0 : Theme.hair;
+    border-color: Theme.line;
+    background: root.primary ? (touch.pressed ? Theme.ink-2 : Theme.ink) : (touch.pressed ? Theme.hover : Theme.panel);
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    Text {
+        text: root.label;
+        font-size: 15px;
+        font-weight: 600;
+        color: root.primary ? Theme.panel : Theme.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+export component WelcomeCard inherits Rectangle {
+    in property <length> top;
+    in property <length> bottom;
+    background: Theme.ground;
+    TouchArea { }
+    Timer {
+        interval: 1s;
+        running: !Welcome.access;
+        triggered => {
+            Welcome.check();
+        }
+    }
+    VerticalLayout {
+        Rectangle {
+            height: root.top;
+        }
+        Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            content-height: max(self.height, body.preferred-height);
+            body := VerticalLayout {
+                padding-left: 16px;
+                padding-right: 16px;
+                padding-top: 28px;
+                padding-bottom: 16px;
+                spacing: 12px;
+                Text {
+                    text: Welcome.title;
+                    font-size: 28px;
+                    font-weight: 650;
+                    color: Theme.ink;
+                }
+                Text {
+                    text: Welcome.lead;
+                    font-size: 15px;
+                    color: Theme.ink-2;
+                    wrap: word-wrap;
+                }
+                Rectangle {
+                    height: 4px;
+                }
+                Block {
+                    title: Welcome.access-title;
+                    Text {
+                        text: Welcome.access ? Welcome.access-done : Welcome.access-body;
+                        font-size: 13.5px;
+                        color: Welcome.access ? Theme.ink-2 : Theme.danger;
+                        wrap: word-wrap;
+                    }
+                    if !Welcome.access: Button {
+                        label: Welcome.access-button;
+                        primary: true;
+                        clicked => {
+                            Welcome.ask-access();
+                        }
+                    }
+                }
+                Block {
+                    title: Welcome.scan-title;
+                    Text {
+                        text: Welcome.scan-body;
+                        font-size: 13.5px;
+                        color: Theme.ink-2;
+                        wrap: word-wrap;
+                    }
+                    if Welcome.scan-state != "": Text {
+                        text: Welcome.scan-state;
+                        font-size: 12.5px;
+                        color: Theme.ink-3;
+                        wrap: word-wrap;
+                    }
+                }
+                Block {
+                    title: Welcome.examples-title;
+                    for e[i] in Welcome.examples: Rectangle {
+                        height: 56px;
+                        border-radius: 7px;
+                        background: pick.pressed ? Theme.hover : transparent;
+                        pick := TouchArea {
+                            clicked => {
+                                Welcome.try(i);
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            Text {
+                                text: e.query;
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: Theme.q-key;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: e.said;
+                                font-size: 12.5px;
+                                color: Theme.ink-3;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        VerticalLayout {
+            padding-left: 16px;
+            padding-right: 16px;
+            padding-top: 8px;
+            padding-bottom: 12px;
+            Button {
+                label: Welcome.start;
+                primary: Welcome.access;
+                clicked => {
+                    Welcome.close();
+                }
+            }
+        }
+        Rectangle {
+            height: root.bottom;
+        }
+    }
+}

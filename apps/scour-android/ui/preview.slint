@@ -1,0 +1,442 @@
+// A found file, the whole screen: what it is and where at the top, what is
+// in it in the middle, the desktop panel's three buttons and its menu at the
+// bottom. A swipe sideways is the next or the previous file found. Rust
+// fills the `Peek` global and answers its callbacks.
+
+import { Theme } from "../../scour-gui/ui/theme.slint";
+import { Glyph, IconButton } from "parts.slint";
+
+// One line of a fact list: what it is, and what it says.
+export struct Fact {
+    label: string,
+    value: string,
+}
+
+// A line of text: its number, and either the whole of it or its first find
+// in three parts.
+export struct TextLine {
+    no: string,
+    text: string,
+    pre: string,
+    hit: string,
+    post: string,
+}
+
+export global Peek {
+    in property <string> name;
+    // Where it is, the volume said short.
+    in property <string> where;
+    // Which of the files found, `3 / 40`.
+    in property <string> place;
+    // What it is, how big, when it changed.
+    in property <string> summary;
+    // 0 being read, 1 a picture, 2 text, 3 a document's pages, 4 nothing to
+    // show but the facts.
+    in property <int> shape;
+    in property <image> picture;
+    // A sound's or a video's lines from its tags: its title, who and when,
+    // and what it is made of.
+    in property <string> title;
+    in property <string> byline;
+    in property <string> made;
+    in property <[TextLine]> lines;
+    // Under what is shown: the head of a longer file, or why nothing is.
+    in property <string> note;
+    in property <[image]> pages;
+    in property <string> pages-said;
+    in property <[Fact]> facts;
+    // The three buttons, the desktop panel's.
+    in property <[string]> buttons;
+    in property <bool> has-prev;
+    in property <bool> has-next;
+    in property <string> loading;
+
+    callback back();
+    callback prev();
+    callback next();
+    callback button(int);
+    callback menu();
+    callback more-pages();
+}
+
+component FactList inherits VerticalLayout {
+    padding-left: 16px;
+    padding-right: 16px;
+    padding-top: 12px;
+    padding-bottom: 16px;
+    spacing: 10px;
+    for f in Peek.facts: VerticalLayout {
+        spacing: 2px;
+        Text {
+            text: f.label;
+            font-size: 11px;
+            font-weight: 500;
+            color: Theme.ink-3;
+        }
+        Text {
+            text: f.value;
+            font-size: 13.5px;
+            color: Theme.ink;
+            wrap: word-wrap;
+        }
+    }
+}
+
+// A line with a find, cut so the find is in sight.
+component MarkedLine inherits Rectangle {
+    in property <TextLine> line;
+    height: 20px;
+    clip: true;
+    HorizontalLayout {
+        alignment: start;
+        Text {
+            text: root.line.pre;
+            font-size: 13.5px;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            border-radius: 3px;
+            background: Theme.mark;
+            HorizontalLayout {
+                padding-left: 2px;
+                padding-right: 2px;
+                Text {
+                    text: root.line.hit;
+                    font-size: 13.5px;
+                    color: Theme.mark-ink;
+                    vertical-alignment: center;
+                }
+            }
+        }
+        Text {
+            horizontal-stretch: 1;
+            text: root.line.post;
+            font-size: 13.5px;
+            color: Theme.ink;
+            vertical-alignment: center;
+            overflow: elide;
+        }
+    }
+}
+
+component ActButton inherits Rectangle {
+    in property <string> label;
+    callback clicked();
+    height: 44px;
+    border-radius: 7px;
+    border-width: Theme.hair;
+    border-color: Theme.line;
+    background: touch.pressed ? Theme.hover : Theme.panel;
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    Text {
+        x: 6px;
+        width: parent.width - 12px;
+        text: root.label;
+        font-size: 13.5px;
+        font-weight: 500;
+        color: Theme.ink;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+        overflow: elide;
+    }
+}
+
+export component PreviewPage inherits Rectangle {
+    in property <length> top;
+    in property <length> bottom;
+    background: Theme.ground;
+    // What falls through to the search under it.
+    TouchArea { }
+    VerticalLayout {
+        Rectangle {
+            height: root.top;
+            background: Theme.panel;
+        }
+        Rectangle {
+            height: 60px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 4px;
+                spacing: 2px;
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        commands: "M15 5l-7 7 7 7";
+                        clicked => {
+                            Peek.back();
+                        }
+                    }
+                }
+                VerticalLayout {
+                    horizontal-stretch: 1;
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: Peek.name;
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.ink;
+                        overflow: elide;
+                    }
+                    Text {
+                        text: Peek.where;
+                        font-size: 12.5px;
+                        color: Theme.ink-3;
+                        overflow: elide;
+                    }
+                }
+                Text {
+                    text: Peek.place;
+                    font-size: 12.5px;
+                    color: Theme.ink-3;
+                    vertical-alignment: center;
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        commands: "M15 5l-7 7 7 7";
+                        opacity: Peek.has-prev ? 1 : 0.4;
+                        clicked => {
+                            Peek.prev();
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        commands: "M9 5l7 7-7 7";
+                        opacity: Peek.has-next ? 1 : 0.4;
+                        clicked => {
+                            Peek.next();
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: 30px;
+            background: Theme.panel;
+            Rectangle {
+                y: parent.height - self.height;
+                height: Theme.hair;
+                background: Theme.line;
+            }
+            Text {
+                x: 16px;
+                width: parent.width - 32px;
+                text: Peek.summary;
+                font-size: 12.5px;
+                color: Theme.ink-2;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        body := SwipeGestureHandler {
+            vertical-stretch: 1;
+            handle-swipe-left: Peek.has-next;
+            handle-swipe-right: Peek.has-prev;
+            swiped => {
+                if self.current-position.x < self.pressed-position.x - self.width / 5 {
+                    Peek.next();
+                } else if self.current-position.x > self.pressed-position.x + self.width / 5 {
+                    Peek.prev();
+                }
+            }
+            if Peek.shape == 0: Text {
+                width: parent.width;
+                height: parent.height;
+                text: Peek.loading;
+                font-size: 13.5px;
+                color: Theme.ink-3;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+            }
+            // A picture, a video's frame or a record's cover, and the facts.
+            if Peek.shape == 1 || Peek.shape == 4: Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: max(self.height, shown.preferred-height);
+                shown := VerticalLayout {
+                    alignment: start;
+                    if Peek.shape == 1: Rectangle {
+                        height: Peek.picture.width > 0
+                            ? min(body.height * 0.72, root.width * Peek.picture.height / Peek.picture.width)
+                            : 0px;
+                        background: Theme.panel-2;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: Peek.picture;
+                            image-fit: contain;
+                        }
+                    }
+                    if Peek.title != "" || Peek.byline != "" || Peek.made != "": VerticalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        padding-top: 14px;
+                        spacing: 3px;
+                        if Peek.title != "": Text {
+                            text: Peek.title;
+                            font-size: 16px;
+                            font-weight: 600;
+                            color: Theme.ink;
+                            wrap: word-wrap;
+                        }
+                        if Peek.byline != "": Text {
+                            text: Peek.byline;
+                            font-size: 13.5px;
+                            color: Theme.ink-2;
+                            wrap: word-wrap;
+                        }
+                        if Peek.made != "": Text {
+                            text: Peek.made;
+                            font-size: 12.5px;
+                            color: Theme.ink-3;
+                            wrap: word-wrap;
+                        }
+                    }
+                    if Peek.note != "": VerticalLayout {
+                        padding: 16px;
+                        Text {
+                            text: Peek.note;
+                            font-size: 13.5px;
+                            color: Theme.ink-2;
+                            wrap: word-wrap;
+                            horizontal-alignment: center;
+                        }
+                    }
+                    FactList { }
+                }
+            }
+            // Text: its lines, a find marked.
+            if Peek.shape == 2: Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: max(self.height, read.preferred-height);
+                read := VerticalLayout {
+                    alignment: start;
+                    padding-top: 10px;
+                    padding-bottom: 10px;
+                    for l in Peek.lines: HorizontalLayout {
+                        padding-left: 8px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        Text {
+                            width: 34px;
+                            text: l.no;
+                            font-size: 11px;
+                            color: Theme.ink-3;
+                            horizontal-alignment: right;
+                            vertical-alignment: TextVerticalAlignment.top;
+                        }
+                        if l.hit == "": Text {
+                            text: l.text;
+                            font-size: 13.5px;
+                            color: Theme.ink;
+                            wrap: word-wrap;
+                        }
+                        if l.hit != "": MarkedLine {
+                            line: l;
+                        }
+                    }
+                    if Peek.note != "": VerticalLayout {
+                        padding: 12px;
+                        Text {
+                            text: Peek.note;
+                            font-size: 12.5px;
+                            color: Theme.ink-3;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                    FactList { }
+                }
+            }
+            // A document's pages, drawn as the system draws them, more as
+            // the end comes near.
+            if Peek.shape == 3: Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-width: self.width;
+                content-height: max(self.height, pages.preferred-height);
+                changed content-y => {
+                    if self.content-height + self.content-y < self.height * 2.5 {
+                        Peek.more-pages();
+                    }
+                }
+                pages := VerticalLayout {
+                    alignment: start;
+                    padding: 8px;
+                    spacing: 8px;
+                    for p in Peek.pages: Rectangle {
+                        height: p.width > 0 ? (root.width - 16px) * p.height / p.width : 0px;
+                        background: #ffffff;
+                        border-width: Theme.hair;
+                        border-color: Theme.line;
+                        Image {
+                            width: parent.width;
+                            height: parent.height;
+                            source: p;
+                            image-fit: contain;
+                        }
+                    }
+                    VerticalLayout {
+                        padding: 8px;
+                        Text {
+                            text: Peek.pages-said;
+                            font-size: 12.5px;
+                            color: Theme.ink-3;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
+                        }
+                    }
+                    FactList { }
+                }
+            }
+        }
+        Rectangle {
+            height: 64px;
+            background: Theme.panel;
+            Rectangle {
+                y: 0;
+                height: Theme.hair;
+                background: Theme.line;
+            }
+            HorizontalLayout {
+                padding-left: 12px;
+                padding-right: 4px;
+                padding-top: 10px;
+                padding-bottom: 10px;
+                spacing: 8px;
+                for b[i] in Peek.buttons: ActButton {
+                    horizontal-stretch: 1;
+                    label: b;
+                    clicked => {
+                        Peek.button(i);
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        dots: true;
+                        clicked => {
+                            Peek.menu();
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: root.bottom;
+            background: Theme.panel;
+        }
+    }
+}

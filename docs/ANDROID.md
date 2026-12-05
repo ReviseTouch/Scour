@@ -397,6 +397,35 @@ Chosen without asking, for the owner to change (5 December 2026):
 - **A row found inside a file** shows the first line found under its folder,
   the last 16 characters before the find and the find on the desktop's mark;
   the row is asked again every 400 ms while the service reads, for 20 s.
+- **The first screen** (`welcome.rs`) says what Scour does, asks for all
+  files access with one button (the app's own system page, or the list of
+  apps where the phone's page is another's, as HyperOS's is), says what is
+  read and what cannot be (Android/data, Android/obb), and offers five
+  queries to try. Up at every start until it is closed once with access
+  given; from the settings ("How Scour works") after that.
+- **The status line** between the files and the query: found and what it
+  cost (`2 found · 7.2 ms`), the index's size and a scan's progress on the
+  empty query, "No access to files · Allow" in the warning colour without
+  access. The service is asked every 2 s. Its right end is the order, a tap
+  each: Modified ↓, Name ↑, Size ↓ (setting `sort`, default Modified).
+- **The empty query** shows the disks and how full, then the newest files
+  (`file: !path:/.`, hidden ones left out), asked again as the index changes.
+- **A found row's tap** shows its preview (setting `tap`, default preview;
+  "Open" opens it as before); the icon previews either way; a folder opens in
+  the file manager either way. The preview is the desktop panel's layers for
+  a phone: name and short folder, the summary line, what is in it (a picture,
+  a video's frame or a record's cover drawn by the system, a PDF's pages two
+  at a time to 60, text with the `content:` word marked, an archive's
+  members), the facts, and the panel's three buttons with the whole menu
+  behind `⋯`. A swipe sideways is the next or previous file found.
+- **A long press** opens the desktop's menu (`scour_ui::menu`), what a phone
+  can do of it: Open, Open with…, Open its folder, Search this folder, Search
+  the same kind, Copy the path, Copy the name, Send to…, Details, Rename…,
+  Move to trash.
+- **Rows** say the volume short ("Internal", "SD card"), the size, and how
+  long ago the file changed in the desktop list's words; a picture of the
+  file (image, video frame, cover, a PDF page's head) replaces the kind's
+  icon once the system has made it, 144 px, kept for 400 files.
 
 ---
 

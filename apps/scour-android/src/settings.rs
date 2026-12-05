@@ -11,13 +11,28 @@ pub(crate) struct Settings {
     /// Suggestions as the words are typed: every letter leaves the phone, so
     /// off until turned on.
     pub suggest: bool,
+    /// The first screen was closed with access given: it is not shown at
+    /// start again, only from the settings.
+    pub welcomed: bool,
+    /// A found row's tap shows its preview; off, it opens the file. The
+    /// icon previews either way.
+    pub peek_on_tap: bool,
+    /// The order found files come in: `modified`, newest first; `name`;
+    /// `size`, biggest first.
+    pub sort: String,
 }
+
+/// The orders the status line's word goes through, a tap each.
+pub(crate) const SORTS: [&str; 3] = ["modified", "name", "size"];
 
 impl Default for Settings {
     fn default() -> Settings {
         Settings {
             engine: scour_websearch::DEFAULT.to_owned(),
             suggest: false,
+            welcomed: false,
+            peek_on_tap: true,
+            sort: SORTS[0].to_owned(),
         }
     }
 }
@@ -32,6 +47,9 @@ impl Settings {
             match key.trim() {
                 "engine" => s.engine = value.trim().to_owned(),
                 "suggest" => s.suggest = value.trim() == "on",
+                "welcomed" => s.welcomed = value.trim() == "yes",
+                "tap" => s.peek_on_tap = value.trim() != "open",
+                "sort" if SORTS.contains(&value.trim()) => s.sort = value.trim().to_owned(),
                 _ => {}
             }
         }
@@ -40,9 +58,12 @@ impl Settings {
 
     pub fn save(&self, home: &Path) {
         let text = format!(
-            "engine={}\nsuggest={}\n",
+            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\n",
             self.engine,
-            if self.suggest { "on" } else { "off" }
+            if self.suggest { "on" } else { "off" },
+            if self.welcomed { "yes" } else { "no" },
+            if self.peek_on_tap { "preview" } else { "open" },
+            self.sort,
         );
         let part = file(home).with_extension("part");
         let _ = std::fs::create_dir_all(home);

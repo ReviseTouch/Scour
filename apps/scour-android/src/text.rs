@@ -25,6 +25,16 @@ impl Words {
         })
     }
 
+    /// The catalogue's language, for a `Words` of another thread.
+    pub fn language(&self) -> String {
+        self.cat.language().to_owned()
+    }
+
+    /// A number grouped as the language groups it: `5.356.281`.
+    pub fn grouped(&self, n: u64) -> String {
+        scour_ui::format::grouped(n, scour_ui::format::group_mark(self.cat.language()))
+    }
+
     /// A decimal written with a comma, as Turkish writes it.
     pub fn comma(&self) -> bool {
         self.cat.language() == "tr"

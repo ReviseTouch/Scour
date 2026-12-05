@@ -23,6 +23,10 @@ export struct FileRow {
     mid: string,
     hit2: string,
     post: string,
+    // A picture of it — the image, a video's frame, a document's first
+    // page — once one is made; the kind's icon until then.
+    thumb: image,
+    thumbed: bool,
 }
 
 export struct PlaceRow {
@@ -225,18 +229,49 @@ component Snippet inherits Rectangle {
 
 export component FileItem inherits Holdable {
     in property <FileRow> file;
-    height: root.file.hit == "" ? 56px : 76px;
+    // A tap on the icon previews rather than opens: the search's rows.
+    in property <bool> peekable;
+    callback peeked(int);
+    height: root.file.hit == "" ? 60px : 80px;
     background: root.file.chosen ? Theme.selection : root.pressed ? Theme.hover : Theme.panel;
     HorizontalLayout {
-        padding-left: 16px;
+        padding-left: 12px;
         padding-right: 16px;
         spacing: 12px;
         VerticalLayout {
             alignment: center;
-            KindIcon {
-                dir: root.file.dir;
-                badge: root.file.badge;
-                tint: root.file.tint;
+            Rectangle {
+                width: 44px;
+                height: 44px;
+                border-radius: 7px;
+                clip: true;
+                background: peek.pressed ? Theme.hover : transparent;
+                if root.file.thumbed: Image {
+                    width: parent.width;
+                    height: parent.height;
+                    source: root.file.thumb;
+                    image-fit: cover;
+                }
+                // Over the picture, as a border would be painted under it: a
+                // white page on a white row still has an edge.
+                if root.file.thumbed: Rectangle {
+                    border-radius: parent.border-radius;
+                    border-width: Theme.hair;
+                    border-color: Theme.line;
+                }
+                if !root.file.thumbed: KindIcon {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    dir: root.file.dir;
+                    badge: root.file.badge;
+                    tint: root.file.tint;
+                }
+                peek := TouchArea {
+                    enabled: root.peekable;
+                    clicked => {
+                        root.peeked(root.index);
+                    }
+                }
             }
         }
         VerticalLayout {

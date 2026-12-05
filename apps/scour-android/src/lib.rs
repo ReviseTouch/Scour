@@ -19,27 +19,32 @@ mod ui {
 }
 
 use ui::{
-    AppCell, AppRow, Capsule, ChipRow, Choice, Explorer, FileRow, Line, Phone, Scheme, Theme,
+    AppCell, AppRow, Capsule, ChipRow, Choice, Disk, Example, Explorer, Fact, FileRow, Line, Peek,
+    Phone, Scheme, TextLine, Theme, Welcome,
 };
 
 mod apps;
 mod capsules;
 mod files;
 mod found;
+mod peek;
 mod service;
 mod settings;
 #[cfg(not(target_os = "android"))]
 mod snap;
 mod text;
 mod theme;
+mod thumbs;
 mod web;
+mod welcome;
 
 use apps::Apps;
 use scour_core::Hit;
 use settings::Settings;
-use slint::{ComponentHandle, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use std::cell::RefCell;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use text::Words;
@@ -64,24 +69,37 @@ const AGAIN: Duration = Duration::from_millis(400);
 const READING: Duration = Duration::from_secs(20);
 /// Extension chips to a row of their sheet.
 const CHIPS: usize = 4;
+/// The service is asked how far the index is this often.
+const TICK: Duration = Duration::from_secs(2);
+/// The empty query's files: the newest, none hidden.
+const HOME: &str = "file: !path:/.";
+/// What a found file's menu offers on a phone, out of the desktop's table:
+/// the rest need a pointer, a second window or a report.
+const MENU: &[&str] = &[
+    "open",
+    "open-with",
+    "folder",
+    "search-here",
+    "search-kind",
+    "copy-path",
+    "copy-name",
+    "send",
+    "details",
+    "rename",
+    "trash",
+];
 
 /// What an item of the open sheet does.
 enum Sheet {
     AppInfo,
     Uninstall,
     File(files::Act),
-    /// What a found file's sheet does, and to which.
-    Found(Hit, usize),
+    /// A found file's menu item: where it is among those found, the file,
+    /// and the item's id in `scour_ui::menu`.
+    Menu(usize, Hit, &'static str),
     /// Every extension out of the query.
     NoExts,
 }
-
-/// The items of a found file's sheet.
-const FOUND_OPEN: usize = 0;
-const FOUND_FOLDER: usize = 1;
-const FOUND_SHARE: usize = 2;
-const FOUND_PATH: usize = 3;
-const FOUND_BIN: usize = 4;
 
 struct State {
     home: PathBuf,
@@ -98,6 +116,22 @@ struct State {
     /// The files found, in the order drawn: the newest last.
     hits: Vec<Hit>,
     total: u64,
+    capped: bool,
+    took_us: u64,
+    reading: bool,
+    answered: bool,
+    /// The files shown, kept as one model so a picture coming in changes a
+    /// row and not the list.
+    rows_found: Rc<VecModel<FileRow>>,
+    thumbs: thumbs::Thumbs,
+    /// The service's state, asked every `TICK`.
+    status: Option<scour_core::Status>,
+    /// All files may be read.
+    access: bool,
+    /// The found file shown whole.
+    peek: Option<peek::Peeked>,
+    /// The status line's clock.
+    ticking: Option<slint::Timer>,
     held: Option<usize>,
     /// The engine's suggestions, and the words they answer.
     suggested: (String, Vec<String>),
@@ -138,7 +172,10 @@ pub fn run() -> Result<(), slint::PlatformError> {
     service::start();
     let window = Phone::new()?;
     setup(&window, true);
-    window.invoke_focus_query();
+    // Under the first screen the keyboard would cover its button.
+    if !window.get_welcome() {
+        window.invoke_focus_query();
+    }
     window.run()
 }
 
@@ -159,6 +196,16 @@ fn setup(window: &Phone, threaded: bool) {
         rows: Vec::new(),
         hits: Vec::new(),
         total: 0,
+        capped: false,
+        took_us: 0,
+        reading: false,
+        answered: true,
+        rows_found: Rc::new(VecModel::default()),
+        thumbs: thumbs::Thumbs::default(),
+        status: None,
+        access: scour_device::all_files(),
+        peek: None,
+        ticking: None,
         held: None,
         suggested: (String::new(), Vec::new()),
         listed: None,
@@ -166,9 +213,28 @@ fn setup(window: &Phone, threaded: bool) {
         chips: Vec::new(),
     };
     STATE.with(|s| *s.borrow_mut() = Some(state));
+    if let Some(rows) = with(|s| s.rows_found.clone()) {
+        window.set_found(ModelRc::from(rows));
+    }
     label(window);
     wire(window);
     wire_files(window);
+    wire_peek(window);
+    wire_welcome(window);
+    if with(|s| !s.access || !s.settings.welcomed) == Some(true) {
+        open_welcome(window);
+    }
+    if threaded {
+        let timer = slint::Timer::default();
+        let weak = window.as_weak();
+        timer.start(slint::TimerMode::Repeated, TICK, move || {
+            if let Some(w) = weak.upgrade() {
+                tick(&w);
+            }
+        });
+        with(|s| s.ticking = Some(timer));
+        tick(window);
+    }
     if threaded {
         list(window);
     } else {
@@ -251,6 +317,8 @@ fn label(w: &Phone) {
         w.set_web_lead(t.get("What a query sends to the web, and where.").into());
         w.set_engine_label(t.get("Search engine").into());
         w.set_suggest_label(t.get("Suggestions while typing").into());
+        w.set_tap_label(t.get("Tapping a found file").into());
+        w.set_intro_label(t.get("How Scour works").into());
     });
     settings_page(w);
 }
@@ -287,6 +355,16 @@ fn settings_page(w: &Phone) {
             )
         };
         w.set_suggest_note(note.into());
+        w.set_tap(model(vec![
+            Choice {
+                label: t.get("Preview").into(),
+                on: s.settings.peek_on_tap,
+            },
+            Choice {
+                label: t.get("Open").into(),
+                on: !s.settings.peek_on_tap,
+            },
+        ]));
     });
 }
 
@@ -354,7 +432,7 @@ fn wire(w: &Phone) {
                 }
             }
             Some(Sheet::File(act)) => file_act(&w, act),
-            Some(Sheet::Found(hit, what)) => found_act(&w, &hit, what),
+            Some(Sheet::Menu(at, hit, id)) => menu_act(&w, at, &hit, id),
             Some(which) => {
                 let app = with(|s| s.held.take().and_then(|at| s.shown.get(at).cloned())).flatten();
                 if let Some(app) = app {
@@ -401,41 +479,30 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_file(move |i| {
         let Some(w) = weak.upgrade() else { return };
-        if let Some(Some(hit)) = with(|s| s.hits.get(i as usize).cloned()) {
-            found_act(&w, &hit, FOUND_OPEN);
+        let at = i as usize;
+        let Some(Some((hit, peeks))) =
+            with(|s| Some((s.hits.get(at)?.clone(), s.settings.peek_on_tap)))
+        else {
+            return;
+        };
+        // A folder opens in the file manager either way: what is in it is
+        // what a person wants to see.
+        if peeks && !hit.is_dir {
+            peek::open(&w, at);
+        } else {
+            menu_act(&w, at, &hit, "open");
+        }
+    });
+    let weak = w.as_weak();
+    w.on_file_peek(move |i| {
+        if let Some(w) = weak.upgrade() {
+            peek::open(&w, i as usize);
         }
     });
     let weak = w.as_weak();
     w.on_file_held(move |i| {
-        let Some(w) = weak.upgrade() else { return };
-        let sheet = with(|s| {
-            let hit = s.hits.get(i as usize)?.clone();
-            let t = &s.words;
-            let name = std::path::Path::new(&hit.path)
-                .file_name()
-                .map(|n| n.to_string_lossy().into_owned())
-                .unwrap_or_default();
-            let mut items = vec![
-                (t.get("Open"), FOUND_OPEN),
-                (t.get("Open the folder"), FOUND_FOLDER),
-            ];
-            if !hit.is_dir {
-                items.push((t.get("Share"), FOUND_SHARE));
-            }
-            items.extend([
-                (t.get("Copy path"), FOUND_PATH),
-                (t.get("To the bin"), FOUND_BIN),
-            ]);
-            Some((
-                name,
-                items
-                    .into_iter()
-                    .map(|(l, k)| (l, Sheet::Found(hit.clone(), k)))
-                    .collect(),
-            ))
-        });
-        if let Some(Some((name, items))) = sheet {
-            open_sheet(&w, name, items);
+        if let Some(w) = weak.upgrade() {
+            menu_sheet(&w, i as usize);
         }
     });
     let weak = w.as_weak();
@@ -472,6 +539,10 @@ fn wire(w: &Phone) {
         }
         if w.get_sheet() {
             close_sheet(&w);
+        } else if w.get_welcome() {
+            close_welcome(&w);
+        } else if w.get_page() == 3 {
+            peek::close(&w);
         } else if w.get_page() == 2 {
             if with(|s| s.files.back()) == Some(true) {
                 render_files(&w);
@@ -519,6 +590,40 @@ fn wire(w: &Phone) {
         });
         settings_page(&w);
         show(&w);
+    });
+    let weak = w.as_weak();
+    w.on_pick_tap(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| {
+            s.settings.peek_on_tap = i == 0;
+            s.settings.save(&s.home);
+        });
+        settings_page(&w);
+    });
+    let weak = w.as_weak();
+    w.on_intro(move || {
+        if let Some(w) = weak.upgrade() {
+            open_welcome(&w);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_status_tapped(move || {
+        if weak.upgrade().is_some() && with(|s| s.access) == Some(false) {
+            let _ = scour_device::ask_all_files();
+        }
+    });
+    let weak = w.as_weak();
+    w.on_sort(move || {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| {
+            let at = settings::SORTS
+                .iter()
+                .position(|k| *k == s.settings.sort)
+                .unwrap_or(0);
+            s.settings.sort = settings::SORTS[(at + 1) % settings::SORTS.len()].to_owned();
+            s.settings.save(&s.home);
+        });
+        ask_files(&w);
     });
 }
 
@@ -789,7 +894,7 @@ fn list(w: &Phone) {
 
 fn show(w: &Phone) {
     let now = now();
-    let Some((only, cells, lines, files)) = with(|s| {
+    let Some((only, cells, lines, wanted)) = with(|s| {
         let (only, apps) = s.apps.pick(&s.query, now);
         let cells: Vec<AppCell> = apps
             .iter()
@@ -810,19 +915,31 @@ fn show(w: &Phone) {
         } else {
             s.hits
                 .iter()
-                .map(|h| found::row(h, &s.words, &volumes))
+                .map(|h| {
+                    let mut row = found::row(h, &s.words, &volumes, now);
+                    if let Some(img) = s.thumbs.get(&h.path) {
+                        row.thumb = img;
+                        row.thumbed = true;
+                    }
+                    row
+                })
                 .collect()
+        };
+        s.rows_found.set_vec(files);
+        let wanted = if only {
+            Vec::new()
+        } else {
+            s.thumbs.wanted(&s.hits)
         };
         (
             only,
             cells,
             s.rows.iter().map(|r| r.line.clone()).collect::<Vec<Line>>(),
-            files,
+            wanted,
         )
     }) else {
         return;
     };
-    w.set_found(model(files));
     w.set_only_apps(only);
     if only {
         w.set_grid(model(apps::rows(cells)));
@@ -833,14 +950,424 @@ fn show(w: &Phone) {
     }
     w.set_lines(model(lines));
     fill_capsules(w);
+    status_line(w);
+    home(w);
+    let weak = w.as_weak();
+    thumbs::ask(wanted, move |path, picture| {
+        let _ = weak.upgrade_in_event_loop(move |w| put_thumb(&w, path, picture));
+    });
 }
 
-/// Asks the service for the query's files; an empty query, `content:` with
-/// no word yet, or one for the applications alone, shows none at once.
+/// A row's picture, made: kept, and put in every row of that file.
+fn put_thumb(_w: &Phone, path: PathBuf, picture: Option<scour_device::Picture>) {
+    let path = path.to_string_lossy().into_owned();
+    with(|s| {
+        match picture {
+            Some(p) => s.thumbs.put(path.clone(), thumbs::image(&p)),
+            None => s.thumbs.failed(&path),
+        }
+        let Some(img) = s.thumbs.get(&path) else {
+            return;
+        };
+        for (i, h) in s.hits.iter().enumerate() {
+            if h.path == path
+                && let Some(mut row) = s.rows_found.row_data(i)
+            {
+                row.thumb = img.clone();
+                row.thumbed = true;
+                s.rows_found.set_row_data(i, row);
+            }
+        }
+    });
+}
+
+/// The empty query's screen: the disks and how full, over the newest files.
+fn home(w: &Phone) {
+    let Some((disks, heading)) = with(|s| {
+        if !s.query.trim().is_empty() || !s.access {
+            return (Vec::new(), String::new());
+        }
+        let t = &s.words;
+        let mark = scour_ui::format::decimal_mark(if t.comma() { "tr" } else { "en" });
+        let disks = scour_device::volumes()
+            .iter()
+            .filter_map(|v| {
+                let space = scour_explorer::space(&v.path).ok()?;
+                (space.total > 0).then(|| Disk {
+                    title: t
+                        .get(if v.removable { "SD card" } else { "Internal" })
+                        .into(),
+                    detail: t
+                        .with(
+                            scour_ui::weighed::DISK_SAID,
+                            &[
+                                ("size", &scour_ui::format::size(space.total, mark)),
+                                ("free", &scour_ui::format::size(space.available, mark)),
+                                ("n", &(space.used() * 100 / space.total.max(1)).to_string()),
+                            ],
+                        )
+                        .into(),
+                    fill: space.used() as f32 / space.total as f32,
+                })
+            })
+            .collect();
+        let heading = if s.hits.is_empty() {
+            String::new()
+        } else {
+            t.get("Recently changed")
+        };
+        (disks, heading)
+    }) else {
+        return;
+    };
+    w.set_disks(model(disks));
+    w.set_heading(heading.into());
+}
+
+/// The line between the files and the query: why nothing is found, how many
+/// were and how fast, how far the index is; and the order they come in.
+fn status_line(w: &Phone) {
+    let Some((said, warn, act, sort)) = with(|s| {
+        let t = &s.words;
+        let grouped = |n: u64| t.grouped(n);
+        let (key, desc) = found::order(&s.settings.sort);
+        let sort = format!(
+            "{} {}",
+            t.get(match key {
+                scour_core::SortKey::Name => "Name",
+                scour_core::SortKey::Size => "Size",
+                _ => "Modified",
+            }),
+            if desc { "↓" } else { "↑" }
+        );
+        if !s.access {
+            return (
+                t.get("No access to files"),
+                true,
+                t.get("Allow"),
+                String::new(),
+            );
+        }
+        let scanning = s
+            .status
+            .as_ref()
+            .filter(|st| st.scanning)
+            .map(|st| t.with(scour_ui::SCANNING, &[("n", &grouped(st.scanned))]));
+        let q = s.query.trim();
+        if q.is_empty() {
+            let mut parts: Vec<String> = s
+                .status
+                .iter()
+                .map(|st| t.with("{n} in the index", &[("n", &grouped(st.entries))]))
+                .collect();
+            parts.extend(scanning);
+            return (parts.join(" · "), false, String::new(), sort);
+        }
+        if capsules::waiting(q)
+            || matches!(
+                scour_ui::apps::ask_from_a_letter(q),
+                scour_ui::apps::Ask::Only(_)
+            )
+        {
+            return (String::new(), false, String::new(), String::new());
+        }
+        if !s.answered {
+            return (
+                t.get("The service is not answering"),
+                true,
+                String::new(),
+                String::new(),
+            );
+        }
+        let mut parts = Vec::new();
+        if s.total == 0 {
+            parts.push(t.get("Nothing found"));
+        } else {
+            let n = format!("{}{}", grouped(s.total), if s.capped { "+" } else { "" });
+            parts.push(t.with("{n} found", &[("n", &n)]));
+            let ms = format!("{:.1}", s.took_us as f64 / 1000.0);
+            let ms = if t.comma() { ms.replace('.', ",") } else { ms };
+            parts.push(format!("{ms} ms"));
+        }
+        if s.reading {
+            parts.push(t.get("reading files"));
+        }
+        parts.extend(scanning);
+        (parts.join(" · "), false, String::new(), sort)
+    }) else {
+        return;
+    };
+    w.set_status(said.into());
+    w.set_status_warn(warn);
+    w.set_status_act(act.into());
+    w.set_sort_label(sort.into());
+}
+
+/// Every `TICK`: how far the index is, and whether access was given in the
+/// meantime — then the index is walked again, as it could not be before.
+fn tick(w: &Phone) {
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let status = found::status();
+        let access = scour_device::all_files();
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            let Some((given, moved)) = with(|s| {
+                let given = access && !s.access;
+                s.access = access;
+                let moved = match (&s.status, &status) {
+                    (Some(a), Some(b)) => a.revision != b.revision || a.scanning != b.scanning,
+                    (None, Some(_)) => true,
+                    _ => false,
+                };
+                s.status = status;
+                (given, moved)
+            }) else {
+                return;
+            };
+            if given {
+                std::thread::spawn(|| {
+                    let _ = found::pool().call(scour_proto::Request::Rescan { path: None });
+                });
+                w.global::<Welcome>().set_access(true);
+                if let Some(t) = with(|s| s.words.language()) {
+                    welcome::fill(&w, &Words::new(&t), true);
+                }
+            }
+            if w.get_welcome() {
+                let said =
+                    with(|s| {
+                        s.status.as_ref().map(|st| {
+                            let mut said = s
+                                .words
+                                .with("{n} in the index", &[("n", &s.words.grouped(st.entries))]);
+                            if st.scanning {
+                                said.push_str(" · ");
+                                said.push_str(&s.words.with(
+                                    scour_ui::SCANNING,
+                                    &[("n", &s.words.grouped(st.scanned))],
+                                ));
+                            }
+                            said
+                        })
+                    })
+                    .flatten()
+                    .unwrap_or_default();
+                welcome::scan_state(&w, &said);
+            }
+            // The newest files change as the index fills: asked again on
+            // the empty query's screen, left alone under a typed one.
+            let empty = with(|s| s.query.trim().is_empty()) == Some(true);
+            if (given || moved) && empty && w.get_page() == 0 {
+                ask_files(&w);
+            } else {
+                status_line(&w);
+            }
+        });
+    });
+}
+
+fn open_welcome(w: &Phone) {
+    let Some((lang, access)) = with(|s| (s.words.language(), s.access)) else {
+        return;
+    };
+    welcome::fill(w, &Words::new(&lang), access);
+    w.set_welcome(true);
+    w.invoke_focus_keys();
+}
+
+/// The first screen closed: not shown at start again once access is given.
+fn close_welcome(w: &Phone) {
+    with(|s| {
+        if s.access && !s.settings.welcomed {
+            s.settings.welcomed = true;
+            s.settings.save(&s.home);
+        }
+    });
+    w.set_welcome(false);
+}
+
+fn wire_welcome(w: &Phone) {
+    let c = w.global::<Welcome>();
+    c.on_ask_access(|| {
+        let _ = scour_device::ask_all_files();
+    });
+    let weak = w.as_weak();
+    c.on_check(move || {
+        if let Some(w) = weak.upgrade() {
+            tick(&w);
+        }
+    });
+    let weak = w.as_weak();
+    c.on_try(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        let Some(Some(q)) = with(|s| welcome::example(i as usize, &s.words)) else {
+            return;
+        };
+        close_welcome(&w);
+        w.set_page(0);
+        put_query(&w, format!("{q} "), false);
+    });
+    let weak = w.as_weak();
+    c.on_close(move || {
+        if let Some(w) = weak.upgrade() {
+            close_welcome(&w);
+            w.invoke_focus_query();
+        }
+    });
+}
+
+fn wire_peek(w: &Phone) {
+    let p = w.global::<Peek>();
+    let weak = w.as_weak();
+    p.on_back(move || {
+        if let Some(w) = weak.upgrade() {
+            peek::close(&w);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_next(move || {
+        if let Some(w) = weak.upgrade() {
+            peek::step(&w, -1);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_prev(move || {
+        if let Some(w) = weak.upgrade() {
+            peek::step(&w, 1);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_button(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        let Some(Some((at, hit, id))) = with(|s| {
+            let p = s.peek.as_ref()?;
+            Some((p.at, p.hit.clone(), *p.ids.get(i as usize)?))
+        }) else {
+            return;
+        };
+        menu_act(&w, at, &hit, id);
+    });
+    let weak = w.as_weak();
+    p.on_menu(move || {
+        let Some(w) = weak.upgrade() else { return };
+        if let Some(Some(at)) = with(|s| s.peek.as_ref().map(|p| p.at)) {
+            menu_sheet(&w, at);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_more_pages(move || {
+        if let Some(w) = weak.upgrade() {
+            peek::more_pages(&w);
+        }
+    });
+}
+
+/// A found file's menu: the desktop's table, what a phone can do of it.
+fn menu_sheet(w: &Phone, at: usize) {
+    let sheet = with(|s| {
+        let hit = s.hits.get(at)?.clone();
+        let name = Path::new(&hit.path)
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let items: Vec<(String, Sheet)> =
+            scour_ui::menu::items_for(1, hit.is_dir, scour_ui::faces::Face::Window)
+                .filter(|i| MENU.contains(&i.id))
+                .map(|i| (s.words.get(i.msgid), Sheet::Menu(at, hit.clone(), i.id)))
+                .collect();
+        Some((name, items))
+    });
+    if let Some(Some((name, items))) = sheet {
+        open_sheet(w, name, items);
+    }
+}
+
+/// What a found file's menu item, or one of the preview's buttons, does.
+fn menu_act(w: &Phone, at: usize, hit: &Hit, id: &str) {
+    let path = PathBuf::from(&hit.path);
+    let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
+    let explorer = |w: &Phone, at: &Path| {
+        with(|s| files::open_at(&mut s.files, at));
+        render_files(w);
+        w.set_page(2);
+        w.invoke_focus_keys();
+    };
+    // Into the query, where it can be seen and taken out, the preview left.
+    let term = |w: &Phone, term: String| {
+        if w.get_page() == 3 {
+            peek::close(w);
+        }
+        if let Some(q) = with(|s| scour_ui::query::toggle(&s.query, &term)) {
+            put_query(w, format!("{} ", q.trim_end()), false);
+        }
+    };
+    // A word processor's file is a zip too: only what the index calls an
+    // archive is gone into.
+    let archive = || {
+        hit.kind == scour_core::Kind::Archive
+            && scour_archive::format_of(&path).ok().flatten().is_some()
+    };
+    match id {
+        "open" if hit.is_dir || archive() => explorer(w, &path),
+        "open" => {
+            let _ = scour_device::open_file(&path);
+        }
+        "open-with" => {
+            let title = with(|s| s.words.get("Open with…")).unwrap_or_default();
+            let _ = scour_device::open_with(&path, &title);
+        }
+        "folder" => explorer(w, &folder),
+        "search-here" => {
+            let scope = if hit.is_dir { &path } else { &folder };
+            term(
+                w,
+                scour_ui::lens::place(
+                    &scour_ui::lens::terms("under:x")[0],
+                    &scope.to_string_lossy(),
+                ),
+            );
+        }
+        "search-kind" => {
+            if let Some(ext) = path.extension() {
+                term(w, format!("ext:{}", ext.to_string_lossy().to_lowercase()));
+            }
+        }
+        "copy-path" => {
+            let _ = scour_device::copy(&hit.path);
+        }
+        "copy-name" => {
+            if let Some(name) = path.file_name() {
+                let _ = scour_device::copy(&name.to_string_lossy());
+            }
+        }
+        "send" => {
+            let _ = scour_device::share(std::slice::from_ref(&path));
+        }
+        "details" => peek::open(w, at),
+        "rename" => {
+            with(|s| files::rename_at(&mut s.files, &path));
+            render_files(w);
+            w.set_page(2);
+            w.invoke_focus_keys();
+        }
+        "trash" => {
+            with(|s| files::to_bin(&mut s.files, std::slice::from_ref(&path), &s.words));
+            if w.get_page() == 3 {
+                peek::close(w);
+            }
+            ask_files(w);
+        }
+        _ => {}
+    }
+}
+
+/// Asks the service for the query's files. The empty query asks for the
+/// newest; `content:` with no word yet, or a query for the applications
+/// alone, shows none at once.
 fn ask_files(w: &Phone) {
-    let Some(query) = with(|s| {
+    let Some(asked) = with(|s| {
         let q = s.query.trim().to_owned();
-        if q.is_empty()
+        if (q.is_empty() && !s.access)
             || capsules::waiting(&q)
             || matches!(
                 scour_ui::apps::ask_from_a_letter(&q),
@@ -849,37 +1376,50 @@ fn ask_files(w: &Phone) {
         {
             s.hits.clear();
             s.total = 0;
+            s.answered = true;
             return None;
         }
-        Some(q)
+        let sent = if q.is_empty() {
+            HOME.to_owned()
+        } else {
+            q.clone()
+        };
+        Some((q, sent, s.settings.sort.clone()))
     }) else {
         return;
     };
-    let Some(query) = query else {
+    let Some((typed, sent, sort)) = asked else {
         show(w);
         return;
     };
-    ask_query(w, query, Instant::now());
+    ask_query(w, typed, sent, sort, Instant::now());
 }
 
-/// Asks the service for `query`'s files and shows them, and while it reads
-/// files for a `content:` term, asks again for what it has found since —
-/// until `READING` after `begun`.
-fn ask_query(w: &Phone, query: String, begun: Instant) {
+/// Asks the service for `sent`, the files of what was `typed`, and shows
+/// them; while it reads files for a `content:` term, asks again for what it
+/// has found since — until `READING` after `begun`.
+fn ask_query(w: &Phone, typed: String, sent: String, sort: String, begun: Instant) {
     let weak = w.as_weak();
-    found::ask(query.clone(), move |answer| {
+    found::ask(sent.clone(), sort.clone(), move |answer| {
         let found::Answer {
             mut hits,
             total,
+            capped,
+            took_us,
             reading,
+            answered,
         } = answer;
         hits.reverse();
         let _ = weak.upgrade_in_event_loop(move |w| {
             let current = with(|s| {
-                let current = s.query.trim() == query;
+                let current = s.query.trim() == typed && s.settings.sort == sort;
                 if current {
                     s.hits = hits;
                     s.total = total;
+                    s.capped = capped;
+                    s.took_us = took_us;
+                    s.reading = reading;
+                    s.answered = answered;
                 }
                 current
             });
@@ -893,44 +1433,14 @@ fn ask_query(w: &Phone, query: String, begun: Instant) {
                 let weak = w.as_weak();
                 slint::Timer::single_shot(AGAIN, move || {
                     if let Some(w) = weak.upgrade()
-                        && with(|s| s.query.trim() == query) == Some(true)
+                        && with(|s| s.query.trim() == typed) == Some(true)
                     {
-                        ask_query(&w, query, begun);
+                        ask_query(&w, typed, sent, sort, begun);
                     }
                 });
             }
         });
     });
-}
-
-/// A found file's sheet, or a tap on it: opened, its folder opened in the
-/// file manager, shared, its path copied, or put in the bin.
-fn found_act(w: &Phone, hit: &Hit, what: usize) {
-    let path = PathBuf::from(&hit.path);
-    let folder = |w: &Phone, at: &std::path::Path| {
-        with(|s| files::open_at(&mut s.files, at));
-        render_files(w);
-        w.set_page(2);
-        w.invoke_focus_keys();
-    };
-    match what {
-        FOUND_OPEN if hit.is_dir => folder(w, &path),
-        FOUND_OPEN => {
-            let _ = scour_device::open_file(&path);
-        }
-        FOUND_FOLDER => folder(w, path.parent().unwrap_or(&path)),
-        FOUND_SHARE => {
-            let _ = scour_device::share(std::slice::from_ref(&path));
-        }
-        FOUND_PATH => {
-            let _ = scour_device::copy(&hit.path);
-        }
-        FOUND_BIN => {
-            with(|s| files::to_bin(&mut s.files, std::slice::from_ref(&path), &s.words));
-            ask_files(w);
-        }
-        _ => {}
-    }
 }
 
 /// Asks the engine for suggestions when they are on and the query is words

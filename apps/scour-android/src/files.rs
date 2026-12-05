@@ -1450,6 +1450,15 @@ pub(crate) fn refresh(f: &mut Files) {
     }
 }
 
+/// A found file's new name asked for, over its folder: the search's menu
+/// renames where the file manager does.
+pub(crate) fn rename_at(f: &mut Files, path: &Path) {
+    if let Some(dir) = path.parent() {
+        open_at(f, dir);
+    }
+    f.asked = Some(Asked::Rename(path.to_path_buf()));
+}
+
 /// `SCOUR_PHONE_FILES`: the page opened at a folder, for the snapshot.
 pub(crate) fn open_at(f: &mut Files, dir: &Path) {
     let place = if dir.is_file() {

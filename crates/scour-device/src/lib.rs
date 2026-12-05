@@ -18,6 +18,23 @@ mod desk;
 #[cfg(not(target_os = "android"))]
 pub use desk::*;
 
+/// A picture as the system drew it: straight RGBA, `width` pixels to a row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub width: u32,
+    pub height: u32,
+    pub rgba: Vec<u8>,
+}
+
+/// What a file's picture is made from: a photo itself, a film's frame, a
+/// song's cover.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Media {
+    Image,
+    Video,
+    Audio,
+}
+
 /// A disk a person would name: the phone's own storage, a card, a stick.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Volume {

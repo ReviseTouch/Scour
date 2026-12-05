@@ -3945,3 +3945,109 @@ msgstr "Ölçülüyor…"
 
 msgid "Search inside"
 msgstr "İçerikte ara"
+
+# The phone's status line, empty query's screen and settings
+# (apps/scour-android/src/lib.rs, found.rs).
+
+msgid "Internal"
+msgstr "Dahili"
+
+msgid "SD card"
+msgstr "SD kart"
+
+msgid "No access to files"
+msgstr "Dosyalara erişim izni yok"
+
+msgid "Allow"
+msgstr "İzin ver"
+
+msgid "{n} in the index"
+msgstr "dizinde {n} kayıt"
+
+msgid "The service is not answering"
+msgstr "Servis cevap vermiyor"
+
+msgid "Nothing found"
+msgstr "Sonuç yok"
+
+msgid "{n} found"
+msgstr "{n} sonuç"
+
+msgid "reading files"
+msgstr "dosyalar okunuyor"
+
+msgid "Recently changed"
+msgstr "Son değişenler"
+
+msgid "Tapping a found file"
+msgstr "Bulunan dosyaya dokununca"
+
+msgid "How Scour works"
+msgstr "Scour nasıl çalışır"
+
+# The phone's preview (apps/scour-android/src/peek.rs).
+
+msgid "Reading…"
+msgstr "Okunuyor…"
+
+msgid "the first {n} lines; open it for the rest"
+msgstr "ilk {n} satır; devamı için açın"
+
+msgid "the head of the file; open it for the rest"
+msgstr "dosyanın başı; devamı için açın"
+
+msgid "{n} items in the archive"
+msgstr "arşivde {n} öğe"
+
+msgid "1 page"
+msgstr "1 sayfa"
+
+msgid "{n} pages"
+msgstr "{n} sayfa"
+
+msgid "the first {n} shown; open it for the rest"
+msgstr "ilk {n} sayfa gösterildi; devamı için açın"
+
+# The phone's first screen (apps/scour-android/src/welcome.rs).
+
+msgid "Finds any file on this phone by its name, its kind or the words inside it, in a few milliseconds."
+msgstr "Bu telefondaki her dosyayı adıyla, türüyle ya da içindeki kelimelerle bulur; birkaç milisaniyede."
+
+msgid "Access to files"
+msgstr "Dosyalara erişim"
+
+msgid "Android lets an app read documents, downloads and photos only with one permission, all files access. Nothing leaves the phone: the index is kept in the app's own folder."
+msgstr "Android bir uygulamanın belgeleri, indirilenleri ve fotoğrafları okumasına tek bir izinle olanak verir: tüm dosyalara erişim. Hiçbir şey telefondan çıkmaz; dizin uygulamanın kendi klasöründe durur."
+
+msgid "Access is given: every file the system lets an app read is in the index."
+msgstr "Erişim verildi: sistemin bir uygulamaya okuttuğu her dosya dizinde."
+
+msgid "What is read"
+msgstr "Neler okunur"
+
+msgid "The phone's storage and any card in it: every file's name, size and dates, and the text inside documents when a search asks for it. Android/data and Android/obb belong to other apps and stay closed to Scour."
+msgstr "Telefonun depolaması ve takılı kart: her dosyanın adı, boyutu ve tarihleri; bir arama isteyince belgelerin içindeki metin. Android/data ve Android/obb başka uygulamalarındır, Scour'a kapalı kalır."
+
+msgid "Try"
+msgstr "Deneyin"
+
+msgid "Start"
+msgstr "Başla"
+
+msgid "every PDF"
+msgstr "bütün PDF'ler"
+
+msgid "content:invoice"
+msgstr "content:fatura"
+
+msgid "files with the word inside them"
+msgstr "içinde bu kelime geçen dosyalar"
+
+msgid "pictures from the last seven days"
+msgstr "son yedi günün resimleri"
+
+msgid "files over 100 MB"
+msgstr "100 MB'tan büyük dosyalar"
+
+msgid "every app on the phone"
+msgstr "telefondaki bütün uygulamalar"

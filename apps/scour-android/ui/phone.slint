@@ -6,10 +6,14 @@
 import { Theme } from "../../scour-gui/ui/theme.slint";
 import { Glyph, IconButton } from "parts.slint";
 import { FilesPage, FileItem, FileRow } from "files.slint";
+import { PreviewPage } from "preview.slint";
+import { WelcomeCard } from "welcome.slint";
 // Rust fills the two schemes, as the desktop window does, and the file
 // manager's global.
 export { Theme, Scheme } from "../../scour-gui/ui/theme.slint";
 export { Explorer, FileRow, PlaceRow, TabChip, Tool } from "files.slint";
+export { Peek, Fact, TextLine } from "preview.slint";
+export { Welcome, Example } from "welcome.slint";
 
 export struct AppCell {
     // Where it is in what Rust holds as shown.
@@ -46,6 +50,64 @@ export struct Capsule {
 
 export struct ChipRow {
     chips: [Choice],
+}
+
+// A disk on the empty query's screen: its name, how full, and the share.
+export struct Disk {
+    title: string,
+    detail: string,
+    fill: float,
+}
+
+component DiskItem inherits Rectangle {
+    in property <Disk> disk;
+    height: 58px;
+    background: Theme.panel;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Glyph {
+                width: 24px;
+                height: 24px;
+                commands: "M4 6h16v12H4zM4 13h16M7 16h2";
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    text: root.disk.title;
+                    font-size: 14px;
+                    color: Theme.ink;
+                    overflow: elide;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.disk.detail;
+                    font-size: 12.5px;
+                    color: Theme.ink-3;
+                    horizontal-alignment: right;
+                    overflow: elide;
+                }
+            }
+            Rectangle {
+                height: 3px;
+                border-radius: 1.5px;
+                background: Theme.line-soft;
+                Rectangle {
+                    x: 0;
+                    width: parent.width * clamp(root.disk.fill, 0, 1);
+                    border-radius: 1.5px;
+                    background: root.disk.fill > 0.9 ? Theme.danger : Theme.ink-3;
+                }
+            }
+        }
+    }
 }
 
 // A capsule: lit by its colour alone, its weight and size the same either
@@ -250,7 +312,7 @@ export component Phone inherits Window {
     in property <[FileRow]> found;
     in property <string> hint;
     in-out property <string> query;
-    // 0 the search, 1 the settings, 2 the files.
+    // 0 the search, 1 the settings, 2 the files, 3 a found file's preview.
     in property <int> page;
     // The sheet an application's long press opens.
     in property <bool> sheet;
@@ -268,6 +330,21 @@ export component Phone inherits Window {
     // The capsules under the query; the extension sheet's chips.
     in property <[Capsule]> capsules;
     in property <[ChipRow]> sheet-chips;
+    // The line between the files and the query: how many were found, how
+    // fast, how far the index is, or why nothing is; and the order.
+    in property <string> status;
+    in property <bool> status-warn;
+    in property <string> status-act;
+    in property <string> sort-label;
+    // Over the files on the empty query's screen: the disks, then a heading.
+    in property <[Disk]> disks;
+    in property <string> heading;
+    // The first screen, over everything.
+    in property <bool> welcome;
+    // The settings' rows for a row's tap, and the first screen again.
+    in property <string> tap-label;
+    in property <[Choice]> tap;
+    in property <string> intro-label;
 
     callback edited(string);
     callback go();
@@ -288,6 +365,12 @@ export component Phone inherits Window {
     callback pick-suggest(int);
     callback capsule(int);
     callback chip(int);
+    callback status-tapped();
+    callback sort();
+    // The icon of a found file: its preview.
+    callback file-peek(int);
+    callback pick-tap(int);
+    callback intro();
 
     property <length> top: root.safe-area-insets.top;
     property <length> bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
@@ -354,14 +437,33 @@ export component Phone inherits Window {
                     found := VerticalLayout {
                         alignment: end;
                         height: max(parent.height, self.preferred-height);
+                        for d in root.disks: DiskItem {
+                            disk: d;
+                        }
+                        if root.heading != "": Rectangle {
+                            height: 36px;
+                            background: Theme.panel;
+                            Text {
+                                x: 16px;
+                                y: parent.height - self.height - 6px;
+                                text: root.heading;
+                                font-size: 12.5px;
+                                font-weight: 600;
+                                color: Theme.ink-2;
+                            }
+                        }
                         for f[i] in root.found: FileItem {
                             file: f;
                             index: i;
+                            peekable: true;
                             tapped(n) => {
                                 root.file(n);
                             }
                             held(n) => {
                                 root.file-held(n);
+                            }
+                            peeked(n) => {
+                                root.file-peek(n);
                             }
                         }
                         for l[i] in root.lines: LineRow {
@@ -397,6 +499,68 @@ export component Phone inherits Window {
                                     root.app-held(n);
                                 }
                             }
+                        }
+                    }
+                }
+            }
+            if (root.status != "" || root.sort-label != "") && !root.only-apps: Rectangle {
+                height: 34px;
+                background: Theme.panel;
+                Rectangle {
+                    y: 0;
+                    height: Theme.hair;
+                    background: Theme.line-soft;
+                }
+                HorizontalLayout {
+                    padding-left: 16px;
+                    padding-right: 8px;
+                    spacing: 8px;
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.status;
+                        font-size: 12.5px;
+                        color: root.status-warn ? Theme.danger : Theme.ink-3;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if root.status-act != "": Rectangle {
+                        width: act-text.preferred-width + 24px;
+                        border-radius: 7px;
+                        background: act.pressed ? Theme.hover : transparent;
+                        act := TouchArea {
+                            clicked => {
+                                root.status-tapped();
+                            }
+                        }
+                        act-text := Text {
+                            width: parent.width;
+                            height: parent.height;
+                            horizontal-alignment: center;
+                            text: root.status-act;
+                            font-size: 12.5px;
+                            font-weight: 600;
+                            color: Theme.ink;
+                            vertical-alignment: center;
+                        }
+                    }
+                    if root.sort-label != "": Rectangle {
+                        width: sort-text.preferred-width + 24px;
+                        border-radius: 7px;
+                        background: order.pressed ? Theme.hover : transparent;
+                        order := TouchArea {
+                            clicked => {
+                                root.sort();
+                            }
+                        }
+                        sort-text := Text {
+                            width: parent.width;
+                            height: parent.height;
+                            horizontal-alignment: center;
+                            text: root.sort-label;
+                            font-size: 12.5px;
+                            font-weight: 500;
+                            color: Theme.ink-2;
+                            vertical-alignment: center;
                         }
                     }
                 }
@@ -464,6 +628,13 @@ export component Phone inherits Window {
                             selection-background-color: Theme.selection;
                             vertical-alignment: center;
                             single-line: true;
+                            // A query is typed as written: `ext:pdf`, not
+                            // `Ext:pdf`, and no word put in its place.
+                            input-method-hints: {
+                                capitalization: CapitalizationMode.none,
+                                auto-correct: false,
+                                auto-complete: false,
+                            };
                             edited => {
                                 root.edited(self.text);
                             }
@@ -650,6 +821,54 @@ export component Phone inherits Window {
                             }
                         }
                     }
+                    Rectangle {
+                        height: 16px;
+                    }
+                    Rectangle {
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: Theme.line;
+                        background: Theme.panel;
+                        height: taps.preferred-height;
+                        taps := VerticalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+                            Text {
+                                text: root.tap-label;
+                                font-size: 15px;
+                                color: Theme.ink;
+                            }
+                            Segment {
+                                choices: root.tap;
+                                picked(i) => {
+                                    root.pick-tap(i);
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        height: 16px;
+                    }
+                    Rectangle {
+                        height: 48px;
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: Theme.line;
+                        background: intro.pressed ? Theme.hover : Theme.panel;
+                        intro := TouchArea {
+                            clicked => {
+                                root.intro();
+                            }
+                        }
+                        Text {
+                            x: 14px;
+                            width: parent.width - 28px;
+                            text: root.intro-label;
+                            font-size: 15px;
+                            color: Theme.ink;
+                            vertical-alignment: center;
+                        }
+                    }
                 }
             }
             Rectangle {
@@ -664,6 +883,20 @@ export component Phone inherits Window {
         height: root.height;
         top: root.top;
         bottom: root.bottom;
+    }
+
+    if root.page == 3: PreviewPage {
+        width: root.width;
+        height: root.height;
+        top: root.top;
+        bottom: root.safe-area-insets.bottom;
+    }
+
+    if root.welcome: WelcomeCard {
+        width: root.width;
+        height: root.height;
+        top: root.top;
+        bottom: root.safe-area-insets.bottom;
     }
 
     if root.sheet: Rectangle {

@@ -54,21 +54,25 @@ pub(crate) fn shoot(path: &str) -> Result<(), PlatformError> {
     // the service started in this process waited for, its first walk too.
     if let Ok(q) = std::env::var("SCOUR_PHONE_QUERY") {
         crate::service::start();
-        let mut answer = crate::found::search(q.clone());
+        let mut answer = crate::found::search(q.clone(), "modified");
         for _ in 0..50 {
             if answer.total > 0 && !answer.reading {
                 break;
             }
             std::thread::sleep(Duration::from_millis(100));
-            answer = crate::found::search(q.clone());
+            answer = crate::found::search(q.clone(), "modified");
         }
         let crate::found::Answer {
-            mut hits, total, ..
+            mut hits,
+            total,
+            took_us,
+            ..
         } = answer;
         hits.reverse();
         crate::with(|s| {
             s.hits = hits;
             s.total = total;
+            s.took_us = took_us;
         });
         crate::show(&phone);
     }

@@ -25,7 +25,7 @@ pub(crate) fn socket() -> String {
         .into_owned()
 }
 
-fn pool() -> Arc<Pool> {
+pub(crate) fn pool() -> Arc<Pool> {
     static POOL: OnceLock<Arc<Pool>> = OnceLock::new();
     POOL.get_or_init(|| Arc::new(Pool::new(socket(), 2)))
         .clone()
@@ -37,16 +37,32 @@ fn pool() -> Arc<Pool> {
 pub(crate) struct Answer {
     pub hits: Vec<Hit>,
     pub total: u64,
+    /// `total` stopped counting: there are more.
+    pub capped: bool,
+    /// What the search cost the service.
+    pub took_us: u64,
     pub reading: bool,
+    /// The service answered: none found is an answer, no service is not.
+    pub answered: bool,
+}
+
+/// The order asked for, by the settings' word: the newest first, by name,
+/// the biggest first.
+pub(crate) fn order(sort: &str) -> (SortKey, bool) {
+    match sort {
+        "name" => (SortKey::Name, false),
+        "size" => (SortKey::Size, true),
+        _ => (SortKey::Modified, true),
+    }
 }
 
 /// Asks for `query`'s files on a thread; `done` gets the answer unless a
 /// newer query was asked meanwhile. A service that does not answer is no
 /// files.
-pub(crate) fn ask(query: String, done: impl FnOnce(Answer) + Send + 'static) {
+pub(crate) fn ask(query: String, sort: String, done: impl FnOnce(Answer) + Send + 'static) {
     let asked = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
     std::thread::spawn(move || {
-        let answer = search(query);
+        let answer = search(query, &sort);
         if ASKED.load(Ordering::SeqCst) == asked {
             done(answer);
         }
@@ -54,11 +70,12 @@ pub(crate) fn ask(query: String, done: impl FnOnce(Answer) + Send + 'static) {
 }
 
 /// The same question, answered on this thread.
-pub(crate) fn search(query: String) -> Answer {
+pub(crate) fn search(query: String, sort: &str) -> Answer {
+    let (sort, descending) = order(sort);
     let request = Request::Search {
         query,
-        sort: SortKey::Modified,
-        descending: true,
+        sort,
+        descending,
         page: Page {
             offset: 0,
             limit: ROWS,
@@ -72,38 +89,105 @@ pub(crate) fn search(query: String) -> Answer {
                 .is_some_and(|g| g.stage == scour_core::ReadingStage::Running),
             hits: r.hits,
             total: r.total,
+            capped: r.capped,
+            took_us: r.took_us,
+            answered: true,
         },
         _ => Answer {
             hits: Vec::new(),
             total: 0,
+            capped: false,
+            took_us: 0,
             reading: false,
+            answered: false,
         },
     }
 }
 
-/// A hit as a row: its name, then its folder and size.
-pub(crate) fn row(hit: &Hit, w: &Words, volumes: &[scour_device::Volume]) -> FileRow {
+/// The service's state: what the index holds, whether a scan runs.
+pub(crate) fn status() -> Option<scour_core::Status> {
+    match pool().call(Request::Status {}) {
+        Ok(Response::Status(s)) => Some(s),
+        _ => None,
+    }
+}
+
+/// A folder's path with its volume said short: `Dahili/Download`, not the
+/// system's whole name for the phone's storage.
+pub(crate) fn short(path: &str, volumes: &[scour_device::Volume], w: &Words) -> String {
+    for v in volumes {
+        let root = v.path.to_string_lossy();
+        if let Some(rest) = path.strip_prefix(root.as_ref())
+            && (rest.is_empty() || rest.starts_with('/'))
+        {
+            let name = w.get(if v.removable { "SD card" } else { "Internal" });
+            return format!("{name}{rest}");
+        }
+    }
+    path.to_owned()
+}
+
+/// How long ago `t` was, as the desktop's list says it: `2 sa önce`.
+pub(crate) fn ago(now: i64, t: i64, w: &Words) -> String {
+    if t <= 0 {
+        return String::new();
+    }
+    const DAY: i64 = 86_400;
+    let s = (now - t).max(0);
+    let n = |v: i64| v.to_string();
+    if s < 60 {
+        w.with("{n} sec ago", &[("n", &n(s.max(1)))])
+    } else if s < 3600 {
+        w.with("{n} min ago", &[("n", &n((s + 30) / 60))])
+    } else if s < DAY {
+        w.with("{n} hr ago", &[("n", &n((s + 1800) / 3600))])
+    } else if s < 30 * DAY {
+        let d = s / DAY;
+        if d == 1 {
+            w.get("1 day ago")
+        } else {
+            w.with("{n} days ago", &[("n", &n(d))])
+        }
+    } else if s < 365 * DAY {
+        let m = s / (30 * DAY);
+        if m <= 1 {
+            w.get("1 month ago")
+        } else {
+            w.with("{n} months ago", &[("n", &n(m))])
+        }
+    } else {
+        w.with("{n} years ago", &[("n", &n((s / (365 * DAY)).max(1)))])
+    }
+}
+
+/// A hit as a row: its name, then its folder, size and when it changed.
+pub(crate) fn row(hit: &Hit, w: &Words, volumes: &[scour_device::Volume], now: i64) -> FileRow {
     let path = std::path::Path::new(&hit.path);
     let name = path
         .file_name()
         .map(|n| n.to_string_lossy().into_owned())
         .unwrap_or_else(|| hit.path.clone());
-    let folder = crate::files::shown(
+    let folder = short(
         &path
             .parent()
             .map(|p| p.to_string_lossy().into_owned())
             .unwrap_or_default(),
         volumes,
+        w,
     );
     let mark = scour_ui::format::decimal_mark(if w.comma() { "tr" } else { "en" });
-    let detail = if hit.is_dir {
-        folder
-    } else {
-        format!(
-            "{folder} · {}",
-            scour_ui::format::size(u64::try_from(hit.meta.size).unwrap_or(0), mark)
-        )
-    };
+    let when = ago(now, hit.meta.mtime, w);
+    let mut parts = vec![folder];
+    if !hit.is_dir {
+        parts.push(scour_ui::format::size(
+            u64::try_from(hit.meta.size).unwrap_or(0),
+            mark,
+        ));
+    }
+    if !when.is_empty() {
+        parts.push(when);
+    }
+    let detail = parts.join(" · ");
     let ext = path
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
@@ -128,6 +212,7 @@ pub(crate) fn row(hit: &Hit, w: &Words, volumes: &[scour_device::Volume]) -> Fil
         mid: mid.into(),
         hit2: hit_2.into(),
         post: post.into(),
+        ..FileRow::default()
     }
 }
 

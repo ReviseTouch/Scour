@@ -35,6 +35,22 @@ pub fn programs() -> PathBuf {
         .unwrap_or_default()
 }
 
+/// The system's picture of a file: none on a desktop, where the window
+/// draws its own.
+pub fn picture_of(_path: &Path, _media: crate::Media, _edge: u32) -> Option<crate::Picture> {
+    None
+}
+
+/// How many pages a PDF has: unknown on a desktop.
+pub fn pdf_pages(_path: &Path) -> Option<u32> {
+    None
+}
+
+/// A PDF's page drawn `width` pixels wide: not on a desktop.
+pub fn pdf_page(_path: &Path, _page: u32, _width: u32) -> Option<crate::Picture> {
+    None
+}
+
 /// Where members opened out of archives are written.
 pub fn cache() -> PathBuf {
     home().join("cache")
@@ -77,6 +93,11 @@ pub fn ask_all_files() -> io::Result<()> {
 
 pub fn open_file(path: &Path) -> io::Result<()> {
     open(&path.to_string_lossy())
+}
+
+/// A desktop's opener has no chooser to show: the file opens as it would.
+pub fn open_with(path: &Path, _title: &str) -> io::Result<()> {
+    open_file(path)
 }
 
 pub fn share(paths: &[PathBuf]) -> io::Result<()> {
