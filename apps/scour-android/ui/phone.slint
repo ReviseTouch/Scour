@@ -32,6 +32,15 @@ export struct AppCell {
 
 export struct AppRow {
     cells: [AppCell],
+    // A section's head in place of tiles: a letter, or how long ago.
+    head: string,
+}
+
+// A letter of the bar beside the grid, and how far above the grid's bottom
+// its section begins.
+export struct Letter {
+    text: string,
+    below: length,
 }
 
 export struct Line {
@@ -234,6 +243,69 @@ component Tile inherits Rectangle {
     }
 }
 
+// The letters down the grid's right edge, A at the bottom as the grid has
+// it. A press or a slide goes to a letter's section and shows the letter
+// large beside the finger; nothing moves by itself.
+component LetterBar inherits Rectangle {
+    in property <[Letter]> letters;
+    callback jump(length);
+    property <length> slot: root.letters.length > 0 ? min(22px, (root.height - 16px) / root.letters.length) : 0px;
+    property <int> at: -1;
+    function go(i: int) {
+        if i != root.at {
+            root.at = i;
+            root.jump(root.letters[i].below);
+        }
+    }
+    function pick(y: length) {
+        root.go(max(0, min(root.letters.length - 1, floor((root.height - 8px - y) / root.slot))));
+    }
+    for l[i] in root.letters: Text {
+        x: 0;
+        y: root.height - 8px - (i + 1) * root.slot;
+        width: root.width;
+        height: root.slot;
+        text: l.text;
+        font-size: min(12px, root.slot * 0.8);
+        font-weight: 600;
+        color: i == root.at ? Theme.ink : Theme.ink-3;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    touch := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.pick(self.mouse-y);
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                root.at = -1;
+            }
+        }
+        moved => {
+            if self.pressed {
+                root.pick(self.mouse-y);
+            }
+        }
+    }
+    if root.at >= 0: Rectangle {
+        x: -68px;
+        y: max(0px, min(root.height - 56px, root.height - 8px - (root.at + 0.5) * root.slot - 28px));
+        width: 56px;
+        height: 56px;
+        border-radius: 12px;
+        background: Theme.panel-2;
+        border-width: Theme.hair;
+        border-color: Theme.line;
+        Text {
+            text: root.letters[root.at].text;
+            font-size: 28px;
+            font-weight: 600;
+            color: Theme.ink;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
 component LineRow inherits Rectangle {
     in property <Line> line;
     in property <int> index;
@@ -328,6 +400,7 @@ export component Phone inherits Window {
     // The search.
     in property <[AppCell]> strip;
     in property <[AppRow]> grid;
+    in property <[Letter]> letters;
     in property <bool> only-apps;
     // The people a query names, above the applications; `contact:` lists
     // them alone where the files are.
@@ -467,6 +540,9 @@ export component Phone inherits Window {
     property <length> top: root.safe-area-insets.top;
     property <length> bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
     property <length> cell: (root.width - 28px) / 4;
+    // The letter bar's width, which the grid leaves it.
+    property <length> bar: root.letters.length > 0 ? 28px : 0px;
+    property <length> grid-cell: (root.width - root.bar - 28px) / 4;
 
     public function focus-query() {
         input.focus();
@@ -666,30 +742,67 @@ export component Phone inherits Window {
                         }
                     }
                 }
-                if root.only-apps: Flickable {
-                    content-width: self.width;
-                    content-height: max(self.height, rows.preferred-height);
-                    changed content-height => {
-                        self.content-y = min(0px, self.height - self.content-height);
-                    }
-                    rows := VerticalLayout {
-                        alignment: end;
-                        padding: 8px;
-                        spacing: 4px;
-                        height: max(parent.height, self.preferred-height);
-                        for r in root.grid: HorizontalLayout {
+                if root.only-apps: Rectangle {
+                    shelf := Flickable {
+                        x: 0;
+                        y: 0;
+                        width: parent.width - root.bar;
+                        height: parent.height;
+                        content-width: self.width;
+                        content-height: max(self.height, rows.preferred-height);
+                        changed content-height => {
+                            self.content-y = min(0px, self.height - self.content-height);
+                        }
+                        rows := VerticalLayout {
+                            alignment: end;
+                            padding: 8px;
                             spacing: 4px;
-                            alignment: start;
-                            for c in r.cells: Tile {
-                                width: root.cell;
-                                cell: c;
-                                tapped(n) => {
-                                    root.app(n);
+                            height: max(parent.height, self.preferred-height);
+                            for r in root.grid: VerticalLayout {
+                                if r.head != "": Rectangle {
+                                    height: 30px;
+                                    Rectangle {
+                                        y: 0;
+                                        height: Theme.hair;
+                                        background: Theme.line-soft;
+                                    }
+                                    Text {
+                                        x: 12px;
+                                        height: parent.height;
+                                        text: r.head;
+                                        font-size: 13px;
+                                        font-weight: 600;
+                                        color: Theme.ink-2;
+                                        vertical-alignment: center;
+                                    }
                                 }
-                                held(n) => {
-                                    root.app-held(n);
+                                if r.head == "": HorizontalLayout {
+                                    spacing: 4px;
+                                    alignment: start;
+                                    for c in r.cells: Tile {
+                                        width: root.grid-cell;
+                                        cell: c;
+                                        tapped(n) => {
+                                            root.app(n);
+                                        }
+                                        held(n) => {
+                                            root.app-held(n);
+                                        }
+                                    }
                                 }
                             }
+                        }
+                    }
+                    if root.letters.length > 0: LetterBar {
+                        x: parent.width - root.bar;
+                        y: 0;
+                        width: root.bar;
+                        height: parent.height;
+                        letters: root.letters;
+                        // The letter's section with its first row at the
+                        // bottom, under the thumb, as A's is.
+                        jump(below) => {
+                            shelf.content-y = max(shelf.height - shelf.content-height, min(0px, shelf.height - shelf.content-height + below));
                         }
                     }
                 }

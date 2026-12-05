@@ -20,8 +20,8 @@ mod ui {
 
 use ui::{
     AccountLine, AppCell, AppRow, Badge, Capsule, Card, CardAct, ChipRow, Choice, Disk, Example,
-    Explorer, Fact, FileRow, Line, Peek, PersonRow, Phone, QPiece, Scheme, SheetRow, TextLine,
-    Theme, Way, Welcome,
+    Explorer, Fact, FileRow, Letter, Line, Peek, PersonRow, Phone, QPiece, Scheme, SheetRow,
+    TextLine, Theme, Way, Welcome,
 };
 
 mod add;
@@ -1408,73 +1408,81 @@ fn list(w: &Phone) {
 
 fn show(w: &Phone) {
     let now = now();
-    let Some((only, cells, lines, wanted, (above, everyone, people_only, named))) = with(|s| {
-        let people = book::rows(s);
-        let (only, apps) = if people.2 {
-            (false, Vec::new())
-        } else {
-            s.apps
-                .pick(&s.query, now, &s.settings.app_sort, &s.words.language())
-        };
-        let mut cells: Vec<AppCell> = apps
-            .iter()
-            .enumerate()
-            .map(|(i, a)| s.apps.cell(i, a))
-            .collect();
-        // Every application a tap away from the empty query, the strip's
-        // last place whether anything was started from here or not.
-        if !only && !people.2 && s.query.trim().is_empty() {
-            cells.push(Apps::all_cell(s.words.get("All apps")));
-        }
-        let suggested = if s.suggested.0 == s.query.trim() {
-            s.suggested.1.clone()
-        } else {
-            Vec::new()
-        };
-        let found = apps.len() + usize::try_from(s.total).unwrap_or(usize::MAX) + people.3;
-        s.rows = if people.2 {
-            Vec::new()
-        } else {
-            web::rows(&s.query, found, &s.settings, &suggested, &s.words)
-        };
-        // Words that name a person are not offered to the web, by a tap
-        // either — a search or an address to open: what is in the address
-        // book stays on the phone. A sum to copy goes nowhere.
-        if book::quiet(s) {
-            s.rows.retain(|r| matches!(r.does, Does::Copy(_)));
-        }
-        s.shown = apps;
-        let volumes = scour_device::volumes();
-        s.volumes.clone_from(&volumes);
-        let files: Vec<FileRow> = if only || people.2 {
-            Vec::new()
-        } else {
-            s.hits
+    let Some((only, cells, heads, lines, wanted, (above, everyone, people_only, named))) =
+        with(|s| {
+            let people = book::rows(s);
+            let (only, apps) = if people.2 {
+                (false, Vec::new())
+            } else {
+                s.apps
+                    .pick(&s.query, now, &s.settings.app_sort, &s.words.language())
+            };
+            let heads = if only {
+                s.apps.heads(&apps, &s.settings.app_sort, &s.words, now)
+            } else {
+                Vec::new()
+            };
+            let mut cells: Vec<AppCell> = apps
                 .iter()
-                .map(|h| {
-                    let mut row = found::row(h, &s.words, &volumes, now);
-                    if let Some(img) = s.thumbs.get(&h.path) {
-                        row.thumb = img;
-                        row.thumbed = true;
-                    }
-                    row
-                })
-                .collect()
-        };
-        s.rows_found.set_vec(files);
-        let wanted = if only || people.2 {
-            Vec::new()
-        } else {
-            s.thumbs.wanted(&s.hits)
-        };
-        (
-            only,
-            cells,
-            s.rows.iter().map(|r| r.line.clone()).collect::<Vec<Line>>(),
-            wanted,
-            people,
-        )
-    }) else {
+                .enumerate()
+                .map(|(i, a)| s.apps.cell(i, a))
+                .collect();
+            // Every application a tap away from the empty query, the strip's
+            // last place whether anything was started from here or not.
+            if !only && !people.2 && s.query.trim().is_empty() {
+                cells.push(Apps::all_cell(s.words.get("All apps")));
+            }
+            let suggested = if s.suggested.0 == s.query.trim() {
+                s.suggested.1.clone()
+            } else {
+                Vec::new()
+            };
+            let found = apps.len() + usize::try_from(s.total).unwrap_or(usize::MAX) + people.3;
+            s.rows = if people.2 {
+                Vec::new()
+            } else {
+                web::rows(&s.query, found, &s.settings, &suggested, &s.words)
+            };
+            // Words that name a person are not offered to the web, by a tap
+            // either — a search or an address to open: what is in the address
+            // book stays on the phone. A sum to copy goes nowhere.
+            if book::quiet(s) {
+                s.rows.retain(|r| matches!(r.does, Does::Copy(_)));
+            }
+            s.shown = apps;
+            let volumes = scour_device::volumes();
+            s.volumes.clone_from(&volumes);
+            let files: Vec<FileRow> = if only || people.2 {
+                Vec::new()
+            } else {
+                s.hits
+                    .iter()
+                    .map(|h| {
+                        let mut row = found::row(h, &s.words, &volumes, now);
+                        if let Some(img) = s.thumbs.get(&h.path) {
+                            row.thumb = img;
+                            row.thumbed = true;
+                        }
+                        row
+                    })
+                    .collect()
+            };
+            s.rows_found.set_vec(files);
+            let wanted = if only || people.2 {
+                Vec::new()
+            } else {
+                s.thumbs.wanted(&s.hits)
+            };
+            (
+                only,
+                cells,
+                heads,
+                s.rows.iter().map(|r| r.line.clone()).collect::<Vec<Line>>(),
+                wanted,
+                people,
+            )
+        })
+    else {
         return;
     };
     let _ = named;
@@ -1486,11 +1494,17 @@ fn show(w: &Phone) {
     }
     w.set_only_apps(only);
     if only {
-        w.set_grid(model(apps::rows(cells)));
+        // Letters for the name order; the install order's few sections
+        // need no bar.
+        let by_name = with(|s| s.settings.app_sort != "installed").unwrap_or(true);
+        let (rows, letters) = apps::grid(cells, &heads, by_name);
+        w.set_grid(model(rows));
+        w.set_letters(model(letters));
         w.set_strip(model(Vec::new()));
     } else {
         w.set_strip(model(cells));
         w.set_grid(model(Vec::new()));
+        w.set_letters(model(Vec::new()));
     }
     w.set_lines(model(lines));
     fill_capsules(w);

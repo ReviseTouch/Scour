@@ -454,6 +454,24 @@ Chosen without asking, for the owner to change (5 December 2026):
   squares), there whether anything was started from Scour or not, so the
   strip holds three started applications, was four. A long press: Open, App
   info, Uninstall (the system's own window asks; `REQUEST_DELETE_PACKAGES`).
+- **Sections and the letter bar** (owner, 5 December: "a letter bar on the
+  right, as application lists always have; and cut by letter, section by
+  section"). By name, each letter is a section: a head (the letter, 13 px,
+  a hairline over it) and its rows of four, the grid starting again in each,
+  so a letter's last row may be short. The order stays bottom up: A's
+  section lowest, under the thumb, its first row lowest. Turkish gives Ç, Ğ,
+  I, İ, Ö, Ş and Ü sections of their own; whatever starts with no letter is
+  `#`, below A. Down the right edge, 28 px the grid leaves it, the letters
+  that have a section — A at the bottom, as the grid has them, none for a
+  letter with no application. A press goes to the letter, a slide goes
+  letter by letter, and while the finger is down the letter stands large
+  beside it; nothing moves by itself. Going to a letter puts its section's
+  first row at the bottom of the grid, where A's is. Where a section
+  begins is counted in Rust from the grid's own heights (head 30, row 66,
+  gap 4), held by a test. By install, sections by how long ago —
+  "Last 7 days", "Last 30 days", "Last year", "Earlier" — and no bar: an
+  install order is looked through for what came lately, and four sections
+  need no index.
 - **The empty query** shows the disks and how full, then the newest files
   (`file: !path:/.`, hidden ones left out), asked again as the index changes.
 - **A found row's tap** shows its preview (setting `tap`, default preview;

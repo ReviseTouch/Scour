@@ -4219,3 +4219,15 @@ msgstr "{n} uygulama"
 
 msgid "Installed"
 msgstr "Yüklenme"
+
+msgid "Last 7 days"
+msgstr "Son 7 gün"
+
+msgid "Last 30 days"
+msgstr "Son 30 gün"
+
+msgid "Last year"
+msgstr "Son bir yıl"
+
+msgid "Earlier"
+msgstr "Daha eski"

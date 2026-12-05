@@ -1,6 +1,7 @@
 //! The applications a query names, as the strip and the grid draw them.
 
-use crate::{AppCell, AppRow};
+use crate::text::Words;
+use crate::{AppCell, AppRow, Letter};
 use scour_apps::{App, Runs};
 use scour_ui::apps::{Ask, Named, STRIP, ask_from_a_letter, order};
 use slint::{ModelRc, VecModel};
@@ -150,19 +151,82 @@ impl Apps {
     pub fn started(&mut self, app: &App, now: i64) {
         let _ = self.runs.record(&app.id, None, now);
     }
+
+    /// The section each of `apps` stands in, in the order `sort` names: its
+    /// first letter by name — Ç, Ğ, İ, Ö, Ş and Ü their own in Turkish, and
+    /// what starts with no letter under `#` — or how long ago it was
+    /// installed, newest first.
+    pub fn heads(&self, apps: &[App], sort: &str, words: &Words, now: i64) -> Vec<String> {
+        let turkish = words.language() == "tr";
+        apps.iter()
+            .map(|a| {
+                if sort == "installed" {
+                    words.get(ago(self.since(a), now))
+                } else {
+                    initial(&a.name, turkish)
+                }
+            })
+            .collect()
+    }
 }
 
-/// The grid in rows of four, the first four — the most started — in the
-/// bottom row, under the thumb.
-pub(crate) fn rows(cells: Vec<AppCell>) -> Vec<AppRow> {
-    let mut rows: Vec<AppRow> = cells
-        .chunks(4)
-        .map(|c| AppRow {
-            cells: ModelRc::new(VecModel::from(c.to_vec())),
-        })
-        .collect();
+/// A head's height, a row of tiles' and the gap between any two: the grid's
+/// own numbers in `phone.slint`, so where a section starts is counted here.
+const HEAD: f32 = 30.0;
+const ROW: f32 = 66.0;
+const GAP: f32 = 4.0;
+
+/// The grid in sections, each a head over rows of four, from the bottom up:
+/// the first section at the bottom, under the thumb, and in each the first
+/// row lowest, so a section's last row may be short. With `bar`, the
+/// letters for the bar, each with how far above the grid's bottom its
+/// section begins.
+pub(crate) fn grid(cells: Vec<AppCell>, heads: &[String], bar: bool) -> (Vec<AppRow>, Vec<Letter>) {
+    let mut rows = Vec::new();
+    let mut letters = Vec::new();
+    let mut below = 0.0;
+    let mut i = 0;
+    while i < cells.len() {
+        let head = heads.get(i).cloned().unwrap_or_default();
+        let end = (i..cells.len())
+            .find(|&k| heads.get(k).cloned().unwrap_or_default() != head)
+            .unwrap_or(cells.len());
+        if bar {
+            letters.push(Letter {
+                text: head.as_str().into(),
+                below,
+            });
+        }
+        for chunk in cells[i..end].chunks(4) {
+            rows.push(AppRow {
+                cells: ModelRc::new(VecModel::from(chunk.to_vec())),
+                head: Default::default(),
+            });
+            below += ROW + GAP;
+        }
+        if !head.is_empty() {
+            rows.push(AppRow {
+                cells: ModelRc::new(VecModel::from(Vec::new())),
+                head: head.into(),
+            });
+            below += HEAD + GAP;
+        }
+        i = end;
+    }
     rows.reverse();
-    rows
+    (rows, letters)
+}
+
+/// How long ago `since` was, as the install order's sections name it.
+fn ago(since: i64, now: i64) -> &'static str {
+    let days = (now - since) / 86_400;
+    match days {
+        _ if since <= 0 => "Earlier",
+        ..7 => "Last 7 days",
+        7..30 => "Last 30 days",
+        30..365 => "Last year",
+        _ => "Earlier",
+    }
 }
 
 /// `query` with `app:` in front, the rest kept; or taken out where it
@@ -193,11 +257,7 @@ pub(crate) fn listing(query: &str) -> String {
 fn alphabet(name: &str, turkish: bool) -> Vec<u32> {
     let mut key = Vec::with_capacity(name.len());
     for c in name.chars() {
-        let lower: char = match c {
-            'I' if turkish => 'ı',
-            'İ' => 'i',
-            _ => c.to_lowercase().next().unwrap_or(c),
-        };
+        let lower = lowered(c, turkish);
         let (base, after) = match lower {
             'ç' if turkish => ('c', 1),
             'ğ' if turkish => ('g', 1),
@@ -207,15 +267,51 @@ fn alphabet(name: &str, turkish: bool) -> Vec<u32> {
             'ı' if turkish => ('h', 3),
             other => (plain(other), 0),
         };
+        // Marks and spaces before digits, digits before letters: what
+        // starts with no letter stays together, under `#`.
         key.push(if base.is_ascii_lowercase() {
             0x100 + (base as u32) * 4 + after
-        } else if base.is_alphanumeric() && !base.is_ascii_digit() {
+        } else if base.is_alphabetic() {
             0x1000 + base as u32
-        } else {
+        } else if base.is_ascii_digit() {
             base as u32
+        } else {
+            (base as u32).min(0x2F)
         });
     }
     key
+}
+
+/// A letter in lower case as the reader's alphabet has it: the Turkish `I`
+/// is `ı`.
+fn lowered(c: char, turkish: bool) -> char {
+    match c {
+        'I' if turkish => 'ı',
+        'İ' => 'i',
+        _ => c.to_lowercase().next().unwrap_or(c),
+    }
+}
+
+/// The section a name stands in by its first letter, as `alphabet` orders
+/// it: Ç after C in Turkish and the two I's apart, `É` with `E` elsewhere;
+/// `#` for a digit, a mark or nothing.
+fn initial(name: &str, turkish: bool) -> String {
+    let Some(first) = name.chars().next() else {
+        return "#".to_owned();
+    };
+    let c = lowered(first, turkish);
+    if !c.is_alphabetic() {
+        return "#".to_owned();
+    }
+    match c {
+        'ç' | 'ğ' | 'ö' | 'ş' | 'ü' if turkish => c.to_uppercase().collect(),
+        'ı' if turkish => "I".to_owned(),
+        _ => match plain(c) {
+            'i' if turkish => "İ".to_owned(),
+            p if p.is_ascii_lowercase() => p.to_ascii_uppercase().to_string(),
+            _ => c.to_uppercase().collect(),
+        },
+    }
 }
 
 /// A Latin letter without its mark: the few a name on a phone carries.
@@ -279,6 +375,104 @@ mod tests {
             by(&["Zoom", "Ödeme", "Opera", "Ocean"], false),
             ["Ocean", "Ödeme", "Opera", "Zoom"]
         );
+    }
+
+    #[test]
+    fn a_letter_is_one_section_and_the_sections_go_in_order() {
+        let names = [
+            "Zoom",
+            "Çeviri",
+            "calendar",
+            "Ödeme",
+            "Opera",
+            "İstanbul",
+            "iScanner",
+            "Instagram",
+            "Ilık",
+            "2FA",
+            "(Beta)",
+            "émile",
+            "Edge",
+            "Яндекс",
+            "Şirket",
+            "Sezi",
+            "Ğ",
+            "Üye",
+        ];
+        for turkish in [true, false] {
+            let order = by(&names, turkish);
+            let heads: Vec<String> = order.iter().map(|n| initial(n, turkish)).collect();
+            let mut seen: Vec<&String> = Vec::new();
+            for h in &heads {
+                if seen.last() != Some(&h) {
+                    assert!(!seen.contains(&h), "{h} twice in {heads:?}");
+                    seen.push(h);
+                }
+            }
+            if turkish {
+                assert_eq!(
+                    seen,
+                    [
+                        "#", "C", "Ç", "E", "Ğ", "I", "İ", "O", "Ö", "S", "Ş", "Ü", "Z", "Я"
+                    ]
+                );
+            } else {
+                assert_eq!(seen, ["#", "C", "E", "G", "I", "O", "S", "U", "Z", "Я"]);
+            }
+        }
+    }
+
+    #[test]
+    fn a_letter_jumps_to_where_its_section_begins() {
+        let cell = |at: i32| AppCell {
+            at,
+            name: Default::default(),
+            letter: Default::default(),
+            icon: Default::default(),
+            iconed: false,
+            all: false,
+        };
+        let heads: Vec<String> = ["A", "A", "A", "A", "A", "B", "C", "C"]
+            .iter()
+            .map(|h| (*h).to_owned())
+            .collect();
+        let (rows, letters) = grid((0..8).map(cell).collect(), &heads, true);
+        // From the top: C's head and row, B's, then A's head, its short
+        // second row and its first, lowest.
+        let shape: Vec<String> = rows
+            .iter()
+            .map(|r| {
+                use slint::Model;
+                if r.head.is_empty() {
+                    r.cells.row_count().to_string()
+                } else {
+                    r.head.to_string()
+                }
+            })
+            .collect();
+        assert_eq!(shape, ["C", "2", "B", "1", "A", "1", "4"]);
+        let at: Vec<(String, f32)> = letters
+            .iter()
+            .map(|l| (l.text.to_string(), l.below))
+            .collect();
+        assert_eq!(
+            at,
+            [
+                ("A".to_owned(), 0.0),
+                ("B".to_owned(), 2.0 * (ROW + GAP) + HEAD + GAP),
+                ("C".to_owned(), 3.0 * (ROW + GAP) + 2.0 * (HEAD + GAP)),
+            ]
+        );
+    }
+
+    #[test]
+    fn the_install_order_is_cut_by_how_long_ago() {
+        let now = 1_000 * 86_400;
+        assert_eq!(ago(now - 86_400, now), "Last 7 days");
+        assert_eq!(ago(now - 10 * 86_400, now), "Last 30 days");
+        assert_eq!(ago(now - 100 * 86_400, now), "Last year");
+        assert_eq!(ago(now - 400 * 86_400, now), "Earlier");
+        assert_eq!(ago(0, now), "Earlier");
     }
 
     #[test]
