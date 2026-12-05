@@ -2630,4 +2630,9 @@ test('a letter and a colon is written out as its type when it is left', () => {
   for (const q of ['d:\\x', 'v:x', 'q:', 'vv:', 'v']) assert.equal(at(q, q.length), null, q);
   assert.equal(run('spellOut("v: rapor Z: !a:")'), 'kind:video rapor kind:archive !kind:audio');
   assert.equal(run('spellOut("d:\\\\proje")'), 'd:\\proje');
+  // `:.pdf` is `ext:pdf` (frame.rs a_letter_and_a_colon_is_written_out_when_it_is_left).
+  assert.deepEqual(at(':.PDF', 5), ['ext:PDF ', 8]);
+  assert.deepEqual(at('rapor !:.pdf;docx', 17), ['rapor !ext:pdf;docx ', 20]);
+  assert.equal(run('spellOut(":.pdf rapor")'), 'ext:pdf rapor');
+  for (const q of [':.', ':.pdf;', '.pdf', ':.a:b', ':.tar.gz']) assert.equal(at(q, q.length), null, q);
 });

@@ -11,7 +11,7 @@ export { DragTray }
 import { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow, GrepInk, GrepPill, GrepMenu } from "grep-parts.slint";
 export { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow }
 import { ListView, ScrollView } from "std-widgets.slint";
-import { Cell, HeadInfo, Found, PeekCrumb, PeekAct, PeekHeavy, PeekNew, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, FlowRow, GridRowView, GridCellView, KeyLine } from "types.slint";
+import { Cell, HeadInfo, Found, PeekCrumb, PeekAct, PeekHeavy, PeekNew, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, FlowRow, GridRowView, GridCellView, KeyLine, AppLine } from "types.slint";
 import { FlowView, SheetView, FlowSelect } from "flow.slint";
 // Re-exported for the generated Rust API.
 export { Cell, HeadInfo, Found, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, KeyLine }
@@ -46,6 +46,14 @@ export component MainWindow inherits Window {
 
     // --- what Rust sets ---------------------------------------------------
     in property <[Row]> rows;
+    // The applications the query names, above the files (`scour_ui::apps`),
+    // and the one the keyboard is on; -1 when it is in the list.
+    in property <[AppLine]> apps;
+    in-out property <int> app-sel: -1;
+    // A row of the list taken: the keyboard leaves the applications.
+    changed selected => {
+        if (root.selected >= 0) { root.app-sel = -1; }
+    }
     in property <[Span]> spans;
     // The query bar, as Rust lays it out: see `qbar.rs`.
     in property <[Cap]> caps;
@@ -743,6 +751,8 @@ export component MainWindow inherits Window {
     // --- what Rust listens for --------------------------------------------
     callback query-changed(string);
     callback activated(int);
+    /// An application started, or with `true` shown in its folder.
+    callback app-start(int, bool);
     /// A double-click on a row, and where along it: the location column shows
     /// the row in its folder, the rest open it as `activated` does.
     callback opened-at(int, length);
@@ -2317,6 +2327,33 @@ export component MainWindow inherits Window {
                             if (e.text == "8") { root.tab-picked(7); return accept; }
                             if (e.text == "9") { root.tab-picked(root.tab-labels.length - 1); return accept; }
                         }
+                        // The applications above the files: down from the last
+                        // goes into the list, up from the list's first row back.
+                        if (root.apps.length > 0 && !root.past-open && !root.grep-active
+                                && !e.modifiers.shift && !e.modifiers.control && !e.modifiers.alt) {
+                            if (e.text == Key.DownArrow && root.app-sel >= 0) {
+                                if (root.app-sel < root.apps.length - 1) {
+                                    root.app-sel += 1;
+                                } else if (root.rows.length > 0) {
+                                    root.selected = 0;
+                                    root.navigated(0);
+                                    list.content-y = 0px;
+                                }
+                                return accept;
+                            }
+                            if (e.text == Key.UpArrow && root.app-sel > 0) {
+                                root.app-sel -= 1;
+                                return accept;
+                            }
+                            if (e.text == Key.UpArrow && root.app-sel < 0 && root.selected <= 0) {
+                                root.selected = -1;
+                                root.app-sel = root.apps.length - 1;
+                                return accept;
+                            }
+                            if (e.text == Key.UpArrow && root.app-sel == 0) {
+                                return accept;
+                            }
+                        }
                         // While the list is open the arrows belong to it.
                         if (root.past-open && e.text == Key.DownArrow) {
                             root.past-picked = min(root.past-picked + 1, root.past.length - 1);
@@ -2419,6 +2456,14 @@ export component MainWindow inherits Window {
                         }
                         if (act == "folder") {
                             root.key-action("folder");
+                            return accept;
+                        }
+                        // Enter starts the application the keyboard is on;
+                        // Ctrl+Enter shows it in its folder.
+                        if (e.text == Key.Return && root.app-sel >= 0 && root.app-sel < root.apps.length
+                                && !e.modifiers.alt && !e.modifiers.shift) {
+                            root.query-committed();
+                            root.app-start(root.app-sel, e.modifiers.control);
                             return accept;
                         }
                         if (e.text == Key.Return) {
@@ -3733,6 +3778,85 @@ export component MainWindow inherits Window {
                 // Allowed to be narrower than its columns, which is what lets
                 // the preview panel take its 380px from the list.
                 min-width: 0px;
+
+                // The applications the query names: a few rows of their own
+                // above the files, the first one Enter's when it is typed.
+                if root.apps.length > 0 && !root.grep-active: Rectangle {
+                    height: min(root.apps.length, 8) * Theme.row-height + 1px;
+                    background: Theme.ground;
+                    apps-flick := Flickable {
+                        height: parent.height - 1px;
+                        content-width: self.width;
+                        content-height: root.apps.length * Theme.row-height;
+                        for a[i] in root.apps: Rectangle {
+                            y: i * Theme.row-height;
+                            height: Theme.row-height;
+                            background: i == root.app-sel ? Theme.selection
+                                : app-touch.has-hover ? Theme.hover : transparent;
+                            app-touch := TouchArea {
+                                clicked => {
+                                    root.selected = -1;
+                                    root.app-sel = i;
+                                    root.focus-query();
+                                }
+                                double-clicked => {
+                                    root.selected = -1;
+                                    root.app-sel = i;
+                                    root.app-start(i, false);
+                                }
+                            }
+                            HorizontalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                spacing: 10px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        width: 20px;
+                                        height: 20px;
+                                        Image {
+                                            visible: a.iconed;
+                                            source: a.icon;
+                                            width: 20px;
+                                            height: 20px;
+                                            image-fit: contain;
+                                        }
+                                        Image {
+                                            visible: !a.iconed;
+                                            source: @image-url("icons/tools/apps.svg");
+                                            colorize: Theme.ink-3;
+                                            width: 16px;
+                                            height: 16px;
+                                            x: 2px;
+                                            y: 2px;
+                                        }
+                                    }
+                                }
+                                Text {
+                                    text: a.name;
+                                    color: Theme.ink;
+                                    font-size: 13.5px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 0;
+                                }
+                                Text {
+                                    text: a.about;
+                                    color: Theme.ink-3;
+                                    font-size: 12.5px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        y: parent.height - 1px;
+                        height: 1px;
+                        background: Theme.line;
+                    }
+                }
 
                 // Column headings, each of them a sort. Which columns and how
                 // wide are `heads` and `cw`, both handed in from `scour-ui`.

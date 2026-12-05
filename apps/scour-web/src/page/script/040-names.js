@@ -390,6 +390,8 @@
       if (hintBox.hidden) showHistory(); else hideHints();
       return;
     }
+    /* An application marked above the files takes Enter and the arrows. */
+    if (hintBox.hidden && appsKey(e)) return;
     /* Enter commits the query to the history and keeps the text. With the
        list open it takes the selection instead — handled below. */
     if (e.key === "Enter" && hintBox.hidden) {

@@ -6,6 +6,7 @@
 //! account's process, and `POST` for everything that acts.
 
 mod actions;
+mod apps;
 mod document;
 mod pictures;
 mod preview;
@@ -105,6 +106,8 @@ fn main() -> Result<()> {
     let url = format!("http://127.0.0.1:{port}/?t={token}");
 
     let _ = QUICKLOOK.set(scour_preview::quicklook(args.quicklook.as_deref()));
+    // The applications, read before anyone types.
+    apps::warm();
 
     // The size the page was last left at, said before the URL so a launcher
     // reading this log has it by the time it has the address: scour-app
@@ -292,7 +295,8 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         || (req.path == "/api/settings" && req.param("set").is_some())
         || (req.path == "/api/keys" && (req.param("bind").is_some() || req.param("reset").is_some()))
         // Reading the desktop's key is a `GET`; writing one carries a body.
-        || (req.path == "/api/hotkey" && !req.body.is_empty());
+        || (req.path == "/api/hotkey" && !req.body.is_empty())
+        || (req.path == "/api/apps" && req.param("start").is_some());
     if req.method != if acting { "POST" } else { "GET" } {
         http::fail(
             &mut stream,
@@ -362,6 +366,7 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         "/api/status" => api_status(&mut stream, client),
         "/api/icon" => api_icon(&mut stream, client, &req, doing.pictures),
         "/api/sysicon" => api_sysicon(&mut stream, &req),
+        "/api/apps" => apps::api_apps(&mut stream, &req, doing.launch, doing.run),
         "/api/thumb" if doing.pictures => api_thumb(&mut stream, addr, &req),
         "/api/thumb" => http::fail(
             &mut stream,

@@ -2,7 +2,7 @@
 //! `mimeapps.list`, earlier directories winning.
 
 use std::collections::BTreeMap;
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 
 /// One program that will take this kind of file.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -45,7 +45,7 @@ pub fn openers(mime: &str) -> Vec<Opener> {
     }
 
     // Then everything claiming the type, by name so the menu does not reshuffle.
-    let mut rest: Vec<&Entry> = entries
+    let mut rest: Vec<&DesktopEntry> = entries
         .values()
         .filter(|e| !seen.contains(&e.id) && e.takes(mime))
         .collect();
@@ -61,27 +61,64 @@ pub fn openers(mime: &str) -> Vec<Opener> {
     out
 }
 
-/// One desktop entry, reduced to what a menu needs.
-#[derive(Debug, Clone)]
-struct Entry {
-    id: String,
-    name: String,
-    exec: String,
-    mimes: Vec<String>,
+/// One desktop entry, as the menu of programs and the list of applications
+/// both read it: one reader for one table.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct DesktopEntry {
+    /// The file's name, `org.gnome.gedit.desktop`: what the desktop keys it by.
+    pub id: String,
+    /// Where it was read from.
+    pub path: PathBuf,
+    /// `Name`, in the reader's language where the entry has one.
+    pub name: String,
+    /// `Name` as written, untranslated: what a person who learnt the program
+    /// in English types.
+    pub english: String,
+    /// `GenericName`, translated: "Web Browser".
+    pub generic: String,
+    /// `Keywords`, translated and untranslated together.
+    pub keywords: Vec<String>,
+    /// `Icon`: a name from the icon theme, or a path.
+    pub icon: String,
+    /// The `Exec=` line, field codes and all.
+    pub exec: String,
+    /// `Terminal=true`: it has no window of its own.
+    pub terminal: bool,
+    /// `OnlyShowIn` and `NotShowIn`, the desktops it is meant for or not.
+    pub only_in: Vec<String>,
+    pub not_in: Vec<String>,
+    /// `[Desktop Action …]` groups: a name and an `Exec=` each.
+    pub actions: Vec<(String, String)>,
+    pub mimes: Vec<String>,
 }
 
-impl Entry {
+impl DesktopEntry {
     fn takes(&self, mime: &str) -> bool {
         self.mimes.iter().any(|m| m == mime)
     }
 }
 
-/// Every usable desktop entry on this machine, keyed by file name. Earlier
-/// directories win, so a home entry replaces the packaged one of the same name.
-fn desktop_entries() -> BTreeMap<String, Entry> {
-    let mut out: BTreeMap<String, Entry> = BTreeMap::new();
-    for dir in data_dirs() {
-        let apps = dir.join("applications");
+/// Every usable desktop entry on this machine. Earlier directories win, so a
+/// home entry replaces the packaged one of the same name; `NoDisplay`,
+/// `Hidden` and a `TryExec` that is not there are left out.
+pub fn entries() -> Vec<DesktopEntry> {
+    desktop_entries().into_values().collect()
+}
+
+/// The folders desktop entries are read from, in the order they win: what a
+/// list of applications watches to know when to read again.
+pub fn entry_dirs() -> Vec<PathBuf> {
+    data_dirs()
+        .into_iter()
+        .map(|d| d.join("applications"))
+        .collect()
+}
+
+/// Every usable desktop entry on this machine, keyed by file name.
+fn desktop_entries() -> BTreeMap<String, DesktopEntry> {
+    let mut out: BTreeMap<String, DesktopEntry> = BTreeMap::new();
+    let lang = language();
+    for apps in entry_dirs() {
         let Ok(listing) = std::fs::read_dir(&apps) else {
             continue;
         };
@@ -90,72 +127,144 @@ fn desktop_entries() -> BTreeMap<String, Entry> {
             if !name.ends_with(".desktop") || out.contains_key(&name) {
                 continue;
             }
-            if let Some(entry) = read_entry(&item.path(), &name) {
-                out.insert(name, entry);
+            let Ok(text) = std::fs::read_to_string(item.path()) else {
+                continue;
+            };
+            // A hidden entry still claims its name: it is how a home entry
+            // takes a packaged one away.
+            match parse_entry(&text, &name, &lang) {
+                // An empty `Exec`, or a `TryExec` that is not there.
+                Some(mut entry) if !entry.exec.is_empty() => {
+                    entry.path = item.path();
+                    out.insert(name, entry);
+                }
+                Some(_) => {
+                    out.insert(name, DesktopEntry::default());
+                }
+                None => {
+                    out.insert(name, DesktopEntry::default());
+                }
             }
         }
     }
+    out.retain(|_, e| !e.id.is_empty());
     out
 }
 
-fn read_entry(at: &Path, id: &str) -> Option<Entry> {
-    let text = std::fs::read_to_string(at).ok()?;
-    let lang = language();
-    let mut name = String::new();
-    let mut localised: Option<String> = None;
-    let mut exec = String::new();
+/// One entry's text read as the specification lays it out. `None` when it is
+/// hidden from menus; `lang` is the two letters `Name[tr]` is chosen by.
+pub(crate) fn parse_entry(text: &str, id: &str, lang: &str) -> Option<DesktopEntry> {
+    let mut e = DesktopEntry {
+        id: id.to_owned(),
+        ..DesktopEntry::default()
+    };
+    let mut generic_local: Option<String> = None;
+    let mut keywords_local: Vec<String> = Vec::new();
     let mut try_exec = String::new();
-    let mut mimes: Vec<String> = Vec::new();
-    let mut in_entry = false;
+    let mut group = String::new();
+    // The action being read, and the actions the entry lists, in its order.
+    let mut action: Option<(String, String, String)> = None;
+    let mut listed: Vec<String> = Vec::new();
+    let mut found: Vec<(String, String, String)> = Vec::new();
+    let ours = |tag: &str| tag == lang || tag.split('_').next() == Some(lang);
+    let list = |v: &str| -> Vec<String> {
+        v.split(';')
+            .map(str::trim)
+            .filter(|w| !w.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
 
     for line in text.lines() {
         let line = line.trim();
         if line.starts_with('[') {
-            // Only the main group: `[Desktop Action open]` has its own `Exec`.
-            in_entry = line == "[Desktop Entry]";
-            continue;
-        }
-        if !in_entry {
+            if let Some(a) = action.take() {
+                found.push(a);
+            }
+            group = line.to_owned();
+            if let Some(name) = line
+                .strip_prefix("[Desktop Action ")
+                .and_then(|l| l.strip_suffix(']'))
+            {
+                action = Some((name.to_owned(), String::new(), String::new()));
+            }
             continue;
         }
         let Some((key, value)) = line.split_once('=') else {
             continue;
         };
         let (key, value) = (key.trim(), value.trim());
-        match key {
-            "Name" => name = value.to_owned(),
-            "Exec" => exec = value.to_owned(),
-            "TryExec" => try_exec = value.to_owned(),
-            "MimeType" => {
-                mimes = value
-                    .split(';')
-                    .filter(|m| !m.is_empty())
-                    .map(str::to_owned)
-                    .collect()
+        if let Some((_, name, exec)) = action.as_mut() {
+            match key {
+                "Name" if name.is_empty() => *name = value.to_owned(),
+                "Exec" => *exec = value.to_owned(),
+                _ => {
+                    if let Some(tag) = key.strip_prefix("Name[").and_then(|k| k.strip_suffix(']'))
+                        && ours(tag)
+                    {
+                        *name = value.to_owned();
+                    }
+                }
             }
+            continue;
+        }
+        if group != "[Desktop Entry]" {
+            continue;
+        }
+        match key {
+            "Name" => e.english = value.to_owned(),
+            "GenericName" if generic_local.is_none() => e.generic = value.to_owned(),
+            "Keywords" => e.keywords.extend(list(value)),
+            "Icon" => e.icon = value.to_owned(),
+            "Exec" => e.exec = value.to_owned(),
+            "TryExec" => try_exec = value.to_owned(),
+            "Terminal" => e.terminal = value == "true",
+            "OnlyShowIn" => e.only_in = list(value),
+            "NotShowIn" => e.not_in = list(value),
+            "Actions" => listed = list(value),
+            "MimeType" => e.mimes = list(value),
             "NoDisplay" | "Hidden" if value == "true" => return None,
+            "Type" if value != "Application" => return None,
             _ => {
-                if let Some(tag) = key.strip_prefix("Name[").and_then(|k| k.strip_suffix(']'))
-                    && (tag == lang || tag.split('_').next() == Some(lang.as_str()))
-                {
-                    localised = Some(value.to_owned());
+                let Some((base, tag)) = key
+                    .split_once('[')
+                    .and_then(|(b, t)| t.strip_suffix(']').map(|t| (b, t)))
+                else {
+                    continue;
+                };
+                if !ours(tag) {
+                    continue;
+                }
+                match base {
+                    "Name" => e.name = value.to_owned(),
+                    "GenericName" => generic_local = Some(value.to_owned()),
+                    "Keywords" => keywords_local.extend(list(value)),
+                    _ => {}
                 }
             }
         }
     }
-
-    if exec.is_empty() {
-        return None;
+    if let Some(a) = action.take() {
+        found.push(a);
     }
+    if e.name.is_empty() {
+        e.name = e.english.clone();
+    }
+    if let Some(g) = generic_local {
+        e.generic = g;
+    }
+    keywords_local.append(&mut e.keywords);
+    e.keywords = keywords_local;
+    e.actions = listed
+        .iter()
+        .filter_map(|id| found.iter().find(|(a, _, _)| a == id))
+        .filter(|(_, name, exec)| !name.is_empty() && !exec.is_empty())
+        .map(|(_, name, exec)| (name.clone(), exec.clone()))
+        .collect();
     if !try_exec.is_empty() && !runnable(&try_exec) {
-        return None;
+        e.exec.clear();
     }
-    Some(Entry {
-        id: id.to_owned(),
-        name: localised.unwrap_or(name),
-        exec,
-        mimes,
-    })
+    Some(e)
 }
 
 /// What `mimeapps.list` says: the chosen ones, and the added ones.

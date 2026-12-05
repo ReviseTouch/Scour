@@ -81,6 +81,7 @@ scour-hotkey   = { workspace = true }
 scour-name     = { workspace = true }
 # Which programs claim a kind of file, for `Open with…`.
 scour-openers  = { workspace = true }
+scour-apps     = { workspace = true }
 scour-sendto   = { workspace = true }
 # Decodes cached PNGs and the pictures the format table marks `direct` into
 # RGBA pixel buffers off the UI thread: PNG and JPEG as i-slint-core already

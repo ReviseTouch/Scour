@@ -51,6 +51,8 @@ struct Args {
 enum Beat {
     Key(Event),
     Reply(Got),
+    /// The system's applications were read.
+    Apps,
     /// The keyboard thread ended, which means the terminal did.
     Shut,
 }
@@ -105,6 +107,8 @@ fn main() -> Result<()> {
     state.typos = kept.typos.clone();
 
     if let Some(size) = args.once.clone() {
+        // A picture has no loop to wait for a reading on.
+        state.apps.read_now();
         let outcome = snap(
             &size,
             &mut state,
@@ -117,6 +121,13 @@ fn main() -> Result<()> {
         link.send(Ask::Done);
         return outcome;
     }
+
+    // The applications, read before anyone types; the loop is told when.
+    let told = beats.clone();
+    state.apps.nudge_with(std::sync::Arc::new(move || {
+        let _ = told.send(Beat::Apps);
+    }));
+    state.apps.read();
 
     let mut terminal = ratatui::init();
     // Before anything is drawn: can the terminal put a glyph in one column?
@@ -384,6 +395,7 @@ fn run(
                     other => act(other, link),
                 }
             }
+            Beat::Apps => act(state.apps_follow(), link),
             Beat::Key(Event::Resize(_, h)) => {
                 act(state.resized(draw::room(h)), link);
             }

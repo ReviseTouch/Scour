@@ -10,6 +10,8 @@ use scour_page::Pages;
 use crate::link::Deed;
 
 mod answers;
+mod apps;
+pub use apps::Apps;
 mod columns;
 mod menu;
 mod order;
@@ -91,6 +93,8 @@ pub enum Spot {
     GrepPill(usize),
     /// An item of the content field's `:` menu.
     GrepMenu(usize),
+    /// An application above the files, by its place among them.
+    App(usize),
 }
 
 /// What is over the list, if anything. One at a time: a second panel behind the
@@ -482,6 +486,8 @@ pub struct App {
     pub words: scour_i18n::Catalogue,
     /// Contextual lenses and the on-demand inline Grep capsule.
     pub v2: crate::v2::V2,
+    /// The applications above the files.
+    pub apps: Apps,
 }
 
 impl Default for App {
@@ -580,6 +586,7 @@ impl Default for App {
             leaving: false,
             words: scour_i18n::Catalogue::english(),
             v2: crate::v2::V2::default(),
+            apps: Apps::default(),
         }
     }
 }

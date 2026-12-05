@@ -3710,3 +3710,25 @@ msgstr "Scour {key} ile de açılıyor (masaüstünde “{name}”)"
 
 msgid "Click here, then press the key"
 msgstr "Buraya tıklayın, sonra tuşa basın"
+
+# Applications above the files (`scour_apps`, `scour_ui::apps`).
+msgid "Run"
+msgstr "Çalıştır"
+
+msgid "Application"
+msgstr "Uygulama"
+
+msgid "Portable"
+msgstr "Taşınabilir"
+
+msgid "Flatpak"
+msgstr "Flatpak"
+
+msgid "Snap"
+msgstr "Snap"
+
+msgid "Store app"
+msgstr "Mağaza uygulaması"
+
+msgid "could not start {name}: {why}"
+msgstr "{name} başlatılamadı: {why}"

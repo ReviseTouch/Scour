@@ -303,6 +303,15 @@ pub const FIELDS: &[Field] = &[
         about: "programs",
         example: "",
     },
+    // Not a type: what a face lists above the files as applications, and
+    // here the program files of this system, which a person may run.
+    Field {
+        name: "app",
+        aliases: &["apps", "uygulama"],
+        takes: Takes::Nothing,
+        about: "applications: the system's own, and program files that can be started",
+        example: "",
+    },
     Field {
         name: "zip",
         aliases: &["archive", "arsiv"],
@@ -340,6 +349,21 @@ pub fn short_kind(term: &str) -> Option<&'static str> {
         .iter()
         .find(|(c, _)| *c == letter)
         .map(|(_, kind)| *kind)
+}
+
+/// The extensions `term` (`!` already off) stands for when it is `:.pdf`, or
+/// `:.pdf;docx`: `ext:` in two keystrokes less, as typed. The colon is what
+/// makes it one: a bare `.config` is a hidden folder's name, not a type.
+pub fn short_ext(term: &str) -> Option<String> {
+    let rest = term.strip_prefix(":.")?;
+    let ok = |e: &str| {
+        !e.is_empty()
+            && e
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '+'))
+    };
+    let exts: Vec<&str> = rest.split(';').map(|e| e.trim_start_matches('.')).collect();
+    exts.iter().all(|e| ok(e)).then(|| exts.join(";"))
 }
 
 /// The values `kind:` accepts, in display order, spelled as [`Kind::from_name`]

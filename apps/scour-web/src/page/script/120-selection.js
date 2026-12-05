@@ -328,8 +328,9 @@
         // `nearest` leaves the list still when the row is already on screen.
         next.scrollIntoView({ block: "nearest" });
       } else if (e.key === "ArrowUp") {
-        // Off the top is back to the query.
+        // Off the top is back to the query, on the last application.
         q.focus();
+        appsFromRows();
       }
       return;
     }

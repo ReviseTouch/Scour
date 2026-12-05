@@ -23,6 +23,12 @@ pub fn data_dir() -> PathBuf {
         .unwrap_or_else(|| PathBuf::from("."))
 }
 
+/// What was started from Scour, how often and when (`scour_apps::Runs`):
+/// beside the index, one per person, every face counting into it.
+pub fn runs_path() -> PathBuf {
+    data_dir().join("runs.tsv")
+}
+
 pub fn default_index_dir() -> PathBuf {
     data_dir().join("index")
 }

@@ -600,4 +600,11 @@ fn the_bar_spells_out_the_types_the_service_reads() {
             "{short}"
         );
     }
+    for t in [":.pdf", ":.PDF;docx", ":.", ":.a b", ".pdf", ":.x;", ":.tar.gz"] {
+        assert_eq!(
+            scour_ui::frame::short_ext(t),
+            scour_query::short_ext(t),
+            "{t}"
+        );
+    }
 }

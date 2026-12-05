@@ -25,6 +25,8 @@ impl App {
         // files nobody can see.
         self.picked.clear();
         self.dirty = true;
+        // The rows are asked for whole below, whatever room they come to.
+        let _ = self.apps_follow();
         if self.v2.grep_open && !self.v2.grep_pattern.is_empty() {
             return self.dispatch_grep(false);
         }
@@ -243,6 +245,7 @@ impl App {
     pub fn walk(&mut self, by: isize) -> Want {
         // Moved by hand: from here the cursor is about a file, not a place.
         self.anchored = true;
+        self.apps.sel = None;
         let total = self.pages.total();
         if total == 0 {
             return Want::Nothing;
@@ -257,6 +260,7 @@ impl App {
     pub fn go(&mut self, row: usize) -> Want {
         // Moved by hand: from here the cursor is about a file, not a place.
         self.anchored = true;
+        self.apps.sel = None;
         let total = self.pages.total();
         if total == 0 {
             return Want::Nothing;
@@ -328,6 +332,9 @@ impl App {
 
     /// The terminal changed size.
     pub fn resized(&mut self, room: usize) -> Want {
+        // The applications above the rows take theirs first.
+        self.apps.base_room = room;
+        let room = room.saturating_sub(self.apps.high() as usize).max(1);
         if room == self.room {
             return Want::Nothing;
         }

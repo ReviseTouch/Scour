@@ -11,6 +11,27 @@ fn a_filter_being_started_is_left_out() {
     assert!(!parse_at(":a:b", 0).groups.is_empty());
 }
 
+/// `:.pdf` is `ext:pdf`, several with `;`, in any case and with `!`; `:.`
+/// alone is a filter still being started, and a bare `.config` stays a name.
+#[test]
+fn a_colon_and_a_dot_is_an_extension() {
+    for (short, long) in [
+        (":.pdf", "ext:pdf"),
+        (":.PDF", "ext:pdf"),
+        (":.pdf;docx", "ext:pdf;docx"),
+        (":.pdf;.docx", "ext:pdf;docx"),
+        ("rapor !:.pdf", "rapor !ext:pdf"),
+    ] {
+        assert_eq!(parse_at(short, 0).groups, parse_at(long, 0).groups, "{short}");
+    }
+    assert!(parse_at(":.", 0).groups.is_empty());
+    assert_ne!(parse_at(".config", 0).groups, parse_at("ext:config", 0).groups);
+    assert_eq!(crate::short_ext(":.pdf;docx").as_deref(), Some("pdf;docx"));
+    for bad in [":.", ":.pdf;", ":.a b", ":.pdf:x", ".pdf", "::.pdf"] {
+        assert_eq!(crate::short_ext(bad), None, "{bad}");
+    }
+}
+
 /// A filter whose value is not chosen yet is left out, whichever field it
 /// is: the list goes on answering for the rest of the query under the lens.
 #[test]
@@ -387,4 +408,18 @@ fn terms_are_case_folded_the_turkish_way() {
 fn narrowing_terms_survive_the_round_trip() {
     let q = parse_at("rapor !tmp *.rs ab ext:pdf", 0);
     assert_eq!(q.narrowing_terms(3), vec!["rapor"]);
+}
+
+/// `app:` is the program files this system starts.
+#[test]
+fn app_is_the_program_files_of_this_system() {
+    let want = if cfg!(windows) {
+        "ext:exe"
+    } else if cfg!(target_os = "macos") {
+        "ext:app"
+    } else {
+        "ext:appimage"
+    };
+    assert_eq!(parse_at("krita app:", 0).groups, parse_at(&format!("krita {want}"), 0).groups);
+    assert_eq!(parse_at("uygulama:", 0).groups, parse_at(want, 0).groups);
 }

@@ -165,6 +165,7 @@
     /* The lens is help, never in the way: a fault in it must not stop the search. */
     try { lensSync(false); } catch (e) { console.error("scour: the lens did not open:", e); lensClose(); }
     syncHeads();
+    appsFollow(text);
     if (queryChanged && !grepBar.hidden && grepInput.value) grepSoon(false);
 
     /* One search in flight: a window is around a hundred kilobytes, and six

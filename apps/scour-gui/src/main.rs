@@ -771,6 +771,7 @@ fn main() -> Result<()> {
     wiring::report_tab::wire(&wiring);
     wiring::picking::wire(&wiring);
     wiring::opening::wire(&wiring);
+    wiring::apps::wire(&wiring);
     wiring::history::wire(&wiring);
     wiring::keys::wire(&wiring);
     media::wire(&wiring);

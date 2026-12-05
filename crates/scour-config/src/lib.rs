@@ -6,7 +6,7 @@
 mod paths;
 mod schema;
 
-pub use paths::{config_path, data_dir, default_index_dir, socket_path};
+pub use paths::{config_path, data_dir, default_index_dir, runs_path, socket_path};
 pub use schema::{
     Config, ExcludeCfg, IndexCfg, ScanCfg, ServiceCfg, SourceCfg, SourceKindCfg, UiCfg,
 };

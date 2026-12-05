@@ -5182,6 +5182,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "scour-apps"
+version = "0.2.0-alpha.14"
+dependencies = [
+ "scour-openers",
+ "tempfile",
+ "windows",
+]
+
+[[package]]
 name = "scour-chart"
 version = "0.2.0-alpha.14"
 
@@ -5349,6 +5358,7 @@ dependencies = [
  "i-slint-core",
  "image",
  "rfd",
+ "scour-apps",
  "scour-chart",
  "scour-client",
  "scour-clip",
@@ -5618,6 +5628,7 @@ dependencies = [
  "anyhow",
  "clap",
  "ratatui",
+ "scour-apps",
  "scour-chart",
  "scour-client",
  "scour-clip",
@@ -5692,6 +5703,7 @@ dependencies = [
  "anyhow",
  "clap",
  "libc",
+ "scour-apps",
  "scour-chart",
  "scour-client",
  "scour-config",

@@ -40,6 +40,7 @@ pub(crate) fn wire(wiring: &Wiring) {
             trace(&format!("query-changed {text:?}"));
             if let Some(w) = weak.upgrade() {
                 w.set_note(slint::SharedString::new());
+                super::apps::follow(&w, &text);
             }
             let generation = {
                 let mut s = state.borrow_mut();

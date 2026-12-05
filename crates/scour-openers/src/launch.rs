@@ -77,6 +77,16 @@ pub(super) fn command(exec: &str, path: &Path) -> Vec<String> {
     out
 }
 
+/// An `Exec=` line started with no file: every field code dropped, the
+/// rest split into words. What a list of applications runs.
+pub fn command_alone(exec: &str) -> Vec<String> {
+    split(exec)
+        .into_iter()
+        .filter(|w| !(w.len() == 2 && w.starts_with('%')))
+        .map(|w| w.replace("%%", "%"))
+        .collect()
+}
+
 /// Split an `Exec=` line the way the specification asks: quotes group, and a
 /// backslash inside quotes escapes.
 pub(super) fn split(line: &str) -> Vec<String> {

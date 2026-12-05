@@ -230,13 +230,30 @@ pub const SHORT_KINDS: &[(char, &str)] = &[
     ('e', "exec"),
 ];
 
-/// `v:` as the capsule it stands for, `kind:video`, its `!` kept; `None`
-/// for any other term.
+/// `:.pdf` as `ext:pdf`, several kept apart by `;`: the service's
+/// `scour_query::short_ext`, which the window's tests hold this to.
+pub fn short_ext(bare: &str) -> Option<String> {
+    let rest = bare.strip_prefix(":.")?;
+    let ok = |e: &str| {
+        !e.is_empty()
+            && e
+                .chars()
+                .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '+'))
+    };
+    let exts: Vec<&str> = rest.split(';').map(|e| e.trim_start_matches('.')).collect();
+    exts.iter().all(|e| ok(e)).then(|| exts.join(";"))
+}
+
+/// `v:` as the capsule it stands for, `kind:video`, and `:.pdf` as
+/// `ext:pdf`, the `!` kept; `None` for any other term.
 pub fn short_kind(raw: &str) -> Option<String> {
     let (not, bare) = match raw.strip_prefix('!') {
         Some(b) => ("!", b),
         None => ("", raw),
     };
+    if let Some(exts) = short_ext(bare) {
+        return Some(format!("{not}ext:{exts}"));
+    }
     let mut chars = bare.chars();
     let (letter, colon, rest) = (chars.next()?, chars.next()?, chars.next());
     if colon != ':' || rest.is_some() {
@@ -296,6 +313,15 @@ mod tests {
             Some(("kind:image  rapor".into(), 11))
         );
         assert_eq!(spell_at("rapor v:", 5), None);
+        assert_eq!(spell_at(":.PDF", 5), Some(("ext:PDF ".into(), 8)));
+        assert_eq!(
+            spell_at("rapor !:.pdf;docx", 17),
+            Some(("rapor !ext:pdf;docx ".into(), 20))
+        );
+        assert_eq!(spell_out(":.pdf rapor"), "ext:pdf rapor");
+        for q in [":.", ":.pdf;", ".pdf", ":.a:b"] {
+            assert_eq!(spell_at(q, q.len()), None, "{q}");
+        }
         for q in ["d:\\x", "v:x", "q:", "vv:", "v"] {
             assert_eq!(spell_at(q, q.len()), None, "{q}");
         }

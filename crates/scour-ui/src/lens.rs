@@ -91,6 +91,7 @@ const SPELLINGS: &[(&str, &[&str])] = &[
     ("content", &["content", "text", "icerik", "içerik"]),
     ("fuzzy", &["fuzzy", "typo", "benzer"]),
     ("letters", &["letters", "harfler"]),
+    ("app", &["app", "apps", "uygulama"]),
 ];
 
 /// Folded as the service folds a field's name: case aside, and the dotted
@@ -178,6 +179,11 @@ pub fn near_field(name: &str) -> Option<&'static str> {
 /// term the launcher has not finished, opens none.
 pub fn lens_of(text: &str, t: &Term) -> Option<Lens> {
     let raw = &text[t.start..t.end];
+    // `:.pdf` is an extension being typed, not a filter being chosen: the
+    // list of filters would be empty under it.
+    if raw.trim_start_matches('!').starts_with(":.") {
+        return None;
+    }
     if raw.starts_with(':') && !raw[1..].contains(':') {
         return Some(Lens::Launch);
     }

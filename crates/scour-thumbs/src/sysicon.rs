@@ -147,6 +147,14 @@ fn valid_key(key: &str) -> bool {
     let Some((prefix, rest)) = key.split_once(':') else {
         return false;
     };
+    // An application's own icon, by the name its desktop entry gives.
+    if prefix == "app" {
+        return !rest.is_empty()
+            && rest.len() <= 96
+            && rest
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b'.' | b'-' | b'_' | b'+'));
+    }
     matches!(prefix, "place" | "ext" | "kind") && is_valid_token(rest)
 }
 
@@ -261,10 +269,23 @@ mod unix {
     pub(super) fn resolve(key: &str, px: u32) -> Option<SystemIcon> {
         let names = candidate_names(key);
         let dirs = &*THEME_DIRS;
-        for name in &names {
+        for (n, name) in names.iter().enumerate() {
             for theme_dir in dirs {
                 if let Some(ic) = find_in_theme(theme_dir, name, px) {
                     return Some(ic);
+                }
+            }
+            // An application's own name, then the old place outside any
+            // theme, before the generic picture.
+            if n == 0
+                && let Some(app) = key.strip_prefix("app:")
+            {
+                let pixmaps = Path::new("/usr/share/pixmaps");
+                if let Some(b) = read_icon(&pixmaps.join(format!("{app}.svg"))) {
+                    return Some(SystemIcon::Svg(b));
+                }
+                if let Some(b) = read_icon(&pixmaps.join(format!("{app}.png"))) {
+                    return Some(SystemIcon::Png(b));
                 }
             }
         }
@@ -301,6 +322,7 @@ mod unix {
                 out
             }
             Some(("kind", kind)) => kind_icons(kind).iter().map(|s| (*s).to_owned()).collect(),
+            Some(("app", name)) => vec![name.to_owned(), "application-x-executable".into()],
             _ => Vec::new(),
         }
     }
@@ -327,7 +349,8 @@ mod unix {
         let sizes: &[&str] = if px <= 24 {
             &["16", "22", "24", "32", "48", "64"]
         } else {
-            &["64", "48", "128", "32", "24", "16"]
+            // Applications often ship only the big ones.
+            &["64", "48", "128", "256", "32", "24", "16", "512"]
         };
         // Prefer scalable vector SVG first: sharp at every DPI scale.
         for cat in cats {

@@ -382,6 +382,10 @@ pub fn press(app: &mut App, key: KeyEvent) -> Want {
             app.dirty = true;
             return Want::Nothing;
         }
+        // The applications above the rows have the arrows first.
+        KeyCode::Down if !app.in_rail && app.apps.sel.is_some() => return app.apps_walk(1),
+        KeyCode::Up if !app.in_rail && app.apps.sel.is_some() => return app.apps_walk(-1),
+        KeyCode::Up if !app.in_rail && app.apps_from_rows() => return Want::Nothing,
         KeyCode::Up if app.in_rail => {
             app.rail_walk(-1);
             return Want::Nothing;
@@ -404,6 +408,8 @@ pub fn press(app: &mut App, key: KeyEvent) -> Want {
         KeyCode::End => return app.go(usize::MAX),
         // One key, two places: the cursor says which, as with the arrows.
         KeyCode::Enter if app.in_rail => return app.rail_press(),
+        // `Shift`: where it lives, as for a row.
+        KeyCode::Enter if app.apps.sel.is_some() => return app.apps_start(shift),
         // Nothing to open, and something nearly found: Enter shows it.
         KeyCode::Enter if app.similar.is_some() && app.pages.total() == 0 => {
             return app.show_similar();
@@ -654,8 +660,9 @@ pub fn mouse(app: &mut App, m: MouseEvent, size: (u16, u16)) -> Want {
                     0
                 };
                 let list_to = height.saturating_sub(1 + strip_high);
-                let high = list_to.saturating_sub(crate::draw::LIST_TOP + 1);
-                let at = m.row.saturating_sub(crate::draw::LIST_TOP).min(high);
+                let top = crate::draw::list_top(app);
+                let high = list_to.saturating_sub(top + 1);
+                let at = m.row.saturating_sub(top).min(high);
                 app.drag_bar(at, high)
             }
             // Pulled off its row: a drag out, which the window's tray does.
@@ -746,6 +753,21 @@ pub fn mouse(app: &mut App, m: MouseEvent, size: (u16, u16)) -> Want {
                         app.pick_only(row)
                     }
                 }
+                // Marked by a press, started by a second one in time.
+                Spot::App(i) => {
+                    app.in_rail = false;
+                    let now = std::time::Instant::now();
+                    let double = app
+                        .apps
+                        .clicked
+                        .is_some_and(|(at, then)| at == i && now.duration_since(then) < DOUBLE_CLICK);
+                    app.apps.clicked = (!double).then_some((i, now));
+                    app.apps.sel = Some(i);
+                    if double {
+                        return app.apps_start(m.modifiers.contains(KeyModifiers::SHIFT));
+                    }
+                    Want::Nothing
+                }
                 // The mark is a checkbox: it adds and removes, never replaces.
                 Spot::Tick(row) => {
                     app.in_rail = false;
@@ -793,7 +815,7 @@ pub fn mouse(app: &mut App, m: MouseEvent, size: (u16, u16)) -> Want {
                         0
                     };
                     let list_to = height.saturating_sub(1 + strip_high);
-                    app.drag_bar(at, list_to.saturating_sub(crate::draw::LIST_TOP + 1))
+                    app.drag_bar(at, list_to.saturating_sub(crate::draw::list_top(app) + 1))
                 }
                 Spot::Chip => app.unfilter(),
                 Spot::GrepCap(piece, _) => {
@@ -912,22 +934,29 @@ pub fn spot_at(app: &App, col: u16, row: u16, size: (u16, u16)) -> Spot {
             None => Spot::Nothing,
         };
     }
+    // The applications, where the heading was; the heading and the list
+    // below them.
+    let apps_high = crate::draw::list_top(app) - LIST_TOP;
+    if row >= LIST_TOP - 1 && row < LIST_TOP - 1 + apps_high {
+        return Spot::App((row + 1 - LIST_TOP) as usize);
+    }
+    let list_top = LIST_TOP + apps_high;
     // The heading row, one above the list, measured as `draw` measured it.
-    if row == LIST_TOP - 1 {
+    if row == list_top - 1 {
         let from = if railed { RAIL_WIDE } else { 0 };
         return match crate::draw::column_at(col.saturating_sub(from), width - from, &app.columns) {
             Some(column) => Spot::Head(column),
             None => Spot::Nothing,
         };
     }
-    if row < LIST_TOP || row >= list_to {
+    if row < list_top || row >= list_to {
         return Spot::Nothing;
     }
     // The scrollbar has the last column of the list to itself.
     if col + 1 >= width && app.pages.total() > app.room {
-        return Spot::Bar(row - LIST_TOP);
+        return Spot::Bar(row - list_top);
     }
-    let at = app.top + (row - LIST_TOP) as usize;
+    let at = app.top + (row - list_top) as usize;
     if at >= app.pages.total() {
         return Spot::Nothing;
     }

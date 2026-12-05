@@ -499,6 +499,11 @@ pub(crate) fn wire(wiring: &Wiring) {
         let addr = addr.clone();
         window.on_ask_answer(move |yes| {
             stir(&state, &link);
+            if let Some(w) = weak.upgrade()
+                && super::apps::answered(&w, yes)
+            {
+                return;
+            }
             let Some((what, paths)) = pending.borrow_mut().take() else {
                 return;
             };

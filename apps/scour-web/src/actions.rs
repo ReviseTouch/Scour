@@ -438,8 +438,17 @@ pub(super) fn api_open(stream: &mut TcpStream, client: &Pool, req: &http::Req, m
     let runnable = !want_folder && scour_core::runs_when_opened(entry.name(), entry.meta.mode);
     let asked = req.param("ask") == Some("1") || req.param("run") == Some("yes");
     let run = runnable && may_run && asked;
-    if run && req.param("run") != Some("yes") {
+    // A program file this system starts, read as an application: it stands
+    // with the applications once it ran, and is not asked about again until
+    // it changes.
+    let app = run.then(|| scour_apps::portable(p)).flatten();
+    let runs = scour_apps::Runs::open(&scour_config::runs_path());
+    if run && req.param("run") != Some("yes") && !app.as_ref().is_some_and(|_| runs.trusted(p)) {
         http::json(stream, &serde_json::json!({ "ask_run": entry.name() }));
+        return;
+    }
+    if let Some(app) = app {
+        super::apps::started(stream, &app, runs);
         return;
     }
     // Not run: shown selected in its folder, as the window shows it.

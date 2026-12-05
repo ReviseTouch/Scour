@@ -12,6 +12,12 @@
   const SHORT_KINDS = { v: "video", i: "image", d: "doc", z: "archive", a: "audio", e: "exec" };
   function shortKind(raw) {
     const not = raw.startsWith("!") ? "!" : "";
+    /* `:.pdf` is `ext:pdf`, `frame::short_ext`. */
+    const ext = /^:\.([\p{L}\p{N}_+\-.;]+)$/u.exec(raw.slice(not.length));
+    if (ext) {
+      const parts = ext[1].split(";").map((e) => e.replace(/^\.+/, ""));
+      return parts.every((e) => /^[\p{L}\p{N}_+\-]+$/u.test(e)) ? `${not}ext:${parts.join(";")}` : null;
+    }
     const m = /^(.):$/u.exec(raw.slice(not.length));
     if (!m) return null;
     const letter = /[\u0130I\u0131]/.test(m[1]) ? "i" : m[1].toLowerCase();

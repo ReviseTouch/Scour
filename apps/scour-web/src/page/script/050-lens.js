@@ -58,6 +58,7 @@
   }
 
   function lensKindOf(t) {
+    if (/^!?:\./.test(t.raw)) return null; /* `:.pdf`, an extension being typed: `lens::lens_of` */
     if (/^:[^:]*$/.test(t.raw)) return "launch";
     switch (t.field) {
       case "under": case "parent": return "place";

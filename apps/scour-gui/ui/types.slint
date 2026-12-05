@@ -201,6 +201,15 @@ export struct GrepSlot {
     item: GrepItem,
 }
 
+/// An application above the files: what it is called, what it is or where
+/// it came from, and its icon when the theme has one.
+export struct AppLine {
+    name: string,
+    about: string,
+    icon: image,
+    iconed: bool,
+}
+
 export struct Row {
     // One per shown column, in the order they are shown. Rebuilt only when the
     // chosen columns change; widths travel separately in `cw`.

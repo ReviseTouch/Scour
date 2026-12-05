@@ -231,7 +231,8 @@ pub(super) fn rows(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: (c
     let room: Vec<usize> = columns.iter().map(|c| c.width as usize).collect();
     let mut drawn: Vec<Row> = Vec::with_capacity(app.room);
     for row in app.top..(app.top + app.room).min(total.max(app.top)) {
-        let here = row == app.cursor;
+        // An application marked above the rows takes the mark off them.
+        let here = row == app.cursor && app.apps.sel.is_none();
         let Some(hit) = app.pages.at(row) else {
             // A row whose page has not arrived: blank, so the list keeps shape.
             drawn.push(Row::new(vec![Cell::from("")]));

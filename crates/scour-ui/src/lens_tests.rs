@@ -47,7 +47,7 @@ fn aliases_open_the_same_lens() {
         let t = term_at(q, q.len()).unwrap();
         assert_eq!(lens_of(q, &t), Some(lens), "{q}");
     }
-    for q in ["perm:x", "a", "10:30"] {
+    for q in ["perm:x", "a", "10:30", ":.pd", "!:.pdf"] {
         let t = term_at(q, q.len()).unwrap();
         assert_eq!(lens_of(q, &t), None, "{q}");
     }

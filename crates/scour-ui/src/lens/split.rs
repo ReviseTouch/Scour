@@ -17,6 +17,11 @@ pub fn terms(text: &str) -> Vec<Term> {
         if raw.chars().all(|c| c == ';') {
             continue;
         }
+        // `:.pdf;docx` is one term, `ext:pdf;docx` not yet written out.
+        if crate::frame::short_ext(raw.strip_prefix('!').unwrap_or(raw)).is_some() {
+            out.push(term(text, s, e));
+            continue;
+        }
         let pieces = if is_list(&condensed(raw)) {
             cut(text, s, e)
         } else {

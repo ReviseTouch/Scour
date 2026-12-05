@@ -51,6 +51,12 @@ pub const RAIL_TOP: u16 = QUERY_HIGH + 2;
 /// How wide the rail is when it is drawn at all.
 pub const RAIL_WIDE: u16 = 24;
 
+/// Where the list starts with the applications above it: they take the
+/// lines the heading and the list would have had.
+pub fn list_top(app: &App) -> u16 {
+    LIST_TOP + if app.reporting { 0 } else { app.apps.high() }
+}
+
 /// How much room the list has, given a terminal this tall.
 pub fn room(height: u16) -> usize {
     height.saturating_sub(CHROME).max(1) as usize
@@ -114,6 +120,20 @@ pub fn frame(f: &mut Frame, app: &App, theme: &Theme) {
     } else {
         (heads, list, None)
     };
+    // The applications a query names, above the heading.
+    let apps_high = app.apps.high();
+    let (heads, list) = if apps_high > 0 && !app.reporting {
+        let [apps, heads, list] = Layout::vertical([
+            Constraint::Length(apps_high),
+            Constraint::Length(1),
+            Constraint::Fill(1),
+        ])
+        .areas(heads.union(list));
+        apps_lines(f, apps, app, theme);
+        (heads, list)
+    } else {
+        (heads, list)
+    };
     // The peek takes the bottom of the list, so the row it is about stays on
     // screen. Twelve lines is the ten the facts need plus two of the file, and
     // eighteen is where it stops taking room from the list.
@@ -166,6 +186,39 @@ pub fn frame(f: &mut Frame, app: &App, theme: &Theme) {
     }
 }
 
+/// The applications above the heading: a picture's place, the name, what it
+/// is. The marked one in the selection's ground, as a row is.
+fn apps_lines(f: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+    let lines: Vec<Line> = app
+        .apps
+        .shown
+        .iter()
+        .enumerate()
+        .map(|(i, a)| {
+            let here = app.apps.sel == Some(i);
+            let under = app.hover == Spot::App(i);
+            let ground = if here {
+                Style::new().bg(theme.pick())
+            } else if under {
+                Style::new().bg(theme.hover())
+            } else {
+                Style::new()
+            };
+            let about = app.apps.about.get(i).map(String::as_str).unwrap_or_default();
+            Line::from(vec![
+                Span::styled(if here { " ▸ " } else { "   " }, Style::new().fg(theme.key())),
+                Span::styled(a.name.clone(), Style::new().fg(theme.ink()).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    if about.is_empty() { String::new() } else { format!("  {about}") },
+                    Style::new().fg(theme.ink_3()),
+                ),
+            ])
+            .style(ground)
+        })
+        .collect();
+    f.render_widget(Paragraph::new(lines), area);
+}
+
 /// The one line at the bottom: what is picked or where the cursor is, the
 /// order, and which mode.
 fn footer(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: (char, char)) {
@@ -189,6 +242,9 @@ fn footer(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: (char, char
             said.push_str(&format!(" · {}", format::size(bytes, mark.1)));
         }
         said
+    } else if let Some(a) = app.apps.sel.and_then(|i| app.apps.shown.get(i)) {
+        // The application marked: the entry or the file it was read from.
+        tail(&a.path.to_string_lossy(), room)
     } else {
         app.here()
             .map(|h| tail(&h.path, room))

@@ -19,6 +19,27 @@
        fire `scroll`, and move the spacer again. */
     overflow-anchor: none;
   }
+  /* The applications a query names, above the files: eight rows at most,
+     then they scroll. The window's sizes — a 20px picture, the name in the
+     row's ink, what it is in the third. */
+  .apps {
+    flex: none; max-height: calc(var(--row) * 8 + 1px); overflow: auto;
+    border-bottom: 1px solid var(--line);
+  }
+  .apps[hidden] { display: none; }
+  .apps .app {
+    display: flex; align-items: center; gap: 8px;
+    height: var(--row); padding: 0 10px; cursor: default; user-select: none;
+  }
+  .apps .app:hover { background: var(--panel-2); }
+  .apps .app.sel { background: var(--pick); }
+  .apps .app-icon, .apps .app-glyph { flex: none; width: 20px; height: 20px; }
+  .apps .app-glyph { display: grid; place-items: center; color: var(--ink-3); }
+  .apps .app-name { flex: none; font-size: 13.5px; color: var(--ink); white-space: nowrap; }
+  .apps .app-about {
+    min-width: 0; font-size: 12.5px; color: var(--ink-3);
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   /* What the list is as tall as: stated, never summed. See `paintWindow`. */
   .sizer { position: absolute; top: 0; left: 0; width: 1px; height: 0; pointer-events: none; }
   table { width: 100%; border-collapse: collapse; table-layout: fixed; }

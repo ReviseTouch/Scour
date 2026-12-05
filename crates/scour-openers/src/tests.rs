@@ -81,3 +81,56 @@ fn the_real_tables_are_read_without_falling_over() {
         }
     }
 }
+
+#[test]
+fn an_entry_is_read_with_its_words_its_icon_and_its_actions() {
+    let text = "\
+[Desktop Entry]
+Type=Application
+Name=Files
+Name[tr]=Dosyalar
+GenericName=File Manager
+GenericName[tr]=Dosya Yöneticisi
+Keywords=folder;manager;
+Keywords[tr]=klasör;
+Icon=org.gnome.Nautilus
+Exec=nautilus --new-window %U
+Terminal=false
+OnlyShowIn=GNOME;Unity;
+Actions=new-window;broken;
+
+[Desktop Action new-window]
+Name=New Window
+Name[tr]=Yeni Pencere
+Exec=nautilus --new-window
+
+[Desktop Action broken]
+Name=Nothing to run
+";
+    let e = claims::parse_entry(text, "org.gnome.Nautilus.desktop", "tr").unwrap();
+    assert_eq!(e.name, "Dosyalar");
+    assert_eq!(e.english, "Files");
+    assert_eq!(e.generic, "Dosya Yöneticisi");
+    assert_eq!(e.keywords, ["klasör", "folder", "manager"]);
+    assert_eq!(e.icon, "org.gnome.Nautilus");
+    assert_eq!(e.only_in, ["GNOME", "Unity"]);
+    assert!(!e.terminal);
+    // Only actions with something to run, in the order `Actions=` lists them.
+    assert_eq!(
+        e.actions,
+        [("Yeni Pencere".to_string(), "nautilus --new-window".to_string())]
+    );
+    // An action's `Exec` is not the entry's.
+    assert_eq!(e.exec, "nautilus --new-window %U");
+    assert!(claims::parse_entry("[Desktop Entry]\nName=x\nExec=x\nNoDisplay=true\n", "x.desktop", "en").is_none());
+    assert!(claims::parse_entry("[Desktop Entry]\nType=Link\nName=x\n", "x.desktop", "en").is_none());
+}
+
+#[test]
+fn an_entry_started_alone_loses_its_codes() {
+    assert_eq!(command_alone("firefox %u"), vec!["firefox"]);
+    assert_eq!(
+        command_alone(r#"env "A=b c" app --x %F %i"#),
+        vec!["env", "A=b c", "app", "--x"]
+    );
+}

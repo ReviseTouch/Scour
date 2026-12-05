@@ -1,0 +1,169 @@
+  /* ---------------- applications above the files ----------------
+   * The few a query of plain words names, or every one under `app:`: laid
+   * out by `scour_ui::apps` in the bridge, as the window lays them out. The
+   * query keeps the keys: ↓ and ↑ walk the applications and then the rows,
+   * Enter starts the one marked, Ctrl+Enter shows where it lives. */
+  const appsBox = document.getElementById("apps");
+  let APPS = [];
+  /* The application Enter starts; -1 when the walk is in the rows. */
+  let APP_SEL = -1;
+  let appsAsk = null;
+  let appsFor = null;
+
+  function appsFollow(text) {
+    if (!appsBox) return;
+    if (text === appsFor) {
+      /* The same words, a stream of files opened or closed over them. */
+      if (appsBox.hidden === (APPS.length > 0 && grepBar.hidden)) drawApps();
+      return;
+    }
+    appsFor = text;
+    if (appsAsk) appsAsk.abort();
+    appsAsk = new AbortController();
+    const mine = appsAsk;
+    SERVICE.get("apps", { q: text, lang: LANG }, mine.signal)
+      .then((j) => {
+        if (mine !== appsAsk) return;
+        APPS = Array.isArray(j.apps) ? j.apps : [];
+        APP_SEL = APPS.length ? 0 : -1;
+        drawApps();
+      })
+      .catch((e) => {
+        if (e.name === "AbortError") return;
+        APPS = [];
+        APP_SEL = -1;
+        drawApps();
+      });
+  }
+
+  /* The window's four squares, for an application that names no picture. */
+  const APP_GLYPH =
+    '<svg viewBox="0 0 16 16" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.4">' +
+    '<rect x="2" y="2" width="5" height="5" rx="1.2"/><rect x="9" y="2" width="5" height="5" rx="1.2"/>' +
+    '<rect x="2" y="9" width="5" height="5" rx="1.2"/><rect x="9" y="9" width="5" height="5" rx="1.2"/></svg>';
+
+  function appGlyph() {
+    const g = document.createElement("span");
+    g.className = "app-glyph";
+    g.innerHTML = APP_GLYPH;
+    return g;
+  }
+
+  function drawApps() {
+    if (!appsBox) return;
+    appsBox.textContent = "";
+    const shown = APPS.length > 0 && grepBar.hidden;
+    appsBox.hidden = !shown;
+    if (!shown) return;
+    APPS.forEach((a, i) => {
+      const row = document.createElement("div");
+      row.className = "app" + (i === APP_SEL ? " sel" : "");
+      row.dataset.i = i;
+      row.title = a.about ? `${a.name} — ${a.about}` : a.name;
+      let pic;
+      if (a.icon) {
+        pic = document.createElement("img");
+        pic.className = "app-icon";
+        pic.alt = "";
+        pic.src = `/api/apps?${new URLSearchParams({ icon: a.id, s: 40, t: TOKEN })}`;
+        pic.addEventListener("error", () => pic.replaceWith(appGlyph()), { once: true });
+      } else {
+        pic = appGlyph();
+      }
+      const name = document.createElement("span");
+      name.className = "app-name";
+      name.textContent = a.name;
+      const about = document.createElement("span");
+      about.className = "app-about";
+      about.textContent = a.about || "";
+      row.append(pic, name, about);
+      appsBox.append(row);
+    });
+  }
+
+  /* Only the marks move: the rows and their pictures stay as they were. */
+  function markApp(i) {
+    APP_SEL = i;
+    if (!appsBox) return;
+    for (const row of appsBox.children) row.classList.toggle("sel", Number(row.dataset.i) === i);
+    const at = appsBox.children[i];
+    if (at) at.scrollIntoView({ block: "nearest" });
+  }
+
+  async function startApp(i, folder, yes) {
+    const a = APPS[i];
+    if (!a) return;
+    remember(q.value);
+    try {
+      const p = new URLSearchParams({ start: a.id, t: TOKEN });
+      if (folder) p.set("folder", "1");
+      if (yes) p.set("run", "yes");
+      const r = await fetch(`/api/apps?${p}`, { method: "POST" });
+      const j = await r.json();
+      if (j.error) { flash(T("could not start {name}: {why}", { name: a.name, why: j.error })); return; }
+      /* A program file that has not run, or changed since it did. */
+      if (j.ask_run) {
+        if (confirm(T("Run {name}?", { name: j.ask_run }) + "\n\n" +
+                    T("This file is a program. Opening it starts it."))) {
+          startApp(i, false, true);
+        }
+        return;
+      }
+      if (j.ran) flash(T("Started {name}", { name: j.ran }));
+      else if (j.folder_instead) flash(T("It runs when opened — its folder was opened instead"));
+    } catch (e) {
+      flash(T("could not start {name}: {why}", { name: a.name, why: e.message || e }));
+    }
+  }
+
+  if (appsBox) {
+    appsBox.addEventListener("mousedown", (e) => {
+      const row = e.target.closest(".app");
+      if (!row) return;
+      /* The query keeps the keys, as it does while the walk is up here. */
+      e.preventDefault();
+      q.focus();
+      markApp(Number(row.dataset.i));
+    });
+    appsBox.addEventListener("dblclick", (e) => {
+      const row = e.target.closest(".app");
+      if (row) startApp(Number(row.dataset.i), e.ctrlKey, false);
+    });
+  }
+
+  /* The query's keys while applications stand above the files. True when
+     the key was theirs. */
+  function appsKey(e) {
+    if (!APPS.length || !appsBox || appsBox.hidden) return false;
+    if (e.shiftKey || e.altKey || e.metaKey) return false;
+    if (e.key === "Enter" && APP_SEL >= 0) {
+      e.preventDefault();
+      startApp(APP_SEL, e.ctrlKey, false);
+      return true;
+    }
+    if (e.ctrlKey) return false;
+    if (e.key === "ArrowDown" && APP_SEL >= 0) {
+      if (APP_SEL < APPS.length - 1) {
+        e.preventDefault();
+        markApp(APP_SEL + 1);
+        return true;
+      }
+      /* Off the last one: the rows take the walk, and the mark goes. */
+      const first = body.querySelector("tr[data-path]");
+      if (!first) { e.preventDefault(); return true; }
+      markApp(-1);
+      return false;
+    }
+    if (e.key === "ArrowUp") {
+      e.preventDefault();
+      if (APP_SEL > 0) markApp(APP_SEL - 1);
+      else if (APP_SEL < 0) markApp(APPS.length - 1);
+      return true;
+    }
+    return false;
+  }
+
+  /* Up off the rows' top lands on the last application. */
+  function appsFromRows() {
+    if (APPS.length && appsBox && !appsBox.hidden) markApp(APPS.length - 1);
+  }

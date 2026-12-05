@@ -31,7 +31,13 @@ pub(crate) fn wire(wiring: &Wiring) {
             // **A program is shown, never started**: a search lists whatever
             // is in Downloads and in unpacked archives, and a double-click is
             // too easy to make for that to run it. Its folder, with it selected.
-            if runs {
+            // A program file this system starts is asked about first, and
+            // once it has run, unchanged, started as an application is.
+            if runs
+                && let Some(app) = scour_apps::portable(&scour_core::path::to_path(&path))
+            {
+                super::apps::run(&w, app);
+            } else if runs {
                 scour_openers::reveal(&[scour_core::path::to_path(&path).as_path()]);
                 let name = path.rsplit('/').next().unwrap_or(&path);
                 // The status line, not `hint`: that is the empty field's

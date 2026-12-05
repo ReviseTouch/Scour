@@ -26,7 +26,7 @@ pub fn parse_at(input: &str, now: i64) -> Ast {
 pub fn parse_in(input: &str, now: i64, home: Option<&str>) -> Ast {
     let mut groups = Vec::new();
     for token in join_parens(join_operators(split_bangs(split_semicolons(join_lists(
-        tokenize(input),
+        spell_exts(tokenize(input)),
     )))))
     .into_iter()
     .flat_map(|t| expand(&t))
@@ -55,7 +55,7 @@ pub fn forgiving(input: &str) -> Option<String> {
     let mut changed = false;
     let mut out: Vec<String> = Vec::new();
     for token in join_parens(join_operators(split_bangs(split_semicolons(join_lists(
-        tokenize(input),
+        spell_exts(tokenize(input)),
     )))))
     .into_iter()
     .flat_map(|t| expand(&t))
@@ -85,6 +85,16 @@ fn home() -> Option<String> {
     let h = h.trim_end_matches('/');
     (!h.is_empty()).then(|| h.to_owned())
 }
+
+/// What `app:` finds in the index: the files a double-click on this system
+/// would start as a program, installed by nothing.
+const APP_FILES: &str = if cfg!(windows) {
+    "ext:exe"
+} else if cfg!(target_os = "macos") {
+    "ext:app"
+} else {
+    "ext:appimage"
+};
 
 /// Rewrite the spellings that are shorthand for something the language can
 /// already say. Text in, text out, so `explain` reads back what actually ran.
@@ -130,6 +140,8 @@ fn expand(token: &str) -> Vec<String> {
         // A folder's size is stored as zero and its child count not at all, so
         // "empty" can only mean a file of no bytes.
         "empty" => return with(&["file:", "size:=0"]),
+        // The program files this system starts; the faces add its own list.
+        "app" => return with(&[APP_FILES]),
         "startwith" if !value.is_empty() => return with(&[&format!("{value}*")]),
         "endwith" if !value.is_empty() => return with(&[&format!("*{value}")]),
         _ => {}
@@ -240,6 +252,21 @@ fn split_semicolons(tokens: Vec<String>) -> Vec<String> {
         }
     }
     out
+}
+
+/// `:.pdf;docx` written `ext:pdf;docx` before anything cuts at its `;`, which
+/// it would take for the end of a term: only a field's value keeps a list.
+fn spell_exts(tokens: Vec<String>) -> Vec<String> {
+    tokens
+        .into_iter()
+        .map(|t| {
+            let (not, bare) = t.strip_prefix('!').map_or(("", t.as_str()), |b| ("!", b));
+            match crate::fields::short_ext(bare) {
+                Some(e) => format!("{not}ext:{e}"),
+                None => t,
+            }
+        })
+        .collect()
 }
 
 /// Cut a token where a `!` starts a new term: `rapor!tmp` excludes `tmp`, no
@@ -360,6 +387,11 @@ fn parse_alt(raw: &str, now: i64, home: Option<&str>) -> Option<(bool, Match)> {
     // fields, and the letters after it narrow that list (`:d`, `:kon`). Searched
     // for as text it found nothing, and the list went empty under the menu.
     // `":"` in quotes is still the character.
+    // `:.pdf`, an extension in fewer keystrokes; `:.` alone is not one yet.
+    if let Some(e) = crate::fields::short_ext(rest) {
+        let not = if negated { "!" } else { "" };
+        return parse_alt(&format!("{not}ext:{e}"), now, home);
+    }
     if is_launcher(rest) {
         return None;
     }

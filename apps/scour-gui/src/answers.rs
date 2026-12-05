@@ -322,12 +322,15 @@ pub(super) fn search(cx: &Cx, got: Got) {
         rewind
     };
     if rewind {
-        w.set_selected(0);
+        // An application above the files keeps the keyboard, and no row is
+        // where it is: a later page would put it back on the first.
+        let on_app = w.get_app_sel() >= 0;
+        w.set_selected(if on_app { -1 } else { 0 });
         w.invoke_scroll_to(0.0);
         // A different question, so the old selection answers nothing.
         let mut held = picks.borrow_mut();
         held.clear();
-        held.focused = rows.path_at(0);
+        held.focused = if on_app { None } else { rows.path_at(0) };
     }
     // The marks live on the rows, and this page brought new ones.
     if !picks.borrow().rows.is_empty() || w.get_picked() > 0 {
