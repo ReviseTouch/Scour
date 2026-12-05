@@ -4328,14 +4328,8 @@ msgstr "Ana"
 msgid "Work mobile"
 msgstr "İş cebi"
 
-msgid "{n} h"
-msgstr "{n} sa"
 
-msgid "{n} min"
-msgstr "{n} dk"
 
-msgid "Set a timer: {time}"
-msgstr "Sayaç kur: {time}"
 
 msgid "In the clock"
 msgstr "Saat uygulamasında"
@@ -4510,3 +4504,42 @@ msgstr "{file}: henüz yok."
 
 msgid "Reading it takes its choices; web suggestions and the address book stay as set here."
 msgstr "Okumak dosyadaki seçimleri alır; web önerileri ve rehber burada nasıl ayarlıysa öyle kalır."
+
+msgid "Calculation"
+msgstr "Hesap"
+
+msgid "Timer"
+msgstr "Sayaç"
+
+msgid "Phone number"
+msgstr "Telefon numarası"
+
+msgid "Web address"
+msgstr "Adres"
+
+msgid "Settings page"
+msgstr "Ayar sayfası"
+
+msgid "Files found"
+msgstr "Bulunan dosyalar"
+
+msgid "Set a {h} hr timer"
+msgstr "{h} saatlik sayaç kur"
+
+msgid "Set a {m} min timer"
+msgstr "{m} dakikalık sayaç kur"
+
+msgid "Set a {s} sec timer"
+msgstr "{s} saniyelik sayaç kur"
+
+msgid "Set a {h} hr {m} min timer"
+msgstr "{h} saat {m} dakikalık sayaç kur"
+
+msgid "Set a {h} hr {s} sec timer"
+msgstr "{h} saat {s} saniyelik sayaç kur"
+
+msgid "Set a {m} min {s} sec timer"
+msgstr "{m} dakika {s} saniyelik sayaç kur"
+
+msgid "Set a {h} hr {m} min {s} sec timer"
+msgstr "{h} saat {m} dakika {s} saniyelik sayaç kur"

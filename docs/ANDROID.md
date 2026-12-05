@@ -416,7 +416,26 @@ Chosen without asking, for the owner to change (5 December 2026):
   each: Modified ↓, Name ↑, Size ↓ (setting `sort`, default Modified), then
   the file manager and ⋯: what is not the search stays off the search's
   row. While files are read inside, it says how far ("reading inside: 64 /
-  1,772 files"); once ended, how long and what the kept text saved.
+  1,772 files"); once ended, how long and what the kept text saved. The
+  order is offered only over a list to put in order — files found, or
+  every application — and its place, 88 px at least, stays empty
+  otherwise, so nothing beside it moves.
+- **An answer first** (owner, 6 December: "Hesaplama ya da arama numara
+  girince değişme tarihi filan saçma"). A query that is a question the
+  phone answers whole (`answers::asked`) makes the screen about the answer:
+  - A sum or a timer asks for no file. The status line says only what it
+    is ("Calculation", "Timer"), and the answer stands nearest the thumb:
+    the sum's result written large (28 px) over the sum as typed, a tap
+    copying it; "Set a 5 min timer" ("5 dakikalık sayaç kur", one msgid per
+    set of units so the last takes its ending).
+  - A phone number, an address, a settings page's word written whole:
+    the answer row nearest the thumb, the people the number names above
+    it, the files above them under "Files found", the status line its name
+    and the files' count alone. A settings word only begun searches as any
+    word, its pages offered at the bottom all the same.
+  - The answers are a list of their own under the people (`answers`), the
+    web's rows and suggestions staying with the files; a tap's index runs
+    across both. A number written with dashes is dialled, not taken away.
 - **The rows above the keyboard** (owner, 5 December: the field was full of
   buttons, the content row's words sat high): the name field has the whole
   width, the × in a 48 px column at the right edge and the content row's ×
@@ -634,9 +653,13 @@ Chosen without asking, for the owner to change (5 December 2026):
   remembered when a file it found is opened or previewed, or Enter is
   pressed, never as it is typed. With the field empty and focused, the
   last five stand nearest the thumb, under the newest files, "Recent
-  searches · Clear history" over them. A tap writes one back, capsules and
-  content row with it. Its × or a press held half a second forgets one.
-  Setting "Remember searches", default on.
+  searches · Clear history" over them, each drawn as the field draws it:
+  the words read inside as amber capsules, filters as capsules, plain
+  words — a path among them — as they are; no raw `content:`. A quoted
+  value is remembered without the spaces at its ends
+  (`field::remembered`). A tap writes one back, capsules and content row
+  with it. Its × or a press held half a second forgets one. Setting
+  "Remember searches", default on.
 - **Text of documents kept**: the service's own cache
   (`scourd::documents`, 1 GB by default) in the app's data folder
   (`files/state/texts`), beside the index. The settings say how many

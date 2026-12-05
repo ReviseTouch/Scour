@@ -138,6 +138,64 @@ pub(crate) const PAGES: &[Page] = &[
     },
 ];
 
+/// What the whole query is, when it is a question the phone answers: the
+/// screen is then about the answer, the files a small part beneath it or
+/// none at all.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Asked {
+    Sum,
+    Timer,
+    Number,
+    Address,
+    /// A settings page's word written whole; a word begun still searches as
+    /// any word does, its pages offered beside.
+    Settings,
+}
+
+impl Asked {
+    /// The query is all the answer: no file, no order, no count.
+    pub fn alone(self) -> bool {
+        matches!(self, Asked::Sum | Asked::Timer)
+    }
+
+    /// What it is, a msgid: said where the status line says what was found.
+    pub fn name(self) -> &'static str {
+        match self {
+            Asked::Sum => "Calculation",
+            Asked::Timer => "Timer",
+            Asked::Number => "Phone number",
+            Asked::Address => "Web address",
+            Asked::Settings => "Settings page",
+        }
+    }
+}
+
+/// The question `query` is, whole. A number before a sum: `0532-111-22-33`
+/// is dialled, not taken away.
+pub(crate) fn asked(query: &str) -> Option<Asked> {
+    let q = query.trim();
+    if q.is_empty() {
+        return None;
+    }
+    if number(q).is_some() {
+        return Some(Asked::Number);
+    }
+    if scour_websearch::evaluate_with_percent(q).is_some() {
+        return Some(Asked::Sum);
+    }
+    if timer(q).is_some() {
+        return Some(Asked::Timer);
+    }
+    if scour_websearch::address(q).is_some() {
+        return Some(Asked::Address);
+    }
+    let typed = folded(q);
+    PAGES
+        .iter()
+        .any(|p| p.words.contains(&typed.as_str()))
+        .then_some(Asked::Settings)
+}
+
 /// The most settings pages offered at once.
 const MOST_PAGES: usize = 3;
 
@@ -243,14 +301,21 @@ fn timer(text: &str) -> Option<u32> {
         .filter(|&t| parts > 0 && t > 0 && t <= 24 * 3600)
 }
 
-/// A timer's length in hours, minutes and seconds, each with its unit's
-/// msgid: `("{n} h", 1)`, `("{n} min", 30)`.
-pub(crate) fn timer_parts(seconds: u32) -> Vec<(&'static str, u32)> {
+/// A timer's row, a msgid whole for each set of units a length has — so a
+/// language puts its own ending on the last of them ("5 dakikalık") — and
+/// the hours, minutes and seconds it fills in.
+pub(crate) fn timer_said(seconds: u32) -> (&'static str, [u32; 3]) {
     let (h, m, s) = (seconds / 3600, seconds % 3600 / 60, seconds % 60);
-    [("{n} h", h), ("{n} min", m), ("{n} s", s)]
-        .into_iter()
-        .filter(|(_, n)| *n > 0)
-        .collect()
+    let id = match (h > 0, m > 0, s > 0) {
+        (true, false, false) => "Set a {h} hr timer",
+        (false, true, false) => "Set a {m} min timer",
+        (false, false, true) => "Set a {s} sec timer",
+        (true, true, false) => "Set a {h} hr {m} min timer",
+        (true, false, true) => "Set a {h} hr {s} sec timer",
+        (false, true, true) => "Set a {m} min {s} sec timer",
+        _ => "Set a {h} hr {m} min {s} sec timer",
+    };
+    (id, [h, m, s])
 }
 
 #[cfg(test)]
@@ -271,7 +336,8 @@ mod tests {
         assert_eq!(timer("m5"), None);
         assert_eq!(timer("25sa"), None);
         assert_eq!(timer("99999999999999999999h"), None);
-        assert_eq!(timer_parts(5400), vec![("{n} h", 1), ("{n} min", 30)]);
+        assert_eq!(timer_said(5400), ("Set a {h} hr {m} min timer", [1, 30, 0]));
+        assert_eq!(timer_said(300), ("Set a {m} min timer", [0, 5, 0]));
     }
 
     #[test]
@@ -288,6 +354,22 @@ mod tests {
         assert_eq!(number("05-12-2026"), None);
         assert_eq!(number("05.12.2026 1234"), None);
         assert_eq!(number("12a45678901"), None);
+    }
+
+    #[test]
+    fn a_query_that_is_a_question_says_which() {
+        assert_eq!(asked("80+20%"), Some(Asked::Sum));
+        assert_eq!(asked("5dk"), Some(Asked::Timer));
+        assert_eq!(asked("0532 111 22 33"), Some(Asked::Number));
+        assert_eq!(asked("0532-111-22-33"), Some(Asked::Number));
+        assert_eq!(asked("example.com"), Some(Asked::Address));
+        assert_eq!(asked("Wi-Fi"), Some(Asked::Settings));
+        // A word begun, a year, a file's name, a filter: a search.
+        assert_eq!(asked("blue"), None);
+        assert_eq!(asked("2024"), None);
+        assert_eq!(asked("rapor.pdf"), None);
+        assert_eq!(asked("kind:image"), None);
+        assert!(Asked::Sum.alone() && Asked::Timer.alone() && !Asked::Number.alone());
     }
 
     #[test]

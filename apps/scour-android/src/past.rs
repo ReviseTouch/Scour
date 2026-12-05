@@ -3,7 +3,7 @@
 //! remembered when a file it found is opened or Enter is pressed, never as
 //! it is typed; the empty field, focused, offers the last few again.
 
-use crate::{Phone, field, found, model, with};
+use crate::{PastLine, Phone, field, found, model, past_pieces, with};
 use scour_proto::{Request, Response};
 use slint::ComponentHandle;
 
@@ -46,7 +46,9 @@ pub(crate) fn draw(w: &Phone) {
         s.past
             .iter()
             .take(SHOWN)
-            .map(|q| slint::SharedString::from(q.as_str()))
+            .map(|q| PastLine {
+                pieces: model(past_pieces(q, &s.words, &s.volumes)),
+            })
             .collect()
     }) else {
         return;
@@ -61,7 +63,7 @@ pub(crate) fn remember(w: &Phone) {
         if !s.settings.remember {
             return None;
         }
-        let q = field::sendable(&s.query).trim().to_owned();
+        let q = field::remembered(&field::sendable(&s.query));
         if q.is_empty() || s.past.first() == Some(&q) {
             return None;
         }

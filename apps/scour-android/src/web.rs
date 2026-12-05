@@ -4,7 +4,7 @@
 //! the thumb.
 
 use crate::Line;
-use crate::answers::{Answer, answers, timer_parts};
+use crate::answers::{Answer, answers, timer_said};
 use crate::settings::Settings;
 use crate::text::Words;
 use scour_websearch::{
@@ -38,6 +38,15 @@ pub(crate) struct Row {
     pub does: Does,
 }
 
+impl Row {
+    /// The query's answer — a sum, a timer, a number, an address, a
+    /// settings page — drawn by the thumb, below the people; a search or a
+    /// suggestion stays with the files.
+    pub(crate) fn answers(&self) -> bool {
+        !matches!(self.does, Does::Search(_))
+    }
+}
+
 /// The rows for `query` when `found` things matched it; `suggested` are the
 /// engine's words for this very query.
 pub(crate) fn rows(
@@ -58,8 +67,10 @@ pub(crate) fn rows(
             does: Does::Search(s.clone()),
         });
     }
-    let sum = evaluate_with_percent(query);
     let said = answers(query);
+    // A number written with dashes is dialled, not taken away.
+    let sum = evaluate_with_percent(query)
+        .filter(|_| !said.iter().any(|a| matches!(a, Answer::Number(_))));
     // A sum, a timer or a number is not a question for the web, and a
     // number typed is not sent there.
     let asked = sum.is_some() || said.iter().any(|a| !matches!(a, Answer::Settings(_)));
@@ -97,8 +108,8 @@ pub(crate) fn rows(
         out.push(Row {
             line: Line {
                 kind: 0,
-                title: format!("= {shown}").into(),
-                detail: words.get("Tap to copy").into(),
+                title: shown.as_str().into(),
+                detail: format!("{} · {}", query.trim(), words.get("Tap to copy")).into(),
             },
             does: Does::Copy(shown),
         });
@@ -109,14 +120,17 @@ pub(crate) fn rows(
 fn answered(a: Answer, words: &Words) -> Row {
     let (kind, title, detail, does) = match a {
         Answer::Timer(seconds) => {
-            let time = timer_parts(seconds)
-                .into_iter()
-                .map(|(unit, n)| words.with(unit, &[("n", &n.to_string())]))
-                .collect::<Vec<_>>()
-                .join(" ");
+            let (id, [h, m, s]) = timer_said(seconds);
             (
                 4,
-                words.with("Set a timer: {time}", &[("time", &time)]),
+                words.with(
+                    id,
+                    &[
+                        ("h", &h.to_string()),
+                        ("m", &m.to_string()),
+                        ("s", &s.to_string()),
+                    ],
+                ),
                 words.get("In the clock"),
                 Does::Timer(seconds),
             )

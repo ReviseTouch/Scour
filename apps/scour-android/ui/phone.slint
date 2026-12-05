@@ -9,7 +9,7 @@ import { FilesPage, FileItem, FileRow, Explorer } from "files.slint";
 import { PreviewPage } from "preview.slint";
 import { WelcomeCard } from "welcome.slint";
 import { PersonItem, PersonRow, PersonPage, Way } from "people.slint";
-import { QPiece, PieceCap, CapHead, Tones, InsideRow, PastRow, SheetRow, SheetItem, Cross } from "query.slint";
+import { QPiece, PieceCap, CapHead, Tones, InsideRow, PastRow, PastLine, SheetRow, SheetItem, Cross } from "query.slint";
 // Rust fills the two schemes, as the desktop window does, and the file
 // manager's global.
 export { Theme, Scheme } from "../../scour-gui/ui/theme.slint";
@@ -318,7 +318,9 @@ component LineRow inherits Rectangle {
     in property <Line> line;
     in property <int> index;
     callback tapped(int);
-    height: 60px;
+    // A sum's result is the answer itself: written large, its sum under it.
+    property <bool> large: root.line.kind == 0;
+    height: root.large ? 76px : 60px;
     background: touch.pressed ? Theme.hover : Theme.panel;
     touch := TouchArea {
         clicked => {
@@ -354,7 +356,8 @@ component LineRow inherits Rectangle {
             spacing: 4px;
             Text {
                 text: root.line.title;
-                font-size: 15px;
+                font-size: root.large ? 28px : 15px;
+                font-weight: root.large ? 500 : 400;
                 color: Theme.ink;
                 overflow: elide;
             }
@@ -420,6 +423,9 @@ export component Phone inherits Window {
     in property <bool> only-people;
     in property <[PersonRow]> people-all;
     in property <[Line]> lines;
+    // The query's answers — a sum, a timer, a number, an address, a
+    // settings page — by the thumb; a tap's index follows `lines`'.
+    in property <[Line]> answers;
     // The files the query finds, the newest lowest.
     in property <[FileRow]> found;
     in property <string> hint;
@@ -444,7 +450,7 @@ export component Phone inherits Window {
     in property <string> inside-hint;
     in property <int> inside-act;
     // The searches remembered, offered while the field is empty and focused.
-    in property <[string]> past;
+    in property <[PastLine]> past;
     in property <string> past-title;
     in property <string> past-clear;
     // 0 the search, 1 the settings, 2 the files, 3 a found file's preview,
@@ -771,7 +777,7 @@ export component Phone inherits Window {
                                 }
                             }
                             for p[i] in root.past: PastRow {
-                                query: p;
+                                pieces: p.pieces;
                                 index: i;
                                 tapped(n) => {
                                     root.past-taken(n);
@@ -921,11 +927,14 @@ export component Phone inherits Window {
                             vertical-alignment: center;
                         }
                     }
-                    if root.sort-label != "": Rectangle {
-                        width: sort-text.preferred-width + 16px;
+                    // The order's place is kept while there is nothing to put
+                    // in order, so the line does not move when it comes.
+                    Rectangle {
+                        width: max(88px, sort-text.preferred-width + 16px);
                         border-radius: 7px;
                         background: order.pressed ? Theme.hover : transparent;
                         order := TouchArea {
+                            enabled: root.sort-label != "";
                             clicked => {
                                 root.sort();
                             }
@@ -994,6 +1003,15 @@ export component Phone inherits Window {
                     }
                     held(n) => {
                         root.person-held(n);
+                    }
+                }
+            }
+            if root.answers.length > 0 && !root.only-apps && !root.only-people: VerticalLayout {
+                for l[i] in root.answers: LineRow {
+                    line: l;
+                    index: i;
+                    tapped(n) => {
+                        root.line(n + root.lines.length);
                     }
                 }
             }

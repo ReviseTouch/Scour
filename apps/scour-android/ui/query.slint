@@ -380,8 +380,41 @@ export component InsideRow inherits Rectangle {
 
 // A search remembered: a tap writes it into the field again; the ×, or a
 // press held half a second, forgets it.
+// A remembered query, drawn as the field draws it.
+export struct PastLine {
+    pieces: [QPiece],
+}
+
+// A capsule as a remembered query shows it: no ×, nothing to open; a plain
+// word as it was written.
+component PastPiece inherits Rectangle {
+    in property <QPiece> piece;
+    height: 28px;
+    border-radius: 8px;
+    background: root.piece.cap ? Tones.ground(root.piece.tone) : transparent;
+    HorizontalLayout {
+        padding-left: root.piece.cap ? 8px : 0px;
+        padding-right: root.piece.cap ? 9px : 0px;
+        spacing: 4px;
+        if root.piece.cap && (root.piece.icon != "" || root.piece.name != "" || root.piece.tone == 2): CapHead {
+            piece: root.piece;
+        }
+        Text {
+            text: root.piece.label;
+            font-size: 14px;
+            color: root.piece.tone == 3 ? Theme.q-bad : Theme.ink;
+            vertical-alignment: center;
+        }
+    }
+    if root.piece.cap: Rectangle {
+        border-radius: parent.border-radius;
+        border-width: Theme.hair;
+        border-color: Tones.ring(root.piece.tone);
+    }
+}
+
 export component PastRow inherits Rectangle {
-    in property <string> query;
+    in property <[QPiece]> pieces;
     in property <int> index;
     callback tapped(int);
     callback removed(int);
@@ -424,13 +457,21 @@ export component PastRow inherits Rectangle {
                 ink: Theme.ink-3;
             }
         }
-        Text {
+        // Cut at the row's end when it is long, as a word too long is.
+        Rectangle {
             horizontal-stretch: 1;
-            text: root.query;
-            font-size: 15px;
-            color: Theme.ink;
-            vertical-alignment: center;
-            overflow: elide;
+            min-width: 0px;
+            clip: true;
+            HorizontalLayout {
+                x: 0;
+                y: (parent.height - 28px) / 2;
+                width: self.preferred-width;
+                height: 28px;
+                spacing: 6px;
+                for p in root.pieces: PastPiece {
+                    piece: p;
+                }
+            }
         }
         Rectangle {
             width: 44px;

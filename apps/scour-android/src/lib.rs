@@ -20,8 +20,8 @@ mod ui {
 
 use ui::{
     AccountLine, Act, AppCell, AppRow, Badge, Capsule, Card, CardAct, ChipRow, Choice, Disk,
-    Example, Explorer, Fact, FileRow, Letter, Line, Mark, PageShown, Peek, PersonRow, Phone,
-    QPiece, RailPage, Scheme, Setting, SheetRow, TextLine, Theme, Way, Welcome,
+    Example, Explorer, Fact, FileRow, Letter, Line, Mark, PageShown, PastLine, Peek, PersonRow,
+    Phone, QPiece, RailPage, Scheme, Setting, SheetRow, TextLine, Theme, Way, Welcome,
 };
 
 mod add;
@@ -784,7 +784,7 @@ fn wire(w: &Phone) {
         let Some(w) = weak.upgrade() else { return };
         // A space after it, so its last filter is a capsule and not being written.
         if let Some(Some(q)) = with(|s| s.past.get(i as usize).cloned()) {
-            put_query(&w, format!("{} ", q.trim_end()), true);
+            put_query(&w, format!("{} ", field::remembered(&q)), true);
         }
     });
     let weak = w.as_weak();
@@ -1447,6 +1447,67 @@ fn set_query(w: &Phone, q: String) {
     ask_suggestions(w);
 }
 
+/// The capsules and the words a laid-out query is drawn with.
+fn laid_pieces(
+    q: &str,
+    laid: &field::Laid,
+    words: &Words,
+    volumes: &[scour_device::Volume],
+) -> Vec<QPiece> {
+    laid.pieces
+        .iter()
+        .map(|p| match p.tone {
+            Some(tone) => {
+                let look = field::look(q, p.start, p.end, words, volumes);
+                QPiece {
+                    cap: true,
+                    tone: tone as i32,
+                    icon: look.icon.into(),
+                    name: look.name.into(),
+                    label: look.label.into(),
+                }
+            }
+            None => QPiece {
+                label: q[p.start..p.end].into(),
+                ..QPiece::default()
+            },
+        })
+        .collect()
+}
+
+/// A remembered query as the field would draw it, every term settled: the
+/// words read inside files first, each a capsule, then the filters as
+/// capsules and the plain words as they are.
+fn past_pieces(query: &str, words: &Words, volumes: &[scour_device::Volume]) -> Vec<QPiece> {
+    let (name, row) = field::split(&field::remembered(query));
+    let mut out: Vec<QPiece> = row
+        .iter()
+        .flat_map(|r| r.words.iter().map(String::as_str).chain([r.draft.trim()]))
+        .filter(|w| !w.is_empty())
+        .map(|w| QPiece {
+            cap: true,
+            tone: field::Tone::Reads as i32,
+            icon: "read".into(),
+            name: "".into(),
+            label: w.into(),
+        })
+        .collect();
+    let name = name.trim();
+    if !name.is_empty() {
+        let name = format!("{name} ");
+        let laid = field::lay(&name, false);
+        out.extend(laid_pieces(&name, &laid, words, volumes));
+        let rest = laid.draft(&name).trim();
+        if !rest.is_empty() {
+            out.push(QPiece {
+                label: rest.into(),
+                ..QPiece::default()
+            });
+        }
+    }
+    out
+}
+
 /// The query laid out in its field: the capsules and words before it, the
 /// filter being written, and the field's own text with the caret at its end.
 fn draw_field(w: &Phone) {
@@ -1454,26 +1515,7 @@ fn draw_field(w: &Phone) {
         let (q, row) = field::split(&s.query);
         let q = &q;
         let laid = field::lay(q, row.is_some());
-        let pieces: Vec<QPiece> = laid
-            .pieces
-            .iter()
-            .map(|p| match p.tone {
-                Some(tone) => {
-                    let look = field::look(q, p.start, p.end, &s.words, &s.volumes);
-                    QPiece {
-                        cap: true,
-                        tone: tone as i32,
-                        icon: look.icon.into(),
-                        name: look.name.into(),
-                        label: look.label.into(),
-                    }
-                }
-                None => QPiece {
-                    label: q[p.start..p.end].into(),
-                    ..QPiece::default()
-                },
-            })
-            .collect();
+        let pieces = laid_pieces(q, &laid, &s.words, &s.volumes);
         let head = laid.head.map(|(a, b)| {
             let look = field::head_look(q, a, b);
             QPiece {
@@ -1809,6 +1851,9 @@ fn show(w: &Phone) {
             if book::quiet(s) {
                 s.rows.retain(|r| !r.does.outward());
             }
+            // The web's rows with the files, the answers after them: the
+            // two lists draw them in this order, a tap's index across both.
+            s.rows.sort_by_key(web::Row::answers);
             s.shown = apps;
             let volumes = scour_device::volumes();
             s.volumes.clone_from(&volumes);
@@ -1837,7 +1882,10 @@ fn show(w: &Phone) {
                 only,
                 cells,
                 heads,
-                s.rows.iter().map(|r| r.line.clone()).collect::<Vec<Line>>(),
+                s.rows
+                    .iter()
+                    .map(|r| (r.answers(), r.line.clone()))
+                    .collect::<Vec<_>>(),
                 wanted,
                 people,
             )
@@ -1867,7 +1915,9 @@ fn show(w: &Phone) {
         w.set_grid(model(Vec::new()));
         w.set_letters(model(Vec::new()));
     }
-    w.set_lines(model(lines));
+    let (answers, lines): (Vec<_>, Vec<_>) = lines.into_iter().partition(|(a, _)| *a);
+    w.set_lines(model(lines.into_iter().map(|(_, l)| l).collect()));
+    w.set_answers(model(answers.into_iter().map(|(_, l)| l).collect()));
     fill_capsules(w);
     status_line(w);
     home(w);
@@ -1907,7 +1957,14 @@ fn put_thumb(_w: &Phone, path: PathBuf, picture: Option<scour_device::Picture>) 
 fn home(w: &Phone) {
     let Some((disks, heading)) = with(|s| {
         if !s.query.trim().is_empty() || !s.access {
-            return (Vec::new(), String::new());
+            // Under an answer the files are a part of their own, named.
+            let under = !s.hits.is_empty() && answers::asked(&s.query).is_some();
+            let heading = if under {
+                s.words.get("Files found")
+            } else {
+                String::new()
+            };
+            return (Vec::new(), heading);
         }
         let t = &s.words;
         let mark = scour_ui::format::decimal_mark(if t.comma() { "tr" } else { "en" });
@@ -1979,6 +2036,13 @@ fn status_words(s: &State) -> (String, bool, String, String) {
             }),
             if desc { "↓" } else { "↑" }
         );
+        // The order is offered only over files there to put in it; its
+        // place in the line stays, empty, so nothing beside it moves.
+        let sort = if s.hits.is_empty() {
+            String::new()
+        } else {
+            sort
+        };
         if !s.access {
             return (
                 t.get("No access to files"),
@@ -2025,6 +2089,16 @@ fn status_words(s: &State) -> (String, bool, String, String) {
         }
         if capsules::waiting(q) {
             return (String::new(), false, String::new(), String::new());
+        }
+        // An answer says what it is, and the files' count when there are
+        // any; no order, no time: the answer is what the screen is about.
+        if let Some(asked) = answers::asked(q) {
+            let mut said = t.get(asked.name());
+            if !asked.alone() && s.total > 0 {
+                let n = format!("{}{}", grouped(s.total), if s.capped { "+" } else { "" });
+                said = format!("{said} · {}", t.with("{n} files", &[("n", &n)]));
+            }
+            return (said, false, String::new(), String::new());
         }
         if !s.answered {
             return (
@@ -2407,6 +2481,8 @@ fn ask_files(w: &Phone) {
                 scour_ui::apps::ask_from_a_letter(&q),
                 scour_ui::apps::Ask::Only(_)
             )
+            // A sum or a timer is all the answer: no file is asked for it.
+            || answers::asked(&q).is_some_and(answers::Asked::alone)
         {
             s.hits.clear();
             s.total = 0;

@@ -446,6 +446,36 @@ pub(crate) fn sendable(query: &str) -> String {
     }
 }
 
+/// A query as it is remembered and offered again: a quoted value without
+/// the spaces at its ends — `content:"müteferrika "` was typed with one —
+/// a term left empty by that gone, and the whole trimmed.
+pub(crate) fn remembered(query: &str) -> String {
+    let mut out = query.to_owned();
+    for t in lens::terms(query).iter().rev() {
+        let raw = &query[t.start..t.end];
+        let (Some(a), Some(b)) = (raw.find('"'), raw.rfind('"')) else {
+            continue;
+        };
+        if a == b || raw[a + 1..b].trim() == &raw[a + 1..b] {
+            continue;
+        }
+        let inner = raw[a + 1..b].trim();
+        if inner.is_empty() {
+            // The term goes, and the space after it.
+            let end = if out[t.end..].starts_with(' ') {
+                t.end + 1
+            } else {
+                t.end
+            };
+            out.replace_range(t.start..end, "");
+        } else {
+            let kept = format!("{}\"{inner}\"{}", &raw[..a], &raw[b + 1..]);
+            out.replace_range(t.start..t.end, &kept);
+        }
+    }
+    out.trim().to_owned()
+}
+
 /// The plain words of the name field: no filter, no `!`, alone.
 fn plain_words(name: &str) -> Vec<String> {
     lens::terms(name)
@@ -936,6 +966,18 @@ mod tests {
         assert_eq!(l.draft(q), "20");
         // Closed, plain words are plain again.
         assert!(lay("kira 2024 ", false).pieces.is_empty());
+    }
+
+    #[test]
+    fn a_query_is_remembered_without_spaces_at_a_quotes_ends() {
+        assert_eq!(
+            remembered("content:\"müteferrika \" kind:doc osmanli"),
+            "content:\"müteferrika\" kind:doc osmanli"
+        );
+        assert_eq!(remembered("content:\" \" kira "), "kira");
+        assert_eq!(remembered("\"a  b\" c"), "\"a  b\" c");
+        let (_, row) = split(&remembered("content:\"müteferrika \" osmanli"));
+        assert_eq!(row.unwrap().said(), "müteferrika");
     }
 
     #[test]
