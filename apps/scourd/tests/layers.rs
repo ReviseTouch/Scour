@@ -26,11 +26,13 @@ const FACES: &[&str] = &["scour", "scour-gui", "scour-tui", "scour-web", "scour-
 /// file by its extension, and `scour-tags`, what a sound or a video says of
 /// itself; the last two depend on nothing.
 const LEAVES: &[&str] = &[
+    "scour-archive",
     "scour-chart",
     "scour-clip",
     "scour-drag",
     "scour-doctext",
     "scour-dupes",
+    "scour-explorer",
     "scour-extract",
     "scour-flow",
     "scour-formats",
@@ -51,7 +53,7 @@ const LEAVES: &[&str] = &[
     "scour-update",
     "scour-volumes",
 ];
-const LEAVES_MAY_USE: &[&str] = &["scour-extract", "scour-flow", "scour-formats", "scour-tags"];
+const LEAVES_MAY_USE: &[&str] = &["scour-archive", "scour-extract", "scour-flow", "scour-formats", "scour-tags"];
 
 /// Every workspace crate and the `scour-*` crates it links outside tests and
 /// build scripts, on any target.
