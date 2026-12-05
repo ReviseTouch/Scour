@@ -50,6 +50,10 @@ const SETTLE: Duration = Duration::from_millis(250);
 /// The list of applications is read again on a query begun this long after
 /// the last reading: what was installed or removed meanwhile shows.
 const STALE: Duration = Duration::from_secs(10);
+/// A Back this soon after one that closed something is that one again:
+/// Android 16 sends the key down the queue and calls the activity's back
+/// callback as well, which Slint hands on as a key of its own.
+const TWICE: Duration = Duration::from_millis(200);
 
 /// What an item of the open sheet does.
 enum Sheet {
@@ -86,6 +90,8 @@ struct State {
     /// The engine's suggestions, and the words they answer.
     suggested: (String, Vec<String>),
     listed: Option<Instant>,
+    /// When Back last closed something.
+    backed: Option<Instant>,
 }
 
 thread_local! {
@@ -142,6 +148,7 @@ fn setup(window: &Phone, threaded: bool) {
         held: None,
         suggested: (String::new(), Vec::new()),
         listed: None,
+        backed: None,
     };
     STATE.with(|s| *s.borrow_mut() = Some(state));
     label(window);
@@ -167,6 +174,7 @@ fn setup(window: &Phone, threaded: bool) {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
+    to_logcat();
     if let Err(e) = slint::android::init(app) {
         eprintln!("scour: the window could not start: {e}");
         return;
@@ -179,6 +187,44 @@ fn android_main(app: slint::android::AndroidApp) {
     if let Err(e) = run() {
         eprintln!("scour: {e}");
     }
+}
+
+/// What Scour writes to stdout and stderr, a panic's message too, sent to
+/// the system log under `scour`: an app's own streams go nowhere on Android.
+#[cfg(target_os = "android")]
+fn to_logcat() {
+    use std::io::BufRead;
+    use std::os::fd::AsRawFd;
+    #[link(name = "log")]
+    unsafe extern "C" {
+        fn __android_log_write(
+            prio: i32,
+            tag: *const libc::c_char,
+            text: *const libc::c_char,
+        ) -> i32;
+    }
+    let Ok((reader, writer)) = std::io::pipe() else {
+        return;
+    };
+    // SAFETY: both descriptors are open; `dup2` only renumbers.
+    unsafe {
+        libc::dup2(writer.as_raw_fd(), 1);
+        libc::dup2(writer.as_raw_fd(), 2);
+    }
+    let _ = std::thread::Builder::new()
+        .name("logcat".into())
+        .spawn(move || {
+            for line in std::io::BufReader::new(reader)
+                .lines()
+                .map_while(Result::ok)
+            {
+                let Ok(text) = std::ffi::CString::new(line) else {
+                    continue;
+                };
+                // SAFETY: both strings are NUL-terminated and outlive the call.
+                unsafe { __android_log_write(4, c"scour".as_ptr(), text.as_ptr()) };
+            }
+        });
 }
 
 fn label(w: &Phone) {
@@ -362,6 +408,7 @@ fn wire(w: &Phone) {
         if let Some(w) = weak.upgrade() {
             settings_page(&w);
             w.set_page(1);
+            w.invoke_focus_keys();
         }
     });
     let weak = w.as_weak();
@@ -369,6 +416,8 @@ fn wire(w: &Phone) {
         if let Some(w) = weak.upgrade() {
             render_files(&w);
             w.set_page(2);
+            // Off the query, so the keyboard goes with the page it typed on.
+            w.invoke_focus_keys();
         }
     });
     let weak = w.as_weak();
@@ -376,6 +425,10 @@ fn wire(w: &Phone) {
         let Some(w) = weak.upgrade() else {
             return false;
         };
+        let now = Instant::now();
+        if with(|s| s.backed.is_some_and(|t| now.duration_since(t) < TWICE)) == Some(true) {
+            return true;
+        }
         if w.get_sheet() {
             w.set_sheet(false);
             with(|s| s.sheet.clear());
@@ -391,10 +444,12 @@ fn wire(w: &Phone) {
         } else if !w.get_query().is_empty() {
             w.set_query("".into());
             with(|s| s.query.clear());
-            show(&w);
+            // The files found for it go too, as when the query is typed away.
+            ask_files(&w);
         } else {
             return false;
         }
+        with(|s| s.backed = Some(now));
         true
     });
     let weak = w.as_weak();
@@ -685,6 +740,7 @@ fn found_act(w: &Phone, hit: &Hit, what: usize) {
         with(|s| files::open_at(&mut s.files, at));
         render_files(w);
         w.set_page(2);
+        w.invoke_focus_keys();
     };
     match what {
         FOUND_OPEN if hit.is_dir => folder(w, &path),

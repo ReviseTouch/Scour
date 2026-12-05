@@ -3,7 +3,7 @@
 
 use crate::Volume;
 use jni::errors::{Error, Result};
-use jni::objects::{JByteArray, JObject, JObjectArray, JString};
+use jni::objects::{JObject, JObjectArray, JString};
 use jni::{Env, JValue, JavaVM, jni_sig, jni_str};
 use std::io;
 use std::path::{Path, PathBuf};
@@ -183,12 +183,28 @@ pub fn fetch(url: &str) -> io::Result<Vec<u8>> {
                 &[],
             )?
             .l()?;
-        let bytes = env
-            .call_method(&stream, jni_str!("readAllBytes"), jni_sig!("()[B"), &[])?
-            .l()?;
+        // `readAllBytes` is Android 13; a read loop works from 11.
+        let chunk = env.new_byte_array(8192)?;
+        let mut buf = [0i8; 8192];
+        let mut bytes = Vec::new();
+        loop {
+            let read = env
+                .call_method(
+                    &stream,
+                    jni_str!("read"),
+                    jni_sig!("([B)I"),
+                    &[JValue::Object(&chunk)],
+                )?
+                .i()?;
+            if read < 0 {
+                break;
+            }
+            let part = &mut buf[..read as usize];
+            chunk.get_region(env, 0, part)?;
+            bytes.extend(part.iter().map(|&b| b as u8));
+        }
         env.call_method(&stream, jni_str!("close"), jni_sig!("()V"), &[])?;
-        let bytes = env.cast_local::<JByteArray>(bytes)?;
-        env.convert_byte_array(&bytes)
+        Ok(bytes)
     })
 }
 

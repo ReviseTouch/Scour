@@ -8,15 +8,29 @@
 #   scripts/android-apk --manifest-only        the manifest and the steps
 #                                              after it, with no library
 #
-# ANDROID_HOME, ANDROID_NDK_HOME, BUILD_TOOLS and PLATFORM override where the
-# SDK's pieces are; `adb install -r target/android/scour.apk` puts it on a phone.
+# ABIS picks the libraries (default arm64-v8a, a phone's; x86_64 adds the
+# emulator's). CHANNEL=dev, the default, installs as "Scour (dev)" under
+# io.github.revisetouch.scour.dev, beside a released Scour and never over it;
+# CHANNEL=release is the manifest as written. PROFILE=dev builds faster, its debug info stripped from the
+# APK. ANDROID_HOME, NDK, BUILD_TOOLS and PLATFORM override where
+# the SDK's pieces are; `adb install -r target/android/scour.apk` installs it.
 set -euo pipefail
 
 root=$(cd "$(dirname "$0")/.." && pwd)
 sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
 tools=$sdk/build-tools/${BUILD_TOOLS:-36.1.0}
 platform=$sdk/platforms/android-${PLATFORM:-37.0}/android.jar
-export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$sdk/ndk/28.2.13676358}
+# r30 or newer: Skia's prebuilt library calls into a libc++ r28 does not have,
+# and the activity dies loading it. Not ANDROID_NDK_HOME's: on this machine it
+# names r28 for other projects. NDK overrides.
+export ANDROID_NDK_HOME=${NDK:-$sdk/ndk/30.0.16248370}
+if ! grep -qE '^Pkg.Revision = ([3-9][0-9]|[1-9][0-9]{2,})\.' "$ANDROID_NDK_HOME/source.properties"; then
+    echo "android-apk: NDK r30 or newer is needed, not $ANDROID_NDK_HOME" >&2
+    exit 1
+fi
+# Slint's backend compiles its Java helper against this; left to find one, it
+# reads no `android-37.0` folder and stops.
+export ANDROID_JAR=${ANDROID_JAR:-$platform}
 manifest=$root/apps/scour-android/android/AndroidManifest.xml
 out=$root/target/android
 stage=$out/stage
@@ -24,17 +38,43 @@ stage=$out/stage
 rm -rf "$stage" "$out"/*.apk
 mkdir -p "$stage/lib"
 
+# Android 11, the first with access to all files; Android 17 the target.
+min=30
+target=37
+abis=${ABIS:-arm64-v8a}
+channel=${CHANNEL:-dev}
+profile=${PROFILE:-release}
+
 if [[ ${1:-} != --manifest-only ]]; then
-    # Linked against API 35, the newest this NDK knows; minSdk 36 still holds.
-    (cd "$root" && cargo ndk -t arm64-v8a -P 35 -o "$stage/lib" build -p scour-android --lib --release)
-    test -f "$stage/lib/arm64-v8a/libscour_android.so"
+    targets=()
+    for abi in $abis; do targets+=(-t "$abi"); done
+    flag=--release
+    [[ $profile == dev ]] && flag=
+    # Linked against the oldest Android it runs on, so no newer symbol slips in.
+    (cd "$root" && cargo ndk "${targets[@]}" -P $min -o "$stage/lib" build -p scour-android --lib $flag)
+    strip=$(ls -d "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin | head -1)/llvm-strip
+    for abi in $abis; do
+        so=$stage/lib/$abi/libscour_android.so
+        test -f "$so"
+        # cargo-ndk copies every shared library the build left, a dependency's
+        # own cdylib too (sevenz-rust2's, 8 MB); Scour's links nothing of them.
+        find "$stage/lib/$abi" -name '*.so' ! -name libscour_android.so -delete
+        [[ $profile == dev ]] && "$strip" --strip-debug "$so"
+    done
 fi
 
-"$tools/aapt2" link -o "$out/base.apk" --manifest "$manifest" -I "$platform" \
-    --min-sdk-version 36 --target-sdk-version 37
+linked=$manifest
+if [[ $channel == dev ]]; then
+    linked=$stage/AndroidManifest.xml
+    sed -e 's/package="io.github.revisetouch.scour"/package="io.github.revisetouch.scour.dev"/' \
+        -e 's/android:label="Scour"/android:label="Scour (dev)"/' "$manifest" > "$linked"
+    grep -q 'scour.dev"' "$linked" && grep -q 'Scour (dev)' "$linked"
+fi
+"$tools/aapt2" link -o "$out/base.apk" --manifest "$linked" -I "$platform" \
+    --min-sdk-version $min --target-sdk-version $target
 
 cp "$out/base.apk" "$out/unaligned.apk"
-if [[ -d $stage/lib/arm64-v8a ]]; then
+if compgen -G "$stage/lib/*/libscour_android.so" >/dev/null; then
     # Stored, not deflated: the library is mapped from the APK in place.
     (cd "$stage" && zip -q -0 -r "$out/unaligned.apk" lib)
 fi
@@ -47,5 +87,5 @@ fi
 "$tools/apksigner" verify "$out/scour.apk"
 rm -f "$out/base.apk" "$out/unaligned.apk" "$out/aligned.apk"
 
-"$tools/aapt2" dump badging "$out/scour.apk" | grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|native-code)"
+"$tools/aapt2" dump badging "$out/scour.apk" | grep -E "^(package|minSdkVersion|targetSdkVersion|uses-permission|native-code)"
 ls -l "$out/scour.apk"

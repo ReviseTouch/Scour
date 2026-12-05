@@ -62,9 +62,9 @@ One APK, one process, two halves joined by the socket they already speak:
 | backend | `backend-android-activity-06` (android-activity 0.6), Slint's own; the window's pin, `=1.19.1`, has it |
 | entry | the crate is a `cdylib`; `#[unsafe(no_mangle)] fn android_main(app: slint::android::AndroidApp)` calls `slint::android::init(app)` |
 | activity | `android.app.NativeActivity` or a subclass; no Gradle needed for that |
-| lowest Android | Slint's floor is API 26; **Scour's is 36 (Android 16), aimed at 37** — next part |
+| lowest Android | Slint's floor is API 26; **Scour's is 30 (Android 11), aimed at 37** — next part |
 | renderer | **Skia only**. The Android backend depends on `i-slint-renderer-skia` and creates `SkiaRenderer` itself; the software renderer the desktop chose is not offered there |
-| build | `cargo-apk`, `cargo-apk2`, xbuild (from git; the crates.io 0.2.0 is stale), or `cargo-ndk` inside a Gradle project — the last one, since the defaults need Java classes (§6). The Skia build wants clang on the host; Slint's guide for its next release asks for NDK r30 or newer with its prebuilt Skia (older ones build, then crash at start), else `FORCE_SKIA_BUILD=1`. NDK r30 is also what the floor needs: its sysroot reaches API 37, the r28.2 on this machine stops at 35. This machine has the SDK (platforms up to 37), NDK r27 and r28.2, `cargo-ndk`, `adb`, an emulator and the Android Rust targets |
+| build | `cargo-apk`, `cargo-apk2`, xbuild (from git; the crates.io 0.2.0 is stale), or `cargo-ndk` inside a Gradle project — the last one, since the defaults need Java classes (§6). The Skia build wants clang on the host; Slint's prebuilt Skia needs NDK r30 or newer, else `FORCE_SKIA_BUILD=1`: with r28.2 the APK built and the activity died at `dlopen`, `_ZNSt6__ndk113__hash_memoryEPKvm` missing from that libc++. The library is linked against the floor (API 30). This machine has the SDK (platforms up to 37), NDK r27, r28.2 and r30, `cargo-ndk`, `adb`, an emulator and the Android Rust targets |
 | Java | the backend compiles one Java file of its own at build time (`javac` + `d8` from the SDK) and loads it: the keyboard, the selection handles and their menu, insets, dark mode, font scale, Back |
 
 What the window can use, all in 1.19.1 (`builtin_elements.rs`):
@@ -80,23 +80,33 @@ What the window can use, all in 1.19.1 (`builtin_elements.rs`):
   Unless the drawn line shows `preedit-text` at the caret, "rapor" stays
   invisible until it is finished. First thing to try on a phone (§9, step 0).
 
-### Android 16 and later only
+### Android 11 and later
 
-The owner's rule: the newest class of phone, nothing for old versions.
+The owner's rule, revised on 5 December 2026: Android 16 as the floor reaches
+too few phones. The floor is set by the one thing the design cannot do
+without — reading the storage whole — and that begins in Android 11.
 
 | | |
 |---|---|
-| `minSdk` | **36**, Android 16 (June 2025) |
+| `minSdk` | **30**, Android 11 (September 2020): All files access (`MANAGE_EXTERNAL_STORAGE`), MediaStore's generation column, `createTrashRequest` |
 | `targetSdk` | **37**, Android 17 — stable since 16 June 2026; its September update is 37.1. Play has required target 36 for new apps and updates since 31 August 2026 and has set no date for 37 |
-| why not 37 as the floor | it would turn away phones that have 16 and not yet 17, and nothing Scour uses begins in 17. Raise it the day something does |
-| NDK | r30 (the LTS), for the API 36–37 sysroot and Slint's prebuilt Skia |
+| why not lower | Android 8–10 read the storage through `READ_EXTERNAL_STORAGE` and `requestLegacyExternalStorage`, a second path to write and keep: not written |
+| NDK | r30 (`30.0.16248370`), which Slint's prebuilt Skia needs; the library is linked at `-P 30` |
 
-What the floor removes: the second storage path for 8–10
-(`READ_EXTERNAL_STORAGE`, `requestLegacyExternalStorage`), and every version
-test for what Scour uses — All files access and the MediaStore generation
-(30), `createTrashRequest` (30), `getCategoryTitle` (26), asking to add a tile
-(`StatusBarManager.requestAddTileService`, 33), the notification permission
-(33). All of it is simply there.
+What newer versions add is asked for by version, and an older phone goes
+without it or gets the plainer thing:
+
+| from | what | on an older phone |
+|---|---|---|
+| 12 (31) | the app's splash screen API; exact alarms ask | the activity's own first frame |
+| 13 (33) | the notification permission (asked before the "always" service); asking to add the tile (`StatusBarManager.requestAddTileService`); predictive Back (`OnBackInvokedCallback`) | notifications need no asking; the tile is added by hand from Quick Settings; Back is the key event |
+| 14 (34) | the `specialUse` foreground service type ("always") | a foreground service without a type |
+| 15 (35) | edge to edge by default | the window asks for it itself; insets are read the same way |
+
+Everything else Scour uses is there from 11 on: listing launcher activities
+(`<queries>`), `getCategoryTitle` (26), `JobScheduler` with a content trigger
+(24), `StorageManager.getStorageVolumes` and `StorageVolume.getDirectory`
+(30), the share sheet, `ACTION_VIEW` on a MediaStore address.
 
 What the new versions ask of the app:
 
@@ -145,7 +155,7 @@ upwards.
 
 ### What Android lets an app read
 
-On Android 16 and later there is one table, and it is the settings'
+On Android 11 and later there is one table, and it is the settings'
 "Access" section (mock 4A, first start 4B):
 
 | Access (setting) | Android permission | what is indexed |
@@ -295,9 +305,7 @@ The 16 KB alignment of §2 is checked on every APK the project builds.
 
 Measured on this machine, 5 December 2026, with nothing changed:
 `derle cargo ndk -t arm64-v8a -P 30 check --keep-going -p …`, the target
-directory under `/var/tmp` (removed after). API 30, because the NDK here
-(r28.2) has no sysroot past 35; with r30 installed it is repeated at `-P 36`,
-the floor. **Every crate the service and a
+directory under `/var/tmp` (removed after). API 30, the floor. **Every crate the service and a
 face need type-checks for `aarch64-linux-android`, `scourd` included — no
 error, no warning, 19 s.** The work is not in compiling; it is in the arms
 that compile and then do the wrong thing, because Rust's `target_os` is
@@ -363,14 +371,14 @@ Decided, and not settings:
   take downloaded binaries: rust-skia's prebuilt Skia is one, so its recipe
   builds Skia itself (`FORCE_SKIA_BUILD=1`) — slow, to be tried on their build
   server early.
-- **14 · Android.** Android 16 (API 36) and later, aimed at 17 (API 37); §2.
+- **14 · Android.** Android 11 (API 30) and later, aimed at 17 (API 37); §2. Was 16 until 5 December 2026: too few phones have it.
 
 ---
 
 ## 9. The road, in steps that each end in something on a phone
 
-0. **A window on a phone.** NDK r30; the Gradle project (§6) with
-   `minSdk 36`, `targetSdk 37`; an empty `android_main` with the mobile
+0. **A window on a phone.** The APK (`scripts/android-apk`, §6) with
+   `minSdk 30`, `targetSdk 37`; an empty `android_main` with the mobile
    `.slint`'s query bar at the bottom: does the APK build here, start, show
    Turkish typing as it is typed (`preedit-text`), sit above the keyboard,
    keep out of the status and gesture bars edge to edge, close on predictive
@@ -379,7 +387,7 @@ Decided, and not settings:
 1. **The crates on Android.** They already compile (§7); make the last
    column right: `target_os = "linux"` arms that only mean "has `/proc`"
    become `any(linux, android)`, the rest stay Linux; `scour-apps`'s Linux arm
-   stops matching Android; `scour-config`'s home. `cargo ndk -P 36 check`
+   stops matching Android; `scour-config`'s home. `cargo ndk -P 30 check`
    joins `scripts/check`, so it stays so.
 2. **The service in the app.** `scourd` as a library; `apps/scour-android`
    wires it on threads, socket in the app's folder, the layers test knows it;

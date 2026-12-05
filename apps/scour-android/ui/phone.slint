@@ -259,9 +259,17 @@ export component Phone inherits Window {
     }
 
     keys := FocusScope {
-        key-pressed(e) => {
-            if (e.text == Key.Back || e.text == Key.Escape) && root.back() {
-                return accept;
+        // Back acts on its release, as Android's own does. With the keyboard
+        // up it is the keyboard's: Android 16 hides it and sends the key down
+        // the queue all the same, which cleared the query too.
+        key-released(e) => {
+            if e.text == Key.Back || e.text == Key.Escape {
+                if root.virtual-keyboard-size.height > 0 {
+                    return accept;
+                }
+                if root.back() {
+                    return accept;
+                }
             }
             reject
         }

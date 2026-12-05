@@ -42,6 +42,7 @@ slint = { version = "=1.19.1", default-features = false, features = ["compat-1-2
 # Slint's own Android backend, which draws with Skia and nothing else.
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "=1.19.1", default-features = false, features = ["backend-android-activity-06"] }
+libc  = { workspace = true }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 slint = { version = "=1.19.1", default-features = false, features = ["backend-winit", "renderer-software"] }

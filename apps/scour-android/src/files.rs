@@ -734,7 +734,7 @@ pub(crate) fn place(f: &mut Files, i: usize) -> bool {
             true
         }
         Some(Target::Bin) => {
-            f.view = View::Bin;
+            show_bin(f);
             true
         }
         Some(Target::Access) => {
