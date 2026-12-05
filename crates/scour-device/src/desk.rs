@@ -310,6 +310,11 @@ pub fn send_to_in(address: &str, package: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// The phone's Download folder, played by one beside the app's home.
+pub fn downloads() -> PathBuf {
+    home().join("Download")
+}
+
 pub fn set_timer(seconds: u32) -> io::Result<()> {
     eprintln!("scour-phone: timer {seconds} s");
     Ok(())

@@ -122,3 +122,16 @@ mod linux_tests {
         assert!(portable(&note).is_some());
     }
 }
+
+#[test]
+fn an_old_icon_gets_a_tile_its_glyph_shows_on() {
+    let white = 0xFFFF_FFFF_u32 as i32;
+    let red = 0xFFD0_2020_u32 as i32;
+    let clear = 0;
+    // A white glyph on nothing: a dark tile.
+    assert_eq!(crate::tile(&[clear, white, white, clear]), 0xFF3F_3E37);
+    // A coloured one, or nothing at all: a light tile.
+    assert_eq!(crate::tile(&[clear, red, red, white]), 0xFFF0_EFEB);
+    assert_eq!(crate::tile(&[clear, clear]), 0xFFF0_EFEB);
+}
+

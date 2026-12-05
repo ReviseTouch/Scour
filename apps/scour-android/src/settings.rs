@@ -6,8 +6,11 @@ use std::path::{Path, PathBuf};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct Settings {
-    /// An engine's id from `scour_websearch::ENGINES`, or `system`.
+    /// An engine's id from `scour_websearch::ENGINES`, `system`, or
+    /// `custom` for the address below.
     pub engine: String,
+    /// The person's own engine: an address with `%s` where the words go.
+    pub engine_url: String,
     /// Suggestions as the words are typed: every letter leaves the phone, so
     /// off until turned on.
     pub suggest: bool,
@@ -44,7 +47,20 @@ pub(crate) struct Settings {
     /// The order `app:` lists every application in: `name`, A to Z, the
     /// way a launcher's drawer is read; `installed`, the newest first.
     pub app_sort: String,
+    /// What the strip shows while nothing is typed, after the pinned: the
+    /// last started (`recent`), the most started (`frequent`), both weighed
+    /// as before (`both`), or that as it stands, nothing more counted
+    /// (`frozen`).
+    pub app_history: String,
+    /// One application found and nothing else: it is started without a
+    /// tap. Off, as a launcher that starts something unasked surprises.
+    pub open_alone: bool,
+    /// The keyboard is up when Scour opens, the field ready to type in.
+    pub keyboard: bool,
 }
+
+/// The history's modes, as the setting offers them.
+pub(crate) const APP_HISTORIES: [&str; 4] = ["both", "recent", "frequent", "frozen"];
 
 /// The orders the status line's word goes through, a tap each.
 pub(crate) const SORTS: [&str; 3] = ["modified", "name", "size"];
@@ -56,6 +72,7 @@ impl Default for Settings {
     fn default() -> Settings {
         Settings {
             engine: scour_websearch::DEFAULT.to_owned(),
+            engine_url: String::new(),
             suggest: false,
             welcomed: false,
             peek_on_tap: true,
@@ -66,19 +83,28 @@ impl Default for Settings {
             contacts_refused: false,
             contacts_granted: false,
             app_sort: APP_SORTS[0].to_owned(),
+            app_history: APP_HISTORIES[0].to_owned(),
+            open_alone: false,
+            keyboard: true,
         }
     }
 }
 
 impl Settings {
     pub fn load(home: &Path) -> Settings {
+        std::fs::read_to_string(file(home))
+            .map(|text| Settings::parse(&text))
+            .unwrap_or_default()
+    }
+
+    /// The settings `key=value` lines give; a key not known, or a value not
+    /// one of its own, leaves the default.
+    pub fn parse(text: &str) -> Settings {
         let mut s = Settings::default();
-        let Ok(text) = std::fs::read_to_string(file(home)) else {
-            return s;
-        };
         for (key, value) in text.lines().filter_map(|l| l.split_once('=')) {
             match key.trim() {
                 "engine" => s.engine = value.trim().to_owned(),
+                "engine-url" => s.engine_url = value.trim().to_owned(),
                 "suggest" => s.suggest = value.trim() == "on",
                 "welcomed" => s.welcomed = value.trim() == "yes",
                 "tap" => s.peek_on_tap = value.trim() != "open",
@@ -91,6 +117,11 @@ impl Settings {
                 "app-sort" if APP_SORTS.contains(&value.trim()) => {
                     s.app_sort = value.trim().to_owned();
                 }
+                "app-history" if APP_HISTORIES.contains(&value.trim()) => {
+                    s.app_history = value.trim().to_owned();
+                }
+                "open-alone" => s.open_alone = value.trim() == "on",
+                "keyboard" => s.keyboard = value.trim() != "off",
                 _ => {}
             }
         }
@@ -98,8 +129,17 @@ impl Settings {
     }
 
     pub fn save(&self, home: &Path) {
-        let text = format!(
-            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\n",
+        let part = file(home).with_extension("part");
+        let _ = std::fs::create_dir_all(home);
+        if std::fs::write(&part, self.text()).is_ok() {
+            let _ = std::fs::rename(part, file(home));
+        }
+    }
+
+    /// As `save` writes them, a `key=value` a line.
+    pub fn text(&self) -> String {
+        format!(
+            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nengine-url={}\n",
             self.engine,
             if self.suggest { "on" } else { "off" },
             if self.welcomed { "yes" } else { "no" },
@@ -111,12 +151,11 @@ impl Settings {
             if self.contacts_refused { "yes" } else { "no" },
             if self.contacts_granted { "yes" } else { "no" },
             self.app_sort,
-        );
-        let part = file(home).with_extension("part");
-        let _ = std::fs::create_dir_all(home);
-        if std::fs::write(&part, text).is_ok() {
-            let _ = std::fs::rename(part, file(home));
-        }
+            self.app_history,
+            if self.open_alone { "on" } else { "off" },
+            if self.keyboard { "on" } else { "off" },
+            self.engine_url,
+        )
     }
 }
 
@@ -175,6 +214,28 @@ mod tests {
         };
         newest.save(&home);
         assert_eq!(Settings::load(&home), newest);
+        let _ = std::fs::remove_file(file(&home));
+        let _ = std::fs::remove_dir(&home);
+    }
+
+    #[test]
+    fn the_launchers_choices_start_as_before_and_are_kept() {
+        let home = std::env::temp_dir().join(format!("scour-phone-launch-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&home);
+        std::fs::write(file(&home), "app-history=sometimes\n").unwrap();
+        let read = Settings::load(&home);
+        assert_eq!(read.app_history, "both");
+        assert!(!read.open_alone && read.keyboard);
+        let chosen = Settings {
+            engine: "custom".to_owned(),
+            engine_url: "https://ara.example/?q=%s".to_owned(),
+            app_history: "frozen".to_owned(),
+            open_alone: true,
+            keyboard: false,
+            ..Settings::default()
+        };
+        chosen.save(&home);
+        assert_eq!(Settings::load(&home), chosen);
         let _ = std::fs::remove_file(file(&home));
         let _ = std::fs::remove_dir(&home);
     }

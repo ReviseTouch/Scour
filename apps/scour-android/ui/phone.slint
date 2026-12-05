@@ -5,7 +5,7 @@
 
 import { Theme } from "../../scour-gui/ui/theme.slint";
 import { Glyph, IconButton } from "parts.slint";
-import { FilesPage, FileItem, FileRow } from "files.slint";
+import { FilesPage, FileItem, FileRow, Explorer } from "files.slint";
 import { PreviewPage } from "preview.slint";
 import { WelcomeCard } from "welcome.slint";
 import { PersonItem, PersonRow, PersonPage, Way } from "people.slint";
@@ -54,6 +54,13 @@ export struct Line {
 export struct Choice {
     label: string,
     on: bool,
+}
+
+// One setting drawn as a label, a note under it and its choices.
+export struct Setting {
+    label: string,
+    note: string,
+    choices: [Choice],
 }
 
 // One capsule under the query: what it writes, and whether the query holds
@@ -477,6 +484,10 @@ export component Phone inherits Window {
     in property <string> tap-label;
     in property <[Choice]> tap;
     in property <string> intro-label;
+    in property <string> carry-label;
+    in property <string> carry-note;
+    in property <string> carry-write-label;
+    in property <string> carry-read-label;
     // Searches remembered, and the kept text of documents.
     in property <string> remember-label;
     in property <string> remember-note;
@@ -489,6 +500,22 @@ export component Phone inherits Window {
     in property <string> ahead-label;
     in property <string> ahead-note;
     in property <[Choice]> ahead;
+    // The launcher's own: the history, a single app started, the keyboard;
+    // the apps hidden and those kept out of the history, a tap bringing
+    // one back.
+    in property <string> launch-title;
+    in property <string> launch-lead;
+    in property <[Setting]> launch;
+    in property <string> hidden-label;
+    in property <[string]> hidden-apps;
+    in property <string> quiet-label;
+    in property <[string]> quiet-apps;
+    in property <string> bring-back-label;
+    // A name or tags asked for an application.
+    in property <bool> asking;
+    in property <string> ask-title;
+    in-out property <string> ask-text;
+    in property <string> ask-note;
     // The address book searched beside the files, and the permission's state.
     in property <string> contacts-title;
     in property <string> contacts-lead;
@@ -549,10 +576,17 @@ export component Phone inherits Window {
     callback pick-tap(int);
     callback pick-remember(int);
     callback pick-ahead(int);
+    callback pick-launch(int, int);
+    // 0 the hidden, 1 those kept out of the history; which one.
+    callback bring-back(int, int);
+    callback ask-ok(string);
+    callback ask-cancel();
     callback pick-contacts(int);
     callback pick-cache(int);
     callback cache-clear();
     callback intro();
+    callback carry-write();
+    callback carry-read();
 
     property <length> top: root.safe-area-insets.top;
     property <length> bottom: max(root.safe-area-insets.bottom, root.virtual-keyboard-size.height);
@@ -645,6 +679,11 @@ export component Phone inherits Window {
                 if !root.only-apps && !root.only-people: Flickable {
                     content-width: self.width;
                     content-height: max(self.height, found.preferred-height);
+                    // A list moved by the finger is being read: the
+                    // keyboard goes, and gives it the screen.
+                    flicked => {
+                        keys.focus();
+                    }
                     changed content-height => {
                         self.content-y = min(0px, self.height - self.content-height);
                     }
@@ -747,6 +786,9 @@ export component Phone inherits Window {
                 if root.only-people: Flickable {
                     content-width: self.width;
                     content-height: max(self.height, everyone.preferred-height);
+                    flicked => {
+                        keys.focus();
+                    }
                     changed content-height => {
                         self.content-y = min(0px, self.height - self.content-height);
                     }
@@ -778,6 +820,9 @@ export component Phone inherits Window {
                         content-height: max(self.height, rows.preferred-height);
                         changed content-height => {
                             self.content-y = min(0px, self.height - self.content-height);
+                        }
+                        flicked => {
+                            keys.focus();
                         }
                         rows := VerticalLayout {
                             alignment: end;
@@ -1466,6 +1511,112 @@ export component Phone inherits Window {
                         height: 16px;
                     }
                     Rectangle {
+                        height: 4px;
+                    }
+                    Text {
+                        text: root.launch-title;
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Theme.ink;
+                    }
+                    Text {
+                        text: root.launch-lead;
+                        font-size: 12.5px;
+                        color: Theme.ink-2;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: 6px;
+                    }
+                    Rectangle {
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: Theme.line;
+                        background: Theme.panel;
+                        height: launching.preferred-height;
+                        launching := VerticalLayout {
+                            padding: 2px;
+                            for o[oi] in root.launch: VerticalLayout {
+                                if oi > 0: Rectangle {
+                                    height: Theme.hair;
+                                    background: Theme.line-soft;
+                                }
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 2px;
+                                    Text {
+                                        text: o.label;
+                                        font-size: 15px;
+                                        color: Theme.ink;
+                                    }
+                                    if o.note != "": Text {
+                                        text: o.note;
+                                        font-size: 12.5px;
+                                        color: Theme.ink-3;
+                                        wrap: word-wrap;
+                                    }
+                                    Rectangle {
+                                        height: 8px;
+                                    }
+                                    Segment {
+                                        choices: o.choices;
+                                        picked(i) => {
+                                            root.pick-launch(oi, i);
+                                        }
+                                    }
+                                }
+                            }
+                            for list[li] in [
+                                { label: root.hidden-label, names: root.hidden-apps },
+                                { label: root.quiet-label, names: root.quiet-apps },
+                            ]: VerticalLayout {
+                                if list.names.length > 0: Rectangle {
+                                    height: Theme.hair;
+                                    background: Theme.line-soft;
+                                }
+                                if list.names.length > 0: HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 12px;
+                                    height: 36px;
+                                    Text {
+                                        text: list.label;
+                                        font-size: 15px;
+                                        color: Theme.ink;
+                                        vertical-alignment: TextVerticalAlignment.bottom;
+                                    }
+                                }
+                                for n[ni] in list.names: Rectangle {
+                                    height: 44px;
+                                    background: back.pressed ? Theme.hover : transparent;
+                                    back := TouchArea {
+                                        clicked => {
+                                            root.bring-back(li, ni);
+                                        }
+                                    }
+                                    Text {
+                                        x: 12px;
+                                        width: parent.width - 24px - again.width;
+                                        text: n;
+                                        font-size: 14px;
+                                        color: Theme.ink-2;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                    again := Text {
+                                        x: parent.width - self.width - 12px;
+                                        text: root.bring-back-label;
+                                        font-size: 14px;
+                                        color: Theme.ink;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        height: 16px;
+                    }
+                    Rectangle {
                         border-radius: 8px;
                         border-width: Theme.hair;
                         border-color: Theme.line;
@@ -1581,6 +1732,60 @@ export component Phone inherits Window {
                         height: 16px;
                     }
                     Rectangle {
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: Theme.line;
+                        background: Theme.panel;
+                        height: carried.preferred-height;
+                        carried := VerticalLayout {
+                            padding: 14px;
+                            spacing: 2px;
+                            Text {
+                                text: root.carry-label;
+                                font-size: 15px;
+                                color: Theme.ink;
+                            }
+                            Text {
+                                text: root.carry-note;
+                                font-size: 12.5px;
+                                color: Theme.ink-3;
+                                wrap: word-wrap;
+                            }
+                            Rectangle {
+                                height: 8px;
+                            }
+                            HorizontalLayout {
+                                spacing: 8px;
+                                for b[bi] in [root.carry-write-label, root.carry-read-label]: Rectangle {
+                                    height: 40px;
+                                    border-radius: 7px;
+                                    border-width: Theme.hair;
+                                    border-color: Theme.line;
+                                    background: carry-tap.pressed ? Theme.hover : transparent;
+                                    carry-tap := TouchArea {
+                                        clicked => {
+                                            if bi == 0 {
+                                                root.carry-write();
+                                            } else {
+                                                root.carry-read();
+                                            }
+                                        }
+                                    }
+                                    Text {
+                                        text: b;
+                                        font-size: 14px;
+                                        color: Theme.ink;
+                                        horizontal-alignment: center;
+                                        vertical-alignment: center;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        height: 16px;
+                    }
+                    Rectangle {
                         height: 48px;
                         border-radius: 8px;
                         border-width: Theme.hair;
@@ -1635,6 +1840,92 @@ export component Phone inherits Window {
         height: root.height;
         top: root.top;
         bottom: root.safe-area-insets.bottom;
+    }
+
+    // A name or tags for an application, over the keyboard.
+    if root.asking: Rectangle {
+        width: root.width;
+        height: root.height;
+        background: #00000052;
+        TouchArea { }
+        Rectangle {
+            x: 8px;
+            width: parent.width - 16px;
+            height: asked.preferred-height;
+            y: parent.height - self.height - root.bottom - 8px;
+            border-radius: 12px;
+            background: Theme.panel;
+            asked := VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                Text {
+                    text: root.ask-title;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.ink;
+                    overflow: elide;
+                }
+                Rectangle {
+                    height: 44px;
+                    border-radius: 7px;
+                    border-width: Theme.hair;
+                    border-color: Theme.focus;
+                    background: Theme.panel-2;
+                    answer := TextInput {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        text <=> root.ask-text;
+                        font-size: 15px;
+                        color: Theme.ink;
+                        selection-background-color: Theme.selection;
+                        vertical-alignment: center;
+                        single-line: true;
+                        init => {
+                            self.focus();
+                            self.select-all();
+                        }
+                        accepted => {
+                            root.ask-ok(self.text);
+                        }
+                    }
+                }
+                if root.ask-note != "": Text {
+                    text: root.ask-note;
+                    font-size: 12.5px;
+                    color: Theme.ink-3;
+                    wrap: word-wrap;
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    for b[i] in [Explorer.cancel-label, Explorer.ok-label]: Rectangle {
+                        width: ask-label.preferred-width + 32px;
+                        height: 40px;
+                        border-radius: 8px;
+                        background: ask-touch.pressed ? Theme.hover : i == 1 ? Theme.panel-2 : transparent;
+                        border-width: i == 1 ? Theme.hair : 0;
+                        border-color: Theme.line;
+                        ask-touch := TouchArea {
+                            clicked => {
+                                if i == 1 {
+                                    root.ask-ok(answer.text);
+                                } else {
+                                    root.ask-cancel();
+                                }
+                            }
+                        }
+                        ask-label := Text {
+                            text: b;
+                            font-size: 14px;
+                            color: Theme.ink;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     // Which number: a small list just above the person's row, under it
@@ -1704,91 +1995,98 @@ export component Phone inherits Window {
                 root.close-sheet();
             }
         }
+        // As tall as its rows, up to the screen: past it the rows scroll.
         Rectangle {
             x: 8px;
             width: root.width - 16px;
-            height: acts.preferred-height;
+            height: min(acts.preferred-height, root.height - root.top - root.bottom - 24px);
             y: root.height - self.height - root.bottom - 8px;
             border-radius: 12px;
             background: Theme.panel;
+            clip: true;
             TouchArea { }
-            acts := VerticalLayout {
-                padding-top: 6px;
-                padding-bottom: 6px;
-                Rectangle {
-                    height: 44px;
-                    Text {
-                        x: 52px;
-                        width: parent.width - 104px;
-                        text: root.sheet-title;
-                        font-size: 15px;
-                        font-weight: 600;
-                        color: Theme.ink;
-                        vertical-alignment: center;
-                        horizontal-alignment: center;
-                        overflow: elide;
-                    }
-                    if root.sheet-back: IconButton {
-                        x: 4px;
-                        commands: "M15 5l-7 7 7 7";
-                        clicked => {
-                            root.sheet-up();
+            Flickable {
+                content-width: self.width;
+                content-height: acts.preferred-height;
+                acts := VerticalLayout {
+                    width: root.width - 16px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    Rectangle {
+                        height: 44px;
+                        Text {
+                            x: 52px;
+                            width: parent.width - 104px;
+                            text: root.sheet-title;
+                            font-size: 15px;
+                            font-weight: 600;
+                            color: Theme.ink;
+                            vertical-alignment: center;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                        if root.sheet-back: IconButton {
+                            x: 4px;
+                            commands: "M15 5l-7 7 7 7";
+                            clicked => {
+                                root.sheet-up();
+                            }
                         }
                     }
-                }
-                for r[i] in root.sheet-rows: SheetItem {
-                    line: r;
-                    tapped => {
-                        root.sheet-row(i);
+                    for r[i] in root.sheet-rows: SheetItem {
+                        line: r;
+                        tapped => {
+                            root.sheet-row(i);
+                        }
                     }
-                }
-                for r[ri] in root.sheet-chips: HorizontalLayout {
-                    padding-left: 12px;
-                    padding-right: 12px;
-                    padding-bottom: 8px;
-                    spacing: 8px;
-                    for c[ci] in r.chips: Rectangle {
-                        width: (root.width - 16px - 24px - 3 * 8px) / 4;
-                        height: 40px;
-                        border-radius: 7px;
-                        border-width: Theme.hair;
-                        border-color: c.on ? Theme.cap-ring : Theme.line;
-                        background: c.on ? Theme.cap : chip.pressed ? Theme.hover : transparent;
-                        chip := TouchArea {
+                    for r[ri] in root.sheet-chips: HorizontalLayout {
+                        padding-left: 12px;
+                        padding-right: 12px;
+                        padding-bottom: 8px;
+                        spacing: 8px;
+                        for c[ci] in r.chips: Rectangle {
+                            width: (root.width - 16px - 24px - 3 * 8px) / 4;
+                            height: 40px;
+                            border-radius: 7px;
+                            border-width: Theme.hair;
+                            border-color: c.on ? Theme.cap-ring : Theme.line;
+                            background: c.on ? Theme.cap : chip.pressed ? Theme.hover : transparent;
+                            chip := TouchArea {
+                                clicked => {
+                                    root.chip(ri * 4 + ci);
+                                }
+                            }
+                            Text {
+                                text: c.label;
+                                font-size: 14px;
+                                font-weight: 500;
+                                color: c.on ? Theme.ink : Theme.ink-2;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                            }
+                        }
+                    }
+                    for a[i] in root.sheet-acts: Rectangle {
+                        height: 52px;
+                        background: pressed.pressed ? Theme.hover : transparent;
+                        Rectangle {
+                            y: 0;
+                            height: Theme.hair;
+                            background: Theme.line-soft;
+                        }
+                        pressed := TouchArea {
                             clicked => {
-                                root.chip(ri * 4 + ci);
+                                root.act(i);
                             }
                         }
                         Text {
-                            text: c.label;
-                            font-size: 14px;
-                            font-weight: 500;
-                            color: c.on ? Theme.ink : Theme.ink-2;
-                            horizontal-alignment: center;
+                            x: 20px;
+                            width: parent.width - 40px;
+                            text: a;
+                            font-size: 15px;
+                            color: Theme.ink;
                             vertical-alignment: center;
                         }
-                    }
-                }
-                for a[i] in root.sheet-acts: Rectangle {
-                    height: 52px;
-                    background: pressed.pressed ? Theme.hover : transparent;
-                    Rectangle {
-                        y: 0;
-                        height: Theme.hair;
-                        background: Theme.line-soft;
-                    }
-                    pressed := TouchArea {
-                        clicked => {
-                            root.act(i);
-                        }
-                    }
-                    Text {
-                        x: 20px;
-                        width: parent.width - 40px;
-                        text: a;
-                        font-size: 15px;
-                        color: Theme.ink;
-                        vertical-alignment: center;
                     }
                 }
             }

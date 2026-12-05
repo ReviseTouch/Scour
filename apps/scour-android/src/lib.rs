@@ -21,7 +21,7 @@ mod ui {
 use ui::{
     AccountLine, Act, AppCell, AppRow, Badge, Capsule, Card, CardAct, ChipRow, Choice, Disk,
     Example, Explorer, Fact, FileRow, Letter, Line, Mark, PageShown, Peek, PersonRow, Phone,
-    QPiece, RailPage, Scheme, SheetRow, TextLine, Theme, Way, Welcome,
+    QPiece, RailPage, Scheme, Setting, SheetRow, TextLine, Theme, Way, Welcome,
 };
 
 mod add;
@@ -29,10 +29,12 @@ mod answers;
 mod apps;
 mod book;
 mod capsules;
+mod carry;
 mod field;
 mod files;
 mod found;
 mod kept;
+mod own;
 mod past;
 mod peek;
 mod people;
@@ -49,7 +51,7 @@ mod welcome;
 use apps::Apps;
 use scour_core::Hit;
 use settings::Settings;
-use slint::{ComponentHandle, Model, ModelRc, VecModel};
+use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
@@ -112,6 +114,13 @@ enum Sheet {
     Shortcut(usize),
     /// Shortcuts are the home app's: the system's page that chooses it.
     MakeHome,
+    /// First in the strip while nothing is typed, or no more.
+    Pin,
+    Rename,
+    Tags,
+    Hide,
+    /// Kept out of the history, or counted again.
+    Quiet,
     AppInfo,
     Uninstall,
     File(files::Act),
@@ -122,6 +131,15 @@ enum Sheet {
     NoExts,
     /// A person's: call, write, open in the contacts app, copy.
     Person(book::Act),
+}
+
+/// What the text asked for will be.
+enum Asking {
+    /// A name for the application, and its own name.
+    Rename(String, String),
+    Tags(String),
+    /// The address of the person's own search engine.
+    Engine,
 }
 
 struct State {
@@ -137,6 +155,13 @@ struct State {
     shown: Vec<scour_apps::App>,
     /// The held application's shortcuts, as its sheet offers them.
     shortcuts: Vec<scour_apps::Action>,
+    /// A name or tags being asked for, and for which application.
+    asking: Option<Asking>,
+    /// The query grew with its last change: typed, not taken back.
+    grew: bool,
+    /// What the settings file's last write or read came to, said on its
+    /// card until the next.
+    carried: Option<String>,
     rows: Vec<Row>,
     /// The files found, in the order drawn: the newest last.
     hits: Vec<Hit>,
@@ -242,8 +267,9 @@ pub fn run() -> Result<(), slint::PlatformError> {
     service::start();
     let window = Phone::new()?;
     setup(&window, true);
-    // Under the first screen the keyboard would cover its button.
-    if !window.get_welcome() {
+    // Under the first screen the keyboard would cover its button; and it
+    // stays down when the setting says so.
+    if !window.get_welcome() && with(|s| s.settings.keyboard).unwrap_or(true) {
         window.invoke_focus_query();
     }
     window.run()
@@ -269,6 +295,9 @@ fn setup(window: &Phone, threaded: bool) {
         query: String::new(),
         shown: Vec::new(),
         shortcuts: Vec::new(),
+        asking: None,
+        grew: false,
+        carried: None,
         rows: Vec::new(),
         hits: Vec::new(),
         total: 0,
@@ -420,7 +449,21 @@ fn label(w: &Phone) {
         w.set_engine_label(t.get("Search engine").into());
         w.set_suggest_label(t.get("Suggestions while typing").into());
         w.set_tap_label(t.get("Tapping a found file").into());
+        w.set_launch_title(t.get("Applications").into());
+        w.set_launch_lead(
+            t.get("What the strip shows, and the apps hidden or kept out of it; an app's own, from a long press on it.")
+                .into(),
+        );
+        let ex = w.global::<Explorer>();
+        ex.set_ok_label(t.get("OK").into());
+        ex.set_cancel_label(t.get("Cancel").into());
+        w.set_hidden_label(t.get("Hidden").into());
+        w.set_quiet_label(t.get("Kept out of the history").into());
+        w.set_bring_back_label(t.get("Bring back").into());
         w.set_intro_label(t.get("How Scour works").into());
+        w.set_carry_label(t.get("Settings file").into());
+        w.set_carry_write_label(t.get("Write to the file").into());
+        w.set_carry_read_label(t.get("Read from the file").into());
         w.set_inside_hint(t.get("Words to find inside files").into());
         w.set_past_title(t.get("Recent searches").into());
         w.set_past_clear(t.get("Clear history").into());
@@ -451,6 +494,16 @@ fn settings_page(w: &Phone) {
             label: e.name.into(),
             on: s.settings.engine == e.id,
         }));
+        let own = web::own_engine(&s.settings);
+        engines.push(Choice {
+            label: own
+                .map_or_else(
+                    || t.get("Your own…"),
+                    |url| t.with("Your own: {host}", &[("host", &web::host(url))]),
+                )
+                .into(),
+            on: own.is_some(),
+        });
         w.set_engines(model(engines));
         w.set_suggest(model(vec![
             Choice {
@@ -525,6 +578,82 @@ fn settings_page(w: &Phone) {
             ),
         };
         w.set_cache_note(note.into());
+        let on_off = |on: bool| {
+            vec![
+                Choice {
+                    label: t.get("On").into(),
+                    on,
+                },
+                Choice {
+                    label: t.get("Off").into(),
+                    on: !on,
+                },
+            ]
+        };
+        let histories = settings::APP_HISTORIES
+            .iter()
+            .zip(["Both", "Recent", "Frequent", "Frozen"])
+            .map(|(id, label)| Choice {
+                label: t.get(label).into(),
+                on: s.settings.app_history == *id,
+            })
+            .collect();
+        w.set_launch(model(vec![
+            Setting {
+                label: t.get("History while nothing is typed").into(),
+                note: t
+                    .get("After the pinned. Frozen: as it stands, nothing more counted.")
+                    .into(),
+                choices: model(histories),
+            },
+            Setting {
+                label: t.get("Start a single app found").into(),
+                note: t
+                    .get("Typing that leaves one app and nothing else starts it.")
+                    .into(),
+                choices: model(on_off(s.settings.open_alone)),
+            },
+            Setting {
+                label: t.get("Keyboard up at start").into(),
+                note: SharedString::default(),
+                choices: model(on_off(s.settings.keyboard)),
+            },
+        ]));
+        let named = |ids: &[String]| -> Vec<SharedString> {
+            ids.iter()
+                .map(|id| {
+                    s.apps
+                        .installed
+                        .iter()
+                        .find(|a| a.id == *id)
+                        .map_or_else(|| id.as_str().into(), |a| a.name.as_str().into())
+                })
+                .collect()
+        };
+        w.set_hidden_apps(model(named(&s.apps.own.hidden)));
+        w.set_quiet_apps(model(named(&s.apps.own.unrecorded)));
+        let file = scour_device::downloads().join(carry::NAME);
+        let written = std::fs::metadata(&file)
+            .and_then(|m| m.modified())
+            .ok()
+            .and_then(|m| m.duration_since(std::time::UNIX_EPOCH).ok())
+            .map(|d| i64::try_from(d.as_secs()).unwrap_or(i64::MAX));
+        let place = format!("Download/{}", carry::NAME);
+        let mut note = match written {
+            Some(secs) => t.with(
+                "{file}, written {when}.",
+                &[("file", &place), ("when", &scour_ui::format::stamp(secs))],
+            ),
+            None => t.with("{file}: none yet.", &[("file", &place)]),
+        };
+        if let Some(said) = &s.carried {
+            note = format!("{said} {note}");
+        }
+        note.push(' ');
+        note.push_str(&t.get(
+            "Reading it takes its choices; web suggestions and the address book stay as set here.",
+        ));
+        w.set_carry_note(note.into());
     });
     book::fill(w);
 }
@@ -718,6 +847,22 @@ fn wire(w: &Phone) {
                     .enumerate()
                     .map(|(i, a)| (a.name.clone(), Sheet::Shortcut(i))),
             );
+            let own = &s.apps.own;
+            let pin = if own.is_pinned(&app.id) {
+                "Unpin from the strip"
+            } else {
+                "Pin to the strip"
+            };
+            let quiet = if own.is_unrecorded(&app.id) {
+                "Count in the history"
+            } else {
+                "Keep out of the history"
+            };
+            items.push((s.words.get(pin), Sheet::Pin));
+            items.push((s.words.get("Rename"), Sheet::Rename));
+            items.push((s.words.get("Tags"), Sheet::Tags));
+            items.push((s.words.get("Hide"), Sheet::Hide));
+            items.push((s.words.get(quiet), Sheet::Quiet));
             items.push((s.words.get("App info"), Sheet::AppInfo));
             items.push((s.words.get("Uninstall"), Sheet::Uninstall));
             Some((app.name.clone(), items))
@@ -763,6 +908,11 @@ fn wire(w: &Phone) {
             Some(Sheet::MakeHome) => {
                 with(|s| s.held = None);
                 let _ = scour_device::open_settings("android.settings.HOME_SETTINGS");
+            }
+            Some(
+                which @ (Sheet::Pin | Sheet::Hide | Sheet::Quiet | Sheet::Rename | Sheet::Tags),
+            ) => {
+                own_act(&w, which);
             }
             Some(which) => {
                 let app = with(|s| s.held.take().and_then(|at| s.shown.get(at).cloned())).flatten();
@@ -884,7 +1034,9 @@ fn wire(w: &Phone) {
         if with(|s| s.backed.is_some_and(|t| now.duration_since(t) < TWICE)) == Some(true) {
             return true;
         }
-        if w.get_choosing() {
+        if w.get_asking() {
+            own_answer(&w, None);
+        } else if w.get_choosing() {
             book::close_choice(&w);
         } else if w.get_sheet() && w.get_sheet_back() {
             add::fields(&w);
@@ -917,6 +1069,29 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_pick_engine(move |i| {
         let Some(w) = weak.upgrade() else { return };
+        // The last is the person's own: its address asked for first.
+        if i as usize == scour_websearch::ENGINES.len() + 1 {
+            let asked = with(|s| {
+                let text = if s.settings.engine_url.is_empty() {
+                    "https://".to_owned()
+                } else {
+                    s.settings.engine_url.clone()
+                };
+                s.asking = Some(Asking::Engine);
+                (
+                    s.words.get("Your own search engine"),
+                    text,
+                    s.words.get("Its address, with %s where the words go."),
+                )
+            });
+            if let Some((title, text, note)) = asked {
+                w.set_ask_title(title.into());
+                w.set_ask_text(text.into());
+                w.set_ask_note(note.into());
+                w.set_asking(true);
+            }
+            return;
+        }
         with(|s| {
             s.settings.engine = match i {
                 0 => scour_websearch::SYSTEM.to_owned(),
@@ -962,6 +1137,55 @@ fn wire(w: &Phone) {
         past::draw(&w);
     });
     let weak = w.as_weak();
+    w.on_ask_ok(move |text| {
+        let Some(w) = weak.upgrade() else { return };
+        own_answer(&w, Some(text.to_string()));
+    });
+    let weak = w.as_weak();
+    w.on_ask_cancel(move || {
+        let Some(w) = weak.upgrade() else { return };
+        own_answer(&w, None);
+    });
+    let weak = w.as_weak();
+    w.on_pick_launch(move |row, i| {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| {
+            let i = usize::try_from(i).unwrap_or(0);
+            match row {
+                0 => {
+                    if let Some(h) = settings::APP_HISTORIES.get(i) {
+                        s.settings.app_history = (*h).to_owned();
+                    }
+                }
+                1 => s.settings.open_alone = i == 0,
+                _ => s.settings.keyboard = i == 0,
+            }
+            s.settings.save(&s.home);
+        });
+        settings_page(&w);
+        show(&w);
+    });
+    let weak = w.as_weak();
+    w.on_bring_back(move |list, i| {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| {
+            let own = &mut s.apps.own;
+            let ids = if list == 0 {
+                &mut own.hidden
+            } else {
+                &mut own.unrecorded
+            };
+            if let Ok(i) = usize::try_from(i)
+                && i < ids.len()
+            {
+                ids.remove(i);
+            }
+            s.apps.own.save(&s.home);
+        });
+        settings_page(&w);
+        show(&w);
+    });
+    let weak = w.as_weak();
     w.on_pick_ahead(move |i| {
         let Some(w) = weak.upgrade() else { return };
         let on = i == 0;
@@ -983,6 +1207,18 @@ fn wire(w: &Phone) {
     w.on_cache_clear(move || {
         if let Some(w) = weak.upgrade() {
             kept::forget(&w);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_carry_write(move || {
+        if let Some(w) = weak.upgrade() {
+            carry_write(&w);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_carry_read(move || {
+        if let Some(w) = weak.upgrade() {
+            carry_read(&w);
         }
     });
     let weak = w.as_weak();
@@ -1198,6 +1434,7 @@ fn set_query(w: &Phone, q: String) {
     let q = field::normal(&q);
     let begun = with(|s| {
         let begun = s.query.trim().is_empty() && !q.trim().is_empty();
+        s.grew = q.trim().chars().count() > s.query.trim().chars().count();
         s.query = q;
         begun && s.listed.is_none_or(|t| t.elapsed() > STALE)
     });
@@ -1531,8 +1768,13 @@ fn show(w: &Phone) {
             let (only, apps) = if people.2 {
                 (false, Vec::new())
             } else {
-                s.apps
-                    .pick(&s.query, now, &s.settings.app_sort, &s.words.language())
+                s.apps.pick(
+                    &s.query,
+                    now,
+                    &s.settings.app_sort,
+                    &s.words.language(),
+                    &s.settings.app_history,
+                )
             };
             let heads = if only {
                 s.apps.heads(&apps, &s.settings.app_sort, &s.words, now)
@@ -1604,6 +1846,7 @@ fn show(w: &Phone) {
         return;
     };
     let _ = named;
+    let nobody = above.is_empty() && everyone.is_empty();
     w.set_people(model(above));
     w.set_people_all(model(everyone));
     w.set_only_people(people_only);
@@ -1628,6 +1871,9 @@ fn show(w: &Phone) {
     fill_capsules(w);
     status_line(w);
     home(w);
+    if !only && nobody {
+        start_alone(w);
+    }
     let weak = w.as_weak();
     thumbs::ask(wanted, move |path, picture| {
         let _ = weak.upgrade_in_event_loop(move |w| put_thumb(&w, path, picture));
@@ -2156,6 +2402,7 @@ fn ask_files(w: &Phone) {
         if (q.is_empty() && !s.access)
             || capsules::waiting(&q)
             || people::only(&q)
+            || !own::tags_asked(&q).0.is_empty()
             || matches!(
                 scour_ui::apps::ask_from_a_letter(&q),
                 scour_ui::apps::Ask::Only(_)
@@ -2350,13 +2597,210 @@ fn ask_suggestions(w: &Phone) {
     });
 }
 
+/// One application found and nothing else — no file, no row, its answer
+/// in — on a query that grew: started, when the setting says so. Taking
+/// letters back never starts anything.
+fn start_alone(w: &Phone) {
+    let go = with(|s| {
+        let go = s.settings.open_alone
+            && s.grew
+            && s.pending.is_none()
+            && s.shown.len() == 1
+            && s.hits.is_empty()
+            // The web's rows are offered to almost any word: they are no
+            // answer of the phone's.
+            && s.rows.iter().all(|r| r.does.outward())
+            && s.query.trim().chars().count() >= 2;
+        if go {
+            s.grew = false;
+        }
+        go
+    });
+    if go == Some(true) {
+        start(w, 0);
+    }
+}
+
+/// What the person makes of the held application: pinned, hidden, kept out
+/// of the history at once; a name or tags asked for first.
+fn own_act(w: &Phone, which: Sheet) {
+    let Some(Some(app)) = with(|s| s.held.take().and_then(|at| s.shown.get(at).cloned())) else {
+        return;
+    };
+    let own_name = with(|s| {
+        s.apps
+            .installed
+            .iter()
+            .find(|a| a.id == app.id)
+            .map_or_else(|| app.name.clone(), |a| a.name.clone())
+    })
+    .unwrap_or_default();
+    let asked = with(|s| {
+        let own = &mut s.apps.own;
+        let asked = match which {
+            Sheet::Pin => {
+                own::Own::flip(&mut own.pinned, &app.id);
+                None
+            }
+            Sheet::Hide => {
+                own::Own::flip(&mut own.hidden, &app.id);
+                // Hidden, it is pinned no more.
+                own.pinned.retain(|p| *p != app.id);
+                None
+            }
+            Sheet::Quiet => {
+                own::Own::flip(&mut own.unrecorded, &app.id);
+                None
+            }
+            Sheet::Rename => Some((
+                Asking::Rename(app.id.clone(), own_name.clone()),
+                s.words.with("Name for {app}", &[("app", &own_name)]),
+                app.name.clone(),
+                s.words.get("Empty: its own name again."),
+            )),
+            Sheet::Tags => Some((
+                Asking::Tags(app.id.clone()),
+                s.words.with("Tags for {app}", &[("app", &app.name)]),
+                s.apps
+                    .own
+                    .tags
+                    .get(&app.id)
+                    .map(|t| t.join(" "))
+                    .unwrap_or_default(),
+                s.words.get("Words apart; tag: finds them."),
+            )),
+            _ => None,
+        };
+        if asked.is_none() {
+            s.apps.own.save(&s.home);
+        }
+        asked
+    })
+    .flatten();
+    match asked {
+        Some((asking, title, text, note)) => {
+            with(|s| s.asking = Some(asking));
+            w.set_ask_title(title.into());
+            w.set_ask_text(text.into());
+            w.set_ask_note(note.into());
+            w.set_asking(true);
+        }
+        None => {
+            show(w);
+            settings_page(w);
+        }
+    }
+}
+
+/// The settings and the applications' choices written to Download.
+fn carry_write(w: &Phone) {
+    if !scour_device::all_files() {
+        let _ = scour_device::ask_all_files();
+        return;
+    }
+    let Some(text) = with(|s| carry::written(&s.settings, &s.apps.own)) else {
+        return;
+    };
+    let dir = scour_device::downloads();
+    let path = dir.join(carry::NAME);
+    let part = dir.join(format!(".{}.part", carry::NAME));
+    let done = std::fs::create_dir_all(&dir)
+        .and_then(|()| std::fs::write(&part, text))
+        .and_then(|()| std::fs::rename(&part, &path));
+    if done.is_ok() {
+        // Seen from a computer over the cable as well.
+        scour_device::scanned(std::slice::from_ref(&path));
+    }
+    with(|s| {
+        s.carried = Some(match done {
+            Ok(()) => s.words.get("Written."),
+            Err(_) => s.words.get("Could not be written."),
+        });
+    });
+    settings_page(w);
+}
+
+/// The file in Download taken for the settings and the choices here.
+fn carry_read(w: &Phone) {
+    if !scour_device::all_files() {
+        let _ = scour_device::ask_all_files();
+        return;
+    }
+    let path = scour_device::downloads().join(carry::NAME);
+    let read = std::fs::read_to_string(&path).ok();
+    let taken = with(|s| {
+        let (said, took) = match read.as_deref().map(|text| carry::read(text, &s.settings)) {
+            // The card says so already.
+            None => ("", false),
+            Some(None) => ("Not a settings file of Scour's.", false),
+            Some(Some((settings, own))) => {
+                s.settings = settings;
+                s.apps.own = own;
+                s.suggested = (String::new(), Vec::new());
+                s.settings.save(&s.home);
+                s.apps.own.save(&s.home);
+                ("Read: the choices here are the file's.", true)
+            }
+        };
+        s.carried = (!said.is_empty()).then(|| s.words.get(said));
+        took.then_some(s.settings.ahead)
+    })
+    .flatten();
+    settings_page(w);
+    if let Some(ahead) = taken {
+        kept::ahead(ahead);
+        past::draw(w);
+        show(w);
+        ask_files(w);
+    }
+}
+
+/// The answer to the name or tags asked for; `None` when put away.
+fn own_answer(w: &Phone, answer: Option<String>) {
+    w.set_asking(false);
+    let Some(Some(asking)) = with(|s| s.asking.take()) else {
+        return;
+    };
+    let engine = matches!(asking, Asking::Engine);
+    if let Some(text) = answer {
+        with(|s| {
+            match asking {
+                Asking::Rename(id, own_name) => s.apps.own.rename(&id, &text, &own_name),
+                Asking::Tags(id) => s.apps.own.tag(&id, &text),
+                // An address without a place for the words is not taken:
+                // the engine chosen before stays.
+                Asking::Engine => {
+                    if web::usable(&text) {
+                        s.settings.engine_url = web::tidied(&text);
+                        s.settings.engine = web::CUSTOM.to_owned();
+                        s.suggested = (String::new(), Vec::new());
+                        s.settings.save(&s.home);
+                    }
+                }
+            }
+            s.apps.own.save(&s.home);
+        });
+    }
+    if engine {
+        settings_page(w);
+        show(w);
+        return;
+    }
+    show(w);
+    w.invoke_focus_query();
+}
+
 fn start(w: &Phone, at: usize) {
     let Some(Some(app)) = with(|s| s.shown.get(at).cloned()) else {
         return;
     };
     if scour_apps::start(&app).is_ok() {
         with(|s| {
-            s.apps.started(&app, now());
+            // A frozen history counts nothing more, and an app kept out of
+            // it is never counted.
+            if s.settings.app_history != "frozen" && !s.apps.own.is_unrecorded(&app.id) {
+                s.apps.started(&app, now());
+            }
             s.query.clear();
         });
         draw_field(w);
@@ -2377,6 +2821,10 @@ fn line(w: &Phone, i: usize) {
         Does::Settings(action) => scour_device::open_settings(action)
             .or_else(|_| scour_device::open_settings("android.settings.SETTINGS")),
         Does::Search(words) => {
+            if let Some(Some(url)) = with(|s| web::own_engine(&s.settings).map(str::to_owned)) {
+                let _ = scour_device::open(&web::own_search(&url, &words));
+                return;
+            }
             let Some(chosen) = with(|s| web::chosen(&s.settings)) else {
                 return;
             };

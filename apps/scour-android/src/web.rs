@@ -149,6 +149,49 @@ fn answered(a: Answer, words: &Words) -> Row {
     }
 }
 
+/// The setting's value for the person's own engine.
+pub(crate) const CUSTOM: &str = "custom";
+
+/// The person's own engine, when it is the one chosen: its address, `%s`
+/// where the words go.
+pub(crate) fn own_engine(settings: &Settings) -> Option<&str> {
+    (settings.engine == CUSTOM && usable(&settings.engine_url))
+        .then_some(settings.engine_url.as_str())
+}
+
+/// An address a search can be sent to: the web's, with a place for the
+/// words.
+pub(crate) fn usable(url: &str) -> bool {
+    let lower = url.trim().to_lowercase();
+    (lower.starts_with("https://") || lower.starts_with("http://")) && url.contains("%s")
+}
+
+/// An address as it is kept: trimmed, its scheme in lower case — a
+/// keyboard writes `Https://`, and Android matches a scheme letter for
+/// letter, so no browser would answer it.
+pub(crate) fn tidied(url: &str) -> String {
+    let url = url.trim();
+    match url.find("://") {
+        Some(at) => format!("{}{}", url[..at].to_ascii_lowercase(), &url[at..]),
+        None => url.to_owned(),
+    }
+}
+
+/// The address the words go to on the person's own engine.
+pub(crate) fn own_search(url: &str, words: &str) -> String {
+    url.trim()
+        .replace("%s", &scour_websearch::encode(words.trim()))
+}
+
+/// The host an address names: what the person's own engine is called.
+pub(crate) fn host(url: &str) -> String {
+    let rest = url.split_once("://").map_or(url, |(_, r)| r);
+    rest.split(['/', '?', '#'])
+        .next()
+        .unwrap_or(rest)
+        .to_owned()
+}
+
 /// The engine searched with; `None` for the phone's own search.
 pub(crate) fn chosen(settings: &Settings) -> Option<&'static Engine> {
     if settings.engine == SYSTEM {
@@ -167,8 +210,44 @@ pub(crate) fn suggester(settings: &Settings) -> &'static Engine {
 }
 
 pub(crate) fn engine_name(settings: &Settings, words: &Words) -> String {
+    if let Some(url) = own_engine(settings) {
+        return host(url);
+    }
     match chosen(settings) {
         Some(e) => e.name.to_owned(),
         None => words.get("The phone's search"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_own_engine_takes_the_words_where_it_says() {
+        assert!(usable("https://ara.example/search?q=%s"));
+        assert!(!usable("https://ara.example/search?q="));
+        assert!(!usable("ara.example/?q=%s"));
+        assert_eq!(
+            own_search("https://ara.example/?q=%s&l=tr", "kira 2024"),
+            "https://ara.example/?q=kira+2024&l=tr"
+        );
+        assert_eq!(host("https://ara.example/?q=%s"), "ara.example");
+        assert_eq!(
+            tidied(" Https://Ara.example/?Q=%s "),
+            "https://Ara.example/?Q=%s"
+        );
+        let chosen = Settings {
+            engine: CUSTOM.to_owned(),
+            engine_url: "https://ara.example/?q=%s".to_owned(),
+            ..Settings::default()
+        };
+        assert_eq!(own_engine(&chosen), Some("https://ara.example/?q=%s"));
+        // Chosen without an address that works: none of its own.
+        let broken = Settings {
+            engine_url: "ara".to_owned(),
+            ..chosen
+        };
+        assert_eq!(own_engine(&broken), None);
     }
 }

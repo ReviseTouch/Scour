@@ -1,5 +1,6 @@
 //! The applications a query names, as the strip and the grid draw them.
 
+use crate::own::{Own, tags_asked};
 use crate::text::Words;
 use crate::{AppCell, AppRow, Letter};
 use scour_apps::{App, Runs};
@@ -228,6 +229,8 @@ pub(crate) struct Apps {
     pub installed: Vec<App>,
     /// The role words each application answers to, by its id.
     pub roles: HashMap<String, Vec<&'static str>>,
+    /// What the person made of them: hidden, renamed, tagged, pinned.
+    pub own: Own,
     /// When each package was first installed, in seconds; empty where the
     /// system does not say, and every application is then as old.
     pub since: HashMap<String, i64>,
@@ -240,6 +243,7 @@ impl Apps {
         Apps {
             installed: Vec::new(),
             roles: HashMap::new(),
+            own: Own::load(home),
             since: HashMap::new(),
             runs: Runs::open(&home.join("runs")),
             icons: HashMap::new(),
@@ -248,71 +252,162 @@ impl Apps {
 
     /// What `query` names, and whether it asked for applications alone: four
     /// on words from the first letter; on `app:` every one the words leave,
-    /// in the order `sort` names, all of them; and while nothing is typed
-    /// the three started most, the strip's last place being the tile that
-    /// lists them all.
-    pub fn pick(&self, query: &str, now: i64, sort: &str, language: &str) -> (bool, Vec<App>) {
-        let named: Vec<Named> = self
-            .installed
+    /// in the order `sort` names, all of them; on `tag:` those tagged so;
+    /// and while nothing is typed the pinned and then the history, the
+    /// strip's last place being the tile that lists them all. A hidden one
+    /// is never there; a renamed one goes by its new name, and its own still
+    /// finds it.
+    pub fn pick(
+        &self,
+        query: &str,
+        now: i64,
+        sort: &str,
+        language: &str,
+        history: &str,
+    ) -> (bool, Vec<App>) {
+        // `at[k]` is where the `k`th one seen stands in `installed`.
+        let at: Vec<usize> = (0..self.installed.len())
+            .filter(|&i| !self.own.is_hidden(&self.installed[i].id))
+            .collect();
+        let alsos: Vec<Vec<String>> = at
             .iter()
-            .map(|a| {
+            .map(|&i| {
+                let a = &self.installed[i];
+                let mut also = a.also.clone();
+                if self.own.names.contains_key(&a.id) {
+                    also.push(a.name.clone());
+                }
+                also
+            })
+            .collect();
+        let named: Vec<Named> = at
+            .iter()
+            .zip(&alsos)
+            .map(|(&i, also)| {
+                let a = &self.installed[i];
                 let r = self.runs.get(&a.id).unwrap_or_default();
                 Named {
-                    name: &a.name,
-                    also: &a.also,
+                    name: self.name(a),
+                    also,
                     count: r.count,
                     last: r.last,
                 }
             })
             .collect();
+        let seen = &at;
         let besides = |words: &[String]| {
             let words = words.to_vec();
-            move |i: usize| {
-                let app = &self.installed[i];
+            move |k: usize| {
+                let app = &self.installed[seen[k]];
                 let roles = self.roles.get(&app.id).map_or(&[][..], Vec::as_slice);
-                beside(&words, &app.name, roles)
+                beside(&words, self.name(app), roles)
             }
         };
-        let (only, picked) = match ask_from_a_letter(query) {
-            Ask::Above(words) => (
-                false,
-                order_with(&words, &named, now, STRIP, besides(&words)),
-            ),
-            Ask::Only(words) => (
-                true,
-                self.sorted(
-                    order_with(&words, &named, now, usize::MAX, besides(&words)),
-                    sort,
-                    language,
-                ),
-            ),
-            Ask::No if query.trim().is_empty() => (
-                false,
-                order_with(&[], &named, now, STRIP - 1, |_| None)
+        let (tags, rest) = tags_asked(query);
+        let (only, picked) = if !tags.is_empty() {
+            let tagged = |k: &usize| {
+                self.own
+                    .tags
+                    .get(&self.installed[at[*k]].id)
+                    .is_some_and(|have| tags.iter().all(|t| t.is_empty() || have.contains(t)))
+            };
+            let kept: Vec<usize> = if rest.is_empty() {
+                (0..named.len()).filter(tagged).collect()
+            } else {
+                order_with(&rest, &named, now, usize::MAX, besides(&rest))
                     .into_iter()
-                    .filter(|&i| named[i].count > 0)
-                    .collect(),
-            ),
-            Ask::No => (false, Vec::new()),
+                    .filter(tagged)
+                    .collect()
+            };
+            (true, self.sorted(kept, sort, language, &at))
+        } else {
+            match ask_from_a_letter(query) {
+                Ask::Above(words) => (
+                    false,
+                    order_with(&words, &named, now, STRIP, besides(&words)),
+                ),
+                Ask::Only(words) => (
+                    true,
+                    self.sorted(
+                        order_with(&words, &named, now, usize::MAX, besides(&words)),
+                        sort,
+                        language,
+                        &at,
+                    ),
+                ),
+                Ask::No if query.trim().is_empty() => {
+                    (false, self.history(&named, &at, now, history))
+                }
+                Ask::No => (false, Vec::new()),
+            }
         };
         (
             only,
             picked
                 .into_iter()
-                .map(|i| self.installed[i].clone())
+                .map(|k| {
+                    let mut a = self.installed[at[k]].clone();
+                    a.name = self.name(&a).to_owned();
+                    a
+                })
                 .collect(),
         )
     }
 
+    /// The name it is shown by: the one given, or its own.
+    fn name<'a>(&'a self, a: &'a App) -> &'a str {
+        self.own.names.get(&a.id).map_or(&a.name, String::as_str)
+    }
+
+    /// While nothing is typed: the pinned first, in the order pinned, then
+    /// what the history names — by the last start, by how many, or by both
+    /// as before — up to the strip's places but its last. An app kept out
+    /// of the history is not in it, whatever it was counted before.
+    fn history(&self, named: &[Named], at: &[usize], now: i64, mode: &str) -> Vec<usize> {
+        let places = STRIP - 1;
+        let mut out: Vec<usize> = self
+            .own
+            .pinned
+            .iter()
+            .filter_map(|id| at.iter().position(|&i| self.installed[i].id == *id))
+            .take(places)
+            .collect();
+        let counted = |k: &usize| {
+            named[*k].count > 0
+                && !out.contains(k)
+                && !self.own.is_unrecorded(&self.installed[at[*k]].id)
+        };
+        let mut rest: Vec<usize> = (0..named.len()).filter(counted).collect();
+        match mode {
+            "recent" => rest.sort_by_key(|&k| Reverse(named[k].last)),
+            "frequent" => rest.sort_by_key(|&k| (Reverse(named[k].count), Reverse(named[k].last))),
+            _ => {
+                rest = order_with(&[], named, now, usize::MAX, |_| None)
+                    .into_iter()
+                    .filter(|k| rest.contains(k))
+                    .collect();
+            }
+        }
+        out.extend(rest);
+        out.truncate(places);
+        out
+    }
+
     /// `picked` in the order `sort` names: by name in the reader's
     /// alphabet, or the newest installed first.
-    fn sorted(&self, mut picked: Vec<usize>, sort: &str, language: &str) -> Vec<usize> {
+    fn sorted(
+        &self,
+        mut picked: Vec<usize>,
+        sort: &str,
+        language: &str,
+        at: &[usize],
+    ) -> Vec<usize> {
         let turkish = language == "tr";
-        let name = |i: usize| alphabet(&self.installed[i].name, turkish);
+        let name = |k: usize| alphabet(self.name(&self.installed[at[k]]), turkish);
         if sort == "installed" {
-            picked.sort_by_cached_key(|&i| (Reverse(self.since(&self.installed[i])), name(i)));
+            picked.sort_by_cached_key(|&k| (Reverse(self.since(&self.installed[at[k]])), name(k)));
         } else {
-            picked.sort_by_cached_key(|&i| name(i));
+            picked.sort_by_cached_key(|&k| name(k));
         }
         picked
     }

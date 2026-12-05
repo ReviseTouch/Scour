@@ -4016,8 +4016,8 @@ msgstr "Bu telefondaki her dosyayı adıyla, türüyle ya da içindeki kelimeler
 msgid "Access to files"
 msgstr "Dosyalara erişim"
 
-msgid "Android lets an app read documents, downloads and photos only with one permission, all files access. Nothing leaves the phone: the index is kept in the app's own folder."
-msgstr "Android bir uygulamanın belgeleri, indirilenleri ve fotoğrafları okumasına tek bir izinle olanak verir: tüm dosyalara erişim. Hiçbir şey telefondan çıkmaz; dizin uygulamanın kendi klasöründe durur."
+msgid "Android lets an app read documents, downloads and photos only with one permission, all files access. Nothing of the files leaves the phone: the index is kept in the app's own folder. The network is used for one thing alone, web suggestions while typing, and they are off until turned on in the settings."
+msgstr "Android bir uygulamanın belgeleri, indirilenleri ve fotoğrafları okumasına tek bir izinle olanak verir: tüm dosyalara erişim. Dosyalardan hiçbir şey telefondan çıkmaz; dizin uygulamanın kendi klasöründe durur. İnternet tek bir iş için kullanılır, yazarken web önerileri için; bunlar ayarlardan açılana kadar kapalıdır."
 
 msgid "Access is given: every file the system lets an app read is in the index."
 msgstr "Erişim verildi: sistemin bir uygulamaya okuttuğu her dosya dizinde."
@@ -4399,3 +4399,114 @@ msgstr "Telefon hakkında"
 
 msgid "Shortcuts: make Scour the home app"
 msgstr "Kısayollar: Scour'u ana ekran yap"
+
+msgid "Pin to the strip"
+msgstr "Şeride sabitle"
+
+msgid "Unpin from the strip"
+msgstr "Şeritten kaldır"
+
+msgid "Tags"
+msgstr "Etiketler"
+
+msgid "Hide"
+msgstr "Gizle"
+
+msgid "Count in the history"
+msgstr "Geçmişe yeniden kat"
+
+msgid "Keep out of the history"
+msgstr "Geçmişe kaydetme"
+
+msgid "Name for {app}"
+msgstr "{app} için ad"
+
+msgid "Tags for {app}"
+msgstr "{app} için etiketler"
+
+msgid "Empty: its own name again."
+msgstr "Boş bırakılırsa kendi adına döner."
+
+msgid "Words apart; tag: finds them."
+msgstr "Kelimeler aralıklı; tag: ile bulunur."
+
+msgid "Hidden"
+msgstr "Gizlenenler"
+
+msgid "Kept out of the history"
+msgstr "Geçmişe kaydedilmeyenler"
+
+msgid "Bring back"
+msgstr "Geri al"
+
+msgid "Both"
+msgstr "İkisi"
+
+msgid "Recent"
+msgstr "Son"
+
+msgid "Frequent"
+msgstr "Sık"
+
+msgid "Frozen"
+msgstr "Dondur"
+
+msgid "History while nothing is typed"
+msgstr "Hiçbir şey yazılmamışken geçmiş"
+
+msgid "After the pinned. Frozen: as it stands, nothing more counted."
+msgstr "Sabitlenenlerden sonra. Dondur: olduğu gibi kalır, yeni açılışlar sayılmaz."
+
+msgid "Start a single app found"
+msgstr "Tek bulunan uygulamayı aç"
+
+msgid "Typing that leaves one app and nothing else starts it."
+msgstr "Yazdıkça tek bir uygulama kalır ve başka sonuç yoksa kendiliğinden açılır."
+
+msgid "Keyboard up at start"
+msgstr "Açılışta klavye açık"
+
+msgid "What the strip shows, and the apps hidden or kept out of it; an app's own, from a long press on it."
+msgstr "Şeridin gösterdikleri, gizlenen ya da geçmişe katılmayan uygulamalar; bir uygulamanın kendi ayarları, üstüne uzun basınca."
+
+msgid "Your own…"
+msgstr "Kendi motorun…"
+
+msgid "Your own: {host}"
+msgstr "Kendi motorun: {host}"
+
+msgid "Your own search engine"
+msgstr "Kendi arama motorun"
+
+msgid "Its address, with %s where the words go."
+msgstr "Adresi; kelimelerin gireceği yerde %s olsun."
+
+msgid "Settings file"
+msgstr "Ayar dosyası"
+
+msgid "Write to the file"
+msgstr "Dosyaya yaz"
+
+msgid "Read from the file"
+msgstr "Dosyadan oku"
+
+msgid "Written."
+msgstr "Yazıldı."
+
+msgid "Could not be written."
+msgstr "Yazılamadı."
+
+msgid "Not a settings file of Scour's."
+msgstr "Bu bir Scour ayar dosyası değil."
+
+msgid "Read: the choices here are the file's."
+msgstr "Okundu: buradaki seçimler artık dosyadakiler."
+
+msgid "{file}, written {when}."
+msgstr "{file}, yazılma: {when}."
+
+msgid "{file}: none yet."
+msgstr "{file}: henüz yok."
+
+msgid "Reading it takes its choices; web suggestions and the address book stay as set here."
+msgstr "Okumak dosyadaki seçimleri alır; web önerileri ve rehber burada nasıl ayarlıysa öyle kalır."

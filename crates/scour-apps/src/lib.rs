@@ -224,6 +224,26 @@ pub fn answering(action: &str, data: &str, category: &str) -> Vec<String> {
     os::answering(action, data, category)
 }
 
+/// The tile an old-style icon is drawn on, as ARGB, from the icon's own
+/// pixels: dark under a light glyph, light under the rest, so a white glyph
+/// made for a dark ground is seen.
+#[cfg(any(test, target_os = "android"))]
+pub(crate) fn tile(argb: &[i32]) -> u32 {
+    const LIGHT: u32 = 0xFFF0_EFEB;
+    const DARK: u32 = 0xFF3F_3E37;
+    let (mut sum, mut n) = (0.0_f64, 0_u32);
+    for &p in argb {
+        let p = p as u32;
+        if p >> 24 < 128 {
+            continue;
+        }
+        let channel = |shift: u32| f64::from((p >> shift) & 0xFF) / 255.0;
+        sum += 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+        n += 1;
+    }
+    if n > 0 && sum / f64::from(n) > 0.75 { DARK } else { LIGHT }
+}
+
 /// Start one of its actions.
 pub fn start_action(app: &App, action: &Action) -> std::io::Result<()> {
     os::start(&action.start, &app.id)

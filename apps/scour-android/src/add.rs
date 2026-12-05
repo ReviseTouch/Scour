@@ -21,6 +21,8 @@ pub(crate) enum Pick {
     Inside,
     /// The address book's accounts, to list people of one or of all.
     People,
+    /// The tags given to applications, to list those of one.
+    Tags,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -120,6 +122,16 @@ pub(crate) fn fields(w: &Phone) {
             ),
         });
         picks.push(Pick::Query(crate::apps::listing(&name)));
+        if !s.apps.own.tags.is_empty() {
+            let asked = crate::own::tags_asked(&name).0;
+            rows.push(SheetRow {
+                icon: "tag".into(),
+                label: t.get("Tags").into(),
+                note: asked.join(", ").into(),
+                on: !asked.is_empty(),
+            });
+            picks.push(Pick::Tags);
+        }
         s.picks = picks;
         (t.get("Add a filter"), rows)
     }) else {
@@ -176,7 +188,30 @@ pub(crate) fn picked(w: &Phone, at: usize) {
             w.invoke_focus_content();
         }
         Pick::People => people(w),
+        Pick::Tags => tags(w),
     }
+}
+
+/// Every tag given to an application, each with how many have it: a tap
+/// lists those alone, as `tag:` does.
+fn tags(w: &Phone) {
+    let Some((title, rows)) = with(|s| {
+        let t = &s.words;
+        let asked = crate::own::tags_asked(&s.query).0;
+        let own = &s.apps.own;
+        let mut rows = Vec::new();
+        let mut picks = Vec::new();
+        for tag in own.every_tag() {
+            let n = own.tags.values().filter(|have| have.contains(&tag)).count();
+            rows.push(row(tag.clone(), Some(n as u64), asked.contains(&tag), t));
+            picks.push(Pick::Query(format!("tag:{tag} ")));
+        }
+        s.picks = picks;
+        (t.get("Tags"), rows)
+    }) else {
+        return;
+    };
+    show(w, title, rows, true);
 }
 
 /// The accounts people come from, the most first, each with how many: a

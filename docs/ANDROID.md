@@ -403,8 +403,10 @@ Chosen without asking, for the owner to change (5 December 2026):
   90 s at most.
 - **The first screen** (`welcome.rs`) says what Scour does, asks for all
   files access with one button (the app's own system page, or the list of
-  apps where the phone's page is another's, as HyperOS's is), says what is
-  read and what cannot be (Android/data, Android/obb), and offers five
+  apps where the phone's page is another's, as HyperOS's is), says plainly
+  that the network is used for web suggestions alone and that they are off
+  until turned on, says what is read and what cannot be (Android/data,
+  Android/obb), and offers five
   queries to try. Up at every start until it is closed once with access
   given; from the settings ("How Scour works") after that.
 - **The status line** between the files and the query: found and what it
@@ -871,16 +873,16 @@ copied — no code, text or icon; only the ideas, each written here anew.
 | C1 | Aliases by role: telefon/ara, mesaj/sms, saat/alarm/sayaç, mağaza/market, tarayıcı/web/internet, posta/eposta, rehber/kişiler; also kamera, galeri, hesap makinesi, harita, takvim, müzik, dosyalar | done | on: the system is asked which apps answer each role — `DIAL tel:`, `SHOW_ALARMS`, `STILL_IMAGE_CAMERA`, the `APP_*` categories — so the words follow whatever app plays it, not a package. A role ranks below a name's own word, above a word inside one; two letters at least |
 | C2 | A loose name as the last resort: `ffx` Firefox, `wtsp` WhatsApp, `ytb` YouTube | done | on: lowest of all, three letters at least, the first beginning the name or one of its words — `fx` is not Netflix. Phone side only (`scour_ui::apps::order_with`), the desktop's order unchanged |
 | C3 | An app's shortcuts in its sheet, under Open; started by `LauncherApps.startShortcut` | done | Android gives them to the home app only. Otherwise an app whose manifest declares some shows one line, "Shortcuts: make Scour the home app", which opens the system's choice. The manifest now lets Scour be chosen (`HOME`); installing chooses nothing, the emulator's home stayed the Pixel launcher |
-| D1 | Hide an app; "Hidden" in the settings | to do | |
-| D2 | Rename and tag an app; `tag:banka` | to do | |
-| D3 | Pin an app in the strip | to do | |
-| D4 | History: recent, frequent, both, frozen; apps never recorded | to do | |
-| D5 | Start a single result by itself | to do | |
-| E1 | An old-style icon drawn on a plain tile of the same shape | to do | |
-| E2 | The keyboard open at start; a touch in the list puts it away | to do | |
-| E3 | A web engine of one's own, `%s` | to do | |
-| E4 | Settings written to a file and read back | to do | |
-| F | Gestures and the wallpaper: only once Scour is the home app | note | |
+| D1 | Hide an app, from its sheet; "Hidden" in the settings, a tap brings one back | done | none hidden. Hidden is gone from the strip, the list, `app:` and the search alike, and no longer pinned |
+| D2 | Rename an app, tag it; `tag:banka` or `etiket:banka`, `tag:` alone every tagged app; "+" has a Tags row, each tag with its count | done | none. A given name is shown and found, its own name still finds it, an empty one gives it back. Tags are words apart, folded as names are. Every choice is a line of `apps.tsv` beside the settings |
+| D3 | Pin an app: first in the strip while nothing is typed, in the order pinned | done | none pinned |
+| D4 | What the strip shows after the pinned: recent, frequent, both, frozen; an app kept out of the history from its sheet, listed in the settings | done | both, weighed as before: nothing changes for one who never opens the setting. Frozen counts no start more |
+| D5 | One app found and nothing else: it starts by itself | done | off: a launcher that starts something unasked surprises, a letter too many starts the wrong one. On, it waits for a query that grew — two letters at least, taking letters back never starts anything — with no file, person or answer of the phone's beside it; the web's rows, offered to almost any word, do not count |
+| E1 | An old-style icon (not adaptive) drawn on a plain tile of the system's own shape, the glyph inset 17% | done | always: a white glyph on the light ground was a blank square (a compass app's). The tile is the light fill, or the dark ink when the glyph is mostly light (mean lightness above 0.75); the shape is an adaptive icon of that colour, so it follows the phone's mask. Icons are cached anew (`app-icons-2`), the old folder removed |
+| E2 | The keyboard up at start, a setting; a flick in a list puts it away | done | up: Scour is opened to type in. A flick in the found files, the people or the shelf moves the focus off the field, which closes the keyboard; a tap still opens what it hits |
+| E3 | A web engine of one's own: "Your own…" in the engine list asks an address with `%s` | done | none. Only `http(s)` with a `%s` is taken; shown by its host. A tap sends the words there; suggestions, when on, still come from the fallback engine, whose answer format is known |
+| E4 | Settings written to a file and read back: "Settings file" on the settings page, `Download/scour-settings.txt` | done | nothing written until asked. Without Java there is no file picker, and the app reads the storage whole already, so one name in one place, scanned so a computer sees it. Reading takes the choices and the apps' sheets; what is this phone's stays — the first screen's, the address book's answers, and the two consents, suggestions and the address book: a file never turns on what sends letters away or reads people |
+| F | Gestures and the wallpaper | note | only once Scour is the home app, which is the person's choice in the system's settings and never made by installing: until then the home screen's own gestures and wallpaper are the launcher's, and Scour has nothing to draw them on |
 
 A sum, a timer or a number is not a question for the web: the row that would
 search for it is not drawn, so a number typed is not sent with the

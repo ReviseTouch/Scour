@@ -32,7 +32,7 @@ pub(crate) fn fill(w: &Phone, t: &Words, access: bool) {
     );
     c.set_access_title(t.get("Access to files").into());
     c.set_access_body(
-        t.get("Android lets an app read documents, downloads and photos only with one permission, all files access. Nothing leaves the phone: the index is kept in the app's own folder.")
+        t.get("Android lets an app read documents, downloads and photos only with one permission, all files access. Nothing of the files leaves the phone: the index is kept in the app's own folder. The network is used for one thing alone, web suggestions while typing, and they are off until turned on in the settings.")
             .into(),
     );
     c.set_access_button(t.get("Allow access to all files").into());

@@ -621,6 +621,86 @@ fn icon(env: &mut Env, pm: &JObject, info: &JObject, file: &Path) -> Result<Stri
         jni_sig!("(Landroid/graphics/Canvas;)V"),
         &[JValue::Object(&canvas)],
     )?;
+    // An icon made before adaptive ones is any shape, often a glyph meant
+    // for a ground it does not bring: drawn smaller on a plain tile of the
+    // system's own shape, light or dark against the glyph.
+    let adaptive = env.is_instance_of(
+        &drawable,
+        jni_str!("android/graphics/drawable/AdaptiveIconDrawable"),
+    )?;
+    if !adaptive {
+        let n = (ICON * ICON) as usize;
+        let ints = env.new_int_array(n)?;
+        env.call_method(
+            &bitmap,
+            jni_str!("getPixels"),
+            jni_sig!("([IIIIIII)V"),
+            &[
+                JValue::Object(&ints),
+                JValue::Int(0),
+                JValue::Int(ICON),
+                JValue::Int(0),
+                JValue::Int(0),
+                JValue::Int(ICON),
+                JValue::Int(ICON),
+            ],
+        )?;
+        let mut argb = vec![0i32; n];
+        ints.get_region(env, 0, &mut argb)?;
+        let clear = env
+            .get_static_field(
+                jni_str!("android/graphics/PorterDuff$Mode"),
+                jni_str!("CLEAR"),
+                jni_sig!("Landroid/graphics/PorterDuff$Mode;"),
+            )?
+            .l()?;
+        env.call_method(
+            &canvas,
+            jni_str!("drawColor"),
+            jni_sig!("(ILandroid/graphics/PorterDuff$Mode;)V"),
+            &[JValue::Int(0), JValue::Object(&clear)],
+        )?;
+        let ground = env.new_object(
+            jni_str!("android/graphics/drawable/ColorDrawable"),
+            jni_sig!("(I)V"),
+            &[JValue::Int(crate::tile(&argb) as i32)],
+        )?;
+        let nothing = env.new_object(
+            jni_str!("android/graphics/drawable/ColorDrawable"),
+            jni_sig!("(I)V"),
+            &[JValue::Int(0)],
+        )?;
+        let tile = env.new_object(
+            jni_str!("android/graphics/drawable/AdaptiveIconDrawable"),
+            jni_sig!("(Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V"),
+            &[JValue::Object(&ground), JValue::Object(&nothing)],
+        )?;
+        env.call_method(&tile, jni_str!("setBounds"), jni_sig!("(IIII)V"), &bounds)?;
+        env.call_method(
+            &tile,
+            jni_str!("draw"),
+            jni_sig!("(Landroid/graphics/Canvas;)V"),
+            &[JValue::Object(&canvas)],
+        )?;
+        let inset = ICON * 17 / 100;
+        env.call_method(
+            &drawable,
+            jni_str!("setBounds"),
+            jni_sig!("(IIII)V"),
+            &[
+                JValue::Int(inset),
+                JValue::Int(inset),
+                JValue::Int(ICON - inset),
+                JValue::Int(ICON - inset),
+            ],
+        )?;
+        env.call_method(
+            &drawable,
+            jni_str!("draw"),
+            jni_sig!("(Landroid/graphics/Canvas;)V"),
+            &[JValue::Object(&canvas)],
+        )?;
+    }
     let png = env
         .get_static_field(
             jni_str!("android/graphics/Bitmap$CompressFormat"),
@@ -722,7 +802,10 @@ fn icon_dir(env: &mut Env, ctx: &JObject) -> Result<PathBuf> {
             &[],
         )?
         .l()?;
-    let dir = PathBuf::from(text(env, &path)?).join("app-icons");
+    // `app-icons` held them drawn before old icons had a tile.
+    let cache = PathBuf::from(text(env, &path)?);
+    let _ = std::fs::remove_dir_all(cache.join("app-icons"));
+    let dir = cache.join("app-icons-2");
     std::fs::create_dir_all(&dir).map_err(|e| Error::ParseFailed(e.to_string()))?;
     Ok(dir)
 }

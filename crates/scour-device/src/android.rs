@@ -454,6 +454,33 @@ pub fn all_files() -> bool {
     .unwrap_or(false)
 }
 
+/// The shared Download folder, where the person finds what an app wrote
+/// for them; read and written with All files access.
+pub fn downloads() -> PathBuf {
+    on_context(|env, _| {
+        let name = env.new_string("Download")?;
+        let dir = env
+            .call_static_method(
+                jni_str!("android/os/Environment"),
+                jni_str!("getExternalStoragePublicDirectory"),
+                jni_sig!("(Ljava/lang/String;)Ljava/io/File;"),
+                &[JValue::Object(&name)],
+            )?
+            .l()?;
+        let path = env
+            .call_method(
+                &dir,
+                jni_str!("getAbsolutePath"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
+        text(env, &path)
+    })
+    .map(PathBuf::from)
+    .unwrap_or_else(|_| PathBuf::from("/storage/emulated/0/Download"))
+}
+
 /// The system's page where All files access is turned on for this app.
 pub fn ask_all_files() -> io::Result<()> {
     on_context(|env, ctx| {
