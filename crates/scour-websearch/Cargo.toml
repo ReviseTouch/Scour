@@ -1,0 +1,17 @@
+[package]
+name        = "scour-websearch"
+description = "What a query asks of the web: a search engine's page, an address to open, a sum worked out"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# **Nothing of Scour's**, and no network: this crate makes addresses and
+# reads answers. Asking the network is the face's, and only when allowed.
+[dependencies]
+serde_json = { workspace = true }

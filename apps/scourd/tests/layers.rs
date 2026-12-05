@@ -52,6 +52,7 @@ const LEAVES: &[&str] = &[
     "scour-trash",
     "scour-update",
     "scour-volumes",
+    "scour-websearch",
 ];
 const LEAVES_MAY_USE: &[&str] = &["scour-archive", "scour-extract", "scour-flow", "scour-formats", "scour-tags"];
 

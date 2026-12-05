@@ -7,6 +7,8 @@ use crate::lens;
 pub const ABOVE: usize = 3;
 /// How many `app:` lists.
 pub const ONLY: usize = 60;
+/// How many the phone's strip holds, above its files.
+pub const STRIP: usize = 4;
 
 /// What a query asks of the applications.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -21,6 +23,17 @@ pub enum Ask {
 
 /// What `query` asks of the applications. Words are folded as names are.
 pub fn ask(query: &str) -> Ask {
+    asked(query, 2)
+}
+
+/// What `query` asks on a phone, where the strip is how an application is
+/// started: from the first letter, as a launcher's search answers.
+pub fn ask_from_a_letter(query: &str) -> Ask {
+    asked(query, 1)
+}
+
+/// `least` letters, all words together, before plain words name any.
+fn asked(query: &str, least: usize) -> Ask {
     let mut words = Vec::new();
     let mut only = false;
     let mut other = false;
@@ -46,7 +59,7 @@ pub fn ask(query: &str) -> Ask {
     // Alternatives are a question about files: `a|b` is cut into two terms.
     other |= query.contains('|');
     // One letter names too many to be worth the place of the first row.
-    if other || words.is_empty() || words.iter().map(|w| w.chars().count()).sum::<usize>() < 2 {
+    if other || words.is_empty() || words.iter().map(|w| w.chars().count()).sum::<usize>() < least {
         return Ask::No;
     }
     Ask::Above(words)
@@ -213,6 +226,15 @@ mod tests {
         assert_eq!(ask("uygulama:"), Ask::Only(vec![]));
         for q in ["", "f", "rapor ext:pdf", "*.pdf", "~/x", "!tmp", "a|b", "dm:7d", ":.pdf"] {
             assert_eq!(ask(q), Ask::No, "{q}");
+        }
+    }
+
+    #[test]
+    fn a_phone_asks_from_the_first_letter_and_nothing_else_changes() {
+        assert_eq!(ask_from_a_letter("w"), Ask::Above(w("w")));
+        assert_eq!(ask_from_a_letter("İ"), Ask::Above(vec!["i".into()]));
+        for q in ["fire", "app: kri", "", "rapor ext:pdf", "*.pdf", "!tmp", "a|b", ":.pdf"] {
+            assert_eq!(ask_from_a_letter(q), ask(q), "{q}");
         }
     }
 

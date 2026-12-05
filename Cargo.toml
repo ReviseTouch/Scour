@@ -32,6 +32,7 @@ members = [
     "crates/scour-apps",
     "crates/scour-archive",
     "crates/scour-explorer",
+    "crates/scour-websearch",
     "crates/scour-sendto",
     "crates/scour-export",
     "crates/scour-settings",

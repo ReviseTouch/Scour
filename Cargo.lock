@@ -5780,6 +5780,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "scour-websearch"
+version = "0.2.0-alpha.14"
+dependencies = [
+ "serde_json",
+]
+
+[[package]]
 name = "scourd"
 version = "0.2.0-alpha.14"
 dependencies = [
