@@ -145,3 +145,95 @@ pub fn fetch(url: &str) -> io::Result<Vec<u8>> {
         Err(io::Error::other("curl failed"))
     }
 }
+
+/// The address book a desktop look shows: `contacts.tsv` in the stand-in
+/// home, one person a line — name, then numbers, addresses, companies and
+/// `type=name` accounts, each list cut at `;`, then `1` for a starred one.
+/// No file, no permission.
+fn book() -> PathBuf {
+    home().join("contacts.tsv")
+}
+
+pub fn contacts_allowed() -> bool {
+    book().is_file()
+}
+
+pub fn ask_contacts() -> io::Result<()> {
+    eprintln!("scour-phone: asked to read contacts");
+    Ok(())
+}
+
+pub fn may_ask_contacts_again() -> bool {
+    true
+}
+
+pub fn app_settings() -> io::Result<()> {
+    eprintln!("scour-phone: the app's settings");
+    Ok(())
+}
+
+pub fn contacts() -> io::Result<Vec<crate::Contact>> {
+    let text = std::fs::read_to_string(book())?;
+    let list = |s: Option<&str>| -> Vec<String> {
+        s.unwrap_or("")
+            .split(';')
+            .map(str::trim)
+            .filter(|x| !x.is_empty())
+            .map(str::to_owned)
+            .collect()
+    };
+    Ok(text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .enumerate()
+        .map(|(i, l)| {
+            let mut f = l.split('\t');
+            let name = f.next().unwrap_or("").to_owned();
+            let (phones, emails, companies) = (list(f.next()), list(f.next()), list(f.next()));
+            let accounts = list(f.next())
+                .into_iter()
+                .map(|a| {
+                    let (kind, name) = a.split_once('=').unwrap_or((a.as_str(), ""));
+                    crate::Account {
+                        kind: kind.to_owned(),
+                        name: name.to_owned(),
+                    }
+                })
+                .collect();
+            crate::Contact {
+                id: i as i64 + 1,
+                lookup: format!("desk{i}"),
+                name,
+                phones,
+                emails,
+                companies,
+                accounts,
+                starred: f.next().is_some_and(|s| s.trim() == "1"),
+            }
+        })
+        .collect())
+}
+
+pub fn authenticators() -> Vec<crate::Authenticator> {
+    Vec::new()
+}
+
+pub fn dial(number: &str) -> io::Result<()> {
+    eprintln!("scour-phone: dial {number}");
+    Ok(())
+}
+
+pub fn send_to(address: &str) -> io::Result<()> {
+    eprintln!("scour-phone: send to {address}");
+    Ok(())
+}
+
+pub fn send_to_in(address: &str, package: &str) -> io::Result<()> {
+    eprintln!("scour-phone: send to {address} in {package}");
+    Ok(())
+}
+
+pub fn open_contact(id: i64, lookup: &str) -> io::Result<()> {
+    eprintln!("scour-phone: contact {id} {lookup}");
+    Ok(())
+}

@@ -8,6 +8,9 @@ use jni::{Env, JValue, JavaVM, jni_sig, jni_str};
 use std::io;
 use std::path::{Path, PathBuf};
 
+mod contacts;
+pub use contacts::*;
+
 /// Milliseconds a suggestion may take to arrive before it is not wanted.
 const PATIENCE: i32 = 3000;
 /// `Intent.FLAG_GRANT_READ_URI_PERMISSION`: the app a file is handed to may

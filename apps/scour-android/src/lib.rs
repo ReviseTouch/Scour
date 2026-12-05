@@ -19,12 +19,14 @@ mod ui {
 }
 
 use ui::{
-    AppCell, AppRow, Capsule, ChipRow, Choice, Disk, Example, Explorer, Fact, FileRow, Line, Peek,
-    Phone, QPiece, Scheme, SheetRow, TextLine, Theme, Welcome,
+    AccountLine, AppCell, AppRow, Badge, Capsule, Card, CardAct, ChipRow, Choice, Disk, Example,
+    Explorer, Fact, FileRow, Line, Peek, PersonRow, Phone, QPiece, Scheme, SheetRow, TextLine,
+    Theme, Way, Welcome,
 };
 
 mod add;
 mod apps;
+mod book;
 mod capsules;
 mod field;
 mod files;
@@ -32,6 +34,7 @@ mod found;
 mod kept;
 mod past;
 mod peek;
+mod people;
 mod service;
 mod settings;
 #[cfg(not(target_os = "android"))]
@@ -110,6 +113,8 @@ enum Sheet {
     Menu(usize, Hit, &'static str),
     /// Every extension out of the query.
     NoExts,
+    /// A person's: call, write, open in the contacts app, copy.
+    Person(book::Act),
 }
 
 struct State {
@@ -167,6 +172,8 @@ struct State {
     backed: Option<Instant>,
     /// The extensions the open sheet offers, by chip.
     chips: Vec<String>,
+    /// The address book, when it is searched.
+    book: book::Book,
 }
 
 /// The reading of a `content:` query, as the status line says it.
@@ -270,6 +277,7 @@ fn setup(window: &Phone, threaded: bool) {
         listed: None,
         backed: None,
         chips: Vec::new(),
+        book: book::Book::new(scour_device::contacts_allowed()),
     };
     STATE.with(|s| *s.borrow_mut() = Some(state));
     if let Some(rows) = with(|s| s.rows_found.clone()) {
@@ -280,6 +288,13 @@ fn setup(window: &Phone, threaded: bool) {
     wire_files(window);
     wire_peek(window);
     wire_welcome(window);
+    book::wire(window);
+    book::fill(window);
+    if threaded {
+        book::load(window);
+    } else {
+        with(book::load_now);
+    }
     if with(|s| !s.access || !s.settings.welcomed) == Some(true) {
         open_welcome(window);
     }
@@ -490,6 +505,7 @@ fn settings_page(w: &Phone) {
         };
         w.set_cache_note(note.into());
     });
+    book::fill(w);
 }
 
 fn wire(w: &Phone) {
@@ -655,6 +671,7 @@ fn wire(w: &Phone) {
                 }
             }
             Some(Sheet::File(act)) => file_act(&w, act),
+            Some(Sheet::Person(act)) => book::run(&act),
             Some(Sheet::Menu(at, hit, id)) => menu_act(&w, at, &hit, id),
             Some(which) => {
                 let app = with(|s| s.held.take().and_then(|at| s.shown.get(at).cloned())).flatten();
@@ -790,6 +807,8 @@ fn wire(w: &Phone) {
             close_welcome(&w);
         } else if w.get_page() == 3 {
             peek::close(&w);
+        } else if w.get_page() == 4 {
+            book::close(&w);
         } else if w.get_page() == 2 {
             if with(|s| s.files.back()) == Some(true) {
                 render_files(&w);
@@ -885,9 +904,33 @@ fn wire(w: &Phone) {
             open_welcome(&w);
         }
     });
-    w.on_status_tapped(|| {
+    let weak = w.as_weak();
+    w.on_status_tapped(move || {
+        let Some(w) = weak.upgrade() else { return };
         if with(|s| s.access) == Some(false) {
             let _ = scour_device::ask_all_files();
+        } else if with(|s| people::only(&s.query) && (!s.settings.contacts || !s.book.allowed))
+            == Some(true)
+        {
+            book::switch(&w, true);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_person(move |at| {
+        if let Some(w) = weak.upgrade() {
+            book::open(&w, at as usize);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_person_held(move |at| {
+        if let Some(w) = weak.upgrade() {
+            book::held(&w, at as usize);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_pick_contacts(move |i| {
+        if let Some(w) = weak.upgrade() {
+            book::switch(&w, i == 0);
         }
     });
     let weak = w.as_weak();
@@ -1327,8 +1370,13 @@ fn list(w: &Phone) {
 
 fn show(w: &Phone) {
     let now = now();
-    let Some((only, cells, lines, wanted)) = with(|s| {
-        let (only, apps) = s.apps.pick(&s.query, now);
+    let Some((only, cells, lines, wanted, (above, everyone, people_only, named))) = with(|s| {
+        let people = book::rows(s);
+        let (only, apps) = if people.2 {
+            (false, Vec::new())
+        } else {
+            s.apps.pick(&s.query, now)
+        };
         let cells: Vec<AppCell> = apps
             .iter()
             .enumerate()
@@ -1339,12 +1387,22 @@ fn show(w: &Phone) {
         } else {
             Vec::new()
         };
-        let found = apps.len() + usize::try_from(s.total).unwrap_or(usize::MAX);
-        s.rows = web::rows(&s.query, found, &s.settings, &suggested, &s.words);
+        let found = apps.len() + usize::try_from(s.total).unwrap_or(usize::MAX) + people.3;
+        s.rows = if people.2 {
+            Vec::new()
+        } else {
+            web::rows(&s.query, found, &s.settings, &suggested, &s.words)
+        };
+        // Words that name a person are not offered to the web, by a tap
+        // either — a search or an address to open: what is in the address
+        // book stays on the phone. A sum to copy goes nowhere.
+        if book::quiet(s) {
+            s.rows.retain(|r| matches!(r.does, Does::Copy(_)));
+        }
         s.shown = apps;
         let volumes = scour_device::volumes();
         s.volumes.clone_from(&volumes);
-        let files: Vec<FileRow> = if only {
+        let files: Vec<FileRow> = if only || people.2 {
             Vec::new()
         } else {
             s.hits
@@ -1360,7 +1418,7 @@ fn show(w: &Phone) {
                 .collect()
         };
         s.rows_found.set_vec(files);
-        let wanted = if only {
+        let wanted = if only || people.2 {
             Vec::new()
         } else {
             s.thumbs.wanted(&s.hits)
@@ -1370,10 +1428,18 @@ fn show(w: &Phone) {
             cells,
             s.rows.iter().map(|r| r.line.clone()).collect::<Vec<Line>>(),
             wanted,
+            people,
         )
     }) else {
         return;
     };
+    let _ = named;
+    w.set_people(model(above));
+    w.set_people_all(model(everyone));
+    w.set_only_people(people_only);
+    if let Some(t) = with(|s| s.words.get("Contacts")) {
+        w.set_people_title(t.into());
+    }
     w.set_only_apps(only);
     if only {
         w.set_grid(model(apps::rows(cells)));
@@ -1514,6 +1580,15 @@ fn status_words(s: &State) -> (String, bool, String, String) {
             parts.extend(scanning);
             return (parts.join(" · "), false, String::new(), sort);
         }
+        if people::only(q) {
+            let warn = !s.settings.contacts || !s.book.allowed;
+            let act = if warn {
+                t.get("Turn on")
+            } else {
+                String::new()
+            };
+            return (book::status(s), warn, act, String::new());
+        }
         if capsules::waiting(q)
             || matches!(
                 scour_ui::apps::ask_from_a_letter(q),
@@ -1548,7 +1623,12 @@ fn status_words(s: &State) -> (String, bool, String, String) {
         }
         let read = (s.read.query == q && s.read.stage.is_some()).then_some(&s.read);
         if s.total == 0 && !read.is_some_and(Read::running) {
-            parts.push(t.get("Nothing found"));
+            // People found above say the files' part alone.
+            parts.push(t.get(if s.book.shown.is_empty() {
+                "Nothing found"
+            } else {
+                "No files"
+            }));
         } else if s.total > 0 {
             let n = format!("{}{}", grouped(s.total), if s.capped { "+" } else { "" });
             parts.push(t.with("{n} found", &[("n", &n)]));
@@ -1627,7 +1707,9 @@ fn tick(w: &Phone) {
     std::thread::spawn(move || {
         let status = found::status();
         let access = scour_device::all_files();
+        let readable = scour_device::contacts_allowed();
         let _ = weak.upgrade_in_event_loop(move |w| {
+            book::ticked(&w, readable);
             let Some((given, moved)) = with(|s| {
                 let given = access && !s.access;
                 s.access = access;
@@ -1648,6 +1730,7 @@ fn tick(w: &Phone) {
                 w.global::<Welcome>().set_access(true);
                 if let Some(t) = with(|s| s.words.language()) {
                     welcome::fill(&w, &Words::new(&t), true);
+                    book::fill(&w);
                 }
             }
             if w.get_welcome() {
@@ -1688,6 +1771,7 @@ fn open_welcome(w: &Phone) {
         return;
     };
     welcome::fill(w, &Words::new(&lang), access);
+    book::fill(w);
     w.set_welcome(true);
     w.invoke_focus_keys();
 }
@@ -1729,6 +1813,13 @@ fn wire_welcome(w: &Phone) {
         if let Some(w) = weak.upgrade() {
             close_welcome(&w);
             w.invoke_focus_query();
+        }
+    });
+    let weak = w.as_weak();
+    c.on_contacts(move || {
+        if let Some(w) = weak.upgrade() {
+            let on = with(|s| s.settings.contacts) == Some(true);
+            book::switch(&w, !on);
         }
     });
 }
@@ -1886,6 +1977,7 @@ fn ask_files(w: &Phone) {
         let q = s.query.trim().to_owned();
         if (q.is_empty() && !s.access)
             || capsules::waiting(&q)
+            || people::only(&q)
             || matches!(
                 scour_ui::apps::ask_from_a_letter(&q),
                 scour_ui::apps::Ask::Only(_)
@@ -2032,13 +2124,18 @@ fn ask_query(w: &Phone, typed: String, sent: String, sort: String, begun: Instan
 /// Asks the engine for suggestions when they are on and the query is words
 /// the web would be offered.
 fn ask_suggestions(w: &Phone) {
+    // Every query counts, so an older question still waiting is dropped
+    // even when this one is not asked.
+    let asked = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
     let Some(Some((words, url))) = with(|s| {
         let words = s.query.trim().to_owned();
         let plain = s
             .rows
             .iter()
             .any(|r| matches!(r.does, Does::Search(_)) && r.line.kind == 1);
-        if !s.settings.suggest || !plain {
+        // A person's name, number or address is never sent: the book is
+        // asked first, whatever the rows say.
+        if !s.settings.suggest || !plain || book::quiet(s) {
             return None;
         }
         web::suggester(&s.settings)
@@ -2047,7 +2144,6 @@ fn ask_suggestions(w: &Phone) {
     }) else {
         return;
     };
-    let asked = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
     let weak = w.as_weak();
     std::thread::spawn(move || {
         std::thread::sleep(SETTLE);

@@ -8,6 +8,7 @@ import { Glyph, IconButton } from "parts.slint";
 import { FilesPage, FileItem, FileRow } from "files.slint";
 import { PreviewPage } from "preview.slint";
 import { WelcomeCard } from "welcome.slint";
+import { PersonItem, PersonRow, PersonPage } from "people.slint";
 import { QPiece, PieceCap, CapHead, Tones, InsideRow, PastRow, SheetRow, SheetItem, Cross } from "query.slint";
 // Rust fills the two schemes, as the desktop window does, and the file
 // manager's global.
@@ -16,6 +17,7 @@ export { Explorer, FileRow, PlaceRow, TabChip, Tool } from "files.slint";
 export { Peek, Fact, TextLine } from "preview.slint";
 export { Welcome, Example } from "welcome.slint";
 export { QPiece, SheetRow } from "query.slint";
+export { Card, PersonRow, Badge, Way, AccountLine, CardAct } from "people.slint";
 
 export struct AppCell {
     // Where it is in what Rust holds as shown.
@@ -152,7 +154,7 @@ component Tile inherits Rectangle {
     callback tapped(int);
     callback held(int);
     property <bool> fired;
-    height: 87px;
+    height: 66px;
     border-radius: 12px;
     background: touch.pressed ? Theme.hover : transparent;
     hold := Timer {
@@ -182,27 +184,27 @@ component Tile inherits Rectangle {
     }
     VerticalLayout {
         alignment: center;
-        spacing: 8px;
+        spacing: 5px;
         padding-left: 4px;
         padding-right: 4px;
         HorizontalLayout {
             alignment: center;
             Rectangle {
-                width: 48px;
-                height: 48px;
-                border-radius: 14px;
+                width: 40px;
+                height: 40px;
+                border-radius: 12px;
                 background: root.cell.iconed ? transparent : Theme.panel-2;
                 border-width: root.cell.iconed ? 0 : Theme.hair;
                 border-color: Theme.line;
                 if root.cell.iconed: Image {
                     source: root.cell.icon;
-                    width: 48px;
-                    height: 48px;
+                    width: 40px;
+                    height: 40px;
                     image-fit: contain;
                 }
                 if !root.cell.iconed: Text {
                     text: root.cell.letter;
-                    font-size: 19px;
+                    font-size: 16px;
                     font-weight: 500;
                     color: Theme.ink-2;
                     horizontal-alignment: center;
@@ -212,7 +214,7 @@ component Tile inherits Rectangle {
         }
         Text {
             text: root.cell.name;
-            font-size: 12.5px;
+            font-size: 11.5px;
             color: Theme.ink;
             horizontal-alignment: center;
             overflow: elide;
@@ -315,6 +317,12 @@ export component Phone inherits Window {
     in property <[AppCell]> strip;
     in property <[AppRow]> grid;
     in property <bool> only-apps;
+    // The people a query names, above the applications; `contact:` lists
+    // them alone where the files are.
+    in property <[PersonRow]> people;
+    in property <string> people-title;
+    in property <bool> only-people;
+    in property <[PersonRow]> people-all;
     in property <[Line]> lines;
     // The files the query finds, the newest lowest.
     in property <[FileRow]> found;
@@ -336,7 +344,8 @@ export component Phone inherits Window {
     in property <[string]> past;
     in property <string> past-title;
     in property <string> past-clear;
-    // 0 the search, 1 the settings, 2 the files, 3 a found file's preview.
+    // 0 the search, 1 the settings, 2 the files, 3 a found file's preview,
+    // 4 a person's card.
     in property <int> page;
     // The sheet an application's long press opens.
     in property <bool> sheet;
@@ -384,6 +393,13 @@ export component Phone inherits Window {
     in property <string> ahead-label;
     in property <string> ahead-note;
     in property <[Choice]> ahead;
+    // The address book searched beside the files, and the permission's state.
+    in property <string> contacts-title;
+    in property <string> contacts-lead;
+    in property <string> contacts-label;
+    in property <string> contacts-note;
+    in property <bool> contacts-warn;
+    in property <[Choice]> contacts;
 
     // The field's text typed; a capsule tapped, its × pressed; Backspace
     // with the field empty.
@@ -407,6 +423,8 @@ export component Phone inherits Window {
     callback go();
     callback app(int);
     callback app-held(int);
+    callback person(int);
+    callback person-held(int);
     callback line(int);
     callback file(int);
     callback file-held(int);
@@ -429,6 +447,7 @@ export component Phone inherits Window {
     callback pick-tap(int);
     callback pick-remember(int);
     callback pick-ahead(int);
+    callback pick-contacts(int);
     callback pick-cache(int);
     callback cache-clear();
     callback intro();
@@ -513,7 +532,7 @@ export component Phone inherits Window {
                 clip: true;
                 // The files, then the web's rows nearest the strip; scrolled
                 // from the bottom, as the list grows upwards.
-                if !root.only-apps: Flickable {
+                if !root.only-apps && !root.only-people: Flickable {
                     content-width: self.width;
                     content-height: max(self.height, found.preferred-height);
                     changed content-height => {
@@ -611,6 +630,26 @@ export component Phone inherits Window {
                                 removed(n) => {
                                     root.past-removed(n);
                                 }
+                            }
+                        }
+                    }
+                }
+                if root.only-people: Flickable {
+                    content-width: self.width;
+                    content-height: max(self.height, everyone.preferred-height);
+                    changed content-height => {
+                        self.content-y = min(0px, self.height - self.content-height);
+                    }
+                    everyone := VerticalLayout {
+                        alignment: end;
+                        height: max(parent.height, self.preferred-height);
+                        for p in root.people-all: PersonItem {
+                            person: p;
+                            tapped(n) => {
+                                root.person(n);
+                            }
+                            held(n) => {
+                                root.person-held(n);
                             }
                         }
                     }
@@ -726,8 +765,40 @@ export component Phone inherits Window {
                     }
                 }
             }
+            // The people the words name, nearer the thumb than the files and
+            // under their status line: a heading, then at most three.
+            if root.people.length > 0 && !root.only-apps && !root.only-people: VerticalLayout {
+                Rectangle {
+                    height: 26px;
+                    background: Theme.panel;
+                    Rectangle {
+                        y: 0;
+                        height: Theme.hair;
+                        background: Theme.line;
+                    }
+                    Text {
+                        x: 16px;
+                        width: parent.width - 32px;
+                        height: parent.height;
+                        text: root.people-title;
+                        font-size: 11.5px;
+                        font-weight: 600;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                    }
+                }
+                for p in root.people: PersonItem {
+                    person: p;
+                    tapped(n) => {
+                        root.person(n);
+                    }
+                    held(n) => {
+                        root.person-held(n);
+                    }
+                }
+            }
             if root.strip.length > 0 && !root.only-apps: Rectangle {
-                height: 104px;
+                height: 80px;
                 background: Theme.panel;
                 Rectangle {
                     y: 0;
@@ -738,8 +809,8 @@ export component Phone inherits Window {
                 // window's, and a layout would ask the window back.
                 HorizontalLayout {
                     x: 8px;
-                    y: 8px;
-                    height: parent.height - 16px;
+                    y: 7px;
+                    height: parent.height - 14px;
                     spacing: 4px;
                     alignment: start;
                     for c in root.strip: Tile {
@@ -1070,6 +1141,55 @@ export component Phone inherits Window {
                     padding-bottom: 24px;
                     spacing: 4px;
                     Text {
+                        text: root.contacts-title;
+                        font-size: 18px;
+                        font-weight: 600;
+                        color: Theme.ink;
+                    }
+                    Text {
+                        text: root.contacts-lead;
+                        font-size: 12.5px;
+                        color: Theme.ink-2;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: 6px;
+                    }
+                    Rectangle {
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: Theme.line;
+                        background: Theme.panel;
+                        height: book.preferred-height;
+                        book := VerticalLayout {
+                            padding: 14px;
+                            spacing: 2px;
+                            Text {
+                                text: root.contacts-label;
+                                font-size: 15px;
+                                color: Theme.ink;
+                            }
+                            Text {
+                                text: root.contacts-note;
+                                font-size: 12.5px;
+                                color: root.contacts-warn ? Theme.danger : Theme.ink-3;
+                                wrap: word-wrap;
+                            }
+                            Rectangle {
+                                height: 8px;
+                            }
+                            Segment {
+                                choices: root.contacts;
+                                picked(i) => {
+                                    root.pick-contacts(i);
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        height: 20px;
+                    }
+                    Text {
                         text: root.web-title;
                         font-size: 18px;
                         font-weight: 600;
@@ -1332,6 +1452,13 @@ export component Phone inherits Window {
     }
 
     if root.page == 3: PreviewPage {
+        width: root.width;
+        height: root.height;
+        top: root.top;
+        bottom: root.safe-area-insets.bottom;
+    }
+
+    if root.page == 4: PersonPage {
         width: root.width;
         height: root.height;
         top: root.top;

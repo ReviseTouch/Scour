@@ -1,0 +1,499 @@
+// People from the address book: a row each, its accounts as badges under
+// the name so where a person came from is never a guess, and a person's
+// card the whole screen. Rust fills the `Card` global and answers it.
+
+import { Theme } from "../../scour-gui/ui/theme.slint";
+import { Glyph, IconButton } from "parts.slint";
+
+// An account as drawn: 0 Google, 1 the phone, 2 its SIM card, 3 an app's
+// icon, or its first letter when there is none.
+export struct Badge {
+    mark: int,
+    label: string,
+    icon: image,
+    iconed: bool,
+    letter: string,
+}
+
+export struct PersonRow {
+    // Where it is among those shown, for its tap.
+    at: int,
+    name: string,
+    initials: string,
+    // The number, address or company the words found; else the first.
+    detail: string,
+    badges: [Badge],
+}
+
+// One of a person's ways: 0 a number, 1 an address, 2 a company.
+export struct Way {
+    kind: int,
+    value: string,
+    // What it is: "Mobile", "Work"; may be empty.
+    said: string,
+}
+
+export struct AccountLine {
+    badge: Badge,
+    // What it is ("Google", "WhatsApp") and which ("ayse@gmail.com").
+    what: string,
+    which: string,
+}
+
+export struct CardAct {
+    label: string,
+    commands: string,
+}
+
+export global Card {
+    in property <string> name;
+    in property <string> initials;
+    in property <string> company;
+    in property <string> accounts-title;
+    in property <[AccountLine]> accounts;
+    in property <string> ways-title;
+    in property <[Way]> ways;
+    in property <[CardAct]> acts;
+    callback back();
+    callback act(int);
+    // A number, an address: tapped, it is dialled or written to.
+    callback way(int);
+    callback way-held(int);
+}
+
+// A person's two letters on a quiet circle, as an app without an icon has
+// its letter on a tile: the badges carry the colour, not the face.
+export component Avatar inherits Rectangle {
+    in property <string> initials;
+    in property <length> size: 40px;
+    width: self.size;
+    height: self.size;
+    border-radius: self.size / 2;
+    background: Theme.panel-2;
+    border-width: Theme.hair;
+    border-color: Theme.line;
+    Text {
+        text: root.initials;
+        font-size: root.size * 0.38;
+        font-weight: 600;
+        color: Theme.ink-2;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+// An account's mark, `size` square: Google's G, a phone, a SIM card, or
+// the app's icon.
+export component AccountMark inherits Rectangle {
+    in property <Badge> badge;
+    in property <length> size: 14px;
+    width: self.size;
+    height: self.size;
+    if root.badge.mark == 0: Rectangle {
+        border-radius: root.size / 2;
+        background: #ffffff;
+        border-width: Theme.hair;
+        border-color: #dadce0;
+        Text {
+            text: "G";
+            font-size: root.size * 0.72;
+            font-weight: 700;
+            color: #4285f4;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+    if root.badge.mark == 1: Glyph {
+        width: root.size;
+        height: root.size;
+        ink: Theme.ink-2;
+        stroke-width: 1.8px;
+        commands: "M7.5 2.5h9a1.5 1.5 0 0 1 1.5 1.5v16a1.5 1.5 0 0 1-1.5 1.5h-9A1.5 1.5 0 0 1 6 20V4a1.5 1.5 0 0 1 1.5-1.5zM10.5 18.5h3";
+    }
+    if root.badge.mark == 2: Glyph {
+        width: root.size;
+        height: root.size;
+        ink: Theme.ink-2;
+        stroke-width: 1.8px;
+        commands: "M7 2.5h7l4 4v14a1 1 0 0 1-1 1H7a1 1 0 0 1-1-1v-17a1 1 0 0 1 1-1zM9 11h6v6H9zM12 11v6M9 14h6";
+    }
+    if root.badge.mark == 3 && root.badge.iconed: Image {
+        width: root.size;
+        height: root.size;
+        source: root.badge.icon;
+        image-fit: contain;
+    }
+    if root.badge.mark == 3 && !root.badge.iconed: Rectangle {
+        border-radius: root.size / 2;
+        background: Theme.panel-2;
+        border-width: Theme.hair;
+        border-color: Theme.line;
+        Text {
+            text: root.badge.letter;
+            font-size: root.size * 0.62;
+            font-weight: 600;
+            color: Theme.ink-2;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// An account under a name: its mark and what it is, in a pill.
+component BadgePill inherits Rectangle {
+    in property <Badge> badge;
+    height: 20px;
+    width: inner.preferred-width;
+    border-radius: 10px;
+    background: Theme.panel-2;
+    border-width: Theme.hair;
+    border-color: Theme.line;
+    inner := HorizontalLayout {
+        padding-left: 4px;
+        padding-right: 8px;
+        spacing: 4px;
+        VerticalLayout {
+            alignment: center;
+            AccountMark {
+                badge: root.badge;
+                size: 14px;
+            }
+        }
+        Text {
+            text: root.badge.label;
+            font-size: 11.5px;
+            color: Theme.ink-2;
+            vertical-alignment: center;
+        }
+    }
+}
+
+// A person: the circle, the name and what the words found, and under them
+// every account the person comes from. Held half a second, the actions.
+export component PersonItem inherits Rectangle {
+    in property <PersonRow> person;
+    callback tapped(int);
+    callback held(int);
+    property <bool> fired;
+    height: 60px;
+    background: touch.pressed ? Theme.hover : Theme.panel;
+    hold := Timer {
+        interval: 450ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.fired = true;
+            root.held(root.person.at);
+        }
+    }
+    touch := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.fired = false;
+                hold.start();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                hold.stop();
+            }
+        }
+        clicked => {
+            if !root.fired {
+                root.tapped(root.person.at);
+            }
+            root.fired = false;
+        }
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 12px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            Avatar {
+                initials: root.person.initials;
+                size: 36px;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            HorizontalLayout {
+                spacing: 8px;
+                Text {
+                    horizontal-stretch: 0;
+                    text: root.person.name;
+                    font-size: 15px;
+                    color: Theme.ink;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    text: root.person.detail;
+                    font-size: 12.5px;
+                    color: Theme.ink-3;
+                    overflow: elide;
+                    vertical-alignment: center;
+                }
+            }
+            Rectangle {
+                height: 20px;
+                clip: true;
+                HorizontalLayout {
+                    alignment: start;
+                    spacing: 6px;
+                    for b in root.person.badges: BadgePill {
+                        badge: b;
+                    }
+                }
+            }
+        }
+    }
+}
+
+// The person, the whole screen: the circle and name, the accounts, the
+// numbers and addresses, and what can be done at the bottom.
+export component PersonPage inherits Rectangle {
+    in property <length> top;
+    in property <length> bottom;
+    background: Theme.ground;
+    TouchArea { }
+    VerticalLayout {
+        Rectangle {
+            height: root.top;
+            background: Theme.panel;
+        }
+        Rectangle {
+            height: 56px;
+            background: Theme.panel;
+            HorizontalLayout {
+                padding-left: 4px;
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        commands: "M15 5l-7 7 7 7";
+                        clicked => {
+                            Card.back();
+                        }
+                    }
+                }
+            }
+        }
+        Flickable {
+            vertical-stretch: 1;
+            content-width: self.width;
+            content-height: max(self.height, body.preferred-height);
+            body := VerticalLayout {
+                padding-bottom: 16px;
+                spacing: 0px;
+                HorizontalLayout {
+                    padding-left: 20px;
+                    padding-right: 20px;
+                    padding-top: 8px;
+                    padding-bottom: 20px;
+                    spacing: 16px;
+                    Avatar {
+                        initials: Card.initials;
+                        size: 64px;
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        Text {
+                            text: Card.name;
+                            font-size: 22px;
+                            font-weight: 600;
+                            color: Theme.ink;
+                            wrap: word-wrap;
+                        }
+                        if Card.company != "": Text {
+                            text: Card.company;
+                            font-size: 14px;
+                            color: Theme.ink-3;
+                            overflow: elide;
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    padding-left: 20px;
+                    height: 28px;
+                    Text {
+                        text: Card.accounts-title;
+                        font-size: 12.5px;
+                        font-weight: 600;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                    }
+                }
+                for a in Card.accounts: Rectangle {
+                    height: 52px;
+                    background: Theme.panel;
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 14px;
+                        VerticalLayout {
+                            alignment: center;
+                            AccountMark {
+                                badge: a.badge;
+                                size: 24px;
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: a.which != "" ? a.which : a.what;
+                                font-size: 15px;
+                                color: Theme.ink;
+                                overflow: elide;
+                            }
+                            if a.which != "": Text {
+                                text: a.what;
+                                font-size: 12.5px;
+                                color: Theme.ink-3;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                    Rectangle {
+                        y: parent.height - self.height;
+                        height: Theme.hair;
+                        background: Theme.line-soft;
+                    }
+                }
+                Rectangle {
+                    height: 12px;
+                }
+                if Card.ways.length > 0: HorizontalLayout {
+                    padding-left: 20px;
+                    height: 28px;
+                    Text {
+                        text: Card.ways-title;
+                        font-size: 12.5px;
+                        font-weight: 600;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                    }
+                }
+                for w[i] in Card.ways: Rectangle {
+                    property <bool> fired;
+                    height: 56px;
+                    background: wt.pressed ? Theme.hover : Theme.panel;
+                    hold := Timer {
+                        interval: 450ms;
+                        running: false;
+                        triggered => {
+                            self.stop();
+                            parent.fired = true;
+                            Card.way-held(i);
+                        }
+                    }
+                    wt := TouchArea {
+                        pointer-event(e) => {
+                            if e.kind == PointerEventKind.down {
+                                parent.fired = false;
+                                hold.start();
+                            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                                hold.stop();
+                            }
+                        }
+                        clicked => {
+                            if !parent.fired {
+                                Card.way(i);
+                            }
+                            parent.fired = false;
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 20px;
+                        padding-right: 20px;
+                        spacing: 14px;
+                        VerticalLayout {
+                            alignment: center;
+                            Glyph {
+                                width: 22px;
+                                height: 22px;
+                                commands: w.kind == 0 ? "M6.6 3.5h3l1.5 4-2 1.3a11 11 0 0 0 6 6l1.3-2 4 1.5v3a1.5 1.5 0 0 1-1.6 1.5A16.5 16.5 0 0 1 5 5.1 1.5 1.5 0 0 1 6.6 3.5z" : w.kind == 1 ? "M3.5 6h17v12h-17zM3.5 6.5l8.5 6.5 8.5-6.5" : "M4 20.5V7.5l8-4 8 4v13M9 20.5v-5h6v5M8 10h.01M12 10h.01M16 10h.01";
+                            }
+                        }
+                        VerticalLayout {
+                            alignment: center;
+                            spacing: 2px;
+                            Text {
+                                text: w.value;
+                                font-size: 15px;
+                                color: Theme.ink;
+                                overflow: elide;
+                            }
+                            if w.said != "": Text {
+                                text: w.said;
+                                font-size: 12.5px;
+                                color: Theme.ink-3;
+                                overflow: elide;
+                            }
+                        }
+                    }
+                    Rectangle {
+                        y: parent.height - self.height;
+                        height: Theme.hair;
+                        background: Theme.line-soft;
+                    }
+                }
+                // Stretches: a Flickable with no height of its own takes its
+                // layout's largest height, and rows of fixed height alone
+                // would hold the buttons up in the middle of the screen.
+                Rectangle {
+                    vertical-stretch: 1;
+                }
+            }
+        }
+        // What can be done, under the thumb.
+        Rectangle {
+            height: 72px;
+            background: Theme.panel;
+            Rectangle {
+                y: 0;
+                height: Theme.hair;
+                background: Theme.line;
+            }
+            HorizontalLayout {
+                padding-left: 6px;
+                padding-right: 6px;
+                for a[i] in Card.acts: Rectangle {
+                    horizontal-stretch: 1;
+                    border-radius: 10px;
+                    background: at.pressed ? Theme.hover : transparent;
+                    at := TouchArea {
+                        clicked => {
+                            Card.act(i);
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 5px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Glyph {
+                                width: 22px;
+                                height: 22px;
+                                ink: Theme.ink;
+                                commands: a.commands;
+                            }
+                        }
+                        Text {
+                            text: a.label;
+                            font-size: 11.5px;
+                            color: Theme.ink-2;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: root.bottom;
+            background: Theme.panel;
+        }
+    }
+}

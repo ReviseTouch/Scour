@@ -10,6 +10,9 @@
 
     <!-- The storage read whole, to index it and to manage files in it. -->
     <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- The address book, read and never written, when the person turns on
+         searching it; Android asks first. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
     <!-- Suggestions while typing, which a setting turns on; off by default. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- Uninstall, from an application's sheet: the system asks. -->

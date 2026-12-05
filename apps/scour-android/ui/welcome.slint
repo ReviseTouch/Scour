@@ -27,6 +27,13 @@ export global Welcome {
     in property <string> examples-title;
     in property <[Example]> examples;
     in property <string> start;
+    // The address book: searched or not, and the permission's state.
+    in property <string> contacts-title;
+    in property <string> contacts-body;
+    in property <string> contacts-label;
+    in property <string> contacts-state;
+    in property <bool> contacts-on;
+    in property <bool> contacts-warn;
 
     callback ask-access();
     // Whether access was given meanwhile, asked every second while the card
@@ -34,6 +41,27 @@ export global Welcome {
     callback check();
     callback try(int);
     callback close();
+    // The switch: on asks the system for the permission.
+    callback contacts();
+}
+
+// On or off, one step and no slide: the knob's side is the state.
+component Switch inherits Rectangle {
+    in property <bool> on;
+    width: 44px;
+    height: 26px;
+    border-radius: 13px;
+    background: root.on ? Theme.ink : Theme.panel-2;
+    border-width: root.on ? 0 : Theme.hair;
+    border-color: Theme.line;
+    Rectangle {
+        x: root.on ? parent.width - self.width - 3px : 3px;
+        y: 3px;
+        width: 20px;
+        height: 20px;
+        border-radius: 10px;
+        background: root.on ? Theme.panel : Theme.ink-3;
+    }
 }
 
 component Block inherits Rectangle {
@@ -150,6 +178,51 @@ export component WelcomeCard inherits Rectangle {
                         font-size: 12.5px;
                         color: Theme.ink-3;
                         wrap: word-wrap;
+                    }
+                }
+                Block {
+                    title: Welcome.contacts-title;
+                    Text {
+                        text: Welcome.contacts-body;
+                        font-size: 13.5px;
+                        color: Theme.ink-2;
+                        wrap: word-wrap;
+                    }
+                    Rectangle {
+                        height: max(48px, row.preferred-height + 12px);
+                        border-radius: 7px;
+                        background: flip.pressed ? Theme.hover : transparent;
+                        flip := TouchArea {
+                            clicked => {
+                                Welcome.contacts();
+                            }
+                        }
+                        row := HorizontalLayout {
+                            padding-left: 4px;
+                            padding-right: 4px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                Text {
+                                    text: Welcome.contacts-label;
+                                    font-size: 15px;
+                                    color: Theme.ink;
+                                }
+                                if Welcome.contacts-state != "": Text {
+                                    text: Welcome.contacts-state;
+                                    font-size: 12.5px;
+                                    color: Welcome.contacts-warn ? Theme.danger : Theme.ink-3;
+                                    wrap: word-wrap;
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                Switch {
+                                    on: Welcome.contacts-on;
+                                }
+                            }
+                        }
                     }
                 }
                 Block {

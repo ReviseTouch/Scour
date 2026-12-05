@@ -26,6 +26,16 @@ pub(crate) struct Settings {
     /// Documents read before they are searched for, on the charger only:
     /// the service's `texts_ahead`, told at each start.
     pub ahead: bool,
+    /// The address book searched beside the files. Off until turned on: it
+    /// is a permission of its own, for something the app is not first for,
+    /// and the system asks it only on the person's tap of the switch.
+    pub contacts: bool,
+    /// The system's window was answered no once. A second no is final: the
+    /// system shows no window again, and only the app's page in the
+    /// settings can give it. The system's own answer (`may_ask_again`) is
+    /// the same before the first question and after the last no; this is
+    /// what tells the two apart.
+    pub contacts_refused: bool,
 }
 
 /// The orders the status line's word goes through, a tap each.
@@ -41,6 +51,8 @@ impl Default for Settings {
             sort: SORTS[0].to_owned(),
             remember: true,
             ahead: true,
+            contacts: false,
+            contacts_refused: false,
         }
     }
 }
@@ -60,6 +72,8 @@ impl Settings {
                 "sort" if SORTS.contains(&value.trim()) => s.sort = value.trim().to_owned(),
                 "history" => s.remember = value.trim() != "off",
                 "ahead" => s.ahead = value.trim() != "off",
+                "contacts" => s.contacts = value.trim() == "on",
+                "contacts-refused" => s.contacts_refused = value.trim() == "yes",
                 _ => {}
             }
         }
@@ -68,7 +82,7 @@ impl Settings {
 
     pub fn save(&self, home: &Path) {
         let text = format!(
-            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\n",
+            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\n",
             self.engine,
             if self.suggest { "on" } else { "off" },
             if self.welcomed { "yes" } else { "no" },
@@ -76,6 +90,8 @@ impl Settings {
             self.sort,
             if self.remember { "on" } else { "off" },
             if self.ahead { "charging" } else { "off" },
+            if self.contacts { "on" } else { "off" },
+            if self.contacts_refused { "yes" } else { "no" },
         );
         let part = file(home).with_extension("part");
         let _ = std::fs::create_dir_all(home);
@@ -105,6 +121,24 @@ mod tests {
         };
         off.save(&home);
         assert_eq!(Settings::load(&home), off);
+        let _ = std::fs::remove_file(file(&home));
+        let _ = std::fs::remove_dir(&home);
+    }
+
+    #[test]
+    fn contacts_are_off_until_turned_on_and_stay_as_set() {
+        let home =
+            std::env::temp_dir().join(format!("scour-phone-contacts-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&home);
+        std::fs::write(file(&home), "history=on\n").unwrap();
+        assert!(!Settings::load(&home).contacts);
+        let on = Settings {
+            contacts: true,
+            contacts_refused: true,
+            ..Settings::default()
+        };
+        on.save(&home);
+        assert_eq!(Settings::load(&home), on);
         let _ = std::fs::remove_file(file(&home));
         let _ = std::fs::remove_dir(&home);
     }

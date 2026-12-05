@@ -372,6 +372,7 @@ stored.
 | 10 | Access (Access) | all files; first start leads with it | media only; no files | 4B, 4A |
 | 11 | Reaching Scour (Reaching Scour) | helper launcher: Quick Settings tile and home-screen shortcut on | being the home app, off by default | 4A |
 | 12 | Kept current (Index) | while open and while charging | always, with a lasting notification (`specialUse`, §3) | 4A |
+| 15 | Search contacts (Contacts) | off: the address book is not read | on: people beside the files; Android asks first (§10) | — |
 | — | Theme, language (Appearance) | the phone's | light, dark; Turkish, English | 4C |
 
 Decided, and not settings:
@@ -423,6 +424,10 @@ Chosen without asking, for the owner to change (5 December 2026):
   ×s holds it there. The field takes the rest of its row, never its text's
   measured width alone: typed with Gboard, the text once stood clipped to a
   sliver of its first letter (not reproduced since).
+- **The apps strip** (owner, 5 December: "the icons could be a little
+  smaller"): a tile 66 px high, was 87; the icon 40 px, was 48, its corner
+  12; the name 11.5 px, was 12.5; the strip 80 px, was 104. The tile is
+  wider than 48 and as high, so a finger's 48 dp holds.
 - **The empty query** shows the disks and how full, then the newest files
   (`file: !path:/.`, hidden ones left out), asked again as the index changes.
 - **A found row's tap** shows its preview (setting `tap`, default preview;
@@ -612,3 +617,97 @@ Chosen without asking, for the owner to change (5 December 2026):
 
 The order puts the risks first: the keyboard and the new Android's rules
 (step 0) and whether the crates build (step 1) decide the rest.
+
+---
+
+## 10. Contacts: read here, never written, never sent
+
+Owner, 5 December: "search the address book too, and which Google account a
+person comes from must be plain". A face's piece, on the phone alone: the
+core and the desktop know nothing of it.
+
+**Off until turned on** (setting `contacts`, §8, 15). The permission is for
+personal data the app is not first for, and Android asks it only on the
+person's tap: a switch on the first screen and in the settings, "Search
+contacts". On, the system's own window asks (`requestPermissions`). A first
+"Don't allow" leaves the switch saying a tap asks once more; a second is
+final — Android shows no window again — and the next tap opens the app's
+page in the system's settings (`APPLICATION_DETAILS_SETTINGS`). The two are
+told apart by `contacts-refused`, set when `shouldShowRequestPermissionRationale`
+first says yes: that answer is no both before the first question and after
+the last refusal. Given later in the settings, the 2 s tick sees it.
+
+**Read** (`scour-device/src/android/contacts.rs`), on a thread, when turned
+on, at start, and again after 5 minutes while the app is open: `raw_contacts`
+(`deleted = 0`) for each raw contact's `account_type` and `account_name`;
+`data` for the name, numbers, addresses and companies (four MIME types),
+joined by `contact_id` as the contacts app joins them; `AccountManager`'s
+authenticators for an account's own label and app. Five people, six
+accounts: 52 ms on the emulator.
+
+**Found by** each word: the start of the name or one of its words, the
+initials, three digits or more a number holds (`0532` finds `+90 532`), the
+start of a company's word, an address, inside the name. Folded as file
+names are: a word with no mark finds names with or without (`sukru` is
+`Şükrü`), one with a mark finds that spelling.
+
+**Shown** three ways:
+- plain words: at most three under the heading "Contacts", between the
+  status line and the apps strip; the status line says "No files" when only
+  people were found;
+- `contact:` (spelled also `kişi:`, `kisi:`, `kişiler:`, `rehber:`,
+  `people:`) lists people alone, up to 200, a value naming one account:
+  an address, `google`, `whatsapp`, `phone`, `sim`. A phone-only field: the
+  service never sees it;
+- "+" → "Contacts": all, then each account with its count, written as
+  `kişi:ayse.deneme@gmail.com`.
+
+**The account, plainly.** Each person carries a badge per account, all of
+them when the contacts app has joined several: Google is the G and the
+address (`ayse.deneme@gmail.com`), first; WhatsApp, Telegram, Signal and the
+like by name, with the app's icon when it is installed; the phone's own
+book "Phone"; a SIM by its name ("SIM1").
+
+**The card** (page 4), the contact's preview: the name and company, the
+accounts with the G and the address, the numbers and addresses (a tap acts,
+a long press lists what can be done with that line), and under the thumb
+Call, Message, WhatsApp (when the person has a WhatsApp account), E-mail,
+Open in contacts. A long press on a person lists the same, as the desktop's
+menu lists a file's.
+
+| action | Android |
+|---|---|
+| Call | `ACTION_DIAL tel:` — the dialler with the number in it; the call is the person's to make |
+| Message | `ACTION_SENDTO smsto:` |
+| WhatsApp | `ACTION_SENDTO smsto:` with `setPackage("com.whatsapp")`: the chat, never a web page |
+| E-mail | `ACTION_SENDTO mailto:` |
+| Open in contacts | `ACTION_VIEW content://com.android.contacts/contacts/lookup/<key>/<id>` |
+| Copy the number, the address, the name | the clipboard |
+
+Started from the activity: the glue's context is the application, and
+Android 9 and later throw when an application starts an activity without a
+new task. From the activity, Back comes to Scour.
+
+**Read only, held by a test.** `the_address_book_is_only_read` lists every
+Java name the reader calls; a new call fails it until it is looked at, and
+none of the listed writes (`insert`, `update`, `delete`, `applyBatch`…).
+The manifest asks `READ_CONTACTS` and not `WRITE_CONTACTS`.
+
+**Nothing leaves the phone, held by code and tests.** `people::quiet` keeps a
+query off the web: one for people alone always, and with contacts searched
+any query with a word that names someone in the book — the whole query
+need not: `hava sule` holds a name — and any while the book is still being
+read. Suggestions ask it before their one fetch (`ask_suggestions`, which
+counts the query first, so an older question still waiting is dropped), and
+the rows a tap would send out — the web search, an address to open — are
+dropped by it; a sum to copy stays. `a_query_naming_a_person_never_goes_to_the_web`
+holds the rule, `the_web_is_reached_only_past_the_guard` that the app's one
+fetch stands behind it. Found on the emulator: the first rule, a person
+only when every word named them, sent `hava sule` to the engine.
+
+**Tried** on the emulator (Android 16) with five people in six accounts —
+two Google, WhatsApp, Telegram, the phone, SIM1 — two of them joined from
+two accounts: the switch and both refusals, `sukru`, `contact:`, the
+account filter, the card, a long press, each action, and suggestions on.
+On the owner's phone only screenshots, once he has given the permission.
+

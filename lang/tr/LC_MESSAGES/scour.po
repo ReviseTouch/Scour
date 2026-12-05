@@ -4111,3 +4111,99 @@ msgstr "{n} önbellekten"
 
 msgid "{kept}/{all} from the kept text"
 msgstr "{kept}/{all} önbellekten"
+
+msgid "Phone"
+msgstr "Telefon"
+
+msgid "phone"
+msgstr "telefon"
+
+msgid "contact:"
+msgstr "kişi:"
+
+msgid "Contacts"
+msgstr "Kişiler"
+
+msgid "All contacts"
+msgstr "Tüm kişiler"
+
+msgid "Searching contacts is off"
+msgstr "Rehberde arama kapalı"
+
+msgid "Contacts may not be read yet"
+msgstr "Rehbere henüz izin verilmedi"
+
+msgid "Reading contacts…"
+msgstr "Rehber okunuyor…"
+
+msgid "{shown} of {n} people"
+msgstr "{shown} / {n} kişi"
+
+msgid "{n} people"
+msgstr "{n} kişi"
+
+msgid "Turn on"
+msgstr "Aç"
+
+msgid "People in the address book are found beside the files, by name, number, address or company. Read only: nothing is written, and nothing leaves the phone — not even with suggestions on."
+msgstr "Rehberdeki kişiler dosyaların yanında bulunur: adıyla, numarasıyla, e-postasıyla ya da şirketiyle. Yalnız okunur; hiçbir şey yazılmaz ve telefondan hiçbir şey çıkmaz — öneriler açıkken bile."
+
+msgid "Search contacts"
+msgstr "Rehberde ara"
+
+msgid "Scour can find people too, with the account each comes from. Android asks first; nothing is written, and nothing leaves the phone."
+msgstr "Scour kişileri de bulabilir, her birinin geldiği hesapla birlikte. Önce Android sorar; hiçbir şey yazılmaz, telefondan hiçbir şey çıkmaz."
+
+msgid "Off: the address book is not read."
+msgstr "Kapalı: rehber okunmaz."
+
+msgid "Not allowed. The app's page in the phone's settings gives it: Permissions, Contacts."
+msgstr "İzin verilmedi. Telefonun ayarlarında Scour'un sayfasından verilebilir: İzinler, Kişiler."
+
+msgid "Not allowed yet. Tapping On asks."
+msgstr "Henüz izin yok. Açık'a dokununca sorulur."
+
+msgid "No files"
+msgstr "Dosya yok"
+
+msgid "Not allowed. Tapping On asks once more."
+msgstr "İzin verilmedi. Açık'a dokununca bir kez daha sorulur."
+
+msgid "{n} people from {accounts} accounts."
+msgstr "{n} kişi, {accounts} hesaptan."
+
+msgid "Accounts"
+msgstr "Hesaplar"
+
+msgid "Numbers and addresses"
+msgstr "Numaralar ve adresler"
+
+msgid "Call {number}"
+msgstr "Ara: {number}"
+
+msgid "Send a message"
+msgstr "Mesaj gönder"
+
+msgid "Write on WhatsApp"
+msgstr "WhatsApp'ta yaz"
+
+msgid "Copy the number"
+msgstr "Numarayı kopyala"
+
+msgid "Write an e-mail"
+msgstr "E-posta yaz"
+
+msgid "Copy the address"
+msgstr "Adresi kopyala"
+
+msgid "Call"
+msgstr "Ara"
+
+msgid "Message"
+msgstr "Mesaj"
+
+msgid "E-mail"
+msgstr "E-posta"
+
+msgid "Open in contacts"
+msgstr "Rehberde aç"

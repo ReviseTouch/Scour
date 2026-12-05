@@ -19,6 +19,8 @@ pub(crate) enum Pick {
     Query(String),
     /// The content row, opened for its words.
     Inside,
+    /// The address book's accounts, to list people of one or of all.
+    People,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +93,19 @@ pub(crate) fn fields(w: &Phone) {
             on: row.is_some(),
         });
         picks.push(Pick::Inside);
+        if s.settings.contacts && s.book.allowed {
+            let listed = crate::people::listed(q);
+            rows.push(SheetRow {
+                icon: "person".into(),
+                label: t.get("Contacts").into(),
+                note: listed
+                    .as_ref()
+                    .map_or(String::new(), |a| a.clone().unwrap_or_else(|| t.get("All")))
+                    .into(),
+                on: listed.is_some(),
+            });
+            picks.push(Pick::People);
+        }
         s.picks = picks;
         (t.get("Add a filter"), rows)
     }) else {
@@ -146,7 +161,48 @@ pub(crate) fn picked(w: &Phone, at: usize) {
             }
             w.invoke_focus_content();
         }
+        Pick::People => people(w),
     }
+}
+
+/// The accounts people come from, the most first, each with how many: a
+/// tap lists them alone. Counted here, the book being in memory.
+fn people(w: &Phone) {
+    let Some((title, rows)) = with(|s| {
+        let t = &s.words;
+        let spelled = t.get("contact:");
+        let on = crate::people::listed(&s.query);
+        let mut rows = vec![row(
+            t.get("All contacts"),
+            Some(s.book.people.all.len() as u64),
+            on == Some(None),
+            t,
+        )];
+        let mut picks = vec![Pick::Query(crate::people::listing(
+            &s.query, &spelled, None,
+        ))];
+        for (account, n) in s.book.people.every_account() {
+            let (label, value) = crate::book::choice(&s.book.people, t, &account);
+            let folded = scour_core::text::DefaultFolder::of(&value);
+            rows.push(row(
+                label,
+                Some(n as u64),
+                on.as_ref()
+                    .is_some_and(|a| a.as_deref() == Some(folded.as_str())),
+                t,
+            ));
+            picks.push(Pick::Query(crate::people::listing(
+                &s.query,
+                &spelled,
+                Some(&value),
+            )));
+        }
+        s.picks = picks;
+        (t.get("Contacts"), rows)
+    }) else {
+        return;
+    };
+    show(w, title, rows, true);
 }
 
 /// One filter's choices, shown once they are counted: a list that grew

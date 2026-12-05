@@ -43,3 +43,38 @@ pub struct Volume {
     pub path: PathBuf,
     pub removable: bool,
 }
+
+/// One person in the phone's address book, joined from every account that
+/// holds them, as the system's own contacts app joins them. Read only.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Contact {
+    /// The joined contact's `_ID` and lookup key: how it is opened in the
+    /// contacts app, which a key keeps finding after a re-join.
+    pub id: i64,
+    pub lookup: String,
+    pub name: String,
+    pub phones: Vec<String>,
+    pub emails: Vec<String>,
+    pub companies: Vec<String>,
+    /// Every account a part of it came from, each once.
+    pub accounts: Vec<Account>,
+    pub starred: bool,
+}
+
+/// Where a contact came from: `RawContacts.ACCOUNT_TYPE` and `ACCOUNT_NAME`
+/// — `com.google` and an address, `com.whatsapp` and a number. Both empty
+/// for one kept on the phone alone.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct Account {
+    pub kind: String,
+    pub name: String,
+}
+
+/// An account type as the system names it: the app that adds such accounts
+/// and its label for them, from `AccountManager.getAuthenticatorTypes`.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Authenticator {
+    pub kind: String,
+    pub label: String,
+    pub package: String,
+}

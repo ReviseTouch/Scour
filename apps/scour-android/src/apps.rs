@@ -89,6 +89,19 @@ impl Apps {
             .clone()
     }
 
+    /// The icon of the installed app `package` is: what an account it adds
+    /// is drawn with.
+    pub fn icon_of(&mut self, package: &str) -> Option<slint::Image> {
+        let prefix = format!("{package}/");
+        let path = self
+            .installed
+            .iter()
+            .find(|a| a.id.starts_with(&prefix))?
+            .icon
+            .clone();
+        self.icon(&path)
+    }
+
     pub fn started(&mut self, app: &App, now: i64) {
         let _ = self.runs.record(&app.id, None, now);
     }
