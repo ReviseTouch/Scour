@@ -1461,7 +1461,24 @@ fn home(w: &Phone) {
 /// The line between the files and the query: why nothing is found, how many
 /// were and how fast, how far the index is; and the order they come in.
 fn status_line(w: &Phone) {
-    let Some((said, warn, act, sort)) = with(|s| {
+    let Some((said, warn, act, sort, button)) = with(|s| {
+        let button = reading(s).map_or(0, |(_, b)| b);
+        let (said, warn, act, sort) = status_words(s);
+        (said, warn, act, sort, button)
+    }) else {
+        return;
+    };
+    w.set_status(said.into());
+    w.set_status_warn(warn);
+    w.set_status_act(act.into());
+    w.set_sort_label(sort.into());
+    w.set_inside_act(button);
+}
+
+/// The status line: what was found and what it cost, or how far a reading
+/// inside files is; a warning; its button's word; the order's.
+fn status_words(s: &State) -> (String, bool, String, String) {
+    {
         let t = &s.words;
         let grouped = |n: u64| t.grouped(n);
         let (key, desc) = found::order(&s.settings.sort);
@@ -1513,6 +1530,15 @@ fn status_line(w: &Phone) {
                 String::new(),
             );
         }
+        if let Some((said, _)) = reading(s) {
+            let mut parts = vec![said];
+            if s.total > 0 {
+                let n = format!("{}{}", grouped(s.total), if s.capped { "+" } else { "" });
+                parts.push(t.with("{n} found", &[("n", &n)]));
+            }
+            parts.extend(scanning);
+            return (parts.join(" · "), false, String::new(), sort);
+        }
         let mut parts = Vec::new();
         // Out long enough to say so: said in words, and nothing moves.
         if s.slow && s.pending.as_deref() == Some(q) {
@@ -1532,74 +1558,66 @@ fn status_line(w: &Phone) {
                 parts.push(format!("{ms} ms"));
             }
         }
-        // What the kept text saved: files not opened again.
-        if let Some((kept, now)) = read.and_then(|r| r.documents)
-            && kept + now > 0
-        {
-            parts.push(t.with("{n} files from the kept text", &[("n", &grouped(kept))]));
-            parts.push(t.with("{n} read", &[("n", &grouped(now))]));
+        if let Some(took) = read.and_then(|r| r.took) {
+            parts.push(took_said(t, took));
+        }
+        // What the kept text saved: files not opened again. One part, so
+        // the line still fits beside the buttons on a phone.
+        match read.and_then(|r| r.documents) {
+            Some((0, 0)) | None => {}
+            Some((kept, 0)) => {
+                parts.push(t.with("{n} from the kept text", &[("n", &grouped(kept))]));
+            }
+            Some((0, now)) => parts.push(t.with("{n} read", &[("n", &grouped(now))])),
+            Some((kept, now)) => parts.push(t.with(
+                "{kept}/{all} from the kept text",
+                &[("kept", &grouped(kept)), ("all", &grouped(kept + now))],
+            )),
         }
         parts.extend(scanning);
         (parts.join(" · "), false, String::new(), sort)
-    }) else {
-        return;
-    };
-    inside_line(w);
-    w.set_status(said.into());
-    w.set_status_warn(warn);
-    w.set_status_act(act.into());
-    w.set_sort_label(sort.into());
+    }
 }
 
-/// The content row's own line: how far the reading is, and its button —
-/// 1 Stop, 2 Go on, 0 none.
-fn inside_line(w: &Phone) {
-    let Some((said, act)) = with(|s| {
-        let t = &s.words;
-        let grouped = |n: u64| t.grouped(n);
-        let q = s.query.trim();
-        let r = &s.read;
-        if !scour_ui::lens::reads(q) || r.query != q || r.stage.is_none() {
-            return (String::new(), 0);
-        }
-        let files = match r.of {
-            Some(of) => format!("{} / {}", grouped(r.files), grouped(of.max(r.files))),
-            None => grouped(r.files),
-        };
-        use scour_core::ReadingStage;
-        if r.running() {
-            return (t.with("reading inside: {n} files", &[("n", &files)]), 1);
-        }
-        if r.stopped {
-            return (t.with("stopped: {n} files read", &[("n", &files)]), 2);
-        }
-        if r.stage == Some(ReadingStage::Paused) {
-            return (t.with("left halfway: {n} files read", &[("n", &files)]), 2);
-        }
-        let n = format!("{}{}", grouped(s.total), if s.capped { "+" } else { "" });
-        let mut parts = vec![
-            t.with("{n} found", &[("n", &n)]),
-            t.with("{n} files", &[("n", &grouped(r.files))]),
-        ];
-        if let Some(took) = r.took {
-            parts.push(if took < Duration::from_secs(1) {
-                format!("{} ms", took.as_millis())
-            } else {
-                let sec = format!("{:.1}", took.as_secs_f64());
-                let sec = if t.comma() {
-                    sec.replace('.', ",")
-                } else {
-                    sec
-                };
-                t.with("{n} s", &[("n", &sec)])
-            });
-        }
-        (parts.join(" · "), 0)
-    }) else {
-        return;
+/// While a reading is under way, stopped or left halfway: the status
+/// line's words for it, and the content row's button — 1 Stop, 2 Go on.
+/// None once it has ended, or when the query reads no file's insides.
+fn reading(s: &State) -> Option<(String, i32)> {
+    let t = &s.words;
+    let grouped = |n: u64| t.grouped(n);
+    let q = s.query.trim();
+    let r = &s.read;
+    if !scour_ui::lens::reads(q) || r.query != q || r.stage.is_none() {
+        return None;
+    }
+    let files = match r.of {
+        Some(of) => format!("{} / {}", grouped(r.files), grouped(of.max(r.files))),
+        None => grouped(r.files),
     };
-    w.set_inside_said(said.into());
-    w.set_inside_act(act);
+    if r.running() {
+        return Some((t.with("reading inside: {n} files", &[("n", &files)]), 1));
+    }
+    if r.stopped {
+        return Some((t.with("stopped: {n} files read", &[("n", &files)]), 2));
+    }
+    if r.stage == Some(scour_core::ReadingStage::Paused) {
+        return Some((t.with("left halfway: {n} files read", &[("n", &files)]), 2));
+    }
+    None
+}
+
+/// How long an ended reading took, in the status line's words.
+fn took_said(t: &Words, took: Duration) -> String {
+    if took < Duration::from_secs(1) {
+        return format!("{} ms", took.as_millis());
+    }
+    let sec = format!("{:.1}", took.as_secs_f64());
+    let sec = if t.comma() {
+        sec.replace('.', ",")
+    } else {
+        sec
+    };
+    t.with("{n} s", &[("n", &sec)])
 }
 
 /// Every `TICK`: how far the index is, and whether access was given in the

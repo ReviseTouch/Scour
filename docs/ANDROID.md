@@ -408,7 +408,21 @@ Chosen without asking, for the owner to change (5 December 2026):
   cost (`2 found · 7.2 ms`), the index's size and a scan's progress on the
   empty query, "No access to files · Allow" in the warning colour without
   access. The service is asked every 2 s. Its right end is the order, a tap
-  each: Modified ↓, Name ↑, Size ↓ (setting `sort`, default Modified).
+  each: Modified ↓, Name ↑, Size ↓ (setting `sort`, default Modified), then
+  the file manager and ⋯: what is not the search stays off the search's
+  row. While files are read inside, it says how far ("reading inside: 64 /
+  1,772 files"); once ended, how long and what the kept text saved.
+- **The rows above the keyboard** (owner, 5 December: the field was full of
+  buttons, the content row's words sat high): the name field has the whole
+  width, the × in a 48 px column at the right edge and the content row's ×
+  under it; the content row is one line as tall as the name field's
+  (48 px), its reading button beside the ×; "+" heads the capsule strip
+  and stays while the strip scrolls. Status 32 + name 48 + content 48 +
+  capsules 40 = 168 px, was 34 + 56 + 60 + 46 = 196; without the content
+  row 120, was 136. Two thirds was asked; the 48 dp a finger needs for the
+  ×s holds it there. The field takes the rest of its row, never its text's
+  measured width alone: typed with Gboard, the text once stood clipped to a
+  sliver of its first letter (not reproduced since).
 - **The empty query** shows the disks and how full, then the newest files
   (`file: !path:/.`, hidden ones left out), asked again as the index changes.
 - **A found row's tap** shows its preview (setting `tap`, default preview;
@@ -473,9 +487,9 @@ Chosen without asking, for the owner to change (5 December 2026):
   top lies inside the input's parent (`ime_properties`' `clip_rect`), so
   both inputs stand above a parent of no height. The handle is sent off
   the screen; text, caret, selection and touch are as before.
-- **"+" beside the field** (`add.rs`). It stays in one place, left of the
-  folder, rather than after the last capsule: there it would move with
-  every word typed. A sheet: Kind, Extension, Date, Size, Location, Search
+- **"+" at the head of the capsule strip** (`add.rs`). It stays in one
+  place there, rather than after the last capsule of the field, where it
+  would move with every word typed. A sheet: Kind, Extension, Date, Size, Location, Search
   inside, each with what the query holds of it. A filter opens on its
   choices, counted as the desktop's lens counts them, over the query less
   that filter, and shown once counted so no row moves under the finger:
@@ -491,8 +505,8 @@ Chosen without asking, for the owner to change (5 December 2026):
   takes it out. The capsules under the query stay: one tap for the kinds a
   phone holds most is quicker than two.
 - **× clears the query**, capsules and content row with it; the keyboard
-  stays up. Its place is kept while the query is empty, so "+", the folder
-  and ⋯ never move. Back on a query still clears it first.
+  stays up. Its place is kept while the query is empty, so the field's
+  width never changes. Back on a query still clears it first.
 - **Searches remembered** (`past.rs`), in the list every face shares
   (`Settings::history`, `Change::remember`, at most 100). A query is
   remembered when a file it found is opened or previewed, or Enter is
@@ -519,8 +533,9 @@ Chosen without asking, for the owner to change (5 December 2026):
     reading ends or is stopped (`scourd::keep_texts`).
 
   The status line says, once a reading ends, how many files came from the
-  kept text and how many were read for it — documents, films' subtitles,
-  databases: "110 found · 325 files from the kept text · 89 read"
+  kept text out of all it searched — documents, films' subtitles,
+  databases: "110 found · 4.4 s · 325/414 from the kept text", one part so
+  the line fits beside its buttons; "89 read" when nothing was kept yet
   (`scourd::texts_taken`, counted where the service hands them to the
   search). Measured on the phone: 7,155 files in 4.4 s, the second
   search.

@@ -151,14 +151,13 @@ export component Cross inherits Path {
     commands: "M4.5 4.5l7 7M11.5 4.5l-7 7";
 }
 
-// Reading inside files, in a row of its own under the name field, as the
-// window's content line stands under its query: the reading picture, the
-// words, and under them how far the reading is. Its button stops the
-// reading or has it go on; its place is kept when there is neither, so
-// nothing beside it moves.
+// The content line under the query, as tall as the name field's: the
+// reading picture, the words, the button that stops the reading or has it
+// go on, and the × in the name field's column. How far the reading is
+// goes on the status line above; the button's place is kept when there is
+// nothing to do, so nothing beside it moves.
 export component InsideRow inherits Rectangle {
     in property <string> hint;
-    in property <string> said;
     // 1 Stop, 2 Go on, 0 none.
     in property <int> act;
     in-out property <string> draft;
@@ -167,7 +166,8 @@ export component InsideRow inherits Rectangle {
     callback acted();
     callback closed();
     callback focused();
-    height: 60px;
+    height: 48px;
+    background: Theme.cap-read;
     public function type-in() {
         words.focus();
     }
@@ -181,138 +181,126 @@ export component InsideRow inherits Rectangle {
             caret-then = at;
         }
     }
+    TouchArea {
+        clicked => {
+            words.focus();
+        }
+    }
     Rectangle {
-        x: 12px;
-        y: 2px;
-        width: parent.width - 24px;
-        height: 52px;
-        border-radius: 10px;
-        background: Theme.cap-read;
-        TouchArea {
-            clicked => {
-                words.focus();
+        y: 0;
+        height: Theme.hair;
+        background: Theme.cap-read-ring;
+    }
+    HorizontalLayout {
+        padding-left: 16px;
+        spacing: 8px;
+        VerticalLayout {
+            alignment: center;
+            CapIcon {
+                icon: "read";
+                ink: Theme.q-bad;
             }
         }
-        HorizontalLayout {
-            padding-left: 12px;
-            padding-right: 2px;
-            spacing: 8px;
-            VerticalLayout {
-                alignment: center;
-                CapIcon {
-                    icon: "read";
-                    ink: Theme.q-bad;
-                }
+        Rectangle {
+            horizontal-stretch: 1;
+            clip: true;
+            if root.draft == "": Text {
+                width: parent.width;
+                height: parent.height;
+                text: root.hint;
+                font-size: 16px;
+                color: Theme.ink-3;
+                vertical-alignment: center;
             }
-            VerticalLayout {
-                horizontal-stretch: 1;
-                alignment: center;
-                spacing: 1px;
-                Rectangle {
+            // The input stands above a parent of no height at the row's
+            // middle, as the name field's does: Android hangs no drag
+            // handle under the caret, over the line below.
+            Rectangle {
+                y: (parent.height + 24px) / 2;
+                width: parent.width;
+                height: 0px;
+                words := TextInput {
+                    y: -24px;
+                    width: parent.width;
                     height: 24px;
-                    clip: true;
-                    if root.draft == "": Text {
-                        width: parent.width;
-                        height: parent.height;
-                        text: root.hint;
-                        font-size: 16px;
-                        color: Theme.ink-3;
-                        vertical-alignment: center;
-                    }
-                    // Under a parent of no height, as the name field's
-                    // input is: Android hangs no drag handle under the caret,
-                    // over the line below.
-                    Rectangle {
-                        y: parent.height;
-                        width: parent.width;
-                        height: 0px;
-                        words := TextInput {
-                            y: -parent.y;
-                            width: parent.width;
-                            height: parent.y;
-                            text <=> root.draft;
-                            font-size: 16px;
-                            font-weight: 500;
-                            color: Theme.ink;
-                            selection-background-color: Theme.selection;
-                            vertical-alignment: center;
-                            single-line: true;
-                            input-method-hints: {
-                                capitalization: CapitalizationMode.none,
-                                auto-correct: false,
-                                auto-complete: false,
-                            };
-                            changed has-focus => {
-                                if self.has-focus {
-                                    if root.caret-then >= 0 {
-                                        self.set-selection-offsets(root.caret-then, root.caret-then);
-                                        root.caret-then = -1;
-                                    }
-                                    root.focused();
-                                }
+                    text <=> root.draft;
+                    font-size: 16px;
+                    font-weight: 500;
+                    color: Theme.ink;
+                    selection-background-color: Theme.selection;
+                    vertical-alignment: center;
+                    single-line: true;
+                    input-method-hints: {
+                        capitalization: CapitalizationMode.none,
+                        auto-correct: false,
+                        auto-complete: false,
+                    };
+                    changed has-focus => {
+                        if self.has-focus {
+                            if root.caret-then >= 0 {
+                                self.set-selection-offsets(root.caret-then, root.caret-then);
+                                root.caret-then = -1;
                             }
-                            edited => {
-                                root.edited(self.text);
-                            }
-                            accepted => {
-                                root.accepted();
-                            }
+                            root.focused();
                         }
                     }
-                }
-                Text {
-                    height: 16px;
-                    text: root.said;
-                    font-size: 12px;
-                    color: Theme.ink-2;
-                    vertical-alignment: center;
-                    overflow: elide;
-                }
-            }
-            Rectangle {
-                width: 40px;
-                border-radius: 8px;
-                background: root.act != 0 && act-touch.pressed ? Theme.cap-read-ring : transparent;
-                act-touch := TouchArea {
-                    enabled: root.act != 0;
-                    clicked => {
-                        root.acted();
+                    edited => {
+                        root.edited(self.text);
                     }
-                }
-                // Stop: a square. Go on: a triangle.
-                if root.act == 1: Rectangle {
-                    width: 11px;
-                    height: 11px;
-                    border-radius: 2px;
-                    background: Theme.ink;
-                }
-                if root.act == 2: Path {
-                    width: 14px;
-                    height: 14px;
-                    viewbox-width: 16;
-                    viewbox-height: 16;
-                    fill: Theme.ink;
-                    commands: "M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z";
-                }
-            }
-            Rectangle {
-                width: 40px;
-                border-radius: 8px;
-                background: close.pressed ? Theme.cap-read-ring : transparent;
-                close := TouchArea {
-                    clicked => {
-                        root.closed();
+                    accepted => {
+                        root.accepted();
                     }
-                }
-                Cross {
-                    ink: close.pressed ? Theme.ink : Theme.ink-2;
                 }
             }
         }
         Rectangle {
-            border-radius: parent.border-radius;
-            border-width: Theme.hair;
-            border-color: Theme.cap-read-ring;
+            width: 44px;
+            act-touch := TouchArea {
+                enabled: root.act != 0;
+                clicked => {
+                    root.acted();
+                }
+            }
+            if root.act != 0 && act-touch.pressed: Rectangle {
+                width: 36px;
+                height: 36px;
+                border-radius: 18px;
+                background: Theme.cap-read-ring;
+            }
+            // Stop: a square. Go on: a triangle.
+            if root.act == 1: Rectangle {
+                width: 11px;
+                height: 11px;
+                border-radius: 2px;
+                background: Theme.ink;
+            }
+            if root.act == 2: Path {
+                width: 14px;
+                height: 14px;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                fill: Theme.ink;
+                commands: "M5 3.2v9.6a.6.6 0 0 0 .9.5l7.6-4.8a.6.6 0 0 0 0-1L5.9 2.7a.6.6 0 0 0-.9.5z";
+            }
+        }
+        Rectangle {
+            width: 48px;
+            close := TouchArea {
+                clicked => {
+                    root.closed();
+                }
+            }
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 11px;
+                background: close.pressed ? Theme.ink-2 : Theme.ink-3;
+                Cross {
+                    width: 10px;
+                    height: 10px;
+                    ink: Theme.cap-read;
+                }
+            }
         }
     }
 }

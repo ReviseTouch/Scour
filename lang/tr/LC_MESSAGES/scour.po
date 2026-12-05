@@ -4106,5 +4106,8 @@ msgstr "Belgeler aranmadan önce okunur; içerikte ilk arama da ikincisi kadar h
 msgid "While charging"
 msgstr "Şarjdayken"
 
-msgid "{n} files from the kept text"
-msgstr "{n} dosya önbellekten"
+msgid "{n} from the kept text"
+msgstr "{n} önbellekten"
+
+msgid "{kept}/{all} from the kept text"
+msgstr "{kept}/{all} önbellekten"
