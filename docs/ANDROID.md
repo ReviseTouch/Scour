@@ -1,12 +1,13 @@
 # Android: the window on a phone, and a launcher beside the home screen
 
 Design and feasibility, 5 December 2026. Nothing here is built. The owner
-said two things: only the Slint window goes to Android (the page and the
-terminal do not), and on a phone Scour should be a helper launcher as well as
-a file search. The picture is the mock,
-https://claude.ai/artifact/Qbqsq9kxYtBgGZkrBPnZMM — eleven phone screens with
-the options side by side and the open decisions beside each row. This file is
-what it would take. §8 lists the decisions that are the owner's.
+said: only the Slint window goes to Android (the page and the terminal do
+not); on a phone Scour is a helper launcher as well as a file search; every
+choice below is a setting with a default; and only current Android — no old
+versions, no old devices. The picture is the mock,
+https://claude.ai/artifact/Qbqsq9kxYtBgGZkrBPnZMM — each default screen with
+its option beside it, and the settings page. This file is what it would take.
+§8 is the settings and their defaults.
 
 ---
 
@@ -38,7 +39,14 @@ One APK, one process, two halves joined by the socket they already speak:
   that, `scourd` becomes a library with a thin `main.rs`.
 - **The index lives while the app does.** Android stops a process it does
   not see; the index is on disk (memory-mapped), so the next start opens it
-  and reconciles (§3). Nothing runs in the background unless §8.12 says so.
+  and reconciles (§3). In the background it is kept current only as §3's
+  last part says: a job while charging by default, a lasting notification
+  if the person chooses "always".
+- **Two ways in, one service.** The activity calls `android_main`; the
+  charging job, the "always" service and the Quick Settings tile are Java
+  classes Android starts without it (§6). The host library therefore exports
+  a second, JNI entry beside `android_main` — "reconcile now", "serve" — and
+  keeps one service per process, whichever door started it.
 - **Where things are.** `directories` finds no home on Android (`dirs-sys`
   returns `None` there), so `scour-config` would put the index in `.` — the
   root, unwritable. The host sets `HOME` to `AndroidApp::internal_data_path()`
@@ -54,22 +62,65 @@ One APK, one process, two halves joined by the socket they already speak:
 | backend | `backend-android-activity-06` (android-activity 0.6), Slint's own; the window's pin, `=1.19.1`, has it |
 | entry | the crate is a `cdylib`; `#[unsafe(no_mangle)] fn android_main(app: slint::android::AndroidApp)` calls `slint::android::init(app)` |
 | activity | `android.app.NativeActivity` or a subclass; no Gradle needed for that |
-| lowest Android | API 26 (8.0), Slint's floor |
+| lowest Android | Slint's floor is API 26; **Scour's is 36 (Android 16), aimed at 37** — next part |
 | renderer | **Skia only**. The Android backend depends on `i-slint-renderer-skia` and creates `SkiaRenderer` itself; the software renderer the desktop chose is not offered there |
-| build | `cargo-apk`, `cargo-apk2`, xbuild (from git; the crates.io 0.2.0 is stale), or `cargo-ndk` inside a Gradle project. The Skia build wants clang on the host; Slint's guide for its next release asks for NDK r30 or newer with its prebuilt Skia (older ones build, then crash at start), else `FORCE_SKIA_BUILD=1`. This machine has the SDK, NDK r28.2, `cargo-ndk`, `adb`, an emulator and the `aarch64-linux-android` target |
+| build | `cargo-apk`, `cargo-apk2`, xbuild (from git; the crates.io 0.2.0 is stale), or `cargo-ndk` inside a Gradle project — the last one, since the defaults need Java classes (§6). The Skia build wants clang on the host; Slint's guide for its next release asks for NDK r30 or newer with its prebuilt Skia (older ones build, then crash at start), else `FORCE_SKIA_BUILD=1`. NDK r30 is also what the floor needs: its sysroot reaches API 37, the r28.2 on this machine stops at 35. This machine has the SDK (platforms up to 37), NDK r27 and r28.2, `cargo-ndk`, `adb`, an emulator and the Android Rust targets |
 | Java | the backend compiles one Java file of its own at build time (`javac` + `d8` from the SDK) and loads it: the keyboard, the selection handles and their menu, insets, dark mode, font scale, Back |
 
 What the window can use, all in 1.19.1 (`builtin_elements.rs`):
 
 - `Window.safe-area-insets`, `virtual-keyboard-position`,
-  `virtual-keyboard-size` — the query bar sits above the keyboard (mock 1B)
-  and nothing is put under the gesture bar.
+  `virtual-keyboard-size` — the query bar sits above the keyboard (mock 1A,
+  the default) and nothing is put under the status or gesture bar. Slint 1.15
+  reworked both; edge-to-edge (next part) makes them compulsory.
 - `TextInput.input-method-hints`, and **`preedit-text`**, out, marked
   internal and undocumented. It matters: the window draws its own query lines
   over an invisible `TextInput` (`scour_ui::wrap`), and a Turkish keyboard
   holds the word being typed as a composition, outside `text`, until a space.
   Unless the drawn line shows `preedit-text` at the caret, "rapor" stays
-  invisible until it is finished. First thing to try on a phone (§7, step 0).
+  invisible until it is finished. First thing to try on a phone (§9, step 0).
+
+### Android 16 and later only
+
+The owner's rule: the newest class of phone, nothing for old versions.
+
+| | |
+|---|---|
+| `minSdk` | **36**, Android 16 (June 2025) |
+| `targetSdk` | **37**, Android 17 — stable since 16 June 2026; its September update is 37.1. Play has required target 36 for new apps and updates since 31 August 2026 and has set no date for 37 |
+| why not 37 as the floor | it would turn away phones that have 16 and not yet 17, and nothing Scour uses begins in 17. Raise it the day something does |
+| NDK | r30 (the LTS), for the API 36–37 sysroot and Slint's prebuilt Skia |
+
+What the floor removes: the second storage path for 8–10
+(`READ_EXTERNAL_STORAGE`, `requestLegacyExternalStorage`), and every version
+test for what Scour uses — All files access and the MediaStore generation
+(30), `createTrashRequest` (30), `getCategoryTitle` (26), asking to add a tile
+(`StatusBarManager.requestAddTileService`, 33), the notification permission
+(33). All of it is simply there.
+
+What the new versions ask of the app:
+
+- **16 KB pages.** Native libraries aligned to 16 KB, required by Play since
+  November 2025 for targets 15 and up; NDK r28 and later link that way by
+  default. Checked on the APK (`zipalign -c -P 16`), in `scripts/check` once
+  there is an APK.
+- **Edge to edge.** Target 35 made it the default and target 36 removed the
+  way out: the window is drawn under the status bar and the gesture bar, and
+  the insets keep the query bar and the list out of them.
+- **Predictive Back.** On by default for target 36: `onBackPressed` and the
+  Back key event are no longer delivered, `OnBackInvokedCallback` is. Slint's
+  Java helper registers one (`onBackInvoked`); §9's step 0 checks that it reaches
+  the window and that Back closes in order — the sheet, then selection, then
+  the query, then the app.
+- **Large screens (target 37).** On a screen 600 dp or wider the app can no
+  longer refuse resizing, orientation or aspect ratio: tablets, foldables and
+  landscape get the window too. The phone layout widened is enough for a
+  first version.
+- Android 17 also gates the local network behind `ACCESS_LOCAL_NETWORK` and
+  turns on certificate transparency by default; Scour uses neither the LAN
+  nor a private certificate (the update check is HTTPS to GitHub).
+
+### What the desktop keeps to itself
 
 **Two desktop decisions do not survive the move.** CPU drawing (Cargo.toml's
 long comment, measured twice) — on Android Skia is the only renderer, so the
@@ -82,8 +133,11 @@ Width: the desktop window is a sidebar, a table of twelve columns and a
 380 px preview. A phone is 360–412 dp wide. The mobile face is its own
 `.slint` (`ui/mobile.slint`), importing `theme.slint` and `types.slint` and the
 icons, not a squeezed `main.slint`: a row is two lines (name and size; folder
-and date), 60 dp; the sidebar's kinds become a rail of chips under the query;
-the right-click menu becomes a sheet.
+and date), 60 dp; the sidebar's kinds become a rail of chips beside the query;
+the right-click menu becomes a sheet. With the query at the bottom (the
+default) the list is anchored to it: the best row, and the most-started
+application, sit just above the query, under the thumb, and the list grows
+upwards.
 
 ---
 
@@ -91,18 +145,23 @@ the right-click menu becomes a sheet.
 
 ### What Android lets an app read
 
-| Android | without asking | with permission |
+On Android 16 and later there is one table, and it is the settings'
+"Access" section (mock 4A, first start 4B):
+
+| Access (setting) | Android permission | what is indexed |
 |---|---|---|
-| 8–9 (API 26–28) | its own folders | `READ_EXTERNAL_STORAGE`: all of shared storage |
-| 10 (29) | its own folders | as 9, only with `requestLegacyExternalStorage` |
-| 11+ (30) | its own folders; media it made | **`MANAGE_EXTERNAL_STORAGE`** ("All files access", a switch the person turns on in a system page): everything under `/storage/emulated/0` and SD cards by path, **except `Android/data` and `Android/obb`** |
-| 13+ (33) | — | `READ_MEDIA_IMAGES/VIDEO/AUDIO`: pictures, video, sound only; no documents |
-| 14+ (34) | — | the person may grant only *some* photos |
+| **All files** (default) | **`MANAGE_EXTERNAL_STORAGE`** ("All files access", a switch the person turns on in a system page) | everything under `/storage/emulated/0` and SD cards by path, **except `Android/data` and `Android/obb`** |
+| Media only | `READ_MEDIA_IMAGES/VIDEO/AUDIO` | pictures, video, sound; no documents. The person may grant only *some* photos |
+| No files | none | applications only; Scour is the helper launcher alone |
 
 For a file search only All files access is the product: without it there are
-no PDFs, no Download, no WhatsApp documents. Google Play allows it for apps
-whose core purpose is on-device file search, after a declaration form and a
-review. Outside Play (GitHub, F-Droid) it is the person's switch alone.
+no PDFs, no Download, no WhatsApp documents. Changing the setting opens
+Android's own page; the setting shows what Android says, it does not store a
+wish of its own. Google Play allows All files access for apps whose core
+purpose is on-device file search, after a declaration form and a review;
+outside Play (GitHub, F-Droid, first — §8) it is the person's switch alone.
+With media only, what the walk sees through the permission, against what
+MediaStore lists, is to be measured.
 
 `Android/data` and `/obb` are not readable by any app since Android 11, with
 any permission. The settings say so (mock 4A); a folder Scour cannot see is
@@ -132,14 +191,27 @@ named, never weighed as zero — the rule `coverage` already keeps.
   binder for every folder, cannot be granted the root of internal storage or
   `Download` since Android 11, and is for "this one folder", not for an index.
 
-### The service as an Android service
+### Kept current: while open and charging, or always
 
-Possible, not chosen. A foreground service needs a lasting notification and a
-declared type; Android 15 limits `dataSync` to six hours a day. A periodic
-job (JobScheduler or WorkManager) "while charging" is the quiet option, and
-needs a Java class, hence Gradle (§6). Neither is needed for a first version:
-an index reconciled when the app comes forward is what a phone's file search
-is.
+The setting (Index › Kept current) has two answers:
+
+- **While open and while charging** (default). Open: inotify and the
+  generation, as above. Closed: a `JobService` scheduled with
+  `setRequiresCharging(true)`, and a content trigger on MediaStore's files
+  address (`addTriggerContentUri`) so a charging phone catches up soon after
+  something changes. A job is given minutes, not hours: the reconciliation
+  must stop when asked (`onStopJob`) and pick up where it stopped. No
+  notification, no permission.
+- **Always.** A foreground service with a lasting notification (and the
+  notification permission). Not the `dataSync` type: since Android 15 it is
+  stopped after six hours in any 24 (`Service.onTimeout`) and cannot start
+  from `BOOT_COMPLETED`. The `specialUse` type has neither limit; Play asks
+  for a written reason, outside Play it is the person's choice. Idle inotify
+  watches cost nothing; the cost is the walk after a restart, and the battery
+  page will say so.
+
+Both are Java classes Android starts by name (§6), entering the service
+through the host's JNI door (§1).
 
 ---
 
@@ -154,12 +226,12 @@ is.
 | `installed()` | `PackageManager.queryIntentActivities(Intent(MAIN).addCategory(LAUNCHER), 0)`, or `LauncherApps.getActivityList(null, user)` for each profile (work profile apps badged) |
 | `App.id` | `package/activity`, the component name: stable, and what `Runs` counts by |
 | `App.name` | `ResolveInfo.loadLabel(pm)`, in the phone's language |
-| `App.generic` | `ApplicationInfo.getCategoryTitle(ctx, category)` (API 26): "Productivity", "Audio"… Many apps declare none (§8.6) |
+| `App.generic` | `ApplicationInfo.getCategoryTitle(ctx, category)` (API 26): "Productivity", "Audio"… Many apps declare none: their side line is left blank by default, "Application" by setting (§8, 6). The desktop's `scour_ui::apps::about` keeps its rule; the blank is the phone face's |
 | `App.also` | the package name; the label in English where cheap |
 | `App.icon` | `loadIcon` / `getBadgedIcon` → `Drawable` drawn into a `Bitmap` → RGBA bytes → `slint::SharedPixelBuffer`. Not a path: `App.icon` gains a pixels arm, or the face asks by id |
 | `App.from` | `Installed`; a work-profile app says so; `Flatpak`/`Snap`/`Store` never occur |
 | `start` | `Intent` with the component, `FLAG_ACTIVITY_NEW_TASK`, `context.startActivity` — or `LauncherApps.startMainActivity` for another profile |
-| `actions` | app shortcuts (`LauncherApps.getShortcuts`) are given only to the default home app; for a helper launcher, none |
+| `actions` | app shortcuts (`LauncherApps.getShortcuts`) are given only to the default home app: none while Scour is a helper, there once the person makes it the home app (§8, 11; `hasShortcutHostPermission` says which) |
 | `Freshness` | no folder to watch: `PackageManager.getChangedPackages(sequence)` (API 26) says whether anything was installed or removed since the last reading |
 | `portable()` | `None`: an `.apk` in the index is a file, opened by the system's installer like any file |
 | `Runs` | `runs.tsv` beside the index, as now (once §1's `HOME` is set) |
@@ -183,32 +255,39 @@ drawing thread, as `installed()` already must be.
 |---|---|
 | Open | `Intent.ACTION_VIEW` with a `content://` address. A `file://` one throws since Android 7. MediaStore's own (`content://media/external/file/<id>`, looked up by path) needs no provider of ours; a `FileProvider` needs a Java class in the manifest (§6) |
 | Open with… | the same `Intent` through `Intent.createChooser` |
-| Send to… / the strip's "File" | `ACTION_SEND` — the system's share sheet (§8.8) |
+| Share — the strip's first action by default | `ACTION_SEND`, `ACTION_SEND_MULTIPLE` for a selection — the system's share sheet |
+| the strip's "File", by setting (§8, 8) | the desktop's copy-the-file: `ClipData.newUri` with the `content://` address on the clipboard; few apps paste it, hence not the default |
 | Copy the path / name | `ClipboardManager` over JNI; `scour-clip` (a subprocess) does not apply |
 | Move to trash | `MediaStore.createTrashRequest` (Android 11+): the system asks, keeps it 30 days. `scour-trash`'s freedesktop trash does not apply |
 | Delete permanently…, Rename… | `std::fs` with All files access, then `MediaScannerConnection.scanFile` so the gallery agrees |
-| Open its folder | no standard intent opens a folder in the system's file manager; a `DocumentsContract` address works on many phones, not all (§8.9) |
+| Open its folder | by default the folder is listed in Scour itself (a query on that path, Back returns). By setting (§8, 9) a `DocumentsContract` address handed to the system's Files app — no standard intent opens a folder there; it works on many phones, not all |
+| Select (the sheet's head) | selection mode: the query bar becomes the selection bar — share, copy the paths, trash, more; a long press opens selection directly by setting (§8, 7) |
 | Drag as a file, Export CSV | not on a phone: the menu table's `except` gains the face |
 | Play, preview a PDF | the system's player via `ACTION_VIEW`; `android.graphics.pdf.PdfRenderer` draws PDF pages to bitmaps (API 21) where the desktop runs Poppler |
 
 ---
 
-## 6. Without Gradle, and when Gradle becomes necessary
+## 6. A Gradle project from the first step
 
-A NativeActivity APK built by `cargo-apk` or xbuild needs no Java of ours, and
-covers the first version: the window, the index, the applications (JNI),
-opening through MediaStore addresses, sharing, the trash request.
+A NativeActivity APK built by `cargo-apk` or xbuild needs no Java of ours —
+but the defaults do. Anything Android starts by class name needs a Java (or
+Kotlin) class in the APK's `classes.dex` and its manifest:
 
-Anything Android starts by class name needs a Java (or Kotlin) class in the
-APK's `classes.dex` and its manifest: a Quick Settings tile
-(`TileService`), a `FileProvider`, a job that runs while charging, a widget,
-being the home app with its own shortcuts. That means a small Gradle project
-around the Rust library, built with `cargo-ndk` (installed on this machine).
-It is the step to take when §8.11 or §8.12 asks for one of them, not before.
+| default (§8) | what Android needs |
+|---|---|
+| Quick Settings tile, on | a `TileService`; `StatusBarManager.requestAddTileService` asks the person to place it; a tap starts the activity (`startActivityAndCollapse` with a `PendingIntent`) |
+| home-screen shortcut, on | no class: `ShortcutManager.requestPinShortcut` with an intent to the activity; the launcher asks the person |
+| kept current while charging | a `JobService` (§3) |
+| "always", by setting | a foreground `Service`, `specialUse` (§3) |
+| home app, by setting | no class: a `HOME` intent filter on the activity, and `RoleManager.createRequestRoleIntent(ROLE_HOME)`; Android asks |
+| a file MediaStore does not know | a `ContentProvider` of ours (or `FileProvider`) to hand out a `content://` address |
 
-Since November 2025 Play asks new apps and updates targeting Android 15 or
-later for native libraries aligned to 16 KB pages; NDK r28 links that way by
-default.
+So the APK is a small Gradle project around the Rust library from step 0,
+built with `cargo-ndk` (installed here) — the activity is still
+`NativeActivity`, the Java is these few classes and the JNI door of §1.
+`cargo-apk` and xbuild stay useful for a quick window, not for the product.
+
+The 16 KB alignment of §2 is checked on every APK the project builds.
 
 ---
 
@@ -216,7 +295,9 @@ default.
 
 Measured on this machine, 5 December 2026, with nothing changed:
 `derle cargo ndk -t arm64-v8a -P 30 check --keep-going -p …`, the target
-directory under `/var/tmp` (removed after). **Every crate the service and a
+directory under `/var/tmp` (removed after). API 30, because the NDK here
+(r28.2) has no sysroot past 35; with r30 installed it is repeated at `-P 36`,
+the floor. **Every crate the service and a
 face need type-checks for `aarch64-linux-android`, `scourd` included — no
 error, no warning, 19 s.** The work is not in compiling; it is in the arms
 that compile and then do the wrong thing, because Rust's `target_os` is
@@ -245,63 +326,75 @@ system's player plays instead), `scour-clip`, `scour-hotkey`, `scour-sendto`
 
 ---
 
-## 8. Decisions for the owner
+## 8. Settings and their defaults
 
-The mock shows each with its options side by side.
+The owner's answer: every choice is a setting, the defaults are these, and he
+changes what he wants. The mock shows each default screen with its option
+beside it, and the settings page (4A) in the desktop page's words and layout:
+a heading and a lead line per section, a card of rows, a segmented choice
+under each, "changes apply at once; nothing to save".
 
-1. Where the query sits: on top, as on the desktop (1A), or at the bottom
-   above the keyboard (1B).
-2. Paths shown as `Dahili/…` and `SD/…`, or in full (`/storage/emulated/0/…`).
-3. A tap on a file: open it in the system's app, or Scour's own preview, full
-   screen.
-4. Applications above the files on plain words: rows as on the desktop (2A,
-   three) or a strip of icons as a launcher (2B, four).
-5. `app:` alone: a list (2C) or a grid (2D).
-6. The line beside an application: Android's category, and for the many
-   without one "Application" as the desktop rule says, or nothing.
-7. A long press: the action sheet (3A) or selection (3B, the menu under ⋮).
-8. The strip's first short action: the desktop's "File" (copy the file) is
-   rarely pasteable on a phone — "Share" instead?
-9. "Open its folder": list that folder in Scour, or hand it to the system's
-   Files app (not every phone).
-10. First start: which button leads — all files, media only, applications
-    only.
-11. How Scour is reached: a Quick Settings tile, a home-screen shortcut, or
-    being the home app outright; helper or launcher.
-12. Kept current: while open only, also in the background while charging,
-    or always (with a lasting notification).
-13. Where it is published: Google Play (declaration and review for All files
-    access) or GitHub and F-Droid only.
-14. The oldest Android: 11 (API 30 — All files access and the MediaStore
-    generation both start there) or 8 (Slint's floor, with a second storage
-    path for 8–10).
+They live in the service's settings like the rest, in one table the desktop
+faces ignore. The ones that are Android's own state — access, the tile, the
+shortcut, the home role — are read from Android and changed by asking it, not
+stored.
+
+| # | setting (section) | default | the other answer | mock |
+|---|---|---|---|---|
+| 1 | Query bar (List) | at the bottom, above the keyboard; the list anchored to it | on top, as the desktop | 1A / 1B |
+| 2 | Paths (List) | short: `Dahili/…`, `SD/…` | in full, `/storage/emulated/0/…` | all screens |
+| 3 | A tap on a file (List) | opens it in the system's app | Scour's preview, full screen | — |
+| 4 | Plain words (Applications) | a strip of four icons, just above the query | three rows; or none | 2A / 2B |
+| 5 | `app:` alone (Applications) | a grid | a list | 2C / 2D |
+| 6 | No category (Applications) | the side line left blank | "Application", as the desktop | 2D |
+| 7 | A long press (Long press) | the action sheet, with "Select" at its head | selection mode directly | 3A / 3B |
+| 8 | First short action (Long press) | Share | File, the desktop's copy | 3A |
+| 9 | Open its folder (Long press) | listed in Scour | the system's Files app | — |
+| 10 | Access (Access) | all files; first start leads with it | media only; no files | 4B, 4A |
+| 11 | Reaching Scour (Reaching Scour) | helper launcher: Quick Settings tile and home-screen shortcut on | being the home app, off by default | 4A |
+| 12 | Kept current (Index) | while open and while charging | always, with a lasting notification (`specialUse`, §3) | 4A |
+| — | Theme, language (Appearance) | the phone's | light, dark; Turkish, English | 4C |
+
+Decided, and not settings:
+
+- **13 · Publishing.** GitHub releases and F-Droid first; Google Play later,
+  with the All files access declaration and its review (and a reason for
+  `specialUse` if "always" stays). F-Droid builds from source and does not
+  take downloaded binaries: rust-skia's prebuilt Skia is one, so its recipe
+  builds Skia itself (`FORCE_SKIA_BUILD=1`) — slow, to be tried on their build
+  server early.
+- **14 · Android.** Android 16 (API 36) and later, aimed at 17 (API 37); §2.
 
 ---
 
 ## 9. The road, in steps that each end in something on a phone
 
-0. **A window on a phone.** An empty `android_main` with the mobile
-   `.slint`'s query bar: does the APK build here, start, show Turkish typing
-   as it is typed (`preedit-text`), move above the keyboard, keep out of the
-   gesture bar. Size of the APK and time to first frame, written down.
+0. **A window on a phone.** NDK r30; the Gradle project (§6) with
+   `minSdk 36`, `targetSdk 37`; an empty `android_main` with the mobile
+   `.slint`'s query bar at the bottom: does the APK build here, start, show
+   Turkish typing as it is typed (`preedit-text`), sit above the keyboard,
+   keep out of the status and gesture bars edge to edge, close on predictive
+   Back, pass the 16 KB check. Size of the APK and time to first frame,
+   written down.
 1. **The crates on Android.** They already compile (§7); make the last
    column right: `target_os = "linux"` arms that only mean "has `/proc`"
    become `any(linux, android)`, the rest stay Linux; `scour-apps`'s Linux arm
-   stops matching Android; `scour-config`'s home. `cargo ndk check` joins
-   `scripts/check`, so it stays so.
+   stops matching Android; `scour-config`'s home. `cargo ndk -P 36 check`
+   joins `scripts/check`, so it stays so.
 2. **The service in the app.** `scourd` as a library; `apps/scour-android`
-   wires it on threads, socket in the app's folder, the layers test knows it.
-   Walk shared storage and the SD cards; measure files, seconds and memory on
-   a real phone.
-3. **The mobile face.** Query bar, rail, list, the apps block, the long-press
-   sheet, settings, first start — as the mock, once §8 is answered.
+   wires it on threads, socket in the app's folder, the layers test knows it;
+   the JNI door of §1 beside `android_main`. Walk shared storage and the SD
+   cards; measure files, seconds and memory on a real phone.
+3. **The mobile face.** Query bar, rail, list, the apps strip, the long-press
+   sheet and selection, first start, the settings page — as the mock, with
+   §8's defaults and every option behind its setting.
 4. **Applications.** `scour-apps/src/android.rs`; icons; start; `Runs`.
 5. **File actions.** Open, share, copy, trash, rename, delete (§5).
-6. **Staying current.** inotify and the MediaStore generation, measured;
-   then §8.12.
-7. **Gradle, if asked.** Tile, `FileProvider`, background job (§6).
-8. **Publishing.** Signing, 16 KB pages, the store or stores of §8.13.
+6. **Staying current.** inotify and the MediaStore generation, measured; the
+   charging job; then "always" as a `specialUse` service.
+7. **Reaching Scour.** The tile, the pinned shortcut, the home role (§6).
+8. **Publishing.** Signing, the 16 KB check, GitHub releases, then the
+   F-Droid recipe with Skia built from source; Play later (§8, 13).
 
-The order puts the risks first: the keyboard (step 0) and whether the crates
-build (step 1) decide the rest; the face is drawn once the questions in §8
-have answers.
+The order puts the risks first: the keyboard and the new Android's rules
+(step 0) and whether the crates build (step 1) decide the rest.
