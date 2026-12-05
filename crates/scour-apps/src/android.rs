@@ -33,7 +33,9 @@ pub(crate) fn start(how: &Start, _: &str) -> std::io::Result<()> {
     let Start::Packaged(component) = how else {
         return Err(std::io::ErrorKind::Unsupported.into());
     };
-    let (package, class) = component.split_once('/').ok_or(std::io::ErrorKind::InvalidInput)?;
+    let (package, class) = component
+        .split_once('/')
+        .ok_or(std::io::ErrorKind::InvalidInput)?;
     on_context(|env, ctx| launch(env, ctx, package, class))
 }
 
@@ -51,11 +53,18 @@ fn about_package(how: &Start, action: &str) -> std::io::Result<()> {
     let Start::Packaged(component) = how else {
         return Err(std::io::ErrorKind::Unsupported.into());
     };
-    let package = component.split_once('/').map_or(component.as_str(), |(p, _)| p);
+    let package = component
+        .split_once('/')
+        .map_or(component.as_str(), |(p, _)| p);
     on_context(|env, ctx| {
         let text = env.new_string(format!("package:{package}"))?;
         let uri = env
-            .call_static_method(jni_str!("android/net/Uri"), jni_str!("parse"), jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"), &[JValue::Object(&text)])?
+            .call_static_method(
+                jni_str!("android/net/Uri"),
+                jni_str!("parse"),
+                jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+                &[JValue::Object(&text)],
+            )?
             .l()?;
         let action = env.new_string(action)?;
         let intent = env.new_object(
@@ -63,7 +72,12 @@ fn about_package(how: &Start, action: &str) -> std::io::Result<()> {
             jni_sig!("(Ljava/lang/String;Landroid/net/Uri;)V"),
             &[JValue::Object(&action), JValue::Object(&uri)],
         )?;
-        env.call_method(&intent, jni_str!("addFlags"), jni_sig!("(I)Landroid/content/Intent;"), &[JValue::Int(NEW_TASK)])?;
+        env.call_method(
+            &intent,
+            jni_str!("addFlags"),
+            jni_sig!("(I)Landroid/content/Intent;"),
+            &[JValue::Int(NEW_TASK)],
+        )?;
         start_activity(env, ctx, &intent)
     })
 }
@@ -91,7 +105,12 @@ fn on_context<T>(f: impl FnOnce(&mut Env, &JObject) -> Result<T>) -> std::io::Re
 
 fn list(env: &mut Env, ctx: &JObject) -> Result<Vec<App>> {
     let pm = env
-        .call_method(ctx, jni_str!("getPackageManager"), jni_sig!("()Landroid/content/pm/PackageManager;"), &[])?
+        .call_method(
+            ctx,
+            jni_str!("getPackageManager"),
+            jni_sig!("()Landroid/content/pm/PackageManager;"),
+            &[],
+        )?
         .l()?;
     let own = package_of(env, ctx)?;
     let icons = icon_dir(env, ctx)?;
@@ -104,7 +123,9 @@ fn list(env: &mut Env, ctx: &JObject) -> Result<Vec<App>> {
             &[JValue::Object(&intent), JValue::Int(0)],
         )?
         .l()?;
-    let n = env.call_method(&found, jni_str!("size"), jni_sig!("()I"), &[])?.i()?;
+    let n = env
+        .call_method(&found, jni_str!("size"), jni_sig!("()I"), &[])?
+        .i()?;
     let mut apps = Vec::with_capacity(n.max(0) as usize);
     for i in 0..n {
         let app = env.with_local_frame(24, |env| one(env, ctx, &pm, &found, i, &icons))?;
@@ -115,9 +136,21 @@ fn list(env: &mut Env, ctx: &JObject) -> Result<Vec<App>> {
     Ok(apps)
 }
 
-fn one(env: &mut Env, ctx: &JObject, pm: &JObject, found: &JObject, i: i32, icons: &Path) -> Result<App> {
+fn one(
+    env: &mut Env,
+    ctx: &JObject,
+    pm: &JObject,
+    found: &JObject,
+    i: i32,
+    icons: &Path,
+) -> Result<App> {
     let info = env
-        .call_method(found, jni_str!("get"), jni_sig!("(I)Ljava/lang/Object;"), &[JValue::Int(i)])?
+        .call_method(
+            found,
+            jni_str!("get"),
+            jni_sig!("(I)Ljava/lang/Object;"),
+            &[JValue::Int(i)],
+        )?
         .l()?;
     let label = env
         .call_method(
@@ -129,7 +162,11 @@ fn one(env: &mut Env, ctx: &JObject, pm: &JObject, found: &JObject, i: i32, icon
         .l()?;
     let name = text(env, &label)?;
     let activity = env
-        .get_field(&info, jni_str!("activityInfo"), jni_sig!("Landroid/content/pm/ActivityInfo;"))?
+        .get_field(
+            &info,
+            jni_str!("activityInfo"),
+            jni_sig!("Landroid/content/pm/ActivityInfo;"),
+        )?
         .l()?;
     let package = string_field(env, &activity, jni_str!("packageName"))?;
     let class = string_field(env, &activity, jni_str!("name"))?;
@@ -153,9 +190,15 @@ fn one(env: &mut Env, ctx: &JObject, pm: &JObject, found: &JObject, i: i32, icon
 /// application declares none, as many do.
 fn category(env: &mut Env, ctx: &JObject, activity: &JObject) -> Result<String> {
     let app = env
-        .get_field(activity, jni_str!("applicationInfo"), jni_sig!("Landroid/content/pm/ApplicationInfo;"))?
+        .get_field(
+            activity,
+            jni_str!("applicationInfo"),
+            jni_sig!("Landroid/content/pm/ApplicationInfo;"),
+        )?
         .l()?;
-    let category = env.get_field(&app, jni_str!("category"), jni_sig!("I"))?.i()?;
+    let category = env
+        .get_field(&app, jni_str!("category"), jni_sig!("I"))?
+        .i()?;
     if category < 0 {
         return Ok(String::new());
     }
@@ -167,7 +210,11 @@ fn category(env: &mut Env, ctx: &JObject, activity: &JObject) -> Result<String> 
             &[JValue::Object(ctx), JValue::Int(category)],
         )?
         .l()?;
-    if title.is_null() { Ok(String::new()) } else { text(env, &title) }
+    if title.is_null() {
+        Ok(String::new())
+    } else {
+        text(env, &title)
+    }
 }
 
 /// The icon drawn once into a PNG beside the others; a file already there is
@@ -186,20 +233,47 @@ fn icon(env: &mut Env, pm: &JObject, info: &JObject, file: &Path) -> Result<Stri
         )?
         .l()?;
     let config = env
-        .get_static_field(jni_str!("android/graphics/Bitmap$Config"), jni_str!("ARGB_8888"), jni_sig!("Landroid/graphics/Bitmap$Config;"))?
+        .get_static_field(
+            jni_str!("android/graphics/Bitmap$Config"),
+            jni_str!("ARGB_8888"),
+            jni_sig!("Landroid/graphics/Bitmap$Config;"),
+        )?
         .l()?;
     let bitmap = env
         .call_static_method(
             jni_str!("android/graphics/Bitmap"),
             jni_str!("createBitmap"),
             jni_sig!("(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;"),
-            &[JValue::Int(ICON), JValue::Int(ICON), JValue::Object(&config)],
+            &[
+                JValue::Int(ICON),
+                JValue::Int(ICON),
+                JValue::Object(&config),
+            ],
         )?
         .l()?;
-    let canvas = env.new_object(jni_str!("android/graphics/Canvas"), jni_sig!("(Landroid/graphics/Bitmap;)V"), &[JValue::Object(&bitmap)])?;
-    let bounds = [JValue::Int(0), JValue::Int(0), JValue::Int(ICON), JValue::Int(ICON)];
-    env.call_method(&drawable, jni_str!("setBounds"), jni_sig!("(IIII)V"), &bounds)?;
-    env.call_method(&drawable, jni_str!("draw"), jni_sig!("(Landroid/graphics/Canvas;)V"), &[JValue::Object(&canvas)])?;
+    let canvas = env.new_object(
+        jni_str!("android/graphics/Canvas"),
+        jni_sig!("(Landroid/graphics/Bitmap;)V"),
+        &[JValue::Object(&bitmap)],
+    )?;
+    let bounds = [
+        JValue::Int(0),
+        JValue::Int(0),
+        JValue::Int(ICON),
+        JValue::Int(ICON),
+    ];
+    env.call_method(
+        &drawable,
+        jni_str!("setBounds"),
+        jni_sig!("(IIII)V"),
+        &bounds,
+    )?;
+    env.call_method(
+        &drawable,
+        jni_str!("draw"),
+        jni_sig!("(Landroid/graphics/Canvas;)V"),
+        &[JValue::Object(&canvas)],
+    )?;
     let png = env
         .get_static_field(
             jni_str!("android/graphics/Bitmap$CompressFormat"),
@@ -208,7 +282,11 @@ fn icon(env: &mut Env, pm: &JObject, info: &JObject, file: &Path) -> Result<Stri
         )?
         .l()?;
     let part = env.new_string(format!("{path}.part"))?;
-    let out = env.new_object(jni_str!("java/io/FileOutputStream"), jni_sig!("(Ljava/lang/String;)V"), &[JValue::Object(&part)])?;
+    let out = env.new_object(
+        jni_str!("java/io/FileOutputStream"),
+        jni_sig!("(Ljava/lang/String;)V"),
+        &[JValue::Object(&part)],
+    )?;
     env.call_method(
         &bitmap,
         jni_str!("compress"),
@@ -231,51 +309,109 @@ fn launch(env: &mut Env, ctx: &JObject, package: &str, class: &str) -> Result<()
         &[JValue::Object(&package), JValue::Object(&class)],
     )?;
     let flags = [JValue::Int(NEW_TASK | RESET_TASK_IF_NEEDED)];
-    env.call_method(&intent, jni_str!("addFlags"), jni_sig!("(I)Landroid/content/Intent;"), &flags)?;
+    env.call_method(
+        &intent,
+        jni_str!("addFlags"),
+        jni_sig!("(I)Landroid/content/Intent;"),
+        &flags,
+    )?;
     start_activity(env, ctx, &intent)
 }
 
 fn start_activity(env: &mut Env, ctx: &JObject, intent: &JObject) -> Result<()> {
-    env.call_method(ctx, jni_str!("startActivity"), jni_sig!("(Landroid/content/Intent;)V"), &[JValue::Object(intent)])?;
+    env.call_method(
+        ctx,
+        jni_str!("startActivity"),
+        jni_sig!("(Landroid/content/Intent;)V"),
+        &[JValue::Object(intent)],
+    )?;
     Ok(())
 }
 
 fn launcher_intent<'local>(env: &mut Env<'local>) -> Result<JObject<'local>> {
     let main = env.new_string("android.intent.action.MAIN")?;
-    let intent = env.new_object(jni_str!("android/content/Intent"), jni_sig!("(Ljava/lang/String;)V"), &[JValue::Object(&main)])?;
+    let intent = env.new_object(
+        jni_str!("android/content/Intent"),
+        jni_sig!("(Ljava/lang/String;)V"),
+        &[JValue::Object(&main)],
+    )?;
     let launcher = env.new_string("android.intent.category.LAUNCHER")?;
-    env.call_method(&intent, jni_str!("addCategory"), jni_sig!("(Ljava/lang/String;)Landroid/content/Intent;"), &[JValue::Object(&launcher)])?;
+    env.call_method(
+        &intent,
+        jni_str!("addCategory"),
+        jni_sig!("(Ljava/lang/String;)Landroid/content/Intent;"),
+        &[JValue::Object(&launcher)],
+    )?;
     Ok(intent)
 }
 
 fn package_of(env: &mut Env, ctx: &JObject) -> Result<String> {
-    let name = env.call_method(ctx, jni_str!("getPackageName"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+    let name = env
+        .call_method(
+            ctx,
+            jni_str!("getPackageName"),
+            jni_sig!("()Ljava/lang/String;"),
+            &[],
+        )?
+        .l()?;
     text(env, &name)
 }
 
 /// The cache folder's `app-icons`, made when missing.
 fn icon_dir(env: &mut Env, ctx: &JObject) -> Result<PathBuf> {
-    let dir = env.call_method(ctx, jni_str!("getCacheDir"), jni_sig!("()Ljava/io/File;"), &[])?.l()?;
-    let path = env.call_method(&dir, jni_str!("getAbsolutePath"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+    let dir = env
+        .call_method(
+            ctx,
+            jni_str!("getCacheDir"),
+            jni_sig!("()Ljava/io/File;"),
+            &[],
+        )?
+        .l()?;
+    let path = env
+        .call_method(
+            &dir,
+            jni_str!("getAbsolutePath"),
+            jni_sig!("()Ljava/lang/String;"),
+            &[],
+        )?
+        .l()?;
     let dir = PathBuf::from(text(env, &path)?).join("app-icons");
     std::fs::create_dir_all(&dir).map_err(|e| Error::ParseFailed(e.to_string()))?;
     Ok(dir)
 }
 
 fn string_field(env: &mut Env, obj: &JObject, name: &jni::strings::JNIStr) -> Result<String> {
-    let value = env.get_field(obj, name, jni_sig!("Ljava/lang/String;"))?.l()?;
+    let value = env
+        .get_field(obj, name, jni_sig!("Ljava/lang/String;"))?
+        .l()?;
     text(env, &value)
 }
 
 /// Any `CharSequence` as a Rust string, through its `toString`.
 fn text(env: &mut Env, obj: &JObject) -> Result<String> {
-    let s = env.call_method(obj, jni_str!("toString"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+    let s = env
+        .call_method(
+            obj,
+            jni_str!("toString"),
+            jni_sig!("()Ljava/lang/String;"),
+            &[],
+        )?
+        .l()?;
     let s: JString = env.cast_local::<JString>(s)?;
     s.try_to_string(env)
 }
 
 /// A component as a file name: `/` and `$` are not wanted in one.
 pub(crate) fn file_name(id: &str) -> String {
-    let safe: String = id.chars().map(|c| if c.is_ascii_alphanumeric() || c == '.' { c } else { '_' }).collect();
+    let safe: String = id
+        .chars()
+        .map(|c| {
+            if c.is_ascii_alphanumeric() || c == '.' {
+                c
+            } else {
+                '_'
+            }
+        })
+        .collect();
     format!("{safe}.png")
 }

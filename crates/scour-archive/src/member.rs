@@ -78,7 +78,14 @@ pub(crate) fn dos_seconds(packed: u32) -> Option<i64> {
         return None;
     }
     let year = 1980 + i64::from(date >> 9);
-    Some(from_wall(unix_seconds(year, month, day, time >> 11, (time >> 5) & 0x3f, (time & 0x1f) * 2)))
+    Some(from_wall(unix_seconds(
+        year,
+        month,
+        day,
+        time >> 11,
+        (time >> 5) & 0x3f,
+        (time & 0x1f) * 2,
+    )))
 }
 
 #[cfg(test)]
@@ -102,7 +109,10 @@ mod tests {
     fn a_dos_time_reads_as_its_date_on_this_wall_clock() {
         let packed = ((2026 - 1980) << 25) | (12 << 21) | (5 << 16) | (10 << 11) | (30 << 5);
         let utc = dos_seconds(packed).unwrap();
-        assert_eq!(utc + local_offset(utc), unix_seconds(2026, 12, 5, 10, 30, 0));
+        assert_eq!(
+            utc + local_offset(utc),
+            unix_seconds(2026, 12, 5, 10, 30, 0)
+        );
         assert_eq!(dos_seconds(0), None);
     }
 }

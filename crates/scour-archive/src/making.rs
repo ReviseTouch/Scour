@@ -13,7 +13,11 @@ use zip::{CompressionMethod, DateTime, ZipWriter};
 /// everything in it; links are left out. `go_on` sees each file before it is
 /// added; a no stops with [`Error::Stopped`]. Written beside `to` and moved
 /// into place, so a stopped or failed zip leaves nothing. The files added.
-pub fn make_zip(sources: &[PathBuf], to: &Path, go_on: &mut dyn FnMut(&Path) -> bool) -> Result<u64, Error> {
+pub fn make_zip(
+    sources: &[PathBuf],
+    to: &Path,
+    go_on: &mut dyn FnMut(&Path) -> bool,
+) -> Result<u64, Error> {
     let mut part = to.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
@@ -21,7 +25,10 @@ pub fn make_zip(sources: &[PathBuf], to: &Path, go_on: &mut dyn FnMut(&Path) -> 
         let mut zip = ZipWriter::new(File::create(&part)?);
         let mut added = 0;
         for source in sources {
-            let name = source.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
+            let name = source
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default();
             add(&mut zip, source, &name, go_on, &mut added)?;
         }
         zip.finish().map_err(fault)?;
@@ -44,7 +51,11 @@ fn add(
     added: &mut u64,
 ) -> Result<(), Error> {
     let meta = std::fs::symlink_metadata(path)?;
-    let secs = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64);
+    let secs = meta
+        .modified()
+        .ok()
+        .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+        .map(|d| d.as_secs() as i64);
     let mut options = FullFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
         .last_modified_time(secs.and_then(stamp).unwrap_or_default());
@@ -53,10 +64,13 @@ fn add(
     if let Some(t) = secs.and_then(|s| u32::try_from(s).ok()) {
         let mut field = vec![1u8];
         field.extend_from_slice(&t.to_le_bytes());
-        options.add_extra_field(0x5455, field, false).map_err(fault)?;
+        options
+            .add_extra_field(0x5455, field, false)
+            .map_err(fault)?;
     }
     if meta.is_dir() {
-        zip.add_directory(format!("{name}/"), options).map_err(fault)?;
+        zip.add_directory(format!("{name}/"), options)
+            .map_err(fault)?;
         let mut children: Vec<_> = std::fs::read_dir(path)?.collect::<io::Result<_>>()?;
         children.sort_by_key(|c| c.file_name());
         for child in children {

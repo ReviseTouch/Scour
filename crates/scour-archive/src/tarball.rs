@@ -27,7 +27,11 @@ pub(crate) fn visit(path: &Path, packing: Packing, visitor: &mut dyn Visit) -> R
             dir: kind.is_dir(),
             size: entry.header().size().unwrap_or(0),
             packed: None,
-            modified: entry.header().mtime().ok().and_then(|t| i64::try_from(t).ok()),
+            modified: entry
+                .header()
+                .mtime()
+                .ok()
+                .and_then(|t| i64::try_from(t).ok()),
             encrypted: false,
         };
         match visitor.wants(&member) {

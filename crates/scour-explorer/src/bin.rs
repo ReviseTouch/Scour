@@ -20,7 +20,10 @@ pub struct Binned {
 
 impl Binned {
     pub fn name(&self) -> String {
-        self.from.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default()
+        self.from
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default()
     }
 }
 
@@ -41,9 +44,13 @@ impl Bin {
             Err(e) if e.kind() == io::ErrorKind::NotFound => String::new(),
             Err(e) => return Err(e),
         };
-        let mut bin = Bin { root: root.to_path_buf(), items: text.lines().filter_map(parse).collect() };
+        let mut bin = Bin {
+            root: root.to_path_buf(),
+            items: text.lines().filter_map(parse).collect(),
+        };
         let before = bin.items.len();
-        bin.items.retain(|b| std::fs::symlink_metadata(bin.root.join("files").join(&b.id)).is_ok());
+        bin.items
+            .retain(|b| std::fs::symlink_metadata(bin.root.join("files").join(&b.id)).is_ok());
         if bin.items.len() != before {
             bin.save()?;
         }
@@ -63,7 +70,9 @@ impl Bin {
     pub fn put(&mut self, path: &Path) -> io::Result<Binned> {
         let meta = std::fs::symlink_metadata(path)?;
         let from = std::path::absolute(path)?;
-        let when = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
+        let when = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default();
         let mut id = format!("{}-{}", when.as_secs(), when.subsec_nanos());
         while self.items.iter().any(|b| b.id == id) || self.held(&id).exists() {
             id.push('x');
@@ -72,7 +81,11 @@ impl Bin {
             id,
             from,
             when: when.as_secs() as i64,
-            bytes: if meta.is_dir() { tally(path).1 } else { meta.len() },
+            bytes: if meta.is_dir() {
+                tally(path).1
+            } else {
+                meta.len()
+            },
             dir: meta.is_dir(),
         };
         self.items.push(binned.clone());
@@ -88,12 +101,20 @@ impl Bin {
     /// Back where it came from — as `name (2)` if that name was taken since —
     /// its folder made again if it is gone. Where it landed.
     pub fn restore(&mut self, id: &str) -> io::Result<PathBuf> {
-        let at = self.items.iter().position(|b| b.id == id).ok_or(io::ErrorKind::NotFound)?;
+        let at = self
+            .items
+            .iter()
+            .position(|b| b.id == id)
+            .ok_or(io::ErrorKind::NotFound)?;
         let from = self.items[at].from.clone();
         if let Some(dir) = from.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let to = if std::fs::symlink_metadata(&from).is_ok() { free(&from) } else { from };
+        let to = if std::fs::symlink_metadata(&from).is_ok() {
+            free(&from)
+        } else {
+            from
+        };
         relocate(&self.held(id), &to)?;
         self.items.remove(at);
         self.save()?;
@@ -102,7 +123,11 @@ impl Bin {
 
     /// Deletes one thing in the bin for good.
     pub fn remove(&mut self, id: &str) -> io::Result<()> {
-        let at = self.items.iter().position(|b| b.id == id).ok_or(io::ErrorKind::NotFound)?;
+        let at = self
+            .items
+            .iter()
+            .position(|b| b.id == id)
+            .ok_or(io::ErrorKind::NotFound)?;
         gone(&self.held(id))?;
         self.items.remove(at);
         self.save()
@@ -110,7 +135,12 @@ impl Bin {
 
     /// Deletes for good what was binned before `before`; how many.
     pub fn empty(&mut self, before: i64) -> io::Result<usize> {
-        let old: Vec<String> = self.items.iter().filter(|b| b.when < before).map(|b| b.id.clone()).collect();
+        let old: Vec<String> = self
+            .items
+            .iter()
+            .filter(|b| b.when < before)
+            .map(|b| b.id.clone())
+            .collect();
         for id in &old {
             gone(&self.held(id))?;
             self.items.retain(|b| &b.id != id);

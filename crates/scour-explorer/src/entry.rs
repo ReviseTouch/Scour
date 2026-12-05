@@ -29,7 +29,10 @@ impl Entry {
         if self.dir {
             return String::new();
         }
-        Path::new(&self.name).extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default()
+        Path::new(&self.name)
+            .extension()
+            .map(|e| e.to_string_lossy().to_lowercase())
+            .unwrap_or_default()
     }
 }
 
@@ -42,13 +45,21 @@ pub fn read_folder(dir: &Path) -> std::io::Result<Vec<Entry>> {
         let path = item.path();
         let Ok(own) = item.metadata() else { continue };
         let link = own.file_type().is_symlink();
-        let meta = if link { std::fs::metadata(&path).unwrap_or(own) } else { own };
+        let meta = if link {
+            std::fs::metadata(&path).unwrap_or(own)
+        } else {
+            own
+        };
         out.push(Entry {
             name: item.file_name().to_string_lossy().into_owned(),
             dir: meta.is_dir(),
             link,
             size: if meta.is_dir() { 0 } else { meta.len() },
-            modified: meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64),
+            modified: meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map(|d| d.as_secs() as i64),
             inner: None,
             path,
         });

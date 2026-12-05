@@ -50,8 +50,19 @@ fn member(zip: &mut ZipArchive<File>, i: usize) -> Result<Member, Error> {
             .map(i64::from)
             .or_else(|| {
                 file.last_modified().map(|t| {
-                    let (y, mo, d) = (i64::from(t.year()), u32::from(t.month()), u32::from(t.day()));
-                    from_wall(unix_seconds(y, mo, d, u32::from(t.hour()), u32::from(t.minute()), u32::from(t.second())))
+                    let (y, mo, d) = (
+                        i64::from(t.year()),
+                        u32::from(t.month()),
+                        u32::from(t.day()),
+                    );
+                    from_wall(unix_seconds(
+                        y,
+                        mo,
+                        d,
+                        u32::from(t.hour()),
+                        u32::from(t.minute()),
+                        u32::from(t.second()),
+                    ))
                 })
             }),
         encrypted: file.encrypted(),

@@ -28,15 +28,24 @@ impl Bookmarks {
         let items = text
             .lines()
             .filter_map(|line| line.split_once('\t'))
-            .map(|(name, path)| Bookmark { name: unescape(name), path: PathBuf::from(unescape(path)) })
+            .map(|(name, path)| Bookmark {
+                name: unescape(name),
+                path: PathBuf::from(unescape(path)),
+            })
             .collect();
-        Ok(Bookmarks { file: file.to_path_buf(), items })
+        Ok(Bookmarks {
+            file: file.to_path_buf(),
+            items,
+        })
     }
 
     /// No places yet, to be saved to `file`: what is used when the file is
     /// there but cannot be read.
     pub fn empty(file: &Path) -> Bookmarks {
-        Bookmarks { file: file.to_path_buf(), items: Vec::new() }
+        Bookmarks {
+            file: file.to_path_buf(),
+            items: Vec::new(),
+        }
     }
 
     pub fn items(&self) -> &[Bookmark] {
@@ -52,8 +61,14 @@ impl Bookmarks {
         if self.has(path) {
             return Ok(());
         }
-        let name = path.file_name().map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy()).into_owned();
-        self.items.push(Bookmark { name, path: path.to_path_buf() });
+        let name = path
+            .file_name()
+            .map_or_else(|| path.to_string_lossy(), |n| n.to_string_lossy())
+            .into_owned();
+        self.items.push(Bookmark {
+            name,
+            path: path.to_path_buf(),
+        });
         self.save()
     }
 
@@ -79,8 +94,17 @@ impl Bookmarks {
     }
 
     fn save(&self) -> io::Result<()> {
-        let text: String =
-            self.items.iter().map(|b| format!("{}\t{}\n", escape(&b.name), escape(&b.path.to_string_lossy()))).collect();
+        let text: String = self
+            .items
+            .iter()
+            .map(|b| {
+                format!(
+                    "{}\t{}\n",
+                    escape(&b.name),
+                    escape(&b.path.to_string_lossy())
+                )
+            })
+            .collect();
         write_whole(&self.file, text.as_bytes())
     }
 }
@@ -97,7 +121,10 @@ pub(crate) fn write_whole(file: &Path, bytes: &[u8]) -> io::Result<()> {
 
 /// A tab, a line break and the backslash itself, kept off the line.
 pub(crate) fn escape(text: &str) -> String {
-    text.replace('\\', "\\\\").replace('\t', "\\t").replace('\n', "\\n").replace('\r', "\\r")
+    text.replace('\\', "\\\\")
+        .replace('\t', "\\t")
+        .replace('\n', "\\n")
+        .replace('\r', "\\r")
 }
 
 pub(crate) fn unescape(text: &str) -> String {

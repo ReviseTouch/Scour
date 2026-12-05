@@ -7,7 +7,9 @@ use std::path::{Path, PathBuf};
 const STAMP: i64 = 1_796_466_600;
 
 fn fixture(name: &str) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/fixtures").join(name)
+    Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("tests/fixtures")
+        .join(name)
 }
 
 fn tree(at: &Path) -> PathBuf {
@@ -19,7 +21,11 @@ fn tree(at: &Path) -> PathBuf {
 }
 
 fn files(members: &[scour_archive::Member]) -> Vec<(String, u64)> {
-    let mut out: Vec<_> = members.iter().filter(|m| !m.dir).map(|m| (m.path.clone(), m.size)).collect();
+    let mut out: Vec<_> = members
+        .iter()
+        .filter(|m| !m.dir)
+        .map(|m| (m.path.clone(), m.size))
+        .collect();
     out.sort();
     out
 }
@@ -33,7 +39,12 @@ fn a_zip_made_here_lists_reads_and_unpacks_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
     let root = tree(dir.path());
     let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(STAMP as u64 + 1);
-    fs::File::options().write(true).open(root.join("a.txt")).unwrap().set_modified(at).unwrap();
+    fs::File::options()
+        .write(true)
+        .open(root.join("a.txt"))
+        .unwrap()
+        .set_modified(at)
+        .unwrap();
     let zip = dir.path().join("out.zip");
     let mut seen = Vec::new();
     let added = make_zip(&[root], &zip, &mut |p| {
@@ -57,10 +68,17 @@ fn a_zip_made_here_lists_reads_and_unpacks_as_it_was() {
     let into = dir.path().join("unpacked");
     let done = extract_all(&zip, &into, &mut |_| true).unwrap();
     assert_eq!((done.files, done.bytes), (2, 15));
-    assert_eq!(fs::read_to_string(into.join("hello/a.txt")).unwrap(), "merhaba\n");
+    assert_eq!(
+        fs::read_to_string(into.join("hello/a.txt")).unwrap(),
+        "merhaba\n"
+    );
 
     extract_all(&zip, &into, &mut |_| true).unwrap();
-    assert_eq!(fs::read_to_string(into.join("hello/a (2).txt")).unwrap(), "merhaba\n", "nothing overwritten");
+    assert_eq!(
+        fs::read_to_string(into.join("hello/a (2).txt")).unwrap(),
+        "merhaba\n",
+        "nothing overwritten"
+    );
 }
 
 #[test]
@@ -68,9 +86,16 @@ fn a_stopped_zip_leaves_nothing() {
     let dir = tempfile::tempdir().unwrap();
     let root = tree(dir.path());
     let zip = dir.path().join("out.zip");
-    assert!(matches!(make_zip(&[root], &zip, &mut |_| false), Err(Error::Stopped)));
+    assert!(matches!(
+        make_zip(&[root], &zip, &mut |_| false),
+        Err(Error::Stopped)
+    ));
     assert!(!zip.exists());
-    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1, "no .part left");
+    assert_eq!(
+        fs::read_dir(dir.path()).unwrap().count(),
+        1,
+        "no .part left"
+    );
 }
 
 #[test]
@@ -106,16 +131,26 @@ fn a_gzipped_and_a_bzipped_tar_made_here_read_alike() {
         tar.finish().unwrap();
     }
     let gz = dir.path().join("t.tgz");
-    let mut enc = flate2::write::GzEncoder::new(fs::File::create(&gz).unwrap(), flate2::Compression::default());
+    let mut enc = flate2::write::GzEncoder::new(
+        fs::File::create(&gz).unwrap(),
+        flate2::Compression::default(),
+    );
     enc.write_all(&plain).unwrap();
     enc.finish().unwrap();
     let bz = dir.path().join("t.tar.bz2");
-    let mut enc = bzip2::write::BzEncoder::new(fs::File::create(&bz).unwrap(), bzip2::Compression::default());
+    let mut enc = bzip2::write::BzEncoder::new(
+        fs::File::create(&bz).unwrap(),
+        bzip2::Compression::default(),
+    );
     enc.write_all(&plain).unwrap();
     enc.finish().unwrap();
     let raw = dir.path().join("t.tar");
     fs::write(&raw, &plain).unwrap();
-    for (archive, packing) in [(gz, Packing::Gzip), (bz, Packing::Bzip2), (raw, Packing::Plain)] {
+    for (archive, packing) in [
+        (gz, Packing::Gzip),
+        (bz, Packing::Bzip2),
+        (raw, Packing::Plain),
+    ] {
         assert_eq!(format_of(&archive).unwrap(), Some(Format::Tar(packing)));
         assert_eq!(files(&list(&archive).unwrap()), expected());
     }
@@ -125,7 +160,10 @@ fn a_gzipped_and_a_bzipped_tar_made_here_read_alike() {
 fn a_file_gzipped_alone_holds_itself() {
     let dir = tempfile::tempdir().unwrap();
     let gz = dir.path().join("notes.txt.gz");
-    let mut enc = flate2::write::GzEncoder::new(fs::File::create(&gz).unwrap(), flate2::Compression::default());
+    let mut enc = flate2::write::GzEncoder::new(
+        fs::File::create(&gz).unwrap(),
+        flate2::Compression::default(),
+    );
     enc.write_all(b"not bir\n").unwrap();
     enc.finish().unwrap();
     assert_eq!(format_of(&gz).unwrap(), Some(Format::Single(Packing::Gzip)));
@@ -140,11 +178,16 @@ fn a_member_that_climbs_out_is_not_written() {
     let dir = tempfile::tempdir().unwrap();
     let zip = dir.path().join("evil.zip");
     let mut writer = zip::ZipWriter::new(fs::File::create(&zip).unwrap());
-    writer.start_file("../evil.txt", zip::write::SimpleFileOptions::default()).unwrap();
+    writer
+        .start_file("../evil.txt", zip::write::SimpleFileOptions::default())
+        .unwrap();
     writer.write_all(b"x").unwrap();
     writer.finish().unwrap();
     let into = dir.path().join("in");
-    assert!(matches!(extract_all(&zip, &into, &mut |_| true), Err(Error::Unsafe(_))));
+    assert!(matches!(
+        extract_all(&zip, &into, &mut |_| true),
+        Err(Error::Unsafe(_))
+    ));
     assert!(!dir.path().join("evil.txt").exists());
 }
 
@@ -155,5 +198,8 @@ fn what_is_not_an_archive_says_so() {
     fs::write(&text, "merhaba").unwrap();
     assert_eq!(format_of(&text).unwrap(), None);
     assert!(matches!(list(&text), Err(Error::NotAnArchive)));
-    assert!(matches!(extract_one(&fixture("tree.7z"), "nope", &text), Err(Error::Missing(_))));
+    assert!(matches!(
+        extract_one(&fixture("tree.7z"), "nope", &text),
+        Err(Error::Missing(_))
+    ));
 }

@@ -52,13 +52,20 @@ fn visit(archive: &Path, visitor: &mut dyn Visit) -> Result<(), Error> {
 /// A file packed alone holds one member: its own name without the packing's.
 fn single(archive: &Path) -> Result<Member, Error> {
     let meta = archive.metadata()?;
-    let name = archive.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
+    let name = archive
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
     Ok(Member {
         path: name,
         dir: false,
         size: 0,
         packed: Some(meta.len()),
-        modified: meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64),
+        modified: meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map(|d| d.as_secs() as i64),
         encrypted: false,
     })
 }
@@ -66,7 +73,11 @@ fn single(archive: &Path) -> Result<Member, Error> {
 /// One member's bytes written to `to`, a file; the bytes written. Written
 /// beside it first and moved into place, so a failure leaves nothing.
 pub fn extract_one(archive: &Path, member: &str, to: &Path) -> Result<u64, Error> {
-    let mut one = One { want: crate::member::tidy(member), to, written: None };
+    let mut one = One {
+        want: crate::member::tidy(member),
+        to,
+        written: None,
+    };
     visit(archive, &mut one)?;
     one.written.ok_or_else(|| Error::Missing(member.to_owned()))
 }
@@ -103,11 +114,24 @@ pub struct Unpacked {
 /// already there is kept and the member takes the next free name,
 /// `name (2).ext`. `go_on` sees each member first; a no stops the work with
 /// [`Error::Stopped`], what was unpacked staying.
-pub fn extract_all(archive: &Path, into: &Path, go_on: &mut dyn FnMut(&Member) -> bool) -> Result<Unpacked, Error> {
+pub fn extract_all(
+    archive: &Path,
+    into: &Path,
+    go_on: &mut dyn FnMut(&Member) -> bool,
+) -> Result<Unpacked, Error> {
     std::fs::create_dir_all(into)?;
-    let mut all = All { into: into.to_path_buf(), go_on, done: Unpacked::default(), stopped: false };
+    let mut all = All {
+        into: into.to_path_buf(),
+        go_on,
+        done: Unpacked::default(),
+        stopped: false,
+    };
     visit(archive, &mut all)?;
-    if all.stopped { Err(Error::Stopped) } else { Ok(all.done) }
+    if all.stopped {
+        Err(Error::Stopped)
+    } else {
+        Ok(all.done)
+    }
 }
 
 struct All<'a> {

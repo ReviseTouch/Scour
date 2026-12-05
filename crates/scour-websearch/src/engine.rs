@@ -20,7 +20,8 @@ impl Engine {
     /// Where to ask for suggestions as `words` are typed; `None` for an
     /// engine without them.
     pub fn suggest(&self, words: &str) -> Option<String> {
-        self.suggest.map(|s| s.replace("{q}", &encode(words.trim())))
+        self.suggest
+            .map(|s| s.replace("{q}", &encode(words.trim())))
     }
 }
 
@@ -46,7 +47,9 @@ pub const ENGINES: &[Engine] = &[
         id: "google",
         name: "Google",
         search: "https://www.google.com/search?q={q}",
-        suggest: Some("https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&q={q}"),
+        suggest: Some(
+            "https://suggestqueries.google.com/complete/search?client=firefox&ie=utf-8&oe=utf-8&q={q}",
+        ),
     },
     Engine {
         id: "bing",
@@ -66,8 +69,18 @@ pub const ENGINES: &[Engine] = &[
         search: "https://www.ecosia.org/search?q={q}",
         suggest: Some("https://ac.ecosia.org/autocomplete?q={q}&type=list"),
     },
-    Engine { id: "startpage", name: "Startpage", search: "https://www.startpage.com/do/search?q={q}", suggest: None },
-    Engine { id: "yandex", name: "Yandex", search: "https://yandex.com.tr/search/?text={q}", suggest: None },
+    Engine {
+        id: "startpage",
+        name: "Startpage",
+        search: "https://www.startpage.com/do/search?q={q}",
+        suggest: None,
+    },
+    Engine {
+        id: "yandex",
+        name: "Yandex",
+        search: "https://yandex.com.tr/search/?text={q}",
+        suggest: None,
+    },
 ];
 
 /// The engine kept under `id`; `None` for [`SYSTEM`] and for an id no longer
@@ -82,7 +95,9 @@ pub fn encode(words: &str) -> String {
     let mut out = String::with_capacity(words.len() * 3);
     for b in words.bytes() {
         match b {
-            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => out.push(b as char),
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'-' | b'_' | b'.' | b'~' => {
+                out.push(b as char)
+            }
             b' ' => out.push('+'),
             _ => out.push_str(&format!("%{b:02X}")),
         }
@@ -97,7 +112,10 @@ mod tests {
     #[test]
     fn words_reach_the_engine_whole() {
         let g = engine("google").unwrap();
-        assert_eq!(g.search(" çay & şeker "), "https://www.google.com/search?q=%C3%A7ay+%26+%C5%9Feker");
+        assert_eq!(
+            g.search(" çay & şeker "),
+            "https://www.google.com/search?q=%C3%A7ay+%26+%C5%9Feker"
+        );
         assert_eq!(encode("a+b/c?d#e"), "a%2Bb%2Fc%3Fd%23e");
         assert!(engine(SYSTEM).is_none());
         assert!(engine(FALLBACK).is_some());
@@ -112,8 +130,16 @@ mod tests {
         assert_eq!(ids.len(), ENGINES.len());
         assert!(!ids.contains(&SYSTEM));
         for e in ENGINES {
-            assert!(e.search("x").starts_with("https://") && e.search.contains("{q}"), "{}", e.id);
-            assert!(e.suggest("x").is_none_or(|s| s.starts_with("https://")), "{}", e.id);
+            assert!(
+                e.search("x").starts_with("https://") && e.search.contains("{q}"),
+                "{}",
+                e.id
+            );
+            assert!(
+                e.suggest("x").is_none_or(|s| s.starts_with("https://")),
+                "{}",
+                e.id
+            );
         }
     }
 }

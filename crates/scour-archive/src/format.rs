@@ -30,19 +30,25 @@ pub fn format_of(path: &Path) -> io::Result<Option<Format>> {
     let mut head = [0u8; 8];
     let n = read_up_to(&mut File::open(path)?, &mut head)?;
     let head = &head[..n];
-    Ok(if head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") {
-        Some(Format::Zip)
-    } else if head.starts_with(b"7z\xBC\xAF\x27\x1C") {
-        Some(Format::SevenZip)
-    } else if head.starts_with(b"Rar!\x1A\x07") {
-        Some(Format::Rar)
-    } else if let Some(packing) = packing_of(head) {
-        Some(if holds_tar(path, packing) { Format::Tar(packing) } else { Format::Single(packing) })
-    } else if holds_tar(path, Packing::Plain) || named(path, "tar") {
-        Some(Format::Tar(Packing::Plain))
-    } else {
-        None
-    })
+    Ok(
+        if head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") {
+            Some(Format::Zip)
+        } else if head.starts_with(b"7z\xBC\xAF\x27\x1C") {
+            Some(Format::SevenZip)
+        } else if head.starts_with(b"Rar!\x1A\x07") {
+            Some(Format::Rar)
+        } else if let Some(packing) = packing_of(head) {
+            Some(if holds_tar(path, packing) {
+                Format::Tar(packing)
+            } else {
+                Format::Single(packing)
+            })
+        } else if holds_tar(path, Packing::Plain) || named(path, "tar") {
+            Some(Format::Tar(Packing::Plain))
+        } else {
+            None
+        },
+    )
 }
 
 fn packing_of(head: &[u8]) -> Option<Packing> {
@@ -61,18 +67,26 @@ fn packing_of(head: &[u8]) -> Option<Packing> {
 
 /// Whether the first block, unpacked, carries tar's `ustar` mark.
 fn holds_tar(path: &Path, packing: Packing) -> bool {
-    let Ok(file) = File::open(path) else { return false };
-    let Ok(mut reader) = unpacked(file, packing) else { return false };
+    let Ok(file) = File::open(path) else {
+        return false;
+    };
+    let Ok(mut reader) = unpacked(file, packing) else {
+        return false;
+    };
     let mut block = [0u8; 512];
     matches!(read_up_to(&mut reader, &mut block), Ok(512)) && &block[257..262] == b"ustar"
 }
 
 pub(crate) fn named(path: &Path, ext: &str) -> bool {
-    path.extension().is_some_and(|e| e.eq_ignore_ascii_case(ext))
+    path.extension()
+        .is_some_and(|e| e.eq_ignore_ascii_case(ext))
 }
 
 /// A reader of what `packing` packed in `inner`.
-pub(crate) fn unpacked<'a>(inner: impl Read + 'a, packing: Packing) -> io::Result<Box<dyn Read + 'a>> {
+pub(crate) fn unpacked<'a>(
+    inner: impl Read + 'a,
+    packing: Packing,
+) -> io::Result<Box<dyn Read + 'a>> {
     let inner = BufReader::new(inner);
     Ok(match packing {
         Packing::Plain => Box::new(inner),

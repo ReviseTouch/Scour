@@ -21,7 +21,8 @@ impl Space {
 #[cfg(unix)]
 pub fn space(path: &Path) -> io::Result<Space> {
     use std::os::unix::ffi::OsStrExt;
-    let c = std::ffi::CString::new(path.as_os_str().as_bytes()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    let c = std::ffi::CString::new(path.as_os_str().as_bytes())
+        .map_err(|_| io::ErrorKind::InvalidInput)?;
     // SAFETY: `c` is a NUL-terminated path and `stat` a zeroed struct statvfs
     // owned here, which statvfs only writes into.
     let mut stat: libc::statvfs = unsafe { std::mem::zeroed() };
@@ -97,7 +98,9 @@ fn tally(
     if device(meta) != home {
         return true;
     }
-    let Ok(items) = std::fs::read_dir(path) else { return true };
+    let Ok(items) = std::fs::read_dir(path) else {
+        return true;
+    };
     for item in items.flatten() {
         let Ok(meta) = item.metadata() else { continue };
         if !tally(&item.path(), &meta, home, w, seen, go_on) {

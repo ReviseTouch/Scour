@@ -17,8 +17,22 @@ const GRANT_READ: i32 = 0x0000_0001;
 /// The app's own files folder, which nothing else can read.
 pub fn home() -> PathBuf {
     on_context(|env, ctx| {
-        let dir = env.call_method(ctx, jni_str!("getFilesDir"), jni_sig!("()Ljava/io/File;"), &[])?.l()?;
-        let path = env.call_method(&dir, jni_str!("getAbsolutePath"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        let dir = env
+            .call_method(
+                ctx,
+                jni_str!("getFilesDir"),
+                jni_sig!("()Ljava/io/File;"),
+                &[],
+            )?
+            .l()?;
+        let path = env
+            .call_method(
+                &dir,
+                jni_str!("getAbsolutePath"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
         text(env, &path)
     })
     .map(PathBuf::from)
@@ -29,9 +43,21 @@ pub fn home() -> PathBuf {
 pub fn language() -> String {
     on_context(|env, _| {
         let locale = env
-            .call_static_method(jni_str!("java/util/Locale"), jni_str!("getDefault"), jni_sig!("()Ljava/util/Locale;"), &[])?
+            .call_static_method(
+                jni_str!("java/util/Locale"),
+                jni_str!("getDefault"),
+                jni_sig!("()Ljava/util/Locale;"),
+                &[],
+            )?
             .l()?;
-        let tag = env.call_method(&locale, jni_str!("toLanguageTag"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        let tag = env
+            .call_method(
+                &locale,
+                jni_str!("toLanguageTag"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
         text(env, &tag)
     })
     .unwrap_or_default()
@@ -64,8 +90,11 @@ pub fn open(url: &str) -> io::Result<()> {
 pub fn web_search(words: &str, fallback: &str) -> io::Result<()> {
     let asked = on_context(|env, ctx| {
         let action = env.new_string("android.intent.action.WEB_SEARCH")?;
-        let intent =
-            env.new_object(jni_str!("android/content/Intent"), jni_sig!("(Ljava/lang/String;)V"), &[JValue::Object(&action)])?;
+        let intent = env.new_object(
+            jni_str!("android/content/Intent"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&action)],
+        )?;
         let (key, value) = (env.new_string("query")?, env.new_string(words)?);
         env.call_method(
             &intent,
@@ -83,18 +112,30 @@ pub fn copy(content: &str) -> io::Result<()> {
     on_context(|env, ctx| {
         let name = env.new_string("clipboard")?;
         let board = env
-            .call_method(ctx, jni_str!("getSystemService"), jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"), &[JValue::Object(&name)])?
+            .call_method(
+                ctx,
+                jni_str!("getSystemService"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                &[JValue::Object(&name)],
+            )?
             .l()?;
         let (label, value) = (env.new_string("Scour")?, env.new_string(content)?);
         let clip = env
             .call_static_method(
                 jni_str!("android/content/ClipData"),
                 jni_str!("newPlainText"),
-                jni_sig!("(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;"),
+                jni_sig!(
+                    "(Ljava/lang/CharSequence;Ljava/lang/CharSequence;)Landroid/content/ClipData;"
+                ),
                 &[JValue::Object(&label), JValue::Object(&value)],
             )?
             .l()?;
-        env.call_method(&board, jni_str!("setPrimaryClip"), jni_sig!("(Landroid/content/ClipData;)V"), &[JValue::Object(&clip)])?;
+        env.call_method(
+            &board,
+            jni_str!("setPrimaryClip"),
+            jni_sig!("(Landroid/content/ClipData;)V"),
+            &[JValue::Object(&clip)],
+        )?;
         Ok(())
     })
 }
@@ -111,12 +152,40 @@ pub fn fetch(url: &str) -> io::Result<Vec<u8>> {
                 &[JValue::Object(&text)],
             )?
             .l()?;
-        let address = env.call_method(&uri, jni_str!("toURL"), jni_sig!("()Ljava/net/URL;"), &[])?.l()?;
-        let conn = env.call_method(&address, jni_str!("openConnection"), jni_sig!("()Ljava/net/URLConnection;"), &[])?.l()?;
-        env.call_method(&conn, jni_str!("setConnectTimeout"), jni_sig!("(I)V"), &[JValue::Int(PATIENCE)])?;
-        env.call_method(&conn, jni_str!("setReadTimeout"), jni_sig!("(I)V"), &[JValue::Int(PATIENCE)])?;
-        let stream = env.call_method(&conn, jni_str!("getInputStream"), jni_sig!("()Ljava/io/InputStream;"), &[])?.l()?;
-        let bytes = env.call_method(&stream, jni_str!("readAllBytes"), jni_sig!("()[B"), &[])?.l()?;
+        let address = env
+            .call_method(&uri, jni_str!("toURL"), jni_sig!("()Ljava/net/URL;"), &[])?
+            .l()?;
+        let conn = env
+            .call_method(
+                &address,
+                jni_str!("openConnection"),
+                jni_sig!("()Ljava/net/URLConnection;"),
+                &[],
+            )?
+            .l()?;
+        env.call_method(
+            &conn,
+            jni_str!("setConnectTimeout"),
+            jni_sig!("(I)V"),
+            &[JValue::Int(PATIENCE)],
+        )?;
+        env.call_method(
+            &conn,
+            jni_str!("setReadTimeout"),
+            jni_sig!("(I)V"),
+            &[JValue::Int(PATIENCE)],
+        )?;
+        let stream = env
+            .call_method(
+                &conn,
+                jni_str!("getInputStream"),
+                jni_sig!("()Ljava/io/InputStream;"),
+                &[],
+            )?
+            .l()?;
+        let bytes = env
+            .call_method(&stream, jni_str!("readAllBytes"), jni_sig!("()[B"), &[])?
+            .l()?;
         env.call_method(&stream, jni_str!("close"), jni_sig!("()V"), &[])?;
         let bytes = env.cast_local::<JByteArray>(bytes)?;
         env.convert_byte_array(&bytes)
@@ -130,7 +199,12 @@ pub fn bin_home() -> PathBuf {
     on_context(|env, ctx| {
         let none = JObject::null();
         let dir = env
-            .call_method(ctx, jni_str!("getExternalFilesDir"), jni_sig!("(Ljava/lang/String;)Ljava/io/File;"), &[JValue::Object(&none)])?
+            .call_method(
+                ctx,
+                jni_str!("getExternalFilesDir"),
+                jni_sig!("(Ljava/lang/String;)Ljava/io/File;"),
+                &[JValue::Object(&none)],
+            )?
             .l()?;
         file_path(env, &dir)
     })
@@ -142,7 +216,14 @@ pub fn bin_home() -> PathBuf {
 /// when it needs room.
 pub fn cache() -> PathBuf {
     on_context(|env, ctx| {
-        let dir = env.call_method(ctx, jni_str!("getCacheDir"), jni_sig!("()Ljava/io/File;"), &[])?.l()?;
+        let dir = env
+            .call_method(
+                ctx,
+                jni_str!("getCacheDir"),
+                jni_sig!("()Ljava/io/File;"),
+                &[],
+            )?
+            .l()?;
         file_path(env, &dir)
     })
     .unwrap_or_else(|_| home().join("cache"))
@@ -154,27 +235,73 @@ pub fn volumes() -> Vec<Volume> {
     on_context(|env, ctx| {
         let name = env.new_string("storage")?;
         let sm = env
-            .call_method(ctx, jni_str!("getSystemService"), jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"), &[JValue::Object(&name)])?
+            .call_method(
+                ctx,
+                jni_str!("getSystemService"),
+                jni_sig!("(Ljava/lang/String;)Ljava/lang/Object;"),
+                &[JValue::Object(&name)],
+            )?
             .l()?;
-        let list = env.call_method(&sm, jni_str!("getStorageVolumes"), jni_sig!("()Ljava/util/List;"), &[])?.l()?;
-        let n = env.call_method(&list, jni_str!("size"), jni_sig!("()I"), &[])?.i()?;
+        let list = env
+            .call_method(
+                &sm,
+                jni_str!("getStorageVolumes"),
+                jni_sig!("()Ljava/util/List;"),
+                &[],
+            )?
+            .l()?;
+        let n = env
+            .call_method(&list, jni_str!("size"), jni_sig!("()I"), &[])?
+            .i()?;
         let mut out = Vec::new();
         for i in 0..n {
             let one = env.with_local_frame(16, |env| -> Result<Option<Volume>> {
-                let v = env.call_method(&list, jni_str!("get"), jni_sig!("(I)Ljava/lang/Object;"), &[JValue::Int(i)])?.l()?;
-                let state = env.call_method(&v, jni_str!("getState"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+                let v = env
+                    .call_method(
+                        &list,
+                        jni_str!("get"),
+                        jni_sig!("(I)Ljava/lang/Object;"),
+                        &[JValue::Int(i)],
+                    )?
+                    .l()?;
+                let state = env
+                    .call_method(
+                        &v,
+                        jni_str!("getState"),
+                        jni_sig!("()Ljava/lang/String;"),
+                        &[],
+                    )?
+                    .l()?;
                 if text(env, &state)? != "mounted" {
                     return Ok(None);
                 }
-                let dir = env.call_method(&v, jni_str!("getDirectory"), jni_sig!("()Ljava/io/File;"), &[])?.l()?;
+                let dir = env
+                    .call_method(
+                        &v,
+                        jni_str!("getDirectory"),
+                        jni_sig!("()Ljava/io/File;"),
+                        &[],
+                    )?
+                    .l()?;
                 if dir.is_null() {
                     return Ok(None);
                 }
                 let label = env
-                    .call_method(&v, jni_str!("getDescription"), jni_sig!("(Landroid/content/Context;)Ljava/lang/String;"), &[JValue::Object(ctx)])?
+                    .call_method(
+                        &v,
+                        jni_str!("getDescription"),
+                        jni_sig!("(Landroid/content/Context;)Ljava/lang/String;"),
+                        &[JValue::Object(ctx)],
+                    )?
                     .l()?;
-                let removable = env.call_method(&v, jni_str!("isRemovable"), jni_sig!("()Z"), &[])?.z()?;
-                Ok(Some(Volume { label: text(env, &label)?, path: file_path(env, &dir)?, removable }))
+                let removable = env
+                    .call_method(&v, jni_str!("isRemovable"), jni_sig!("()Z"), &[])?
+                    .z()?;
+                Ok(Some(Volume {
+                    label: text(env, &label)?,
+                    path: file_path(env, &dir)?,
+                    removable,
+                }))
             })?;
             out.extend(one);
         }
@@ -186,8 +313,13 @@ pub fn volumes() -> Vec<Volume> {
 /// Whether the person turned on All files access for the app.
 pub fn all_files() -> bool {
     on_context(|env, _| {
-        env.call_static_method(jni_str!("android/os/Environment"), jni_str!("isExternalStorageManager"), jni_sig!("()Z"), &[])?
-            .z()
+        env.call_static_method(
+            jni_str!("android/os/Environment"),
+            jni_str!("isExternalStorageManager"),
+            jni_sig!("()Z"),
+            &[],
+        )?
+        .z()
     })
     .unwrap_or(false)
 }
@@ -195,9 +327,20 @@ pub fn all_files() -> bool {
 /// The system's page where All files access is turned on for this app.
 pub fn ask_all_files() -> io::Result<()> {
     on_context(|env, ctx| {
-        let package = env.call_method(ctx, jni_str!("getPackageName"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+        let package = env
+            .call_method(
+                ctx,
+                jni_str!("getPackageName"),
+                jni_sig!("()Ljava/lang/String;"),
+                &[],
+            )?
+            .l()?;
         let package = text(env, &package)?;
-        let intent = intent_with_uri(env, "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION", &format!("package:{package}"))?;
+        let intent = intent_with_uri(
+            env,
+            "android.settings.MANAGE_APP_ALL_FILES_ACCESS_PERMISSION",
+            &format!("package:{package}"),
+        )?;
         start(env, ctx, &intent)
     })
 }
@@ -208,17 +351,28 @@ pub fn ask_all_files() -> io::Result<()> {
 /// handed to its scanner and reported not found; the next try finds it.
 pub fn open_file(path: &Path) -> io::Result<()> {
     let opened = on_context(|env, ctx| {
-        let Some(uri) = media_uri(env, ctx, path)? else { return Ok(false) };
+        let Some(uri) = media_uri(env, ctx, path)? else {
+            return Ok(false);
+        };
         let mime = mime_of(env, path)?;
         let action = env.new_string("android.intent.action.VIEW")?;
-        let intent = env.new_object(jni_str!("android/content/Intent"), jni_sig!("(Ljava/lang/String;)V"), &[JValue::Object(&action)])?;
+        let intent = env.new_object(
+            jni_str!("android/content/Intent"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&action)],
+        )?;
         env.call_method(
             &intent,
             jni_str!("setDataAndType"),
             jni_sig!("(Landroid/net/Uri;Ljava/lang/String;)Landroid/content/Intent;"),
             &[JValue::Object(&uri), JValue::Object(&mime)],
         )?;
-        env.call_method(&intent, jni_str!("addFlags"), jni_sig!("(I)Landroid/content/Intent;"), &[JValue::Int(GRANT_READ)])?;
+        env.call_method(
+            &intent,
+            jni_str!("addFlags"),
+            jni_sig!("(I)Landroid/content/Intent;"),
+            &[JValue::Int(GRANT_READ)],
+        )?;
         start(env, ctx, &intent)?;
         Ok(true)
     })?;
@@ -238,23 +392,50 @@ pub fn share(paths: &[PathBuf]) -> io::Result<()> {
         let mut kinds = Vec::new();
         for path in paths {
             if let Some(uri) = media_uri(env, ctx, path)? {
-                env.call_method(&list, jni_str!("add"), jni_sig!("(Ljava/lang/Object;)Z"), &[JValue::Object(&uri)])?;
+                env.call_method(
+                    &list,
+                    jni_str!("add"),
+                    jni_sig!("(Ljava/lang/Object;)Z"),
+                    &[JValue::Object(&uri)],
+                )?;
                 let mime = mime_of(env, path)?;
                 kinds.push(text(env, &mime)?);
             }
         }
-        let n = env.call_method(&list, jni_str!("size"), jni_sig!("()I"), &[])?.i()?;
+        let n = env
+            .call_method(&list, jni_str!("size"), jni_sig!("()I"), &[])?
+            .i()?;
         if n == 0 {
             return Ok(());
         }
         let one_kind = kinds.windows(2).all(|w| w[0] == w[1]);
-        let action = env.new_string(if n == 1 { "android.intent.action.SEND" } else { "android.intent.action.SEND_MULTIPLE" })?;
-        let intent = env.new_object(jni_str!("android/content/Intent"), jni_sig!("(Ljava/lang/String;)V"), &[JValue::Object(&action)])?;
+        let action = env.new_string(if n == 1 {
+            "android.intent.action.SEND"
+        } else {
+            "android.intent.action.SEND_MULTIPLE"
+        })?;
+        let intent = env.new_object(
+            jni_str!("android/content/Intent"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&action)],
+        )?;
         let kind = env.new_string(if one_kind { kinds[0].as_str() } else { "*/*" })?;
-        env.call_method(&intent, jni_str!("setType"), jni_sig!("(Ljava/lang/String;)Landroid/content/Intent;"), &[JValue::Object(&kind)])?;
+        env.call_method(
+            &intent,
+            jni_str!("setType"),
+            jni_sig!("(Ljava/lang/String;)Landroid/content/Intent;"),
+            &[JValue::Object(&kind)],
+        )?;
         let key = env.new_string("android.intent.extra.STREAM")?;
         if n == 1 {
-            let uri = env.call_method(&list, jni_str!("get"), jni_sig!("(I)Ljava/lang/Object;"), &[JValue::Int(0)])?.l()?;
+            let uri = env
+                .call_method(
+                    &list,
+                    jni_str!("get"),
+                    jni_sig!("(I)Ljava/lang/Object;"),
+                    &[JValue::Int(0)],
+                )?
+                .l()?;
             env.call_method(
                 &intent,
                 jni_str!("putExtra"),
@@ -269,13 +450,20 @@ pub fn share(paths: &[PathBuf]) -> io::Result<()> {
                 &[JValue::Object(&key), JValue::Object(&list)],
             )?;
         }
-        env.call_method(&intent, jni_str!("addFlags"), jni_sig!("(I)Landroid/content/Intent;"), &[JValue::Int(GRANT_READ)])?;
+        env.call_method(
+            &intent,
+            jni_str!("addFlags"),
+            jni_sig!("(I)Landroid/content/Intent;"),
+            &[JValue::Int(GRANT_READ)],
+        )?;
         let none = JObject::null();
         let chooser = env
             .call_static_method(
                 jni_str!("android/content/Intent"),
                 jni_str!("createChooser"),
-                jni_sig!("(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;"),
+                jni_sig!(
+                    "(Landroid/content/Intent;Ljava/lang/CharSequence;)Landroid/content/Intent;"
+                ),
                 &[JValue::Object(&intent), JValue::Object(&none)],
             )?
             .l()?;
@@ -303,9 +491,19 @@ pub fn scanned(paths: &[PathBuf]) {
 }
 
 /// MediaStore's address for a file, looked up by its path.
-fn media_uri<'local>(env: &mut Env<'local>, ctx: &JObject, path: &Path) -> Result<Option<JObject<'local>>> {
-    let resolver =
-        env.call_method(ctx, jni_str!("getContentResolver"), jni_sig!("()Landroid/content/ContentResolver;"), &[])?.l()?;
+fn media_uri<'local>(
+    env: &mut Env<'local>,
+    ctx: &JObject,
+    path: &Path,
+) -> Result<Option<JObject<'local>>> {
+    let resolver = env
+        .call_method(
+            ctx,
+            jni_str!("getContentResolver"),
+            jni_sig!("()Landroid/content/ContentResolver;"),
+            &[],
+        )?
+        .l()?;
     let volume = env.new_string("external")?;
     let base = env
         .call_static_method(
@@ -330,8 +528,22 @@ fn media_uri<'local>(env: &mut Env<'local>, ctx: &JObject, path: &Path) -> Resul
     if cursor.is_null() {
         return Ok(None);
     }
-    let found = env.call_method(&cursor, jni_str!("moveToFirst"), jni_sig!("()Z"), &[])?.z()?;
-    let id = if found { Some(env.call_method(&cursor, jni_str!("getLong"), jni_sig!("(I)J"), &[JValue::Int(0)])?.j()?) } else { None };
+    let found = env
+        .call_method(&cursor, jni_str!("moveToFirst"), jni_sig!("()Z"), &[])?
+        .z()?;
+    let id = if found {
+        Some(
+            env.call_method(
+                &cursor,
+                jni_str!("getLong"),
+                jni_sig!("(I)J"),
+                &[JValue::Int(0)],
+            )?
+            .j()?,
+        )
+    } else {
+        None
+    };
     env.call_method(&cursor, jni_str!("close"), jni_sig!("()V"), &[])?;
     let Some(id) = id else { return Ok(None) };
     let uri = env
@@ -347,18 +559,38 @@ fn media_uri<'local>(env: &mut Env<'local>, ctx: &JObject, path: &Path) -> Resul
 
 /// The media type Android knows for the file's extension, `*/*` without one.
 fn mime_of<'local>(env: &mut Env<'local>, path: &Path) -> Result<JObject<'local>> {
-    let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| e.to_string_lossy().to_lowercase())
+        .unwrap_or_default();
     let map = env
-        .call_static_method(jni_str!("android/webkit/MimeTypeMap"), jni_str!("getSingleton"), jni_sig!("()Landroid/webkit/MimeTypeMap;"), &[])?
+        .call_static_method(
+            jni_str!("android/webkit/MimeTypeMap"),
+            jni_str!("getSingleton"),
+            jni_sig!("()Landroid/webkit/MimeTypeMap;"),
+            &[],
+        )?
         .l()?;
     let ext = env.new_string(ext)?;
     let mime = env
-        .call_method(&map, jni_str!("getMimeTypeFromExtension"), jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"), &[JValue::Object(&ext)])?
+        .call_method(
+            &map,
+            jni_str!("getMimeTypeFromExtension"),
+            jni_sig!("(Ljava/lang/String;)Ljava/lang/String;"),
+            &[JValue::Object(&ext)],
+        )?
         .l()?;
-    if mime.is_null() { Ok(env.new_string("*/*")?.into()) } else { Ok(mime) }
+    if mime.is_null() {
+        Ok(env.new_string("*/*")?.into())
+    } else {
+        Ok(mime)
+    }
 }
 
-fn strings<'local>(env: &mut Env<'local>, items: impl IntoIterator<Item = String>) -> Result<JObjectArray<'local>> {
+fn strings<'local>(
+    env: &mut Env<'local>,
+    items: impl IntoIterator<Item = String>,
+) -> Result<JObjectArray<'local>> {
     let items: Vec<String> = items.into_iter().collect();
     let none = JObject::null();
     let array = env.new_object_array(items.len() as i32, jni_str!("java/lang/String"), &none)?;
@@ -369,10 +601,19 @@ fn strings<'local>(env: &mut Env<'local>, items: impl IntoIterator<Item = String
     Ok(array)
 }
 
-fn intent_with_uri<'local>(env: &mut Env<'local>, action: &str, address: &str) -> Result<JObject<'local>> {
+fn intent_with_uri<'local>(
+    env: &mut Env<'local>,
+    action: &str,
+    address: &str,
+) -> Result<JObject<'local>> {
     let text = env.new_string(address)?;
     let uri = env
-        .call_static_method(jni_str!("android/net/Uri"), jni_str!("parse"), jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"), &[JValue::Object(&text)])?
+        .call_static_method(
+            jni_str!("android/net/Uri"),
+            jni_str!("parse"),
+            jni_sig!("(Ljava/lang/String;)Landroid/net/Uri;"),
+            &[JValue::Object(&text)],
+        )?
         .l()?;
     let action = env.new_string(action)?;
     env.new_object(
@@ -383,12 +624,24 @@ fn intent_with_uri<'local>(env: &mut Env<'local>, action: &str, address: &str) -
 }
 
 fn file_path(env: &mut Env, file: &JObject) -> Result<PathBuf> {
-    let path = env.call_method(file, jni_str!("getAbsolutePath"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+    let path = env
+        .call_method(
+            file,
+            jni_str!("getAbsolutePath"),
+            jni_sig!("()Ljava/lang/String;"),
+            &[],
+        )?
+        .l()?;
     Ok(PathBuf::from(text(env, &path)?))
 }
 
 fn start(env: &mut Env, ctx: &JObject, intent: &JObject) -> Result<()> {
-    env.call_method(ctx, jni_str!("startActivity"), jni_sig!("(Landroid/content/Intent;)V"), &[JValue::Object(intent)])?;
+    env.call_method(
+        ctx,
+        jni_str!("startActivity"),
+        jni_sig!("(Landroid/content/Intent;)V"),
+        &[JValue::Object(intent)],
+    )?;
     Ok(())
 }
 
@@ -414,7 +667,14 @@ fn on_context<T>(f: impl FnOnce(&mut Env, &JObject) -> Result<T>) -> io::Result<
 }
 
 fn text(env: &mut Env, obj: &JObject) -> Result<String> {
-    let s = env.call_method(obj, jni_str!("toString"), jni_sig!("()Ljava/lang/String;"), &[])?.l()?;
+    let s = env
+        .call_method(
+            obj,
+            jni_str!("toString"),
+            jni_sig!("()Ljava/lang/String;"),
+            &[],
+        )?
+        .l()?;
     let s: JString = env.cast_local::<JString>(s)?;
     s.try_to_string(env)
 }

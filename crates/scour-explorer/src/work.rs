@@ -69,8 +69,16 @@ pub fn delete(paths: &[PathBuf]) -> Report {
             report.failed.push((path.clone(), "not found".into()));
             continue;
         };
-        let (files, bytes) = if meta.is_dir() { tally(path) } else { (1, meta.len()) };
-        let done = if meta.is_dir() { std::fs::remove_dir_all(path) } else { std::fs::remove_file(path) };
+        let (files, bytes) = if meta.is_dir() {
+            tally(path)
+        } else {
+            (1, meta.len())
+        };
+        let done = if meta.is_dir() {
+            std::fs::remove_dir_all(path)
+        } else {
+            std::fs::remove_file(path)
+        };
         match done {
             Ok(()) => {
                 report.files += files;
@@ -87,7 +95,9 @@ pub fn delete(paths: &[PathBuf]) -> Report {
 pub fn rename(path: &Path, name: &str) -> io::Result<PathBuf> {
     valid(name)?;
     let to = path.with_file_name(name);
-    let only_case = path.file_name().is_some_and(|old| old.to_string_lossy().to_lowercase() == name.to_lowercase());
+    let only_case = path
+        .file_name()
+        .is_some_and(|old| old.to_string_lossy().to_lowercase() == name.to_lowercase());
     if std::fs::symlink_metadata(&to).is_ok() && !only_case {
         return Err(io::ErrorKind::AlreadyExists.into());
     }
@@ -105,7 +115,11 @@ pub fn new_folder(into: &Path, name: &str) -> io::Result<PathBuf> {
 
 fn valid(name: &str) -> io::Result<()> {
     let bad = name.is_empty() || name == "." || name == ".." || name.contains(['/', '\0']);
-    if bad { Err(io::Error::new(io::ErrorKind::InvalidInput, "not a name")) } else { Ok(()) }
+    if bad {
+        Err(io::Error::new(io::ErrorKind::InvalidInput, "not a name"))
+    } else {
+        Ok(())
+    }
 }
 
 struct Run<'a> {
@@ -136,7 +150,13 @@ fn transfer(
         conflict,
         moving,
         go_on,
-        progress: Progress { files: 0, bytes: 0, total_files, total_bytes, current: PathBuf::new() },
+        progress: Progress {
+            files: 0,
+            bytes: 0,
+            total_files,
+            total_bytes,
+            current: PathBuf::new(),
+        },
         report: Report::default(),
     };
     let home = into.canonicalize().unwrap_or_else(|_| into.to_path_buf());
@@ -145,12 +165,16 @@ fn transfer(
             break;
         }
         let Some(name) = source.file_name() else {
-            run.report.failed.push((source.clone(), "not a name".into()));
+            run.report
+                .failed
+                .push((source.clone(), "not a name".into()));
             continue;
         };
         let real = source.canonicalize().unwrap_or_else(|_| source.clone());
         if real.is_dir() && home.starts_with(&real) {
-            run.report.failed.push((source.clone(), "a folder cannot go inside itself".into()));
+            run.report
+                .failed
+                .push((source.clone(), "a folder cannot go inside itself".into()));
             continue;
         }
         let to = into.join(name);
@@ -181,7 +205,11 @@ fn put(run: &mut Run, from: &Path, to: &Path) -> io::Result<()> {
     if run.moving {
         match std::fs::rename(from, &to) {
             Ok(()) => {
-                let (files, bytes) = if meta.is_dir() { tally(&to) } else { (1, meta.len()) };
+                let (files, bytes) = if meta.is_dir() {
+                    tally(&to)
+                } else {
+                    (1, meta.len())
+                };
                 run.report.dirs += u64::from(meta.is_dir());
                 return step(run, &to, files, bytes);
             }
@@ -305,7 +333,13 @@ pub(crate) fn relocate(from: &Path, to: &Path) -> io::Result<()> {
         conflict: Conflict::Skip,
         moving: true,
         go_on: &mut go_on,
-        progress: Progress { files: 0, bytes: 0, total_files: 0, total_bytes: 0, current: PathBuf::new() },
+        progress: Progress {
+            files: 0,
+            bytes: 0,
+            total_files: 0,
+            total_bytes: 0,
+            current: PathBuf::new(),
+        },
         report: Report::default(),
     };
     put(&mut run, from, to)?;
@@ -317,12 +351,19 @@ pub(crate) fn relocate(from: &Path, to: &Path) -> io::Result<()> {
 
 /// Files and bytes under `path`, links not followed.
 pub(crate) fn tally(path: &Path) -> (u64, u64) {
-    let Ok(meta) = std::fs::symlink_metadata(path) else { return (0, 0) };
+    let Ok(meta) = std::fs::symlink_metadata(path) else {
+        return (0, 0);
+    };
     if !meta.is_dir() {
         return (1, meta.len());
     }
-    let Ok(items) = std::fs::read_dir(path) else { return (0, 0) };
-    items.flatten().map(|item| tally(&item.path())).fold((0, 0), |(f, b), (g, c)| (f + g, b + c))
+    let Ok(items) = std::fs::read_dir(path) else {
+        return (0, 0);
+    };
+    items
+        .flatten()
+        .map(|item| tally(&item.path()))
+        .fold((0, 0), |(f, b), (g, c)| (f + g, b + c))
 }
 
 fn same_file(a: &Path, b: &Path) -> bool {
@@ -340,8 +381,14 @@ fn part_of(to: &Path) -> PathBuf {
 
 /// The first of `name (2).ext`, `name (3).ext`, … that is not taken.
 pub(crate) fn free(path: &Path) -> PathBuf {
-    let stem = path.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();
-    let ext = path.extension().map(|e| format!(".{}", e.to_string_lossy())).unwrap_or_default();
+    let stem = path
+        .file_stem()
+        .map(|s| s.to_string_lossy().into_owned())
+        .unwrap_or_default();
+    let ext = path
+        .extension()
+        .map(|e| format!(".{}", e.to_string_lossy()))
+        .unwrap_or_default();
     (2..)
         .map(|n| path.with_file_name(format!("{stem} ({n}){ext}")))
         .find(|p| std::fs::symlink_metadata(p).is_err())

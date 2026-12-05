@@ -9,7 +9,9 @@ use unrar::{Archive, FileHeader};
 
 pub(crate) fn list(path: &Path) -> Result<Vec<Member>, Error> {
     let listing = Archive::new(path).open_for_listing().map_err(fault)?;
-    listing.map(|h| h.map(|h| member(&h)).map_err(fault)).collect()
+    listing
+        .map(|h| h.map(|h| member(&h)).map_err(fault))
+        .collect()
 }
 
 pub(crate) fn visit(path: &Path, visitor: &mut dyn Visit) -> Result<(), Error> {
@@ -47,5 +49,9 @@ fn member(h: &FileHeader) -> Member {
 
 fn fault(e: unrar::error::UnrarError) -> Error {
     let text = e.to_string();
-    if text.contains("assword") { Error::Encrypted } else { Error::Broken(text) }
+    if text.contains("assword") {
+        Error::Encrypted
+    } else {
+        Error::Broken(text)
+    }
 }

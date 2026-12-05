@@ -70,7 +70,8 @@ impl Pane {
             entries.retain(|e| !e.hidden());
         }
         order(&mut entries, self.sort, self.descending);
-        self.chosen.retain(|name| entries.iter().any(|e| &e.name == name));
+        self.chosen
+            .retain(|name| entries.iter().any(|e| &e.name == name));
         self.entries = entries;
         Ok(&self.entries)
     }
@@ -81,7 +82,11 @@ impl Pane {
         if !fresh {
             self.listed = Some((file.to_path_buf(), stamp, scour_archive::list(file)?));
         }
-        Ok(self.listed.as_ref().map(|(_, _, m)| m.as_slice()).unwrap_or_default())
+        Ok(self
+            .listed
+            .as_ref()
+            .map(|(_, _, m)| m.as_slice())
+            .unwrap_or_default())
     }
 
     /// Goes to `place`, remembering where it was.
@@ -113,8 +118,14 @@ impl Pane {
     }
 
     fn step(&mut self, back: bool) -> Result<bool, scour_archive::Error> {
-        let (from, to) = if back { (&mut self.back, &mut self.forward) } else { (&mut self.forward, &mut self.back) };
-        let Some(place) = from.pop() else { return Ok(false) };
+        let (from, to) = if back {
+            (&mut self.back, &mut self.forward)
+        } else {
+            (&mut self.forward, &mut self.back)
+        };
+        let Some(place) = from.pop() else {
+            return Ok(false);
+        };
         to.push(std::mem::replace(&mut self.place, place));
         self.chosen.clear();
         self.refresh().map(|_| true)
@@ -125,16 +136,25 @@ impl Pane {
     pub fn open(&mut self, entry: &Entry) -> Result<Opened, scour_archive::Error> {
         let place = match (&entry.inner, entry.dir) {
             (None, true) => Place::Folder(entry.path.clone()),
-            (None, false) if browsable(&entry.path) => Place::Archive { file: entry.path.clone(), inner: String::new() },
+            (None, false) if browsable(&entry.path) => Place::Archive {
+                file: entry.path.clone(),
+                inner: String::new(),
+            },
             (None, false) => return Ok(Opened::File(entry.path.clone())),
-            (Some(inner), true) => Place::Archive { file: entry.path.clone(), inner: inner.clone() },
+            (Some(inner), true) => Place::Archive {
+                file: entry.path.clone(),
+                inner: inner.clone(),
+            },
             (Some(inner), false) => return self.write_out(entry, inner).map(Opened::File),
         };
         self.go(place).map(|()| Opened::Moved)
     }
 
     fn write_out(&self, entry: &Entry, inner: &str) -> Result<PathBuf, scour_archive::Error> {
-        let tag = format!("{:016x}", fnv(&format!("{}\0{inner}", entry.path.display())));
+        let tag = format!(
+            "{:016x}",
+            fnv(&format!("{}\0{inner}", entry.path.display()))
+        );
         let dir = self.cache.join(tag);
         std::fs::create_dir_all(&dir)?;
         let to = dir.join(&entry.name);
@@ -158,11 +178,16 @@ impl Pane {
 
     /// The chosen entries, in the pane's order.
     pub fn chosen(&self) -> Vec<&Entry> {
-        self.entries.iter().filter(|e| self.chosen.contains(&e.name)).collect()
+        self.entries
+            .iter()
+            .filter(|e| self.chosen.contains(&e.name))
+            .collect()
     }
 }
 
 /// FNV-1a: a short, stable name for a cache folder.
 fn fnv(text: &str) -> u64 {
-    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3))
+    text.bytes().fold(0xcbf2_9ce4_8422_2325, |h, b| {
+        (h ^ u64::from(b)).wrapping_mul(0x100_0000_01b3)
+    })
 }

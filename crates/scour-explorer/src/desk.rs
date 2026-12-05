@@ -13,7 +13,11 @@ pub struct Desk {
 
 impl Desk {
     pub fn new(first: Pane) -> Desk {
-        Desk { tabs: vec![first], front: 0, beside: None }
+        Desk {
+            tabs: vec![first],
+            front: 0,
+            beside: None,
+        }
     }
 
     pub fn tabs(&self) -> &[Pane] {
@@ -56,7 +60,11 @@ impl Desk {
         self.tabs.remove(index);
         let shift = |i: usize| if i > index { i - 1 } else { i };
         self.front = shift(self.front).min(self.tabs.len() - 1);
-        self.beside = self.beside.filter(|&b| b != index).map(shift).filter(|&b| b != self.front);
+        self.beside = self
+            .beside
+            .filter(|&b| b != index)
+            .map(shift)
+            .filter(|&b| b != self.front);
     }
 
     /// Splits the screen: `other` shown beside the front tab. `None` joins it.

@@ -91,7 +91,10 @@ pub struct Action {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Start {
     /// A command line, already split; in a terminal when it has no window.
-    #[cfg_attr(not(all(unix, not(any(target_os = "macos", target_os = "android")))), allow(dead_code))]
+    #[cfg_attr(
+        not(all(unix, not(any(target_os = "macos", target_os = "android")))),
+        allow(dead_code)
+    )]
     Words { words: Vec<String>, terminal: bool },
     /// A file the system starts as a double-click would: a program, a
     /// shortcut, a bundle. In its own folder.

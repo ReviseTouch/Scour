@@ -8,7 +8,9 @@ use std::process::{Command, Stdio};
 
 /// `SCOUR_PHONE_HOME`, or a folder of its own under the temporary one.
 pub fn home() -> PathBuf {
-    std::env::var_os("SCOUR_PHONE_HOME").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("scour-phone"))
+    std::env::var_os("SCOUR_PHONE_HOME")
+        .map(PathBuf::from)
+        .unwrap_or_else(|| std::env::temp_dir().join("scour-phone"))
 }
 
 /// `SCOUR_LANG`, then the locale's variables in POSIX order.
@@ -34,13 +36,25 @@ pub fn cache() -> PathBuf {
 /// `SCOUR_PHONE_STORAGE`, a folder standing in for the storage alone.
 pub fn volumes() -> Vec<Volume> {
     if let Some(dir) = std::env::var_os("SCOUR_PHONE_STORAGE") {
-        return vec![Volume { label: "Phone".into(), path: PathBuf::from(dir), removable: false }];
+        return vec![Volume {
+            label: "Phone".into(),
+            path: PathBuf::from(dir),
+            removable: false,
+        }];
     }
     let mut out = Vec::new();
     if let Some(home) = std::env::var_os("HOME") {
-        out.push(Volume { label: "~".into(), path: PathBuf::from(home), removable: false });
+        out.push(Volume {
+            label: "~".into(),
+            path: PathBuf::from(home),
+            removable: false,
+        });
     }
-    out.push(Volume { label: "/".into(), path: PathBuf::from("/"), removable: true });
+    out.push(Volume {
+        label: "/".into(),
+        path: PathBuf::from("/"),
+        removable: true,
+    });
     out
 }
 
@@ -66,7 +80,12 @@ pub fn share(paths: &[PathBuf]) -> io::Result<()> {
 pub fn scanned(_: &[PathBuf]) {}
 
 pub fn open(url: &str) -> io::Result<()> {
-    Command::new("xdg-open").arg(url).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ())
+    Command::new("xdg-open")
+        .arg(url)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .map(|_| ())
 }
 
 /// The desktop has no search of its own to hand words to: the fallback
@@ -81,6 +100,13 @@ pub fn copy(text: &str) -> io::Result<()> {
 }
 
 pub fn fetch(url: &str) -> io::Result<Vec<u8>> {
-    let out = Command::new("curl").args(["-sfL", "--max-time", "3", "--", url]).stderr(Stdio::null()).output()?;
-    if out.status.success() { Ok(out.stdout) } else { Err(io::Error::other("curl failed")) }
+    let out = Command::new("curl")
+        .args(["-sfL", "--max-time", "3", "--", url])
+        .stderr(Stdio::null())
+        .output()?;
+    if out.status.success() {
+        Ok(out.stdout)
+    } else {
+        Err(io::Error::other("curl failed"))
+    }
 }

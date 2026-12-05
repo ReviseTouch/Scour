@@ -13,6 +13,6 @@ mod offer;
 mod suggest;
 
 pub use calc::{evaluate, written};
-pub use engine::{DEFAULT, ENGINES, Engine, FALLBACK, SYSTEM, engine, encode};
+pub use engine::{DEFAULT, ENGINES, Engine, FALLBACK, SYSTEM, encode, engine};
 pub use offer::{FEW, Offer, address, offer};
 pub use suggest::suggestions;

@@ -9,7 +9,12 @@ pub fn evaluate(query: &str) -> Option<f64> {
     if text.is_empty() || a_date(&text) {
         return None;
     }
-    let mut p = Parser { chars: text.chars().collect(), at: 0, operators: 0, numbers: 0 };
+    let mut p = Parser {
+        chars: text.chars().collect(),
+        at: 0,
+        operators: 0,
+        numbers: 0,
+    };
     let value = p.sum()?;
     let whole = p.at == p.chars.len();
     (whole && p.operators > 0 && p.numbers >= 1 && value.is_finite()).then_some(value)
@@ -24,7 +29,11 @@ pub fn written(value: f64, comma: bool) -> String {
     } else {
         let fixed = format!("{value:.10}");
         let fixed = fixed.trim_end_matches('0').trim_end_matches('.');
-        if fixed == "-0" { "0".to_owned() } else { fixed.to_owned() }
+        if fixed == "-0" {
+            "0".to_owned()
+        } else {
+            fixed.to_owned()
+        }
     };
     if comma { text.replace('.', ",") } else { text }
 }
@@ -56,7 +65,13 @@ impl Parser {
 
     fn word(&mut self, w: &str) -> bool {
         let n = w.chars().count();
-        let here: String = self.chars.iter().skip(self.at).take(n).collect::<String>().to_lowercase();
+        let here: String = self
+            .chars
+            .iter()
+            .skip(self.at)
+            .take(n)
+            .collect::<String>()
+            .to_lowercase();
         let yes = here == w;
         if yes {
             self.at += n;
@@ -142,7 +157,10 @@ impl Parser {
 
     fn number(&mut self) -> Option<f64> {
         let start = self.at;
-        while self.peek().is_some_and(|c| c.is_ascii_digit() || c == '.' || c == ',') {
+        while self
+            .peek()
+            .is_some_and(|c| c.is_ascii_digit() || c == '.' || c == ',')
+        {
             self.at += 1;
         }
         let raw: String = self.chars[start..self.at].iter().collect();
@@ -157,7 +175,9 @@ impl Parser {
 /// A number as Rust reads it: with both marks the last is the decimal and the
 /// others group thousands; one mark once is the decimal, more than once groups.
 fn plain(raw: &str) -> Option<String> {
-    let Some(last) = raw.rfind(['.', ',']) else { return Some(raw.to_owned()) };
+    let Some(last) = raw.rfind(['.', ',']) else {
+        return Some(raw.to_owned());
+    };
     let both = raw.contains('.') && raw.contains(',');
     let mark = raw[last..].chars().next()?;
     if both || raw.matches(mark).count() == 1 {
@@ -200,7 +220,20 @@ mod tests {
 
     #[test]
     fn what_is_not_a_sum_is_left_to_the_search() {
-        for q in ["2026", "-5", "rapor", "2026-12-05", "05/12/2026", "05.12.2026", "1/0", "2+", "(2+3", "√-1", "a+b", "2*x"] {
+        for q in [
+            "2026",
+            "-5",
+            "rapor",
+            "2026-12-05",
+            "05/12/2026",
+            "05.12.2026",
+            "1/0",
+            "2+",
+            "(2+3",
+            "√-1",
+            "a+b",
+            "2*x",
+        ] {
             assert_eq!(evaluate(q), None, "{q}");
         }
     }

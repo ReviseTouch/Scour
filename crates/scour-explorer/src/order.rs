@@ -21,8 +21,14 @@ pub fn order(entries: &mut [Entry], sort: Sort, descending: bool) {
             let by = match sort {
                 Sort::Name => natural(&a.name, &b.name),
                 Sort::Size => a.size.cmp(&b.size).then_with(|| natural(&a.name, &b.name)),
-                Sort::Modified => a.modified.cmp(&b.modified).then_with(|| natural(&a.name, &b.name)),
-                Sort::Type => a.ext().cmp(&b.ext()).then_with(|| natural(&a.name, &b.name)),
+                Sort::Modified => a
+                    .modified
+                    .cmp(&b.modified)
+                    .then_with(|| natural(&a.name, &b.name)),
+                Sort::Type => a
+                    .ext()
+                    .cmp(&b.ext())
+                    .then_with(|| natural(&a.name, &b.name)),
             };
             if descending { by.reverse() } else { by }
         })
@@ -39,7 +45,10 @@ pub fn natural(a: &str, b: &str) -> Ordering {
             (Some(_), None) => return Ordering::Greater,
             (Some(x), Some(y)) if x.is_ascii_digit() && y.is_ascii_digit() => {
                 let (m, n) = (number(&mut a), number(&mut b));
-                let by = m.trim_start_matches('0').len().cmp(&n.trim_start_matches('0').len());
+                let by = m
+                    .trim_start_matches('0')
+                    .len()
+                    .cmp(&n.trim_start_matches('0').len());
                 let by = by.then_with(|| m.trim_start_matches('0').cmp(n.trim_start_matches('0')));
                 if by != Ordering::Equal {
                     return by;

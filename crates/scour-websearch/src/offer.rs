@@ -40,14 +40,22 @@ pub fn address(text: &str) -> Option<String> {
         return None;
     }
     let lower = text.to_lowercase();
-    if let Some(rest) = lower.strip_prefix("https://").or_else(|| lower.strip_prefix("http://")) {
+    if let Some(rest) = lower
+        .strip_prefix("https://")
+        .or_else(|| lower.strip_prefix("http://"))
+    {
         return (!rest.is_empty()).then(|| text.to_owned());
     }
     let host = lower.split(['/', '?', '#']).next()?;
-    let host = host.rsplit_once(':').filter(|(_, port)| port.parse::<u16>().is_ok()).map_or(host, |(h, _)| h);
+    let host = host
+        .rsplit_once(':')
+        .filter(|(_, port)| port.parse::<u16>().is_ok())
+        .map_or(host, |(h, _)| h);
     let labels: Vec<&str> = host.split('.').collect();
     let good = labels.len() >= 2
-        && labels.iter().all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'))
+        && labels
+            .iter()
+            .all(|l| !l.is_empty() && l.chars().all(|c| c.is_alphanumeric() || c == '-'))
         && TLDS.contains(labels.last()?);
     good.then(|| format!("https://{text}"))
 }
@@ -55,10 +63,10 @@ pub fn address(text: &str) -> Option<String> {
 /// Top-level domains common enough to be typed; none that is also a file's
 /// extension (`zip`, `mov`, `pdf`), which a file name would trip.
 const TLDS: &[&str] = &[
-    "com", "org", "net", "edu", "gov", "mil", "int", "info", "biz", "io", "dev", "app", "ai", "co", "me", "tv", "fm",
-    "tr", "de", "fr", "uk", "nl", "eu", "us", "ru", "jp", "cn", "in", "it", "es", "ch", "at", "be", "se", "no", "fi",
-    "dk", "pl", "cz", "gr", "pt", "ca", "au", "br", "az", "kz", "xyz", "online", "site", "tech", "blog", "news",
-    "shop", "store", "wiki", "page",
+    "com", "org", "net", "edu", "gov", "mil", "int", "info", "biz", "io", "dev", "app", "ai", "co",
+    "me", "tv", "fm", "tr", "de", "fr", "uk", "nl", "eu", "us", "ru", "jp", "cn", "in", "it", "es",
+    "ch", "at", "be", "se", "no", "fi", "dk", "pl", "cz", "gr", "pt", "ca", "au", "br", "az", "kz",
+    "xyz", "online", "site", "tech", "blog", "news", "shop", "store", "wiki", "page",
 ];
 
 #[cfg(test)]
@@ -67,7 +75,10 @@ mod tests {
 
     #[test]
     fn few_matches_offer_the_words_and_many_do_not() {
-        assert_eq!(offer("hava durumu", 0), Some(Offer::Search("hava durumu".into())));
+        assert_eq!(
+            offer("hava durumu", 0),
+            Some(Offer::Search("hava durumu".into()))
+        );
         assert_eq!(offer("  rapor ", 4), Some(Offer::Search("rapor".into())));
         assert_eq!(offer("rapor", FEW), None);
         assert_eq!(offer("", 0), None);
@@ -78,11 +89,32 @@ mod tests {
 
     #[test]
     fn an_address_typed_whole_is_opened_and_a_file_name_is_not() {
-        assert_eq!(offer("github.com/ReviseTouch", 99), Some(Offer::Open("https://github.com/ReviseTouch".into())));
-        assert_eq!(address("https://x.y/z?q=1").as_deref(), Some("https://x.y/z?q=1"));
-        assert_eq!(address("e-devlet.gov.tr").as_deref(), Some("https://e-devlet.gov.tr"));
-        assert_eq!(address("localhost.dev:8080/a").as_deref(), Some("https://localhost.dev:8080/a"));
-        for q in ["rapor.pdf", "yedek.zip", "video.mov", "a b.com", "com", ".com", "http://", "notlar.txt"] {
+        assert_eq!(
+            offer("github.com/ReviseTouch", 99),
+            Some(Offer::Open("https://github.com/ReviseTouch".into()))
+        );
+        assert_eq!(
+            address("https://x.y/z?q=1").as_deref(),
+            Some("https://x.y/z?q=1")
+        );
+        assert_eq!(
+            address("e-devlet.gov.tr").as_deref(),
+            Some("https://e-devlet.gov.tr")
+        );
+        assert_eq!(
+            address("localhost.dev:8080/a").as_deref(),
+            Some("https://localhost.dev:8080/a")
+        );
+        for q in [
+            "rapor.pdf",
+            "yedek.zip",
+            "video.mov",
+            "a b.com",
+            "com",
+            ".com",
+            "http://",
+            "notlar.txt",
+        ] {
             assert_eq!(address(q), None, "{q}");
         }
     }

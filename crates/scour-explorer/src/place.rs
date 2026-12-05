@@ -6,7 +6,10 @@ use std::path::{Path, PathBuf};
 pub enum Place {
     Folder(PathBuf),
     /// `inner` is the folder's path inside the archive, `""` for its top.
-    Archive { file: PathBuf, inner: String },
+    Archive {
+        file: PathBuf,
+        inner: String,
+    },
 }
 
 impl Place {
@@ -15,10 +18,15 @@ impl Place {
     pub fn up(&self) -> Option<Place> {
         match self {
             Place::Folder(dir) => dir.parent().map(|p| Place::Folder(p.to_path_buf())),
-            Place::Archive { file, inner } if inner.is_empty() => file.parent().map(|p| Place::Folder(p.to_path_buf())),
+            Place::Archive { file, inner } if inner.is_empty() => {
+                file.parent().map(|p| Place::Folder(p.to_path_buf()))
+            }
             Place::Archive { file, inner } => Some(Place::Archive {
                 file: file.clone(),
-                inner: inner.rsplit_once('/').map_or("", |(head, _)| head).to_owned(),
+                inner: inner
+                    .rsplit_once('/')
+                    .map_or("", |(head, _)| head)
+                    .to_owned(),
             }),
         }
     }
@@ -35,7 +43,9 @@ impl Place {
     pub fn shown(&self) -> String {
         match self {
             Place::Folder(dir) => dir.to_string_lossy().into_owned(),
-            Place::Archive { file, inner } if inner.is_empty() => file.to_string_lossy().into_owned(),
+            Place::Archive { file, inner } if inner.is_empty() => {
+                file.to_string_lossy().into_owned()
+            }
             Place::Archive { file, inner } => format!("{}/{inner}", file.to_string_lossy()),
         }
     }
