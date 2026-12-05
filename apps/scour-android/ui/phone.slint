@@ -8,7 +8,7 @@ import { Glyph, IconButton } from "parts.slint";
 import { FilesPage, FileItem, FileRow } from "files.slint";
 import { PreviewPage } from "preview.slint";
 import { WelcomeCard } from "welcome.slint";
-import { PersonItem, PersonRow, PersonPage } from "people.slint";
+import { PersonItem, PersonRow, PersonPage, Way } from "people.slint";
 import { QPiece, PieceCap, CapHead, Tones, InsideRow, PastRow, SheetRow, SheetItem, Cross } from "query.slint";
 // Rust fills the two schemes, as the desktop window does, and the file
 // manager's global.
@@ -423,6 +423,13 @@ export component Phone inherits Window {
     // The content row: open, its words, how far its reading is, its button.
     in property <bool> inside;
     in-out property <string> inside-draft;
+    // A person's numbers to choose from, just above their row, whose top
+    // is `choose-y`.
+    in property <[Way]> choices;
+    in property <bool> choosing;
+    in-out property <length> choose-y;
+    // The content row's words, each a capsule.
+    in property <[QPiece]> inside-pieces;
     in property <string> inside-hint;
     in property <int> inside-act;
     // The searches remembered, offered while the field is empty and focused.
@@ -493,6 +500,12 @@ export component Phone inherits Window {
     callback piece-removed(int);
     callback field-back();
     callback content-edited(string);
+    callback person-card(int);
+    callback chose(int);
+    callback choose-closed();
+    callback content-piece-tapped(int);
+    callback content-piece-removed(int);
+    callback content-back();
     callback content-closed();
     callback content-act();
     callback content-done();
@@ -579,6 +592,11 @@ export component Phone inherits Window {
 
     public function inside-caret-to(at: int) {
         inside-row.caret-to(at);
+    }
+
+    // The content row's input in sight, its capsules scrolled to the left.
+    public function inside-end() {
+        inside-row.to-end();
     }
 
     // The field in sight: the capsules scrolled away to its left.
@@ -734,7 +752,11 @@ export component Phone inherits Window {
                         for p in root.people-all: PersonItem {
                             person: p;
                             tapped(n) => {
+                                root.choose-y = self.absolute-position.y;
                                 root.person(n);
+                            }
+                            card(n) => {
+                                root.person-card(n);
                             }
                             held(n) => {
                                 root.person-held(n);
@@ -915,7 +937,11 @@ export component Phone inherits Window {
                 for p in root.people: PersonItem {
                     person: p;
                     tapped(n) => {
+                        root.choose-y = self.absolute-position.y;
                         root.person(n);
+                    }
+                    card(n) => {
+                        root.person-card(n);
                     }
                     held(n) => {
                         root.person-held(n);
@@ -1146,8 +1172,18 @@ export component Phone inherits Window {
                 hint: root.inside-hint;
                 act: root.inside-act;
                 draft <=> root.inside-draft;
+                pieces: root.inside-pieces;
                 edited(text) => {
                     root.content-edited(text);
+                }
+                piece-tapped(i) => {
+                    root.content-piece-tapped(i);
+                }
+                piece-removed(i) => {
+                    root.content-piece-removed(i);
+                }
+                back => {
+                    root.content-back();
                 }
                 accepted => {
                     root.content-done();
@@ -1595,6 +1631,64 @@ export component Phone inherits Window {
         height: root.height;
         top: root.top;
         bottom: root.safe-area-insets.bottom;
+    }
+
+    // Which number: a small list just above the person's row, under it
+    // where the row is too near the top. A tap elsewhere closes it.
+    if root.choosing: Rectangle {
+        width: root.width;
+        height: root.height;
+        TouchArea {
+            clicked => {
+                root.choose-closed();
+            }
+        }
+        Rectangle {
+            x: 56px;
+            width: root.width - 72px;
+            height: numbers.preferred-height;
+            y: root.choose-y - self.height - 4px < root.top + 8px ? root.choose-y + 64px : root.choose-y - self.height - 4px;
+            border-radius: 12px;
+            background: Theme.panel;
+            border-width: Theme.hair;
+            border-color: Theme.line;
+            drop-shadow-blur: 36px;
+            drop-shadow-offset-y: 14px;
+            drop-shadow-color: #00000052;
+            TouchArea { }
+            numbers := VerticalLayout {
+                padding-top: 4px;
+                padding-bottom: 4px;
+                for c[i] in root.choices: Rectangle {
+                    height: 48px;
+                    background: number.pressed ? Theme.hover : transparent;
+                    number := TouchArea {
+                        clicked => {
+                            root.chose(i);
+                        }
+                    }
+                    HorizontalLayout {
+                        padding-left: 16px;
+                        padding-right: 16px;
+                        spacing: 12px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: c.value;
+                            font-size: 15px;
+                            color: Theme.ink;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Text {
+                            text: c.said;
+                            font-size: 13px;
+                            color: Theme.ink-3;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
     }
 
     if root.sheet: Rectangle {

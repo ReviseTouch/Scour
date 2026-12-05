@@ -8,7 +8,8 @@ import { Theme } from "../../scour-gui/ui/theme.slint";
 export struct QPiece {
     cap: bool,
     // 0 a filter, 1 reads inside files, 2 must not match, 3 a value not
-    // readable yet: the query palette's classes.
+    // readable yet: the query palette's classes. 4 a plain word, the name
+    // side of one read for inside files too.
     tone: int,
     // folder, clock, shapes, ext, size, approx, read; empty for none.
     icon: string,
@@ -42,10 +43,11 @@ export component CapIcon inherits Path {
         : "";
 }
 
-// The colours of a tone, as the window's capsules take them.
+// The colours of a tone, as the window's capsules take them. A plain word
+// is drawn plain: the field's own ground, the ring alone.
 export global Tones {
     public pure function ground(tone: int) -> brush {
-        return tone == 1 ? Theme.cap-read : tone == 2 ? Theme.cap-neg : Theme.cap;
+        return tone == 1 ? Theme.cap-read : tone == 2 ? Theme.cap-neg : tone == 4 ? Theme.panel : Theme.cap;
     }
     public pure function ring(tone: int) -> brush {
         return tone == 1 ? Theme.cap-read-ring : tone == 2 ? Theme.cap-neg-ring : Theme.cap-ring;
@@ -84,24 +86,29 @@ export component CapHead inherits HorizontalLayout {
     }
 }
 
-// A filter written whole. A tap on it opens it for writing; the × takes it
-// out of the query.
+// A filter written whole, or a word. A tap on it opens it for writing; the
+// × takes it out of the query. The × is pressed anywhere in a column as tall
+// as the capsule and 40 px wide, the cross drawn small in it; the rest of
+// the capsule is the tap's, and the two never overlap.
 export component PieceCap inherits Rectangle {
     in property <QPiece> piece;
     callback tapped();
     callback removed();
+    property <length> gone-width: 40px;
     height: 34px;
     border-radius: 9px;
     background: Tones.ground(root.piece.tone);
     open := TouchArea {
+        x: 0;
+        width: parent.width - root.gone-width;
         clicked => {
             root.tapped();
         }
     }
     HorizontalLayout {
-        padding-left: 9px;
+        padding-left: root.piece.tone == 4 ? 12px : 9px;
         spacing: 5px;
-        CapHead {
+        if root.piece.icon != "" || root.piece.name != "" || root.piece.tone == 2: CapHead {
             piece: root.piece;
         }
         Text {
@@ -112,11 +119,17 @@ export component PieceCap inherits Rectangle {
             vertical-alignment: center;
         }
         Rectangle {
-            width: 30px;
+            width: root.gone-width;
             gone := TouchArea {
                 clicked => {
                     root.removed();
                 }
+            }
+            if gone.pressed: Rectangle {
+                width: 26px;
+                height: 26px;
+                border-radius: 13px;
+                background: Tones.ring(root.piece.tone);
             }
             Path {
                 width: 12px;
@@ -162,16 +175,27 @@ export component InsideRow inherits Rectangle {
     in property <string> hint;
     // 1 Stop, 2 Go on, 0 none.
     in property <int> act;
+    // The words read for, each a capsule; the input holds the one typed.
+    in property <[QPiece]> pieces;
     in-out property <string> draft;
     callback edited(string);
     callback accepted();
     callback acted();
     callback closed();
     callback focused();
+    callback piece-tapped(int);
+    callback piece-removed(int);
+    // Backspace with nothing typed: the last word opens for writing.
+    callback back();
     height: 48px;
-    background: Theme.cap-read;
+    // The field's ground, so the words' amber capsules stand out on it.
+    background: Theme.panel;
     public function type-in() {
         words.focus();
+    }
+    // The input in sight: the capsules scrolled away to its left.
+    public function to-end() {
+        flick.content-x = min(0px, flick.width - flick.content-width);
     }
     // Slint shows a caret wherever one is placed, focused or not: the
     // place is kept for when the row is typed in again.
@@ -206,7 +230,7 @@ export component InsideRow inherits Rectangle {
         Rectangle {
             horizontal-stretch: 1;
             clip: true;
-            if root.draft == "": Text {
+            if root.draft == "" && root.pieces.length == 0: Text {
                 width: parent.width;
                 height: parent.height;
                 text: root.hint;
@@ -214,43 +238,89 @@ export component InsideRow inherits Rectangle {
                 color: Theme.ink-3;
                 vertical-alignment: center;
             }
-            // The input stands above a parent of no height at the row's
-            // middle, as the name field's does: Android hangs no drag
-            // handle under the caret, over the line below.
-            Rectangle {
-                y: (parent.height + 24px) / 2;
+            flick := Flickable {
                 width: parent.width;
-                height: 0px;
-                words := TextInput {
-                    y: -24px;
-                    width: parent.width;
-                    height: 24px;
-                    text <=> root.draft;
-                    font-size: 16px;
-                    font-weight: 500;
-                    color: Theme.ink;
-                    selection-background-color: Theme.selection;
-                    vertical-alignment: center;
-                    single-line: true;
-                    input-method-hints: {
-                        capitalization: CapitalizationMode.none,
-                        auto-correct: false,
-                        auto-complete: false,
-                    };
-                    changed has-focus => {
-                        if self.has-focus {
-                            if root.caret-then >= 0 {
-                                self.set-selection-offsets(root.caret-then, root.caret-then);
-                                root.caret-then = -1;
+                height: parent.height;
+                content-height: self.height;
+                content-width: max(self.width, crow.preferred-width);
+                TouchArea {
+                    clicked => {
+                        words.focus();
+                    }
+                }
+                crow := HorizontalLayout {
+                    spacing: 6px;
+                    for p[i] in root.pieces: VerticalLayout {
+                        horizontal-stretch: 0;
+                        alignment: center;
+                        PieceCap {
+                            piece: p;
+                            tapped => {
+                                root.piece-tapped(i);
                             }
-                            root.focused();
+                            removed => {
+                                root.piece-removed(i);
+                            }
                         }
                     }
-                    edited => {
-                        root.edited(self.text);
-                    }
-                    accepted => {
-                        root.accepted();
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        alignment: center;
+                        // Narrower beside capsules, so two words and the
+                        // caret are in sight on a phone.
+                        Rectangle {
+                            height: 34px;
+                            min-width: root.pieces.length > 0 ? 40px : 96px;
+                            preferred-width: words.preferred-width;
+                            // The input stands above a parent of no height at
+                            // the row's middle, as the name field's does:
+                            // Android hangs no drag handle under the caret,
+                            // over the line below.
+                            Rectangle {
+                                y: (parent.height + 24px) / 2;
+                                width: parent.width;
+                                height: 0px;
+                                words := TextInput {
+                                    y: -24px;
+                                    width: parent.width;
+                                    height: 24px;
+                                    text <=> root.draft;
+                                    font-size: 16px;
+                                    font-weight: 500;
+                                    color: Theme.ink;
+                                    selection-background-color: Theme.selection;
+                                    vertical-alignment: center;
+                                    single-line: true;
+                                    input-method-hints: {
+                                        capitalization: CapitalizationMode.none,
+                                        auto-correct: false,
+                                        auto-complete: false,
+                                    };
+                                    changed has-focus => {
+                                        if self.has-focus {
+                                            if root.caret-then >= 0 {
+                                                self.set-selection-offsets(root.caret-then, root.caret-then);
+                                                root.caret-then = -1;
+                                            }
+                                            root.focused();
+                                        }
+                                    }
+                                    edited => {
+                                        root.edited(self.text);
+                                    }
+                                    accepted => {
+                                        root.accepted();
+                                    }
+                                    key-pressed(e) => {
+                                        if e.text == Key.Backspace && self.text == "" {
+                                            root.back();
+                                            return accept;
+                                        }
+                                        reject
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }

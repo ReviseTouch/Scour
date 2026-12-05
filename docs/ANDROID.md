@@ -574,14 +574,28 @@ Chosen without asking, for the owner to change (5 December 2026):
   field, as the window's content line stands under its query: the reading
   picture, its own input, and under the words how far the reading is. The
   name field holds names and capsules only.
-  - The query text stays the one truth. The row is the first `content:`
-    term without `!`, written first in the query (`content:"yıllık gelir"
-    rapor`), so the name field's text, its trailing space with it, is the
-    query's end. An empty row is not sent.
-  - It opens from "+" → Search inside, from the Search inside capsule
-    (which takes the plain words of the name field down into it, and a
-    second tap puts them back), or by typing `content:` in the name field,
-    whose words go down to the row. The × closes it.
+  - The query text stays the one truth. The row is every `content:` term
+    without `!`, one to a word, written first in the query, the word being
+    typed last and written even empty (`content:kira content:2024 content:
+    kira 2024`), so the name field's text, its trailing space with it, is
+    the query's end. The empty term is not sent.
+  - Each word of the row is a capsule, amber with the reading picture, on
+    the field's own ground; a space settles the word being typed into one.
+    A tap on a capsule opens it for writing, its × takes the word out of
+    the row alone, Backspace with nothing typed opens the last.
+  - It opens from "+" → Search inside, from the Search inside capsule, or
+    by typing `content:` in the name field, whose words go down to the row.
+    The capsule **copies** the name field's plain words to the row and
+    leaves them where they are: the files then have the words in their
+    names and inside them, fewer than either alone. Filters and excluded
+    words are neither moved nor copied. While the row is open the name
+    field's settled words are capsules too, drawn plain, each × taking the
+    word out of the name field alone. A second tap on the capsule, or the
+    row's ×, closes the row; the name field keeps its words.
+  - A capsule's × is pressed anywhere in a column as tall as the capsule
+    and 40 px wide, the cross drawn small; the rest of the capsule is the
+    tap that opens it, and the two never overlap. Nothing is suggested when
+    nothing is found: "Nothing found" alone.
   - Its second line while reading: "reading inside: 120 / 450 files" and a
     square, Stop. Stopped from here: "stopped: …" and a triangle, Go on;
     the service's own pause after 15 s unasked: "left halfway: …" and Go
@@ -777,6 +791,15 @@ them when the contacts app has joined several: Google is the G and the
 address (`ayse.deneme@gmail.com`), first; WhatsApp, Telegram, Signal and the
 like by name, with the app's icon when it is installed; the phone's own
 book "Phone"; a SIM by its name ("SIM1").
+
+**A tap on a person's row** dials them: `ACTION_DIAL` with the number
+marked the default (`IS_SUPER_PRIMARY`, else `IS_PRIMARY`), else the only
+one; the call is the person's to make. Several numbers and none the
+default: a small list just above the row, each number with what it is
+(Mobile, Work, the book's own label), and a tap dials it; a tap elsewhere
+or Back puts it away. No number: the card. **A tap on the circle** — its
+own place, 48 px square, apart from the row's, marked with an i on its
+edge — opens the card. Held, the row lists what can be done, as before.
 
 **The card** (page 4), the contact's preview: the name and company, the
 accounts with the G and the address, the numbers and addresses (a tap acts,

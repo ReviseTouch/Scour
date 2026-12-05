@@ -284,6 +284,8 @@ pub fn contacts() -> io::Result<Vec<crate::Contact>> {
                 companies,
                 accounts,
                 starred: f.next().is_some_and(|s| s.trim() == "1"),
+                phone_kinds: Vec::new(),
+                primary: None,
             }
         })
         .collect())

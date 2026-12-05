@@ -11,7 +11,7 @@ use crate::{
     AccountLine, Badge, Card, CardAct, Choice, PersonRow, Phone, Sheet, State, Way, Welcome, model,
     open_sheet, show, with,
 };
-use scour_device::{Account, Contact};
+use scour_device::{Account, Contact, NumberKind};
 use slint::ComponentHandle;
 use std::time::{Duration, Instant};
 
@@ -28,6 +28,8 @@ pub(crate) struct Book {
     pub open: Option<usize>,
     acts: Vec<Act>,
     ways: Vec<Way2>,
+    /// The numbers offered above a row, while they are.
+    choices: Vec<String>,
     /// The permission, as last asked of the system.
     pub allowed: bool,
     /// Whether the system would show its window again, as last seen: a
@@ -460,7 +462,107 @@ fn state(s: &State, t: &Words) -> (String, bool) {
     }
 }
 
-/// A person tapped: the card, the whole screen.
+/// What a tap on a person's row does.
+#[derive(Debug, PartialEq, Eq)]
+enum Dial {
+    /// The dialler with this number, the call not begun.
+    Number(String),
+    /// Several numbers and none the default: which one.
+    Choose,
+    /// No number: the card.
+    Card,
+}
+
+/// The number a row's tap dials: the one marked the default, else the only
+/// one.
+fn to_dial(c: &Contact) -> Dial {
+    if c.phones.is_empty() {
+        return Dial::Card;
+    }
+    if let Some(n) = c.primary.and_then(|k| c.phones.get(k)) {
+        return Dial::Number(n.clone());
+    }
+    match c.phones.as_slice() {
+        [one] => Dial::Number(one.clone()),
+        _ => Dial::Choose,
+    }
+}
+
+/// What a number is, in the reader's words, or its own label.
+fn kind_said(k: Option<&NumberKind>, t: &Words) -> String {
+    let Some(k) = k else {
+        return String::new();
+    };
+    let msgid = match k.kind {
+        0 => return k.label.clone(),
+        1 => "Home",
+        2 => "Mobile",
+        3 => "Work",
+        4 | 5 | 13 => "Fax",
+        6 => "Pager",
+        7 => "Other",
+        12 => "Main",
+        17 => "Work mobile",
+        _ => return String::new(),
+    };
+    t.get(msgid)
+}
+
+/// A person's row tapped: the dialler with their number, the numbers to
+/// choose from just above the row, or their card when they have none.
+pub(crate) fn tap(w: &Phone, at: usize) {
+    let Some(Some(dial)) = with(|s| {
+        let &i = s.book.shown.get(at)?;
+        Some(to_dial(&s.book.people.all[i]))
+    }) else {
+        return;
+    };
+    match dial {
+        Dial::Number(n) => run(&Act::Dial(n)),
+        Dial::Card => open(w, at),
+        Dial::Choose => choose(w, at),
+    }
+}
+
+fn choose(w: &Phone, at: usize) {
+    let Some(Some(ways)) = with(|s| {
+        let &i = s.book.shown.get(at)?;
+        let c = &s.book.people.all[i];
+        let ways: Vec<Way> = c
+            .phones
+            .iter()
+            .enumerate()
+            .map(|(k, p)| Way {
+                kind: 0,
+                value: p.as_str().into(),
+                said: kind_said(c.phone_kinds.get(k), &s.words).into(),
+            })
+            .collect();
+        s.book.choices = c.phones.clone();
+        Some(ways)
+    }) else {
+        return;
+    };
+    w.set_choices(model(ways));
+    w.set_choosing(true);
+}
+
+/// A number chosen above a row: dialled.
+pub(crate) fn chose(w: &Phone, i: usize) {
+    let n = with(|s| s.book.choices.get(i).cloned()).flatten();
+    close_choice(w);
+    if let Some(n) = n {
+        run(&Act::Dial(n));
+    }
+}
+
+/// The numbers above a row put away.
+pub(crate) fn close_choice(w: &Phone) {
+    w.set_choosing(false);
+    with(|s| s.book.choices.clear());
+}
+
+/// A person's circle tapped: the card, the whole screen.
 pub(crate) fn open(w: &Phone, at: usize) {
     let shown = with(|s| {
         let Some(&i) = s.book.shown.get(at) else {
@@ -499,7 +601,7 @@ fn card(w: &Phone, s: &mut State, i: usize) {
         .any(|a| a.kind.starts_with("com.whatsapp"));
     let mut ways = Vec::new();
     let mut lines = Vec::new();
-    for p in &c.phones {
+    for (k, p) in c.phones.iter().enumerate() {
         let mut held = vec![
             (
                 t.with("Call {number}", &[("number", p)]),
@@ -518,7 +620,7 @@ fn card(w: &Phone, s: &mut State, i: usize) {
         lines.push(Way {
             kind: 0,
             value: p.as_str().into(),
-            said: "".into(),
+            said: kind_said(c.phone_kinds.get(k), t).into(),
         });
     }
     for e in &c.emails {
@@ -705,6 +807,35 @@ pub(crate) fn close(w: &Phone) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rows_tap_dials_the_default_or_the_only_number() {
+        let person = |phones: &[&str], primary: Option<usize>| Contact {
+            phones: phones.iter().map(|p| (*p).to_owned()).collect(),
+            primary,
+            ..Contact::default()
+        };
+        assert_eq!(to_dial(&person(&[], None)), Dial::Card);
+        assert_eq!(
+            to_dial(&person(&["0532"], None)),
+            Dial::Number("0532".into())
+        );
+        assert_eq!(to_dial(&person(&["0532", "0212"], None)), Dial::Choose);
+        assert_eq!(
+            to_dial(&person(&["0532", "0212"], Some(1))),
+            Dial::Number("0212".into())
+        );
+        // A default the list no longer holds is no default.
+        assert_eq!(to_dial(&person(&["0532", "0212"], Some(5))), Dial::Choose);
+        let t = Words::new("tr");
+        let kind = |kind: u32, label: &str| NumberKind {
+            kind,
+            label: label.into(),
+        };
+        assert_eq!(kind_said(Some(&kind(2, "")), &t), "Cep");
+        assert_eq!(kind_said(Some(&kind(0, "Yazlık")), &t), "Yazlık");
+        assert_eq!(kind_said(None, &t), "");
+    }
 
     #[test]
     fn a_number_is_dialled_as_digits() {

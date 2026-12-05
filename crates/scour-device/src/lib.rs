@@ -106,6 +106,21 @@ pub struct Contact {
     /// Every account a part of it came from, each once.
     pub accounts: Vec<Account>,
     pub starred: bool,
+    /// What each of `phones` is, in their order.
+    pub phone_kinds: Vec<NumberKind>,
+    /// The number marked as the one to call, an index into `phones`: the
+    /// default for the whole contact (`IS_SUPER_PRIMARY`), else for its part
+    /// (`IS_PRIMARY`).
+    pub primary: Option<usize>,
+}
+
+/// What a number is, as the address book writes it: `Phone.TYPE` (1 home,
+/// 2 mobile, 3 work, 7 other, 12 main, 17 work mobile…; 0 a label of its
+/// own) and that label.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct NumberKind {
+    pub kind: u32,
+    pub label: String,
 }
 
 /// Where a contact came from: `RawContacts.ACCOUNT_TYPE` and `ACCOUNT_NAME`

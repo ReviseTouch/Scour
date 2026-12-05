@@ -4304,3 +4304,26 @@ msgstr "Bu dosya burada oynatılamıyor."
 
 msgid "Open in the system player"
 msgstr "Sistem oynatıcısıyla aç"
+
+# What a phone number is, as the address book says, beside it where a
+# person's row asks which number to call. "Other" is the kind's word above.
+msgid "Home"
+msgstr "Ev"
+
+msgid "Mobile"
+msgstr "Cep"
+
+msgid "Work"
+msgstr "İş"
+
+msgid "Fax"
+msgstr "Faks"
+
+msgid "Pager"
+msgstr "Çağrı cihazı"
+
+msgid "Main"
+msgstr "Ana"
+
+msgid "Work mobile"
+msgstr "İş cebi"

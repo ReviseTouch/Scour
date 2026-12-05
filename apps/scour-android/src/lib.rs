@@ -148,6 +148,8 @@ struct State {
     volumes: Vec<scour_device::Volume>,
     /// The pieces the field last drew: an unchanged layout is not drawn again.
     drawn: Vec<QPiece>,
+    /// The content row's capsules as last drawn.
+    drawn_inside: Vec<QPiece>,
     /// The searches remembered, newest first: every face's list.
     past: Vec<String>,
     /// What the rows of the "+" sheet do.
@@ -270,6 +272,7 @@ fn setup(window: &Phone, threaded: bool) {
         read: Read::default(),
         volumes: scour_device::volumes(),
         drawn: Vec::new(),
+        drawn_inside: Vec::new(),
         past: Vec::new(),
         picks: Vec::new(),
         kept: None,
@@ -329,7 +332,7 @@ fn setup(window: &Phone, threaded: bool) {
     }
     if let Ok(q) = std::env::var("SCOUR_PHONE_QUERY") {
         let (name, row) = field::split(&q);
-        with(|s| s.query = field::merged(&field::tidy(&name), row.as_deref()).0);
+        with(|s| s.query = field::merged(&field::tidy(&name), row.as_ref()).0);
     }
     if threaded {
         past::load(window);
@@ -523,8 +526,9 @@ fn wire(w: &Phone) {
         let Some(w) = weak.upgrade() else { return };
         let q = with(|s| {
             let (name, row) = field::split(&s.query);
-            let name = field::tidy(&field::typed(&name, &field::lay(&name), &text));
-            field::merged(&name, row.as_deref())
+            let laid = field::lay(&name, row.is_some());
+            let name = field::tidy(&field::typed(&name, &laid, &text));
+            field::merged(&name, row.as_ref())
         });
         if let Some((q, moved)) = q {
             set_query(&w, q);
@@ -537,7 +541,7 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_piece_tapped(move |at| {
         let Some(w) = weak.upgrade() else { return };
-        let q = with(|s| on_name(&s.query, |n| field::edit(n, &field::lay(n), at as usize)));
+        let q = with(|s| on_name(&s.query, |n, l| field::edit(n, l, at as usize)));
         if let Some(Some(q)) = q {
             put_query(&w, q, true);
         }
@@ -545,7 +549,7 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_piece_removed(move |at| {
         let Some(w) = weak.upgrade() else { return };
-        let q = with(|s| on_name(&s.query, |n| field::without(n, &field::lay(n), at as usize)));
+        let q = with(|s| on_name(&s.query, |n, l| field::without(n, l, at as usize)));
         if let Some(Some(q)) = q {
             put_query(&w, q, false);
         }
@@ -553,7 +557,7 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_field_back(move || {
         let Some(w) = weak.upgrade() else { return };
-        let q = with(|s| on_name(&s.query, |n| field::back(n, &field::lay(n))));
+        let q = with(|s| on_name(&s.query, field::back));
         if let Some(Some(q)) = q {
             put_query(&w, q, true);
         }
@@ -561,8 +565,34 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_content_edited(move |text| {
         let Some(w) = weak.upgrade() else { return };
-        let q = with(|s| field::join(&field::split(&s.query).0, Some(&text)));
-        if let Some(q) = q {
+        let q = with(|s| on_row(&s.query, |r| Some(field::row_typed(r, &text))));
+        if let Some(Some(q)) = q {
+            set_query(&w, q);
+            w.invoke_inside_end();
+        }
+    });
+    let weak = w.as_weak();
+    w.on_content_piece_tapped(move |at| {
+        let Some(w) = weak.upgrade() else { return };
+        let q = with(|s| on_row(&s.query, |r| field::row_edit(r, at as usize)));
+        if let Some(Some(q)) = q {
+            set_query(&w, q);
+            w.invoke_focus_content();
+        }
+    });
+    let weak = w.as_weak();
+    w.on_content_piece_removed(move |at| {
+        let Some(w) = weak.upgrade() else { return };
+        let q = with(|s| on_row(&s.query, |r| field::row_without(r, at as usize)));
+        if let Some(Some(q)) = q {
+            set_query(&w, q);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_content_back(move || {
+        let Some(w) = weak.upgrade() else { return };
+        let q = with(|s| on_row(&s.query, field::row_back));
+        if let Some(Some(q)) = q {
             set_query(&w, q);
         }
     });
@@ -713,18 +743,13 @@ fn wire(w: &Phone) {
         let Some(text) = with(|s| s.query.clone()) else {
             return;
         };
-        // Inside files: the words go down to the content row, or back up.
+        // Inside files: the name field's words copied to the content row,
+        // or the row closed and the name field's words left.
         if at == 0 {
             let open = field::split(&text).1.is_some();
-            put_query(
-                &w,
-                if open {
-                    field::words_up(&text)
-                } else {
-                    field::words_down(&text)
-                },
-                false,
-            );
+            if let capsules::Tap::Query(q) = capsules::tap(&text, 0) {
+                put_query(&w, q, false);
+            }
             if open {
                 w.invoke_focus_query();
             } else {
@@ -734,7 +759,6 @@ fn wire(w: &Phone) {
         }
         match capsules::tap(&text, at as usize) {
             capsules::Tap::Query(q) => put_query(&w, q, false),
-            capsules::Tap::Type(q) => put_query(&w, q, true),
             capsules::Tap::Exts => ext_sheet(&w),
         }
     });
@@ -820,7 +844,9 @@ fn wire(w: &Phone) {
         if with(|s| s.backed.is_some_and(|t| now.duration_since(t) < TWICE)) == Some(true) {
             return true;
         }
-        if w.get_sheet() && w.get_sheet_back() {
+        if w.get_choosing() {
+            book::close_choice(&w);
+        } else if w.get_sheet() && w.get_sheet_back() {
             add::fields(&w);
         } else if w.get_sheet() {
             close_sheet(&w);
@@ -939,7 +965,25 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_person(move |at| {
         if let Some(w) = weak.upgrade() {
+            book::tap(&w, at as usize);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_person_card(move |at| {
+        if let Some(w) = weak.upgrade() {
             book::open(&w, at as usize);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_chose(move |i| {
+        if let Some(w) = weak.upgrade() {
+            book::chose(&w, i as usize);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_choose_closed(move || {
+        if let Some(w) = weak.upgrade() {
+            book::close_choice(&w);
         }
     });
     let weak = w.as_weak();
@@ -1047,15 +1091,23 @@ fn put_query(w: &Phone, q: String, typing: bool) {
         w.invoke_type_query();
     }
     let (name, row) = field::split(&q);
-    set_query(w, field::merged(&field::tidy(&name), row.as_deref()).0);
+    set_query(w, field::merged(&field::tidy(&name), row.as_ref()).0);
 }
 
-/// The query with its name field's text changed by `f`, the content row's
-/// words kept.
-fn on_name(q: &str, f: impl FnOnce(&str) -> Option<String>) -> Option<String> {
+/// The query with its name field's text changed by `f`, given as laid out,
+/// the content row kept.
+fn on_name(q: &str, f: impl FnOnce(&str, &field::Laid) -> Option<String>) -> Option<String> {
     let (name, row) = field::split(q);
-    let name = f(&name)?;
-    Some(field::merged(&name, row.as_deref()).0)
+    let laid = field::lay(&name, row.is_some());
+    let name = f(&name, &laid)?;
+    Some(field::merged(&name, row.as_ref()).0)
+}
+
+/// The query with its content row changed by `f`, the name field kept.
+fn on_row(q: &str, f: impl FnOnce(field::Row) -> Option<field::Row>) -> Option<String> {
+    let (name, row) = field::split(q);
+    let row = f(row.unwrap_or_default())?;
+    Some(field::join(&name, Some(&row)))
 }
 
 /// The content row's button: Stop keeps what was found and asks for no
@@ -1099,6 +1151,10 @@ fn stop_or_go_on(w: &Phone) {
 
 /// The query changed: drawn in its field, and searched.
 fn set_query(w: &Phone, q: String) {
+    // The rows move: numbers offered above one are put away.
+    if w.get_choosing() {
+        book::close_choice(w);
+    }
     let q = field::normal(&q);
     let begun = with(|s| {
         let begun = s.query.trim().is_empty() && !q.trim().is_empty();
@@ -1117,10 +1173,10 @@ fn set_query(w: &Phone, q: String) {
 /// The query laid out in its field: the capsules and words before it, the
 /// filter being written, and the field's own text with the caret at its end.
 fn draw_field(w: &Phone) {
-    let Some((pieces, head, draft, row, on)) = with(|s| {
+    let Some((pieces, head, draft, row, inside, on)) = with(|s| {
         let (q, row) = field::split(&s.query);
         let q = &q;
-        let laid = field::lay(q);
+        let laid = field::lay(q, row.is_some());
         let pieces: Vec<QPiece> = laid
             .pieces
             .iter()
@@ -1155,11 +1211,27 @@ fn draw_field(w: &Phone) {
         if changed {
             s.drawn = pieces.clone();
         }
+        let inside: Vec<QPiece> = row
+            .iter()
+            .flat_map(|r| &r.words)
+            .map(|word| QPiece {
+                cap: true,
+                tone: field::Tone::Reads as i32,
+                icon: "read".into(),
+                name: "".into(),
+                label: word.into(),
+            })
+            .collect();
+        let inside_changed = s.drawn_inside != inside;
+        if inside_changed {
+            s.drawn_inside = inside.clone();
+        }
         (
             changed.then_some(pieces),
             head,
             laid.draft(q).to_owned(),
             row,
+            inside_changed.then_some(inside),
             !s.query.is_empty(),
         )
     }) else {
@@ -1182,7 +1254,11 @@ fn draw_field(w: &Phone) {
     w.invoke_field_end();
     w.set_query_on(on);
     w.set_inside(row.is_some());
-    let words = row.unwrap_or_default();
+    if let Some(inside) = inside {
+        w.set_inside_pieces(model(inside));
+        w.invoke_inside_end();
+    }
+    let words = row.map(|r| r.draft).unwrap_or_default();
     // Its own text, set back only when the query says otherwise: setting it
     // as typed would move the caret.
     if w.get_inside_draft().as_str() != words {

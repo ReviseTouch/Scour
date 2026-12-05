@@ -89,7 +89,11 @@ pub(crate) fn fields(w: &Phone) {
         rows.push(SheetRow {
             icon: "read".into(),
             label: t.get("Search inside").into(),
-            note: row.clone().unwrap_or_default().into(),
+            note: row
+                .as_ref()
+                .map(field::Row::said)
+                .unwrap_or_default()
+                .into(),
             on: row.is_some(),
         });
         picks.push(Pick::Inside);
@@ -165,7 +169,7 @@ pub(crate) fn picked(w: &Phone, at: usize) {
             crate::close_sheet(w);
             if let Some(q) = with(|s| {
                 let (name, row) = field::split(&s.query);
-                field::join(&name, Some(row.as_deref().unwrap_or("")))
+                field::join(&name, Some(&row.unwrap_or_default()))
             }) {
                 put_query(w, q, false);
             }

@@ -27,6 +27,9 @@ pub(crate) enum Tone {
     Not = 2,
     /// A field with a value it cannot read yet: `kind:zurna`.
     Unread = 3,
+    /// A plain word while the content row is open: the name side of a word
+    /// read for in both, drawn plain and taken out by its ×.
+    Word = 4,
 }
 
 /// A term before the field: a capsule, or a plain word as it is written.
@@ -104,8 +107,9 @@ fn alone(query: &str, t: &Term) -> bool {
         && !query[t.start..t.end].contains('|')
 }
 
-/// The capsule a settled term is drawn as, or `None` for a plain word.
-fn tone(query: &str, t: &Term, spans: &[Span]) -> Option<Tone> {
+/// The capsule a settled term is drawn as, or `None` for a plain word. With
+/// `words`, the content row open, a plain word is a capsule too.
+fn tone(query: &str, t: &Term, spans: &[Span], words: bool) -> Option<Tone> {
     if !alone(query, t) {
         return None;
     }
@@ -132,7 +136,14 @@ fn tone(query: &str, t: &Term, spans: &[Span]) -> Option<Tone> {
             Tone::Filter
         });
     }
-    (t.not && !t.value.trim().is_empty()).then_some(Tone::Not)
+    if t.value.trim().is_empty() || raw.starts_with(':') {
+        return None;
+    }
+    if t.not {
+        Some(Tone::Not)
+    } else {
+        words.then_some(Tone::Word)
+    }
 }
 
 /// The last term, while it is still being written: nothing after it.
@@ -143,8 +154,9 @@ fn open(query: &str, terms: &[Term]) -> Option<usize> {
 
 /// The query laid out: every term up to the last capsule settled before
 /// the field, and the field from there on. A filter being written takes the
-/// field to itself, and what was typed before it settles.
-pub(crate) fn lay(query: &str) -> Laid {
+/// field to itself, and what was typed before it settles. With `words`, the
+/// content row open, every settled word is a capsule.
+pub(crate) fn lay(query: &str, words: bool) -> Laid {
     let spans = scour_query::spans(query);
     let terms = lens::terms(query);
     let open = open(query, &terms);
@@ -162,7 +174,7 @@ pub(crate) fn lay(query: &str) -> Laid {
         None => terms
             .iter()
             .enumerate()
-            .filter(|(i, t)| Some(*i) != open && tone(query, t, &spans).is_some())
+            .filter(|(i, t)| Some(*i) != open && tone(query, t, &spans, words).is_some())
             .map(|(i, _)| i + 1)
             .next_back()
             .unwrap_or(0),
@@ -172,7 +184,7 @@ pub(crate) fn lay(query: &str) -> Laid {
         .map(|t| Piece {
             start: t.start,
             end: t.end,
-            tone: tone(query, t, &spans),
+            tone: tone(query, t, &spans, words),
         })
         .collect();
     let at = match head {
@@ -273,40 +285,91 @@ pub(crate) fn back(query: &str, laid: &Laid) -> Option<String> {
     edit(query, laid, last)
 }
 
-/// The term the content row holds: the first `content:` without `!` that
+/// The terms the content row holds: every `content:` without `!` that
 /// stands alone. Any other is drawn in the name field as a capsule.
-fn row_term(query: &str) -> Option<Term> {
-    lens::terms(query).into_iter().find(|t| {
-        let raw = &query[t.start..t.end];
-        // A `|` inside the quotes is one of the words, not a group.
-        let grouped = !raw.contains('"') && raw.contains('|');
-        t.field == Some("content")
-            && !t.not
-            && !grouped
-            && (t.start == 0 || query[..t.start].ends_with(char::is_whitespace))
-            && (t.end == query.len() || query[t.end..].starts_with(char::is_whitespace))
-            && !query[..t.start].trim_end().ends_with('|')
-            && !query[t.end..].trim_start().starts_with('|')
-    })
+fn row_terms(query: &str) -> Vec<Term> {
+    lens::terms(query)
+        .into_iter()
+        .filter(|t| {
+            let raw = &query[t.start..t.end];
+            // A `|` inside the quotes is one of the words, not a group.
+            let grouped = !raw.contains('"') && raw.contains('|');
+            t.field == Some("content")
+                && !t.not
+                && !grouped
+                && (t.start == 0 || query[..t.start].ends_with(char::is_whitespace))
+                && (t.end == query.len() || query[t.end..].starts_with(char::is_whitespace))
+                && !query[..t.start].trim_end().ends_with('|')
+                && !query[t.end..].trim_start().starts_with('|')
+        })
+        .collect()
+}
+
+/// The content row: the words read for, each a capsule of its own, and the
+/// word being typed. Written as one `content:` term to a word, the one being
+/// typed last and written even empty: `content:kira content:2024 content:`.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Row {
+    pub words: Vec<String>,
+    pub draft: String,
+}
+
+impl Row {
+    /// Every word it reads for, the one being typed last.
+    pub fn said(&self) -> String {
+        let mut all = self.words.clone();
+        let draft = self.draft.trim();
+        if !draft.is_empty() {
+            all.push(draft.to_owned());
+        }
+        all.join(" ")
+    }
+
+    /// A word put last, unless it is there already.
+    fn add(&mut self, word: &str) {
+        let word = word.trim();
+        if !word.is_empty() && !self.words.iter().any(|w| w == word) {
+            self.words.push(word.to_owned());
+        }
+    }
+
+    /// The word being typed settled as a capsule.
+    fn settled(mut self) -> Row {
+        let draft = std::mem::take(&mut self.draft);
+        self.add(&draft);
+        self
+    }
 }
 
 /// The query parted for its two rows: the name field's text, and the
-/// content row's words when the query reads inside files. What followed the
-/// term closes up behind it, so the field's text is as it was typed.
-pub(crate) fn split(query: &str) -> (String, Option<String>) {
-    let Some(t) = row_term(query) else {
+/// content row when the query reads inside files. What followed each term
+/// closes up behind it, so the field's text is as it was typed.
+pub(crate) fn split(query: &str) -> (String, Option<Row>) {
+    let terms = row_terms(query);
+    let Some((last, before)) = terms.split_last() else {
         return (query.to_owned(), None);
     };
-    let end = query[t.end..]
-        .find(|c: char| !c.is_whitespace())
-        .map_or(query.len(), |k| t.end + k);
     let mut name = query.to_owned();
-    name.replace_range(t.start..end, "");
-    (name, Some(t.value))
+    for t in terms.iter().rev() {
+        let end = query[t.end..]
+            .find(|c: char| !c.is_whitespace())
+            .map_or(query.len(), |k| t.end + k);
+        name.replace_range(t.start..end, "");
+    }
+    let words = before
+        .iter()
+        .map(|t| t.value.clone())
+        .filter(|v| !v.trim().is_empty())
+        .collect();
+    let row = Row {
+        words,
+        draft: last.value.clone(),
+    };
+    (name, Some(row))
 }
 
-/// The row's words as a term writes them: quoted when a space would cut
-/// them, and no quote of their own to end the term early.
+/// A word as a term writes it: quoted when a space would cut it, and no
+/// quote of its own to end the term early.
 fn content_term(words: &str) -> String {
     let words = words.replace('"', "");
     if words.contains([' ', '\t', '|', ';']) {
@@ -316,90 +379,161 @@ fn content_term(words: &str) -> String {
     }
 }
 
-/// The two rows written back as one query: the content term first, so the
+/// The row's terms, the word being typed last; `all` writes it empty too.
+fn row_written(row: &Row, all: bool) -> Vec<String> {
+    let mut terms: Vec<String> = row.words.iter().map(|w| content_term(w)).collect();
+    if all || !row.draft.trim().is_empty() {
+        terms.push(content_term(&row.draft));
+    }
+    terms
+}
+
+/// The two rows written back as one query: the content terms first, so the
 /// name field's text, its trailing space with it, is the query's end.
-pub(crate) fn join(name: &str, row: Option<&str>) -> String {
-    match row {
-        None => name.to_owned(),
-        Some(words) if name.is_empty() => content_term(words),
-        Some(words) => format!("{} {name}", content_term(words)),
+pub(crate) fn join(name: &str, row: Option<&Row>) -> String {
+    let Some(row) = row else {
+        return name.to_owned();
+    };
+    let terms = row_written(row, true).join(" ");
+    if name.is_empty() {
+        terms
+    } else {
+        format!("{terms} {name}")
     }
 }
 
 /// The query as the two rows hold it.
 pub(crate) fn normal(query: &str) -> String {
     let (name, row) = split(query);
-    join(&name, row.as_deref())
+    join(&name, row.as_ref())
 }
 
-/// The name field's text after an edit, put back beside the row's words. A
-/// `content:` written in the field goes down to the row, its words after
-/// any the row already had; true when one did.
-pub(crate) fn merged(name: &str, row: Option<&str>) -> (String, bool) {
+/// The name field's text after an edit, put back beside the row. A
+/// `content:` written in the field goes down to the row, the word being
+/// typed there settling before it; true when one did.
+pub(crate) fn merged(name: &str, row: Option<&Row>) -> (String, bool) {
     let (name, moved) = split(name);
-    let words = match (row, moved.as_deref()) {
-        (Some(r), Some(m)) if !r.trim().is_empty() && !m.trim().is_empty() => {
-            Some(format!("{} {}", r.trim_end(), m.trim_start()))
+    let row = match (row, &moved) {
+        (Some(r), Some(m)) => {
+            let mut r = r.clone().settled();
+            for w in &m.words {
+                r.add(w);
+            }
+            r.draft.clone_from(&m.draft);
+            Some(r)
         }
-        (Some(r), Some(m)) if m.trim().is_empty() => Some(r.to_owned()),
-        (_, Some(m)) => Some(m.to_owned()),
-        (r, None) => r.map(str::to_owned),
+        (None, Some(m)) => Some(m.clone()),
+        (r, None) => r.cloned(),
     };
-    (join(&name, words.as_deref()), moved.is_some())
+    (join(&name, row.as_ref()), moved.is_some())
 }
 
-/// What is sent: the query without the content row while it is empty, as
-/// the service would leave the empty term out.
+/// What is sent: the query without the word being typed in the row while it
+/// is empty, as the service would leave the empty term out.
 pub(crate) fn sendable(query: &str) -> String {
     match split(query) {
-        (name, Some(words)) if words.trim().is_empty() => name,
-        _ => query.to_owned(),
+        (name, Some(row)) => {
+            let terms = row_written(&row, false);
+            if terms.is_empty() {
+                name
+            } else if name.is_empty() {
+                terms.join(" ")
+            } else {
+                format!("{} {name}", terms.join(" "))
+            }
+        }
+        (name, None) => name,
     }
 }
 
-/// The plain words of the name field go down to the content row, as the
-/// "Search inside" capsule did to them: read inside files, not in names.
-/// With none, the row opens empty for the words to be typed.
-pub(crate) fn words_down(query: &str) -> String {
-    let (name, row) = split(query);
-    let terms = lens::terms(&name);
-    let plain: Vec<&Term> = terms
+/// The plain words of the name field: no filter, no `!`, alone.
+fn plain_words(name: &str) -> Vec<String> {
+    lens::terms(name)
         .iter()
         .filter(|t| {
             let raw = &name[t.start..t.end];
             t.field.is_none()
                 && !t.not
-                && field_of(&name, t).is_none()
+                && field_of(name, t).is_none()
                 && !raw.starts_with(':')
-                && alone(&name, t)
+                && alone(name, t)
+                && !t.value.trim().is_empty()
         })
-        .collect();
-    let mut words: Vec<String> = row.into_iter().filter(|r| !r.trim().is_empty()).collect();
-    words.extend(plain.iter().map(|t| t.value.clone()));
-    let mut rest = name.clone();
-    for t in plain.iter().rev() {
-        let end = rest[t.end..]
-            .find(|c: char| !c.is_whitespace())
-            .map_or(rest.len(), |k| t.end + k);
-        rest.replace_range(t.start..end, "");
-    }
-    join(rest.trim_start(), Some(&words.join(" ")))
+        .map(|t| t.value.clone())
+        .collect()
 }
 
-/// The content row's words back up into the name field as words.
-pub(crate) fn words_up(query: &str) -> String {
+/// The "Search inside" capsule: the plain words of the name field copied to
+/// the content row, each a capsule there, and staying where they are; the
+/// files have them in their names and inside them. With none, the row opens
+/// empty for the words to be typed.
+pub(crate) fn words_down(query: &str) -> String {
     let (name, row) = split(query);
-    let words = row.unwrap_or_default();
-    let words = words.trim();
-    if words.is_empty() {
-        return name;
+    let mut row = row.unwrap_or_default().settled();
+    for w in plain_words(&name) {
+        row.add(&w);
     }
-    let name = name.trim_end();
-    if name.is_empty() {
-        format!("{words} ")
+    let name = name.trim();
+    let name = if name.is_empty() {
+        String::new()
     } else {
-        format!("{name} {words} ")
+        format!("{name} ")
+    };
+    join(&name, Some(&row))
+}
+
+/// The content row closed: its words go, the name field's stay.
+pub(crate) fn inside_off(query: &str) -> String {
+    split(query).0
+}
+
+/// The row as its input's text leaves it: a word followed by a space is
+/// settled as a capsule, what follows the last space is still being typed.
+pub(crate) fn row_typed(row: Row, text: &str) -> Row {
+    let mut row = Row {
+        draft: String::new(),
+        ..row
+    };
+    let mut parts: Vec<&str> = text.split(char::is_whitespace).collect();
+    let last = parts.pop().unwrap_or("");
+    for p in parts {
+        row.add(p);
     }
+    row.draft = last.to_owned();
+    row
+}
+
+/// The row's word at `at` opened for writing: taken out and put where the
+/// word being typed is, which settles first.
+pub(crate) fn row_edit(row: Row, at: usize) -> Option<Row> {
+    let mut row = row;
+    if at >= row.words.len() {
+        return None;
+    }
+    let word = row.words.remove(at);
+    let mut row = row.settled();
+    row.words.retain(|w| *w != word);
+    row.draft = word;
+    Some(row)
+}
+
+/// The row without its word at `at`.
+pub(crate) fn row_without(row: Row, at: usize) -> Option<Row> {
+    let mut row = row;
+    (at < row.words.len()).then(|| {
+        row.words.remove(at);
+        row
+    })
+}
+
+/// Backspace with nothing being typed in the row: its last word opens for
+/// writing.
+pub(crate) fn row_back(row: Row) -> Option<Row> {
+    if !row.draft.is_empty() || row.words.is_empty() {
+        return None;
+    }
+    let last = row.words.len() - 1;
+    row_edit(row, last)
 }
 
 /// What a capsule shows: its picture, the field's name where it has none,
@@ -572,7 +706,7 @@ mod tests {
     use super::*;
 
     fn caps(q: &str) -> Vec<(&str, Option<Tone>)> {
-        lay(q)
+        lay(q, false)
             .pieces
             .iter()
             .map(|p| (&q[p.start..p.end], p.tone))
@@ -582,31 +716,34 @@ mod tests {
     #[test]
     fn a_filter_written_whole_is_a_capsule_and_words_stay_in_the_field() {
         assert_eq!(caps("ext:pdf rapor"), vec![("ext:pdf", Some(Tone::Filter))]);
-        assert_eq!(lay("ext:pdf rapor").draft("ext:pdf rapor"), "rapor");
+        assert_eq!(lay("ext:pdf rapor", false).draft("ext:pdf rapor"), "rapor");
         // Words before a capsule settle with it, drawn as words.
         assert_eq!(
             caps("rapor ext:pdf "),
             vec![("rapor", None), ("ext:pdf", Some(Tone::Filter))]
         );
-        assert_eq!(lay("rapor ext:pdf ").draft("rapor ext:pdf "), "");
+        assert_eq!(lay("rapor ext:pdf ", false).draft("rapor ext:pdf "), "");
         // Plain words alone never leave the field.
-        assert!(lay("yıllık rapor ").pieces.is_empty());
-        assert_eq!(lay("yıllık rapor ").draft("yıllık rapor "), "yıllık rapor ");
+        assert!(lay("yıllık rapor ", false).pieces.is_empty());
+        assert_eq!(
+            lay("yıllık rapor ", false).draft("yıllık rapor "),
+            "yıllık rapor "
+        );
     }
 
     #[test]
     fn the_filter_being_written_holds_the_field_inside_its_capsule() {
         let q = "rapor content:gen";
-        let l = lay(q);
+        let l = lay(q, false);
         assert_eq!(l.head.map(|(a, b)| &q[a..b]), Some("content:"));
         assert_eq!(l.draft(q), "gen");
         assert_eq!(caps(q), vec![("rapor", None)]);
         let q = "!kind:";
-        assert_eq!(lay(q).head.map(|(a, b)| &q[a..b]), Some("!kind:"));
+        assert_eq!(lay(q, false).head.map(|(a, b)| &q[a..b]), Some("!kind:"));
         assert_eq!(head_tone(q, 0, 6), Tone::Not);
         assert_eq!(head_tone("content:", 0, 8), Tone::Reads);
         // `app:` is the phone's own question.
-        assert_eq!(lay("app:").head, None);
+        assert_eq!(lay("app:", false).head, None);
     }
 
     #[test]
@@ -637,20 +774,23 @@ mod tests {
     #[test]
     fn a_capsule_opens_last_and_backspace_takes_the_head_first() {
         let q = "ext:pdf kind:image rapor";
-        let l = lay(q);
+        let l = lay(q, false);
         assert_eq!(edit(q, &l, 0).as_deref(), Some("kind:image rapor ext:pdf"));
         let opened = "kind:image rapor ext:pdf";
-        let l = lay(opened);
+        let l = lay(opened, false);
         assert_eq!(l.draft(opened), "pdf");
         assert_eq!(caps(opened).len(), 2);
-        assert_eq!(without(q, &lay(q), 1).as_deref(), Some("ext:pdf rapor"));
+        assert_eq!(
+            without(q, &lay(q, false), 1).as_deref(),
+            Some("ext:pdf rapor")
+        );
         // The field empty: the head goes, then the last piece opens.
         let q = "kind:image content:";
-        assert_eq!(back(q, &lay(q)).as_deref(), Some("kind:image "));
+        assert_eq!(back(q, &lay(q, false)).as_deref(), Some("kind:image "));
         let q = "kind:image ";
-        assert_eq!(back(q, &lay(q)).as_deref(), Some("kind:image"));
+        assert_eq!(back(q, &lay(q, false)).as_deref(), Some("kind:image"));
         assert_eq!(
-            typed("kind:image ", &lay("kind:image "), "x"),
+            typed("kind:image ", &lay("kind:image ", false), "x"),
             "kind:image x"
         );
     }
@@ -677,52 +817,156 @@ mod tests {
     }
 
     #[test]
-    fn the_content_row_holds_the_first_content_term_written_first() {
+    fn the_content_row_holds_every_content_term_the_last_being_typed() {
+        let row = |words: &[&str], draft: &str| Row {
+            words: words.iter().map(|w| (*w).to_owned()).collect(),
+            draft: draft.to_owned(),
+        };
         assert_eq!(
             split("content:fatura rapor"),
-            ("rapor".into(), Some("fatura".into()))
+            ("rapor".into(), Some(row(&[], "fatura")))
         );
-        // The field's trailing space is kept: it settles what was typed.
         assert_eq!(
-            split("content:\"yıllık gelir\" rapor "),
-            ("rapor ".into(), Some("yıllık gelir".into()))
+            split("content:kira content:2024 content: kira 2024 "),
+            ("kira 2024 ".into(), Some(row(&["kira", "2024"], "")))
         );
-        assert_eq!(split("a content:x b"), ("a b".into(), Some("x".into())));
+        // A quoted word is one capsule.
+        assert_eq!(
+            split("content:\"yıllık gelir\" content: rapor "),
+            ("rapor ".into(), Some(row(&["yıllık gelir"], "")))
+        );
+        assert_eq!(split("a content:x b"), ("a b".into(), Some(row(&[], "x"))));
         assert_eq!(split("!content:x a"), ("!content:x a".into(), None));
         assert_eq!(normal("rapor content:x"), "content:x rapor ");
-        assert_eq!(join("rapor", Some("a b")), "content:\"a b\" rapor");
-        assert_eq!(join("", Some("")), "content:");
-        assert_eq!(join("", Some("a\"b")), "content:ab");
-        // An empty row is not sent: the service would leave it out.
+        assert_eq!(
+            join("rapor", Some(&row(&["a b", "c"], ""))),
+            "content:\"a b\" content:c content: rapor"
+        );
+        assert_eq!(join("", Some(&Row::default())), "content:");
+        assert_eq!(join("", Some(&row(&[], "a\"b"))), "content:ab");
+        // The word being typed is not sent while it is empty.
         assert_eq!(sendable("content: rapor"), "rapor");
         assert_eq!(sendable("content:x rapor"), "content:x rapor");
-        assert_eq!(split("content: rapor"), ("rapor".into(), Some("".into())));
-        // The row's words come back as typed, a space at their end too.
-        for words in ["a ", "yıllık gelir ", "a;b", "x|y"] {
-            assert_eq!(split(&join("rapor", Some(words))).1.as_deref(), Some(words));
+        assert_eq!(
+            sendable("content:kira content: kira "),
+            "content:kira kira "
+        );
+        assert_eq!(
+            split("content: rapor"),
+            ("rapor".into(), Some(row(&[], "")))
+        );
+        for r in [
+            row(&["a"], ""),
+            row(&["yıllık gelir", "x"], "y"),
+            row(&[], "a;b"),
+        ] {
+            assert_eq!(split(&join("rapor", Some(&r))).1, Some(r));
         }
     }
 
     #[test]
     fn content_typed_in_the_name_field_goes_down_to_the_row() {
+        let row = |words: &[&str], draft: &str| Row {
+            words: words.iter().map(|w| (*w).to_owned()).collect(),
+            draft: draft.to_owned(),
+        };
         assert_eq!(
             merged("rapor content:", None),
             ("content: rapor ".into(), true)
         );
+        // What the row was typing settles; the moved word is typed on.
         assert_eq!(
-            merged("rapor content:gen", Some("yıl")),
-            ("content:\"yıl gen\" rapor ".into(), true)
+            merged("rapor content:gen", Some(&row(&[], "yıl"))),
+            ("content:yıl content:gen rapor ".into(), true)
         );
         assert_eq!(
-            merged("rapor", Some("x")),
+            merged("rapor", Some(&row(&[], "x"))),
             ("content:x rapor".into(), false)
         );
+    }
+
+    #[test]
+    fn inside_files_copies_the_words_and_closing_leaves_them() {
+        // Copied, not moved: the words stay in the name field.
         assert_eq!(
-            words_down("ext:pdf yıllık rapor"),
-            "content:\"yıllık rapor\" ext:pdf "
+            words_down("kira 2024"),
+            "content:kira content:2024 content: kira 2024 "
         );
+        // A filter and an excluded word stay where they are and are not copied.
+        assert_eq!(
+            words_down("ext:pdf yıllık rapor !eski"),
+            "content:yıllık content:rapor content: ext:pdf yıllık rapor !eski "
+        );
+        assert_eq!(
+            words_down("\"aylık rapor\""),
+            "content:\"aylık rapor\" content: \"aylık rapor\" "
+        );
+        // With no word, the row opens empty.
         assert_eq!(words_down("ext:pdf "), "content: ext:pdf ");
-        assert_eq!(words_up("content:\"a b\" ext:pdf"), "ext:pdf a b ");
-        assert_eq!(words_up("content: x"), "x");
+        assert_eq!(words_down(""), "content:");
+        // Closed again: the row's words go, the name field's stay.
+        assert_eq!(
+            inside_off("content:kira content:2024 content: kira 2024 "),
+            "kira 2024 "
+        );
+        assert_eq!(inside_off("content:x content: "), "");
+    }
+
+    #[test]
+    fn with_the_row_open_each_word_is_a_capsule_on_both_sides() {
+        let q = "kira 2024 ";
+        let open = lay(q, true);
+        assert_eq!(
+            open.pieces
+                .iter()
+                .map(|p| (&q[p.start..p.end], p.tone))
+                .collect::<Vec<_>>(),
+            vec![("kira", Some(Tone::Word)), ("2024", Some(Tone::Word))]
+        );
+        assert_eq!(open.draft(q), "");
+        // Its × takes the word out of the name field alone.
+        assert_eq!(without(q, &open, 0).as_deref(), Some("2024 "));
+        // A word still being typed is in the field; filters keep their tone.
+        let q = "ext:pdf !eski kira 20";
+        let l = lay(q, true);
+        assert_eq!(
+            l.pieces.iter().map(|p| p.tone).collect::<Vec<_>>(),
+            vec![Some(Tone::Filter), Some(Tone::Not), Some(Tone::Word)]
+        );
+        assert_eq!(l.draft(q), "20");
+        // Closed, plain words are plain again.
+        assert!(lay("kira 2024 ", false).pieces.is_empty());
+    }
+
+    #[test]
+    fn the_row_settles_a_word_at_a_space_and_takes_each_out_alone() {
+        let row = |words: &[&str], draft: &str| Row {
+            words: words.iter().map(|w| (*w).to_owned()).collect(),
+            draft: draft.to_owned(),
+        };
+        assert_eq!(row_typed(row(&["kira"], ""), "fat"), row(&["kira"], "fat"));
+        assert_eq!(
+            row_typed(row(&["kira"], "fat"), "fatura "),
+            row(&["kira", "fatura"], "")
+        );
+        assert_eq!(row_typed(row(&[], ""), "a b c"), row(&["a", "b"], "c"));
+        // A word already there is not doubled.
+        assert_eq!(row_typed(row(&["kira"], ""), "kira "), row(&["kira"], ""));
+        assert_eq!(
+            row_without(row(&["kira", "2024"], ""), 0),
+            Some(row(&["2024"], ""))
+        );
+        assert_eq!(row_without(row(&["kira"], ""), 3), None);
+        // Tapped, a word opens for writing; what was being typed settles.
+        assert_eq!(
+            row_edit(row(&["kira", "2024"], "fa"), 0),
+            Some(row(&["2024", "fa"], "kira"))
+        );
+        assert_eq!(
+            row_back(row(&["kira", "2024"], "")),
+            Some(row(&["kira"], "2024"))
+        );
+        assert_eq!(row_back(row(&["kira"], "x")), None);
+        assert_eq!(row(&["a"], "b ").said(), "a b");
     }
 }

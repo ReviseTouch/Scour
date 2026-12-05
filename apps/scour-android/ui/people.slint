@@ -169,10 +169,13 @@ component BadgePill inherits Rectangle {
 }
 
 // A person: the circle, the name and what the words found, and under them
-// every account the person comes from. Held half a second, the actions.
+// every account the person comes from. A tap on the row dials them; on the
+// circle, a place of its own 48 px square marked with an i, their card.
+// Held half a second, the actions.
 export component PersonItem inherits Rectangle {
     in property <PersonRow> person;
     callback tapped(int);
+    callback card(int);
     callback held(int);
     property <bool> fired;
     height: 60px;
@@ -203,14 +206,48 @@ export component PersonItem inherits Rectangle {
         }
     }
     HorizontalLayout {
-        padding-left: 16px;
+        padding-left: 10px;
         padding-right: 12px;
-        spacing: 12px;
+        spacing: 6px;
         VerticalLayout {
             alignment: center;
-            Avatar {
-                initials: root.person.initials;
-                size: 36px;
+            Rectangle {
+                width: 48px;
+                height: 48px;
+                face := TouchArea {
+                    clicked => {
+                        root.card(root.person.at);
+                    }
+                }
+                if face.pressed: Rectangle {
+                    width: 44px;
+                    height: 44px;
+                    border-radius: 22px;
+                    background: Theme.hover;
+                }
+                Avatar {
+                    initials: root.person.initials;
+                    size: 36px;
+                }
+                // The card's mark: an i on the circle's edge.
+                Rectangle {
+                    x: 31px;
+                    y: 31px;
+                    width: 15px;
+                    height: 15px;
+                    border-radius: 7.5px;
+                    background: Theme.panel;
+                    border-width: Theme.hair;
+                    border-color: Theme.line;
+                    Text {
+                        text: "i";
+                        font-size: 10px;
+                        font-weight: 700;
+                        color: Theme.ink-2;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                    }
+                }
             }
         }
         VerticalLayout {

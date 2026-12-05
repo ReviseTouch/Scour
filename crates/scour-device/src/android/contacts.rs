@@ -3,7 +3,7 @@
 //! permission is asked by the system's own window, on the person's tap.
 
 use super::{ACTIVITY, intent_with_uri, on_context, start, strings, text};
-use crate::{Account, Authenticator, Contact};
+use crate::{Account, Authenticator, Contact, NumberKind};
 use jni::errors::Result;
 use jni::objects::{JObject, JObjectArray, JThrowable};
 use jni::{Env, JValue, jni_sig, jni_str};
@@ -133,12 +133,19 @@ pub fn contacts() -> io::Result<Vec<Contact>> {
                 "display_name",
                 "lookup",
                 "starred",
+                "data2",
+                "data3",
+                "is_primary",
+                "is_super_primary",
             ],
             "mimetype IN (?,?,?,?)",
             &[NAME, PHONE, EMAIL, COMPANY],
         )?;
         let mut people: Vec<Contact> = Vec::new();
         let mut at: HashMap<i64, usize> = HashMap::new();
+        // The people whose default number is the whole contact's: a part's
+        // own default does not take its place.
+        let mut whole: Vec<bool> = Vec::new();
         rows(env, &data, |env, c| {
             let id = long(env, c, 0)?;
             let raw = long(env, c, 1)?;
@@ -153,6 +160,7 @@ pub fn contacts() -> io::Result<Vec<Contact>> {
                         ..Contact::default()
                     });
                     at.insert(id, people.len() - 1);
+                    whole.push(false);
                     people.len() - 1
                 }
             };
@@ -164,8 +172,27 @@ pub fn contacts() -> io::Result<Vec<Contact>> {
             }
             let kind = string(env, c, 2)?;
             let value = string(env, c, 3)?.trim().to_owned();
+            if kind == PHONE && !value.is_empty() {
+                let k = match p.phones.iter().position(|n| *n == value) {
+                    Some(k) => k,
+                    None => {
+                        p.phones.push(value);
+                        p.phone_kinds.push(NumberKind {
+                            kind: u32::try_from(long(env, c, 7)?).unwrap_or(0),
+                            label: string(env, c, 8)?,
+                        });
+                        p.phones.len() - 1
+                    }
+                };
+                if long(env, c, 10)? != 0 {
+                    p.primary = Some(k);
+                    whole[i] = true;
+                } else if long(env, c, 9)? != 0 && !whole[i] && p.primary.is_none() {
+                    p.primary = Some(k);
+                }
+                return Ok(());
+            }
             let list = match kind.as_str() {
-                PHONE => &mut p.phones,
                 EMAIL => &mut p.emails,
                 COMPANY => &mut p.companies,
                 _ => return Ok(()),
