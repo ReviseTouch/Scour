@@ -518,10 +518,12 @@ Chosen without asking, for the owner to change (5 December 2026):
     down; Android stops an app without one. The app has it written when a
     reading ends or is stopped (`scourd::keep_texts`).
 
-  The status line says, once a reading ends, how many documents came from
-  the kept text and how many were read: "2 found · 2 documents from the
-  kept text · 0 read" (`scourd::texts_taken`, counted where the service
-  hands documents to the search).
+  The status line says, once a reading ends, how many files came from the
+  kept text and how many were read for it — documents, films' subtitles,
+  databases: "110 found · 325 files from the kept text · 89 read"
+  (`scourd::texts_taken`, counted where the service hands them to the
+  search). Measured on the phone: 7,155 files in 4.4 s, the second
+  search.
 - **Typing the content field's words in after a move**: a text the app
   changes itself, or the focus moving between the name field and the
   content row, leaves the keyboard on its old word ("raporx"): Slint's one

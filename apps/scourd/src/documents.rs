@@ -40,8 +40,9 @@ fn readers_version() -> u32 {
 pub struct Documents {
     pool: Pool,
     keep: RwLock<Option<Keep>>,
-    /// Documents a search took from the kept text, and documents it read:
-    /// counted since the start, for a face to tell one search's share.
+    /// Files a search took from the kept text, and files it read for it —
+    /// documents, films' subtitles, databases: counted since the start, for
+    /// a face to tell one search's share.
     from_kept: AtomicU64,
     read_now: AtomicU64,
 }
@@ -321,6 +322,8 @@ impl Texts for Documents {
     }
 
     fn keep(&self, doc: &Doc<'_>, text: &DocText) {
+        // A film's subtitles, a database's rows: read here, as `read` is.
+        self.read_now.fetch_add(1, Ordering::Relaxed);
         let kept = match text {
             DocText::Words(words) => Kept::Words(words.clone()),
             DocText::NoText => Kept::NoText,

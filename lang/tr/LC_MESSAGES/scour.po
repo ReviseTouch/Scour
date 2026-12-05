@@ -4097,5 +4097,5 @@ msgstr "Kapalı: her içerik araması dosyaları yeniden okur."
 msgid "{n} documents kept, {size}: a second search inside them opens no file."
 msgstr "{n} belge saklı, {size}: ikinci aramada bu dosyalar yeniden açılmaz."
 
-msgid "{n} documents from the kept text"
-msgstr "{n} belge önbellekten"
+msgid "{n} files from the kept text"
+msgstr "{n} dosya önbellekten"

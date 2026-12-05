@@ -182,7 +182,7 @@ struct Read {
     stopped: bool,
     /// From the first question to the answer that ended it.
     took: Option<Duration>,
-    /// The service's count of documents taken from the kept text and read,
+    /// The service's count of files taken from the kept text and read,
     /// when this reading began; and this reading's own share, once ended.
     base: (u64, u64),
     documents: Option<(u64, u64)>,
@@ -957,7 +957,7 @@ fn on_name(q: &str, f: impl FnOnce(&str) -> Option<String>) -> Option<String> {
 /// The content row's button: Stop keeps what was found and asks for no
 /// more, the service's own reading ending when its time runs out; Go on
 /// has the service read on from where it stopped.
-/// The documents a reading took from the kept text and read, since `base`.
+/// The files a reading took from the kept text and read, since `base`.
 fn documents_since(base: (u64, u64)) -> (u64, u64) {
     let (kept, read) = scourd::texts_taken();
     (kept.saturating_sub(base.0), read.saturating_sub(base.1))
@@ -1505,11 +1505,11 @@ fn status_line(w: &Phone) {
                 parts.push(format!("{ms} ms"));
             }
         }
-        // What the kept text saved: documents not opened again.
+        // What the kept text saved: files not opened again.
         if let Some((kept, now)) = read.and_then(|r| r.documents)
             && kept + now > 0
         {
-            parts.push(t.with("{n} documents from the kept text", &[("n", &grouped(kept))]));
+            parts.push(t.with("{n} files from the kept text", &[("n", &grouped(kept))]));
             parts.push(t.with("{n} read", &[("n", &grouped(now))]));
         }
         parts.extend(scanning);
