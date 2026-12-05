@@ -5,7 +5,7 @@
 use super::{ACTIVITY, intent_with_uri, on_context, start, strings, text};
 use crate::{Account, Authenticator, Contact};
 use jni::errors::Result;
-use jni::objects::{JObject, JObjectArray};
+use jni::objects::{JObject, JObjectArray, JThrowable};
 use jni::{Env, JValue, jni_sig, jni_str};
 use std::collections::HashMap;
 use std::io;
@@ -315,13 +315,42 @@ fn encoded(s: &str) -> String {
 
 /// Another app's page started over this one, so Back comes here. From the
 /// activity: the glue's application context needs a new task to start
-/// anything, and throws without one. What was thrown is told in the log.
+/// anything, and throws without one. What was thrown is told in the log by
+/// its class alone: its message may carry the number or the address.
 fn launch(env: &mut Env, activity: &JObject, intent: &JObject) -> Result<()> {
     let r = start(env, activity, intent);
-    if r.is_err() && env.exception_check() {
-        env.exception_describe();
+    if r.is_err()
+        && let Some(thrown) = env.exception_occurred()
+    {
+        env.exception_clear();
+        let kind = kind_of(env, &thrown).unwrap_or_default();
+        eprintln!("scour: another app was not started: {kind}");
     }
     r
+}
+
+fn kind_of(env: &mut Env, thrown: &JThrowable) -> Option<String> {
+    let class = env
+        .call_method(
+            thrown,
+            jni_str!("getClass"),
+            jni_sig!("()Ljava/lang/Class;"),
+            &[],
+        )
+        .ok()?
+        .l()
+        .ok()?;
+    let name = env
+        .call_method(
+            &class,
+            jni_str!("getName"),
+            jni_sig!("()Ljava/lang/String;"),
+            &[],
+        )
+        .ok()?
+        .l()
+        .ok()?;
+    text(env, &name).ok()
 }
 
 /// Runs `f` with the activity, which asks for permissions and starts other

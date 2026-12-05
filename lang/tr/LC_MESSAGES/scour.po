@@ -4207,3 +4207,15 @@ msgstr "E-posta"
 
 msgid "Open in contacts"
 msgstr "Rehberde aç"
+
+msgid "All apps"
+msgstr "Uygulamalar"
+
+msgid "Applications"
+msgstr "Uygulamalar"
+
+msgid "{n} applications"
+msgstr "{n} uygulama"
+
+msgid "Installed"
+msgstr "Yüklenme"

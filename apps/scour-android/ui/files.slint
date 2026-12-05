@@ -127,32 +127,32 @@ component KindIcon inherits Rectangle {
     in property <bool> dir;
     in property <string> badge;
     in property <brush> tint;
-    width: 32px;
-    height: 36px;
+    width: 24px;
+    height: 28px;
     if root.dir: Path {
         y: 4px;
-        width: 32px;
-        height: 28px;
+        width: 24px;
+        height: 21px;
         viewbox-width: 32;
         viewbox-height: 28;
         commands: "M2 5a2 2 0 0 1 2-2h8l3 3h13a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z";
         fill: root.tint.transparentize(0.8);
         stroke: root.tint;
-        stroke-width: 1.5px;
+        stroke-width: 1.4px;
     }
     if !root.dir: Rectangle {
         x: 1px;
-        width: 30px;
-        height: 36px;
-        border-radius: 5px;
-        border-width: 1.5px;
+        width: 22px;
+        height: 28px;
+        border-radius: 4px;
+        border-width: 1.4px;
         border-color: root.tint;
         background: root.tint.transparentize(0.85);
         Text {
-            y: parent.height - self.height - 4px;
+            y: parent.height - self.height - 3px;
             width: parent.width;
             text: root.badge;
-            font-size: 8.5px;
+            font-size: 6.5px;
             font-weight: 700;
             color: Theme.ink-2;
             horizontal-alignment: center;
@@ -232,18 +232,20 @@ export component FileItem inherits Holdable {
     // A tap on the icon previews rather than opens: the search's rows.
     in property <bool> peekable;
     callback peeked(int);
-    height: root.file.hit == "" ? 60px : 80px;
+    // Owner, 5 December: lower, half as many again on a screen. Two lines
+    // still, the name and where, how big, when.
+    height: root.file.hit != "" ? 58px : root.file.fill >= 0 ? 46px : 40px;
     background: root.file.chosen ? Theme.selection : root.pressed ? Theme.hover : Theme.panel;
     HorizontalLayout {
         padding-left: 12px;
         padding-right: 16px;
-        spacing: 12px;
+        spacing: 10px;
         VerticalLayout {
             alignment: center;
             Rectangle {
-                width: 44px;
-                height: 44px;
-                border-radius: 7px;
+                width: 32px;
+                height: 32px;
+                border-radius: 6px;
                 clip: true;
                 background: peek.pressed ? Theme.hover : transparent;
                 if root.file.thumbed: Image {
@@ -276,16 +278,16 @@ export component FileItem inherits Holdable {
         }
         VerticalLayout {
             alignment: center;
-            spacing: 3px;
+            spacing: 1px;
             Text {
                 text: root.file.name;
-                font-size: 15px;
+                font-size: 14px;
                 color: Theme.ink;
                 overflow: elide;
             }
             Text {
                 text: root.file.detail;
-                font-size: 12.5px;
+                font-size: 12px;
                 color: Theme.ink-3;
                 overflow: elide;
             }

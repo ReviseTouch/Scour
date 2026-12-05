@@ -7,6 +7,7 @@
 //! folder `SCOUR_PHONE_FILES` names (`bin` for the bin), the rows
 //! `SCOUR_PHONE_CHOOSE` lists (`0,2`) chosen, and with `SCOUR_PHONE_SPLIT`
 //! two panes; `SCOUR_PHONE_MENU` opens the folder's menu.
+//! `SCOUR_PHONE_PAGE=3` opens the "+" page.
 
 use crate::Phone;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -79,6 +80,7 @@ pub(crate) fn shoot(path: &str) -> Result<(), PlatformError> {
     match std::env::var("SCOUR_PHONE_PAGE").as_deref() {
         Ok("1") => phone.invoke_menu(),
         Ok("2") => files(&phone),
+        Ok("3") => crate::add::fields(&phone),
         _ => {}
     }
     if let Some(at) = std::env::var("SCOUR_PHONE_HOLD")

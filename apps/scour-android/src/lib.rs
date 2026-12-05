@@ -105,6 +105,8 @@ const MENU: &[&str] = &[
 
 /// What an item of the open sheet does.
 enum Sheet {
+    /// The held application, started.
+    Open,
     AppInfo,
     Uninstall,
     File(files::Act),
@@ -243,12 +245,17 @@ pub fn run() -> Result<(), slint::PlatformError> {
 fn setup(window: &Phone, threaded: bool) {
     theme::fill(window);
     let home = scour_device::home();
+    let contacts = scour_device::contacts_allowed();
+    let mut settings = Settings::load(&home);
+    if book::seen(&mut settings, contacts) {
+        settings.save(&home);
+    }
     let state = State {
         apps: Apps::new(&home),
         files: files::Files::new(&home),
         sheet: Vec::new(),
         words: Words::new(&scour_device::language()),
-        settings: Settings::load(&home),
+        settings,
         home,
         query: String::new(),
         shown: Vec::new(),
@@ -277,7 +284,7 @@ fn setup(window: &Phone, threaded: bool) {
         listed: None,
         backed: None,
         chips: Vec::new(),
-        book: book::Book::new(scour_device::contacts_allowed()),
+        book: book::Book::new(contacts),
     };
     STATE.with(|s| *s.borrow_mut() = Some(state));
     if let Some(rows) = with(|s| s.rows_found.clone()) {
@@ -313,8 +320,10 @@ fn setup(window: &Phone, threaded: bool) {
         list(window);
     } else {
         let installed = scour_apps::installed();
+        let since = scour_apps::first_installed();
         with(|s| {
             s.apps.installed = installed;
+            s.apps.since = since;
             s.listed = Some(Instant::now());
         });
     }
@@ -635,7 +644,10 @@ fn wire(w: &Phone) {
     });
     let weak = w.as_weak();
     w.on_app(move |at| {
-        if let Some(w) = weak.upgrade() {
+        let Some(w) = weak.upgrade() else { return };
+        if at == apps::ALL {
+            put_query(&w, "app: ".to_owned(), false);
+        } else if at >= 0 {
             start(&w, at as usize);
         }
     });
@@ -644,15 +656,19 @@ fn wire(w: &Phone) {
         let Some(w) = weak.upgrade() else { return };
         let named = with(|s| {
             s.held = Some(at as usize);
-            s.shown.get(at as usize).map(|a| {
-                (
-                    a.name.clone(),
-                    vec![
-                        (s.words.get("App info"), Sheet::AppInfo),
-                        (s.words.get("Uninstall"), Sheet::Uninstall),
-                    ],
-                )
-            })
+            usize::try_from(at)
+                .ok()
+                .and_then(|at| s.shown.get(at))
+                .map(|a| {
+                    (
+                        a.name.clone(),
+                        vec![
+                            (s.words.get("Open"), Sheet::Open),
+                            (s.words.get("App info"), Sheet::AppInfo),
+                            (s.words.get("Uninstall"), Sheet::Uninstall),
+                        ],
+                    )
+                })
         });
         if let Some(Some((name, items))) = named {
             open_sheet(&w, name, items);
@@ -673,6 +689,11 @@ fn wire(w: &Phone) {
             Some(Sheet::File(act)) => file_act(&w, act),
             Some(Sheet::Person(act)) => book::run(&act),
             Some(Sheet::Menu(at, hit, id)) => menu_act(&w, at, &hit, id),
+            Some(Sheet::Open) => {
+                if let Some(Some(at)) = with(|s| s.held.take()) {
+                    start(&w, at);
+                }
+            }
             Some(which) => {
                 let app = with(|s| s.held.take().and_then(|at| s.shown.get(at).cloned())).flatten();
                 if let Some(app) = app {
@@ -936,6 +957,19 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_sort(move || {
         let Some(w) = weak.upgrade() else { return };
+        if w.get_only_apps() {
+            with(|s| {
+                let at = settings::APP_SORTS
+                    .iter()
+                    .position(|k| *k == s.settings.app_sort)
+                    .unwrap_or(0);
+                s.settings.app_sort =
+                    settings::APP_SORTS[(at + 1) % settings::APP_SORTS.len()].to_owned();
+                s.settings.save(&s.home);
+            });
+            show(&w);
+            return;
+        }
         with(|s| {
             let at = settings::SORTS
                 .iter()
@@ -1361,8 +1395,12 @@ fn list(w: &Phone) {
     let weak = w.as_weak();
     std::thread::spawn(move || {
         let installed = scour_apps::installed();
+        let since = scour_apps::first_installed();
         let _ = weak.upgrade_in_event_loop(move |w| {
-            with(|s| s.apps.installed = installed);
+            with(|s| {
+                s.apps.installed = installed;
+                s.apps.since = since;
+            });
             show(&w);
         });
     });
@@ -1375,13 +1413,19 @@ fn show(w: &Phone) {
         let (only, apps) = if people.2 {
             (false, Vec::new())
         } else {
-            s.apps.pick(&s.query, now)
+            s.apps
+                .pick(&s.query, now, &s.settings.app_sort, &s.words.language())
         };
-        let cells: Vec<AppCell> = apps
+        let mut cells: Vec<AppCell> = apps
             .iter()
             .enumerate()
             .map(|(i, a)| s.apps.cell(i, a))
             .collect();
+        // Every application a tap away from the empty query, the strip's
+        // last place whether anything was started from here or not.
+        if !only && !people.2 && s.query.trim().is_empty() {
+            cells.push(Apps::all_cell(s.words.get("All apps")));
+        }
         let suggested = if s.suggested.0 == s.query.trim() {
             s.suggested.1.clone()
         } else {
@@ -1589,12 +1633,19 @@ fn status_words(s: &State) -> (String, bool, String, String) {
             };
             return (book::status(s), warn, act, String::new());
         }
-        if capsules::waiting(q)
-            || matches!(
-                scour_ui::apps::ask_from_a_letter(q),
-                scour_ui::apps::Ask::Only(_)
-            )
-        {
+        if matches!(
+            scour_ui::apps::ask_from_a_letter(q),
+            scour_ui::apps::Ask::Only(_)
+        ) {
+            let n = t.with("{n} applications", &[("n", &grouped(s.shown.len() as u64))]);
+            let order = if s.settings.app_sort == "installed" {
+                format!("{} ↓", t.get("Installed"))
+            } else {
+                format!("{} ↑", t.get("Name"))
+            };
+            return (n, false, String::new(), order);
+        }
+        if capsules::waiting(q) {
             return (String::new(), false, String::new(), String::new());
         }
         if !s.answered {

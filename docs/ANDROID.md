@@ -256,6 +256,7 @@ through the host's JNI door (§1).
 | `Freshness` | no folder to watch: `PackageManager.getChangedPackages(sequence)` (API 26) says whether anything was installed or removed since the last reading |
 | `portable()` | `None`: an `.apk` in the index is a file, opened by the system's installer like any file |
 | `Runs` | `runs.tsv` beside the index, as now (once §1's `HOME` is set) |
+| `first_installed()` | `PackageManager.getInstalledPackages(0)` → each `PackageInfo.firstInstallTime`, by package: one question for every application, not one each. Empty on the desktop, which does not ask |
 
 **Visibility.** From Android 11 another app's activities are filtered unless
 the manifest asks. A `<queries>` entry for `MAIN` + `LAUNCHER` makes every
@@ -373,6 +374,7 @@ stored.
 | 11 | Reaching Scour (Reaching Scour) | helper launcher: Quick Settings tile and home-screen shortcut on | being the home app, off by default | 4A |
 | 12 | Kept current (Index) | while open and while charging | always, with a lasting notification (`specialUse`, §3) | 4A |
 | 15 | Search contacts (Contacts) | off: the address book is not read | on: people beside the files; Android asks first (§10) | — |
+| 16 | The order `app:` lists in (Applications) | by name, A to Z in the reader's alphabet | the newest installed first | — |
 | — | Theme, language (Appearance) | the phone's | light, dark; Turkish, English | 4C |
 
 Decided, and not settings:
@@ -428,6 +430,30 @@ Chosen without asking, for the owner to change (5 December 2026):
   smaller"): a tile 66 px high, was 87; the icon 40 px, was 48, its corner
   12; the name 11.5 px, was 12.5; the strip 80 px, was 104. The tile is
   wider than 48 and as high, so a finger's 48 dp holds.
+- **The file rows** (owner, 5 December: "make the rows and their icons
+  lower in the recent list", about one and a half times as many on a
+  screen): a row 40 px, was 60; with a fill bar 46; with a found line 58,
+  was 80. The icon's box 32 px, was 44, its corner 6; the drawn kind 24 ×
+  28; the name 14 px, was 15, the line under it 12, was 12.5, one pixel
+  between them, was three. Two lines stay. One component (`FileItem`): the
+  found list and the file manager change with the recent list.
+- **Every application** (owner, 5 December: "show the applications, by name
+  and if possible by install order; all of them must be visible"). `app:`
+  lists every one the words leave, with no limit: the desktop's 60
+  (`scour_ui::apps::ONLY`) is the desktop's. A grid of four, the first row
+  under the thumb as before, each tile the strip's. The status line says how
+  many ("143 applications") and its word is the order, a tap each:
+  **Name ↑**, A to Z in the reader's alphabet (in Turkish ç after c, ı
+  before i, as the alphabet has them; elsewhere a mark weighs nothing), or
+  **Installed ↓**, the newest first (`firstInstallTime`; a system app's is
+  the phone's first day). Kept as `app-sort` (§8, 16), name by default: a
+  drawer of a hundred and more is looked through for a name, and the most
+  used are already in the strip. Reached three ways: typing `app:`; "+" →
+  "Applications", which puts `app:` before the words and a second tap takes
+  it out; and on the empty query the strip's last tile, "All apps" (four
+  squares), there whether anything was started from Scour or not, so the
+  strip holds three started applications, was four. A long press: Open, App
+  info, Uninstall (the system's own window asks; `REQUEST_DELETE_PACKAGES`).
 - **The empty query** shows the disks and how full, then the newest files
   (`file: !path:/.`, hidden ones left out), asked again as the index changes.
 - **A found row's tap** shows its preview (setting `tap`, default preview;
@@ -635,7 +661,16 @@ final — Android shows no window again — and the next tap opens the app's
 page in the system's settings (`APPLICATION_DETAILS_SETTINGS`). The two are
 told apart by `contacts-refused`, set when `shouldShowRequestPermissionRationale`
 first says yes: that answer is no both before the first question and after
-the last refusal. Given later in the settings, the 2 s tick sees it.
+the last refusal.
+
+**A grant seen is a yes** (owner, 5 December: "I could not search the
+address book"). The permission had been given in the system's settings and
+the switch here never tapped; both were needed, so nothing was read. A grant
+seen after none now turns the search on, wherever it was given
+(`book::seen`); "Off" chosen later stands while the grant does. HyperOS
+restarts the app when a permission changes, so the 2 s tick does not see it
+change: the grant last seen is kept (`contacts-granted`) and compared at
+start as well as on each tick.
 
 **Read** (`scour-device/src/android/contacts.rs`), on a thread, when turned
 on, at start, and again after 5 minutes while the app is open: `raw_contacts`
@@ -687,6 +722,11 @@ menu lists a file's.
 Started from the activity: the glue's context is the application, and
 Android 9 and later throw when an application starts an activity without a
 new task. From the activity, Back comes to Scour.
+
+**The log names a kind, never a person.** What did not start is "a call",
+"a message", "WhatsApp", "a mail", "the contacts app", "a copy"; a Java
+exception by its class's name alone, since its message can hold the intent's
+address. The reader logs how many people and how many account types.
 
 **Read only, held by a test.** `the_address_book_is_only_read` lists every
 Java name the reader calls; a new call fails it until it is looked at, and

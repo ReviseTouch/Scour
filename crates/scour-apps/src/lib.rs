@@ -111,6 +111,20 @@ pub fn installed() -> Vec<App> {
     os::installed()
 }
 
+/// When each application was first installed, in seconds since the epoch,
+/// by its package: the order a phone lists them in when asked for the
+/// newest. Only Android keeps it; elsewhere empty.
+pub fn first_installed() -> std::collections::HashMap<String, i64> {
+    #[cfg(target_os = "android")]
+    {
+        os::first_installed()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        std::collections::HashMap::new()
+    }
+}
+
 /// The folders whose change means [`installed`] is worth reading again.
 pub fn watched() -> Vec<PathBuf> {
     os::watched()

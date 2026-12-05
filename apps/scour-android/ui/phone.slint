@@ -26,6 +26,8 @@ export struct AppCell {
     letter: string,
     icon: image,
     iconed: bool,
+    // The tile that lists every application: drawn as four squares.
+    all: bool,
 }
 
 export struct AppRow {
@@ -196,6 +198,16 @@ component Tile inherits Rectangle {
                 background: root.cell.iconed ? transparent : Theme.panel-2;
                 border-width: root.cell.iconed ? 0 : Theme.hair;
                 border-color: Theme.line;
+                if root.cell.all: Path {
+                    width: 22px;
+                    height: 22px;
+                    viewbox-width: 24;
+                    viewbox-height: 24;
+                    commands: "M4.5 6a1.5 1.5 0 0 1 1.5-1.5h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5zM13.5 6a1.5 1.5 0 0 1 1.5-1.5h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5zM4.5 15a1.5 1.5 0 0 1 1.5-1.5h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5zM13.5 15a1.5 1.5 0 0 1 1.5-1.5h3a1.5 1.5 0 0 1 1.5 1.5v3a1.5 1.5 0 0 1-1.5 1.5h-3a1.5 1.5 0 0 1-1.5-1.5z";
+                    fill: transparent;
+                    stroke: Theme.ink-2;
+                    stroke-width: 1.6px;
+                }
                 if root.cell.iconed: Image {
                     source: root.cell.icon;
                     width: 40px;
@@ -699,7 +711,7 @@ export component Phone inherits Window {
                     spacing: 2px;
                     Text {
                         horizontal-stretch: 1;
-                        text: root.only-apps ? "" : root.status;
+                        text: root.status;
                         font-size: 12.5px;
                         color: root.status-warn ? Theme.danger : Theme.ink-3;
                         vertical-alignment: center;
@@ -725,7 +737,7 @@ export component Phone inherits Window {
                             vertical-alignment: center;
                         }
                     }
-                    if root.sort-label != "" && !root.only-apps: Rectangle {
+                    if root.sort-label != "": Rectangle {
                         width: sort-text.preferred-width + 16px;
                         border-radius: 7px;
                         background: order.pressed ? Theme.hover : transparent;

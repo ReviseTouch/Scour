@@ -5,6 +5,7 @@
 
 use crate::apps::Apps;
 use crate::people::{self, Ask, Mark, People};
+use crate::settings::Settings;
 use crate::text::Words;
 use crate::{
     AccountLine, Badge, Card, CardAct, Choice, PersonRow, Phone, Sheet, State, Way, Welcome, model,
@@ -63,6 +64,19 @@ pub(crate) enum Act {
     Mail(String),
     Open(i64, String),
     Copy(String),
+}
+
+impl Act {
+    fn kind(&self) -> &'static str {
+        match self {
+            Act::Dial(_) => "a call",
+            Act::Sms(_) => "a message",
+            Act::WhatsApp(_) => "WhatsApp",
+            Act::Mail(_) => "a mail",
+            Act::Open(..) => "the contacts app",
+            Act::Copy(_) => "a copy",
+        }
+    }
 }
 
 /// The glyphs of the card's buttons, on the 24 grid.
@@ -290,15 +304,32 @@ pub(crate) fn quiet(s: &State) -> bool {
     )
 }
 
+/// The permission as Android has it now, against the one last seen: a
+/// grant after none turns the search on, wherever it was given — the
+/// system's window, or the app's page in the settings, which HyperOS
+/// answers by starting the app over. A refusal noted before is forgotten.
+/// Whether anything changed, to be saved.
+pub(crate) fn seen(settings: &mut Settings, allowed: bool) -> bool {
+    if allowed == settings.contacts_granted {
+        return false;
+    }
+    settings.contacts_granted = allowed;
+    if allowed {
+        settings.contacts = true;
+        settings.contacts_refused = false;
+    }
+    true
+}
+
 /// Every `TICK`: whether the permission was given meanwhile — its window
 /// is the system's — and the book read again when it is old.
 pub(crate) fn ticked(w: &Phone, allowed: bool) {
     let Some((changed, due)) = with(|s| {
         let mut changed = s.book.allowed != allowed;
         s.book.allowed = allowed;
-        if allowed && s.settings.contacts_refused {
-            s.settings.contacts_refused = false;
+        if seen(&mut s.settings, allowed) {
             s.settings.save(&s.home);
+            changed = true;
         }
         if s.settings.contacts && !allowed {
             let again = scour_device::may_ask_contacts_again();
@@ -607,7 +638,8 @@ pub(crate) fn run(act: &Act) {
         Act::Copy(text) => scour_device::copy(text),
     };
     if let Err(e) = r {
-        eprintln!("scour: {act:?} did not start: {e}");
+        // The kind alone: the number or the address is not the log's.
+        eprintln!("scour: {} did not start: {e}", act.kind());
     }
 }
 
@@ -679,5 +711,25 @@ mod tests {
         assert_eq!(dialled("+90 (532) 111-22-33"), "+905321112233");
         assert_eq!(dialled("0532 111 22 33"), "05321112233");
         assert_eq!(dialled("12+34"), "1234");
+    }
+
+    /// Given in the system's settings with the switch left off — the
+    /// owner's phone, 5 December — the search is on; "Off" chosen while
+    /// granted stays off; taken away and given again, on again.
+    #[test]
+    fn a_grant_seen_turns_the_search_on_once() {
+        let mut s = Settings::default();
+        assert!(!seen(&mut s, false));
+        assert!(!s.contacts);
+        assert!(seen(&mut s, true));
+        assert!(s.contacts && s.contacts_granted);
+        s.contacts = false;
+        assert!(!seen(&mut s, true));
+        assert!(!s.contacts);
+        assert!(seen(&mut s, false));
+        assert!(!s.contacts);
+        s.contacts_refused = true;
+        assert!(seen(&mut s, true));
+        assert!(s.contacts && !s.contacts_refused);
     }
 }

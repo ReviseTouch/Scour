@@ -6,6 +6,7 @@ use crate::{App, From, Start};
 use jni::errors::{Error, Result};
 use jni::objects::{JObject, JString};
 use jni::{Env, JValue, JavaVM, jni_sig, jni_str};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 
 /// Pixels of a cached icon's side: 48 dp at the densest screens.
@@ -15,6 +16,53 @@ const RESET_TASK_IF_NEEDED: i32 = 0x0020_0000;
 
 pub(crate) fn installed() -> Vec<App> {
     on_context(list).unwrap_or_default()
+}
+
+/// Every package this app may see, with its first install: one question
+/// to the system, not one an application.
+pub(crate) fn first_installed() -> HashMap<String, i64> {
+    on_context(|env, ctx| {
+        let pm = env
+            .call_method(
+                ctx,
+                jni_str!("getPackageManager"),
+                jni_sig!("()Landroid/content/pm/PackageManager;"),
+                &[],
+            )?
+            .l()?;
+        let found = env
+            .call_method(
+                &pm,
+                jni_str!("getInstalledPackages"),
+                jni_sig!("(I)Ljava/util/List;"),
+                &[JValue::Int(0)],
+            )?
+            .l()?;
+        let n = env
+            .call_method(&found, jni_str!("size"), jni_sig!("()I"), &[])?
+            .i()?;
+        let mut out = HashMap::with_capacity(n.max(0) as usize);
+        for i in 0..n {
+            let (package, at) = env.with_local_frame(8, |env| -> Result<(String, i64)> {
+                let info = env
+                    .call_method(
+                        &found,
+                        jni_str!("get"),
+                        jni_sig!("(I)Ljava/lang/Object;"),
+                        &[JValue::Int(i)],
+                    )?
+                    .l()?;
+                let package = string_field(env, &info, jni_str!("packageName"))?;
+                let at = env
+                    .get_field(&info, jni_str!("firstInstallTime"), jni_sig!("J"))?
+                    .j()?;
+                Ok((package, at / 1000))
+            })?;
+            out.insert(package, at);
+        }
+        Ok(out)
+    })
+    .unwrap_or_default()
 }
 
 pub(crate) fn watched() -> Vec<PathBuf> {

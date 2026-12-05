@@ -36,10 +36,21 @@ pub(crate) struct Settings {
     /// the same before the first question and after the last no; this is
     /// what tells the two apart.
     pub contacts_refused: bool,
+    /// The permission as last seen. A grant seen after none is a yes,
+    /// given in the system's settings as much as in its window, and turns
+    /// the search on (`book::seen`); "Off" chosen later stands while the
+    /// grant does.
+    pub contacts_granted: bool,
+    /// The order `app:` lists every application in: `name`, A to Z, the
+    /// way a launcher's drawer is read; `installed`, the newest first.
+    pub app_sort: String,
 }
 
 /// The orders the status line's word goes through, a tap each.
 pub(crate) const SORTS: [&str; 3] = ["modified", "name", "size"];
+
+/// The same for the applications, while `app:` lists them.
+pub(crate) const APP_SORTS: [&str; 2] = ["name", "installed"];
 
 impl Default for Settings {
     fn default() -> Settings {
@@ -53,6 +64,8 @@ impl Default for Settings {
             ahead: true,
             contacts: false,
             contacts_refused: false,
+            contacts_granted: false,
+            app_sort: APP_SORTS[0].to_owned(),
         }
     }
 }
@@ -74,6 +87,10 @@ impl Settings {
                 "ahead" => s.ahead = value.trim() != "off",
                 "contacts" => s.contacts = value.trim() == "on",
                 "contacts-refused" => s.contacts_refused = value.trim() == "yes",
+                "contacts-granted" => s.contacts_granted = value.trim() == "yes",
+                "app-sort" if APP_SORTS.contains(&value.trim()) => {
+                    s.app_sort = value.trim().to_owned();
+                }
                 _ => {}
             }
         }
@@ -82,7 +99,7 @@ impl Settings {
 
     pub fn save(&self, home: &Path) {
         let text = format!(
-            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\n",
+            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\n",
             self.engine,
             if self.suggest { "on" } else { "off" },
             if self.welcomed { "yes" } else { "no" },
@@ -92,6 +109,8 @@ impl Settings {
             if self.ahead { "charging" } else { "off" },
             if self.contacts { "on" } else { "off" },
             if self.contacts_refused { "yes" } else { "no" },
+            if self.contacts_granted { "yes" } else { "no" },
+            self.app_sort,
         );
         let part = file(home).with_extension("part");
         let _ = std::fs::create_dir_all(home);
@@ -135,10 +154,27 @@ mod tests {
         let on = Settings {
             contacts: true,
             contacts_refused: true,
+            contacts_granted: true,
             ..Settings::default()
         };
         on.save(&home);
         assert_eq!(Settings::load(&home), on);
+        let _ = std::fs::remove_file(file(&home));
+        let _ = std::fs::remove_dir(&home);
+    }
+
+    #[test]
+    fn applications_are_by_name_until_another_order_is_chosen() {
+        let home = std::env::temp_dir().join(format!("scour-phone-apps-{}", std::process::id()));
+        let _ = std::fs::create_dir_all(&home);
+        std::fs::write(file(&home), "app-sort=sideways\n").unwrap();
+        assert_eq!(Settings::load(&home).app_sort, "name");
+        let newest = Settings {
+            app_sort: "installed".to_owned(),
+            ..Settings::default()
+        };
+        newest.save(&home);
+        assert_eq!(Settings::load(&home), newest);
         let _ = std::fs::remove_file(file(&home));
         let _ = std::fs::remove_dir(&home);
     }

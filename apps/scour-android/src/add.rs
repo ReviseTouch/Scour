@@ -106,6 +106,16 @@ pub(crate) fn fields(w: &Phone) {
             });
             picks.push(Pick::People);
         }
+        rows.push(SheetRow {
+            icon: "apps".into(),
+            label: t.get("Applications").into(),
+            note: String::new().into(),
+            on: matches!(
+                scour_ui::apps::ask_from_a_letter(&name),
+                scour_ui::apps::Ask::Only(_)
+            ),
+        });
+        picks.push(Pick::Query(crate::apps::listing(&name)));
         s.picks = picks;
         (t.get("Add a filter"), rows)
     }) else {
