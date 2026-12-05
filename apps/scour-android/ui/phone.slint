@@ -4,8 +4,12 @@
 // thing takes its colour in one step.
 
 import { Theme } from "../../scour-gui/ui/theme.slint";
-// Rust fills the two schemes, as the desktop window does.
+import { Glyph, IconButton } from "parts.slint";
+import { FilesPage } from "files.slint";
+// Rust fills the two schemes, as the desktop window does, and the file
+// manager's global.
 export { Theme, Scheme } from "../../scour-gui/ui/theme.slint";
+export { Explorer, FileRow, PlaceRow, TabChip, Tool } from "files.slint";
 
 export struct AppCell {
     // Where it is in what Rust holds as shown.
@@ -30,49 +34,6 @@ export struct Line {
 export struct Choice {
     label: string,
     on: bool,
-}
-
-component Glyph inherits Path {
-    in property <brush> ink: Theme.ink-2;
-    width: 20px;
-    height: 20px;
-    viewbox-width: 24;
-    viewbox-height: 24;
-    fill: transparent;
-    stroke: ink;
-    stroke-width: 1.6px;
-    stroke-line-cap: round;
-}
-
-component IconButton inherits Rectangle {
-    in property <string> commands;
-    in property <bool> dots;
-    callback clicked;
-    width: 44px;
-    height: 44px;
-    border-radius: 22px;
-    background: touch.pressed ? Theme.hover : transparent;
-    touch := TouchArea {
-        clicked => {
-            root.clicked();
-        }
-    }
-    if !root.dots: Glyph {
-        commands: root.commands;
-    }
-    if root.dots: VerticalLayout {
-        alignment: center;
-        spacing: 3.5px;
-        for i in [0, 1, 2]: HorizontalLayout {
-            alignment: center;
-            Rectangle {
-                width: 3.4px;
-                height: 3.4px;
-                border-radius: 1.7px;
-                background: Theme.ink-2;
-            }
-        }
-    }
 }
 
 // One application: its icon, or its first letter on a tile, and its name.
@@ -248,7 +209,7 @@ export component Phone inherits Window {
     in property <[Line]> lines;
     in property <string> hint;
     in-out property <string> query;
-    // 0 the search, 1 the settings.
+    // 0 the search, 1 the settings, 2 the files.
     in property <int> page;
     // The sheet an application's long press opens.
     in property <bool> sheet;
@@ -272,6 +233,8 @@ export component Phone inherits Window {
     callback act(int);
     callback close-sheet();
     callback menu();
+    // The file manager, opened from the query's bar.
+    callback files();
     // Back, or Escape on a desktop: closes the innermost thing open, and
     // says no when nothing is, so the system takes the phone home.
     callback back() -> bool;
@@ -284,6 +247,11 @@ export component Phone inherits Window {
 
     public function focus-query() {
         input.focus();
+    }
+
+    // Away from the query, so the keyboard goes; Back still reaches `keys`.
+    public function focus-keys() {
+        keys.focus();
     }
 
     keys := FocusScope {
@@ -417,6 +385,15 @@ export component Phone inherits Window {
                     VerticalLayout {
                         alignment: center;
                         IconButton {
+                            commands: "M3.5 7.5a2 2 0 0 1 2-2h3.6l2 2h7.4a2 2 0 0 1 2 2v7.5a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z";
+                            clicked => {
+                                root.files();
+                            }
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        IconButton {
                             dots: true;
                             clicked => {
                                 root.menu();
@@ -430,63 +407,6 @@ export component Phone inherits Window {
                 background: Theme.panel;
             }
         }
-    }
-
-    if root.sheet: Rectangle {
-        width: root.width;
-        height: root.height;
-        background: #00000052;
-        TouchArea {
-            clicked => {
-                root.close-sheet();
-            }
-        }
-        Rectangle {
-            x: 8px;
-            width: root.width - 16px;
-            height: acts.preferred-height;
-            y: root.height - self.height - root.bottom - 8px;
-            border-radius: 12px;
-            background: Theme.panel;
-            TouchArea { }
-            acts := VerticalLayout {
-                padding-top: 6px;
-                padding-bottom: 6px;
-                Text {
-                    height: 44px;
-                    text: root.sheet-title;
-                    font-size: 15px;
-                    font-weight: 600;
-                    color: Theme.ink;
-                    vertical-alignment: center;
-                    horizontal-alignment: center;
-                    overflow: elide;
-                }
-                for a[i] in root.sheet-acts: Rectangle {
-                    height: 52px;
-                    background: pressed.pressed ? Theme.hover : transparent;
-                    Rectangle {
-                        y: 0;
-                        height: Theme.hair;
-                        background: Theme.line-soft;
-                    }
-                    pressed := TouchArea {
-                        clicked => {
-                            root.act(i);
-                        }
-                    }
-                    Text {
-                        x: 20px;
-                        width: parent.width - 40px;
-                        text: a;
-                        font-size: 15px;
-                        color: Theme.ink;
-                        vertical-alignment: center;
-                    }
-                }
-            }
-        }
-    }
 
     if root.page == 1: Rectangle {
         width: root.width;
@@ -626,5 +546,69 @@ export component Phone inherits Window {
                 background: Theme.ground;
             }
         }
+    }
+
+    if root.page == 2: FilesPage {
+        width: root.width;
+        height: root.height;
+        top: root.top;
+        bottom: root.bottom;
+    }
+
+    if root.sheet: Rectangle {
+        width: root.width;
+        height: root.height;
+        background: #00000052;
+        TouchArea {
+            clicked => {
+                root.close-sheet();
+            }
+        }
+        Rectangle {
+            x: 8px;
+            width: root.width - 16px;
+            height: acts.preferred-height;
+            y: root.height - self.height - root.bottom - 8px;
+            border-radius: 12px;
+            background: Theme.panel;
+            TouchArea { }
+            acts := VerticalLayout {
+                padding-top: 6px;
+                padding-bottom: 6px;
+                Text {
+                    height: 44px;
+                    text: root.sheet-title;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                    horizontal-alignment: center;
+                    overflow: elide;
+                }
+                for a[i] in root.sheet-acts: Rectangle {
+                    height: 52px;
+                    background: pressed.pressed ? Theme.hover : transparent;
+                    Rectangle {
+                        y: 0;
+                        height: Theme.hair;
+                        background: Theme.line-soft;
+                    }
+                    pressed := TouchArea {
+                        clicked => {
+                            root.act(i);
+                        }
+                    }
+                    Text {
+                        x: 20px;
+                        width: parent.width - 40px;
+                        text: a;
+                        font-size: 15px;
+                        color: Theme.ink;
+                        vertical-alignment: center;
+                    }
+                }
+            }
+        }
+    }
     }
 }

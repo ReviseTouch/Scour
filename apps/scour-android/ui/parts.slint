@@ -1,0 +1,46 @@
+// What the phone's pages share: a stroked glyph and a round button holding one.
+
+import { Theme } from "../../scour-gui/ui/theme.slint";
+
+export component Glyph inherits Path {
+    in property <brush> ink: Theme.ink-2;
+    width: 20px;
+    height: 20px;
+    viewbox-width: 24;
+    viewbox-height: 24;
+    fill: transparent;
+    stroke: ink;
+    stroke-width: 1.6px;
+    stroke-line-cap: round;
+}
+
+export component IconButton inherits Rectangle {
+    in property <string> commands;
+    in property <bool> dots;
+    callback clicked;
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    background: touch.pressed ? Theme.hover : transparent;
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+    if !root.dots: Glyph {
+        commands: root.commands;
+    }
+    if root.dots: VerticalLayout {
+        alignment: center;
+        spacing: 3.5px;
+        for i in [0, 1, 2]: HorizontalLayout {
+            alignment: center;
+            Rectangle {
+                width: 3.4px;
+                height: 3.4px;
+                border-radius: 1.7px;
+                background: Theme.ink-2;
+            }
+        }
+    }
+}

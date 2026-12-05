@@ -3773,3 +3773,170 @@ msgstr "Uygulama bilgisi"
 
 msgid "Uninstall"
 msgstr "Kaldır"
+
+# The phone's file manager (apps/scour-android/src/files.rs).
+
+msgid "Browse files"
+msgstr "Dosyalar"
+
+msgid "Bin"
+msgstr "Çöp"
+
+msgid "The bin is empty"
+msgstr "Çöp boş"
+
+msgid "Empty folder"
+msgstr "Boş klasör"
+
+msgid "OK"
+msgstr "Tamam"
+
+msgid "Allow access to all files"
+msgstr "Bütün dosyalara erişim izni ver"
+
+msgid "Without it, only the app's own files can be seen."
+msgstr "İzin olmadan yalnız uygulamanın kendi dosyaları görünür."
+
+msgid "{free} free of {total}"
+msgstr "{total} içinde {free} boş"
+
+msgid "To the bin"
+msgstr "Çöpe"
+
+msgid "More"
+msgstr "Diğer"
+
+msgid "Extract"
+msgstr "Çıkar"
+
+msgid "Paste here"
+msgstr "Buraya yapıştır"
+
+msgid "{n} to move"
+msgstr "{n} öge taşınacak"
+
+msgid "{n} to copy"
+msgstr "{n} öge kopyalanacak"
+
+msgid "New folder"
+msgstr "Yeni klasör"
+
+msgid "Add to bookmarks"
+msgstr "Yer imlerine ekle"
+
+msgid "Remove from bookmarks"
+msgstr "Yer imlerinden çıkar"
+
+msgid "What fills this folder"
+msgstr "Bu klasörü ne dolduruyor"
+
+msgid "Extract here"
+msgstr "Buraya çıkar"
+
+msgid "Show hidden files"
+msgstr "Gizli dosyaları göster"
+
+msgid "Hide hidden files"
+msgstr "Gizli dosyaları gizle"
+
+msgid "Sort by…"
+msgstr "Sırala…"
+
+msgid "Reverse order"
+msgstr "Ters sıra"
+
+msgid "Split the screen"
+msgstr "Ekranı böl"
+
+msgid "One pane"
+msgstr "Tek bölme"
+
+msgid "Empty the bin"
+msgstr "Çöpü boşalt"
+
+msgid "Compress to zip"
+msgstr "Zip olarak sıkıştır"
+
+msgid "Copy path"
+msgstr "Yolu kopyala"
+
+msgid "Restore"
+msgstr "Geri yükle"
+
+msgid "Delete for good"
+msgstr "Kalıcı olarak sil"
+
+msgid "Name of the new folder"
+msgstr "Yeni klasörün adı"
+
+msgid "New name"
+msgstr "Yeni ad"
+
+msgid "Name of the zip"
+msgstr "Zip dosyasının adı"
+
+msgid "Stop"
+msgstr "Durdur"
+
+msgid "Undo"
+msgstr "Geri al"
+
+msgid "The phone has not seen this file yet; tap it again in a moment."
+msgstr "Telefon bu dosyayı henüz görmedi; birazdan yeniden dokunun."
+
+msgid "Could not open: {why}"
+msgstr "Açılamadı: {why}"
+
+msgid "Could not do it: {why}"
+msgstr "Yapılamadı: {why}"
+
+msgid "the name is taken"
+msgstr "bu ad kullanılıyor"
+
+msgid "The bin cannot be opened."
+msgstr "Çöp açılamıyor."
+
+msgid "{n} moved to the bin"
+msgstr "{n} öge çöpe taşındı"
+
+msgid "{n} failed"
+msgstr "{n} öge başarısız"
+
+msgid "{n} restored"
+msgstr "{n} öge geri yüklendi"
+
+msgid "{n} deleted for good"
+msgstr "{n} öge kalıcı olarak silindi"
+
+msgid "{n} moved"
+msgstr "{n} öge taşındı"
+
+msgid "{n} copied"
+msgstr "{n} öge kopyalandı"
+
+msgid "{n} skipped"
+msgstr "{n} öge atlandı"
+
+msgid "stopped"
+msgstr "durduruldu"
+
+msgid "{n} extracted"
+msgstr "{n} dosya çıkarıldı"
+
+msgid "{name}: {n} files packed"
+msgstr "{name}: {n} dosya sıkıştırıldı"
+
+msgid "Compressing…"
+msgstr "Sıkıştırılıyor…"
+
+msgid "Copying…"
+msgstr "Kopyalanıyor…"
+
+msgid "Moving…"
+msgstr "Taşınıyor…"
+
+msgid "Extracting…"
+msgstr "Çıkarılıyor…"
+
+msgid "Weighing…"
+msgstr "Ölçülüyor…"

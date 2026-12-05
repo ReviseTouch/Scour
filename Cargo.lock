@@ -5305,10 +5305,12 @@ dependencies = [
 name = "scour-android"
 version = "0.2.0-alpha.14"
 dependencies = [
- "jni 0.22.4",
- "ndk-context",
  "scour-apps",
+ "scour-archive",
  "scour-core",
+ "scour-device",
+ "scour-explorer",
+ "scour-formats",
  "scour-i18n",
  "scour-ui",
  "scour-websearch",
@@ -5333,6 +5335,7 @@ version = "0.2.0-alpha.14"
 dependencies = [
  "bzip2",
  "flate2",
+ "libc",
  "lzma-rust2",
  "ruzstd",
  "sevenz-rust2",
@@ -5381,6 +5384,14 @@ dependencies = [
  "bitflags 2.13.1",
  "serde",
  "serde_json",
+]
+
+[[package]]
+name = "scour-device"
+version = "0.2.0-alpha.14"
+dependencies = [
+ "jni 0.22.4",
+ "ndk-context",
 ]
 
 [[package]]

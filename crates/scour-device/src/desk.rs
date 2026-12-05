@@ -1,0 +1,86 @@
+//! The desktop's stand-ins, for `scour-phone`: never the live service's own
+//! folders, so a look at the phone's face changes nothing of the desktop's.
+
+use crate::Volume;
+use std::io;
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+
+/// `SCOUR_PHONE_HOME`, or a folder of its own under the temporary one.
+pub fn home() -> PathBuf {
+    std::env::var_os("SCOUR_PHONE_HOME").map(PathBuf::from).unwrap_or_else(|| std::env::temp_dir().join("scour-phone"))
+}
+
+/// `SCOUR_LANG`, then the locale's variables in POSIX order.
+pub fn language() -> String {
+    ["SCOUR_LANG", "LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .filter_map(|k| std::env::var(k).ok())
+        .find(|v| !v.trim().is_empty() && v != "C" && v != "POSIX")
+        .unwrap_or_default()
+}
+
+/// Where the bin keeps what it holds.
+pub fn bin_home() -> PathBuf {
+    home().join("bin")
+}
+
+/// Where members opened out of archives are written.
+pub fn cache() -> PathBuf {
+    home().join("cache")
+}
+
+/// The home folder and the root, standing in for a phone's storage and card;
+/// `SCOUR_PHONE_STORAGE`, a folder standing in for the storage alone.
+pub fn volumes() -> Vec<Volume> {
+    if let Some(dir) = std::env::var_os("SCOUR_PHONE_STORAGE") {
+        return vec![Volume { label: "Phone".into(), path: PathBuf::from(dir), removable: false }];
+    }
+    let mut out = Vec::new();
+    if let Some(home) = std::env::var_os("HOME") {
+        out.push(Volume { label: "~".into(), path: PathBuf::from(home), removable: false });
+    }
+    out.push(Volume { label: "/".into(), path: PathBuf::from("/"), removable: true });
+    out
+}
+
+/// A desktop asks no permission to read.
+pub fn all_files() -> bool {
+    true
+}
+
+pub fn ask_all_files() -> io::Result<()> {
+    Ok(())
+}
+
+pub fn open_file(path: &Path) -> io::Result<()> {
+    open(&path.to_string_lossy())
+}
+
+pub fn share(paths: &[PathBuf]) -> io::Result<()> {
+    eprintln!("scour-phone: shared {paths:?}");
+    Ok(())
+}
+
+/// Nothing to tell: a desktop has no gallery to agree.
+pub fn scanned(_: &[PathBuf]) {}
+
+pub fn open(url: &str) -> io::Result<()> {
+    Command::new("xdg-open").arg(url).stdout(Stdio::null()).stderr(Stdio::null()).spawn().map(|_| ())
+}
+
+/// The desktop has no search of its own to hand words to: the fallback
+/// engine's page.
+pub fn web_search(_words: &str, fallback: &str) -> io::Result<()> {
+    open(fallback)
+}
+
+pub fn copy(text: &str) -> io::Result<()> {
+    eprintln!("scour-phone: copied {text:?}");
+    Ok(())
+}
+
+pub fn fetch(url: &str) -> io::Result<Vec<u8>> {
+    let out = Command::new("curl").args(["-sfL", "--max-time", "3", "--", url]).stderr(Stdio::null()).output()?;
+    if out.status.success() { Ok(out.stdout) } else { Err(io::Error::other("curl failed")) }
+}

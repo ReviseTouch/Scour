@@ -31,6 +31,7 @@ const LEAVES: &[&str] = &[
     "scour-clip",
     "scour-drag",
     "scour-doctext",
+    "scour-device",
     "scour-dupes",
     "scour-explorer",
     "scour-extract",

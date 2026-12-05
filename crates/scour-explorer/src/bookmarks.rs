@@ -33,6 +33,12 @@ impl Bookmarks {
         Ok(Bookmarks { file: file.to_path_buf(), items })
     }
 
+    /// No places yet, to be saved to `file`: what is used when the file is
+    /// there but cannot be read.
+    pub fn empty(file: &Path) -> Bookmarks {
+        Bookmarks { file: file.to_path_buf(), items: Vec::new() }
+    }
+
     pub fn items(&self) -> &[Bookmark] {
         &self.items
     }

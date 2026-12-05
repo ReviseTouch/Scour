@@ -1,0 +1,18 @@
+[package]
+name        = "scour-device"
+description = "What a phone's system does for an app: open, share, copy, ask the network, its disks and its permission"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# **Nothing of Scour's.** On Android through Java (JNI); elsewhere, enough
+# for the phone's face to be seen working on a desktop.
+[target.'cfg(target_os = "android")'.dependencies]
+jni         = "0.22"
+ndk-context = "0.1"

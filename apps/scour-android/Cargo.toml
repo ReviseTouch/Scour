@@ -23,7 +23,11 @@ path = "src/main.rs"
 
 [dependencies]
 scour-apps      = { workspace = true }
+scour-archive   = { workspace = true }
 scour-core      = { workspace = true }
+scour-device    = { workspace = true }
+scour-explorer  = { workspace = true }
+scour-formats   = { workspace = true }
 scour-i18n      = { workspace = true }
 scour-ui        = { workspace = true }
 scour-websearch = { workspace = true }
@@ -33,9 +37,7 @@ slint = { version = "=1.19.1", default-features = false, features = ["compat-1-2
 
 # Slint's own Android backend, which draws with Skia and nothing else.
 [target.'cfg(target_os = "android")'.dependencies]
-slint       = { version = "=1.19.1", default-features = false, features = ["backend-android-activity-06"] }
-jni         = "0.22"
-ndk-context = "0.1"
+slint = { version = "=1.19.1", default-features = false, features = ["backend-android-activity-06"] }
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 slint = { version = "=1.19.1", default-features = false, features = ["backend-winit", "renderer-software"] }

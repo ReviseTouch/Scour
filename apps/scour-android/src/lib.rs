@@ -13,13 +13,13 @@ mod ui {
     slint::include_modules!();
 }
 
-use ui::{AppCell, AppRow, Choice, Line, Phone, Scheme, Theme};
+use ui::{AppCell, AppRow, Choice, Explorer, Line, Phone, Scheme, Theme};
 
 mod apps;
+mod files;
 mod settings;
 #[cfg(not(target_os = "android"))]
 mod snap;
-mod system;
 mod text;
 mod theme;
 mod web;
@@ -43,8 +43,18 @@ const SETTLE: Duration = Duration::from_millis(250);
 /// the last reading: what was installed or removed meanwhile shows.
 const STALE: Duration = Duration::from_secs(10);
 
+/// What an item of the open sheet does.
+enum Sheet {
+    AppInfo,
+    Uninstall,
+    File(files::Act),
+}
+
 struct State {
     home: PathBuf,
+    files: files::Files,
+    /// The open sheet's items, in the order shown.
+    sheet: Vec<Sheet>,
     words: Words,
     settings: Settings,
     apps: Apps,
@@ -93,10 +103,12 @@ pub fn run() -> Result<(), slint::PlatformError> {
 /// the applications read — on a thread of their own when `threaded`.
 fn setup(window: &Phone, threaded: bool) {
     theme::fill(window);
-    let home = system::home();
+    let home = scour_device::home();
     let state = State {
         apps: Apps::new(&home),
-        words: Words::new(&system::language()),
+        files: files::Files::new(&home),
+        sheet: Vec::new(),
+        words: Words::new(&scour_device::language()),
         settings: Settings::load(&home),
         home,
         query: String::new(),
@@ -109,6 +121,7 @@ fn setup(window: &Phone, threaded: bool) {
     STATE.with(|s| *s.borrow_mut() = Some(state));
     label(window);
     wire(window);
+    wire_files(window);
     if threaded {
         list(window);
     } else {
@@ -207,30 +220,38 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_app_held(move |at| {
         let Some(w) = weak.upgrade() else { return };
-        let name = with(|s| {
+        let named = with(|s| {
             s.held = Some(at as usize);
-            s.shown.get(at as usize).map(|a| a.name.clone())
+            s.shown.get(at as usize).map(|a| (a.name.clone(), vec![(s.words.get("App info"), Sheet::AppInfo), (s.words.get("Uninstall"), Sheet::Uninstall)]))
         });
-        if let Some(Some(name)) = name {
-            w.set_sheet_title(name.into());
-            let acts = with(|s| vec![s.words.get("App info").into(), s.words.get("Uninstall").into()]).unwrap_or_default();
-            w.set_sheet_acts(model(acts));
-            w.set_sheet(true);
+        if let Some(Some((name, items))) = named {
+            open_sheet(&w, name, items);
         }
     });
     let weak = w.as_weak();
     w.on_act(move |i| {
         let Some(w) = weak.upgrade() else { return };
         w.set_sheet(false);
-        let app = with(|s| s.held.take().and_then(|at| s.shown.get(at).cloned())).flatten();
-        if let Some(app) = app {
-            let _ = if i == 0 { details(&app) } else { uninstall(&app) };
+        let item = with(|s| {
+            let mut items = std::mem::take(&mut s.sheet);
+            (i >= 0 && (i as usize) < items.len()).then(|| items.swap_remove(i as usize))
+        });
+        match item.flatten() {
+            Some(Sheet::File(act)) => file_act(&w, act),
+            Some(which) => {
+                let app = with(|s| s.held.take().and_then(|at| s.shown.get(at).cloned())).flatten();
+                if let Some(app) = app {
+                    let _ = if matches!(which, Sheet::AppInfo) { details(&app) } else { uninstall(&app) };
+                }
+            }
+            None => {}
         }
     });
     let weak = w.as_weak();
     w.on_close_sheet(move || {
         if let Some(w) = weak.upgrade() {
             w.set_sheet(false);
+            with(|s| s.sheet.clear());
         }
     });
     let weak = w.as_weak();
@@ -247,10 +268,24 @@ fn wire(w: &Phone) {
         }
     });
     let weak = w.as_weak();
+    w.on_files(move || {
+        if let Some(w) = weak.upgrade() {
+            render_files(&w);
+            w.set_page(2);
+        }
+    });
+    let weak = w.as_weak();
     w.on_back(move || {
         let Some(w) = weak.upgrade() else { return false };
         if w.get_sheet() {
             w.set_sheet(false);
+            with(|s| s.sheet.clear());
+        } else if w.get_page() == 2 {
+            if with(|s| s.files.back()) == Some(true) {
+                render_files(&w);
+            } else {
+                close_files(&w);
+            }
         } else if w.get_page() != 0 {
             w.set_page(0);
             w.invoke_focus_query();
@@ -287,6 +322,141 @@ fn wire(w: &Phone) {
         });
         settings_page(&w);
         show(&w);
+    });
+}
+
+/// The sheet: a title and its items, each with what it does.
+fn open_sheet(w: &Phone, title: String, items: Vec<(String, Sheet)>) {
+    if items.is_empty() {
+        return;
+    }
+    let labels: Vec<slint::SharedString> = items.iter().map(|(l, _)| l.as_str().into()).collect();
+    with(|s| s.sheet = items.into_iter().map(|(_, k)| k).collect());
+    w.set_sheet_title(title.into());
+    w.set_sheet_acts(model(labels));
+    w.set_sheet(true);
+}
+
+fn file_sheet(w: &Phone, next: Option<(String, Vec<(String, files::Act)>)>) {
+    if let Some((title, items)) = next {
+        open_sheet(w, title, items.into_iter().map(|(l, a)| (l, Sheet::File(a))).collect());
+    }
+}
+
+fn render_files(w: &Phone) {
+    with(|s| files::render(w, &mut s.files, &s.words));
+}
+
+fn close_files(w: &Phone) {
+    w.set_page(0);
+    w.invoke_focus_query();
+}
+
+fn file_act(w: &Phone, act: files::Act) {
+    let next = with(|s| files::act(w, &mut s.files, act, &s.words)).flatten();
+    render_files(w);
+    file_sheet(w, next);
+}
+
+/// The file manager's page, wired to its state in `files.rs`. A tap first
+/// clears the last notice, unless work is still running under it.
+fn wire_files(w: &Phone) {
+    let ex = w.global::<Explorer>();
+    let weak = w.as_weak();
+    ex.on_up(move || {
+        let Some(w) = weak.upgrade() else { return };
+        if with(|s| {
+            files::quiet(&mut s.files);
+            s.files.back()
+        }) == Some(true)
+        {
+            render_files(&w);
+        } else {
+            close_files(&w);
+        }
+    });
+    let weak = w.as_weak();
+    ex.on_menu(move || {
+        let Some(w) = weak.upgrade() else { return };
+        let next = with(|s| (w.global::<Explorer>().get_title().to_string(), files::menu(&s.files, &s.words)));
+        file_sheet(&w, next);
+    });
+    let weak = w.as_weak();
+    ex.on_place(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| {
+            files::quiet(&mut s.files);
+            files::place(&mut s.files, i as usize)
+        });
+        render_files(&w);
+    });
+    let weak = w.as_weak();
+    ex.on_open(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        let next = with(|s| {
+            files::quiet(&mut s.files);
+            files::open(&mut s.files, i as usize, &s.words)
+        });
+        render_files(&w);
+        file_sheet(&w, next.flatten());
+    });
+    let weak = w.as_weak();
+    ex.on_held(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| files::held(&mut s.files, i as usize));
+        render_files(&w);
+    });
+    let weak = w.as_weak();
+    ex.on_other_open(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| {
+            files::quiet(&mut s.files);
+            files::other_open(&mut s.files, i as usize, &s.words)
+        });
+        render_files(&w);
+    });
+    let weak = w.as_weak();
+    ex.on_swap(move || {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| files::swap(&mut s.files));
+        render_files(&w);
+    });
+    let weak = w.as_weak();
+    ex.on_tab(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| files::tab(&mut s.files, i as usize));
+        render_files(&w);
+    });
+    let weak = w.as_weak();
+    ex.on_tool(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        let next = with(|s| files::tool(&w, &mut s.files, i as usize, &s.words)).flatten();
+        render_files(&w);
+        file_sheet(&w, next);
+    });
+    let weak = w.as_weak();
+    ex.on_cancel_bar(move || {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| files::cancel_bar(&mut s.files));
+        render_files(&w);
+    });
+    let weak = w.as_weak();
+    ex.on_notice_tapped(move || {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| files::notice_tapped(&mut s.files, &s.words));
+        render_files(&w);
+    });
+    let weak = w.as_weak();
+    ex.on_prompt_ok(move |text| {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| files::named(&w, &mut s.files, &text, &s.words));
+        render_files(&w);
+    });
+    let weak = w.as_weak();
+    ex.on_prompt_cancel(move || {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| files::unasked(&mut s.files));
+        render_files(&w);
     });
 }
 
@@ -347,7 +517,7 @@ fn ask_suggestions(w: &Phone) {
         if ASKED.load(Ordering::SeqCst) != asked {
             return;
         }
-        let Ok(answer) = system::fetch(&url) else { return };
+        let Ok(answer) = scour_device::fetch(&url) else { return };
         let found = scour_websearch::suggestions(&answer, &words, SUGGESTIONS);
         let _ = weak.upgrade_in_event_loop(move |w| {
             if ASKED.load(Ordering::SeqCst) != asked {
@@ -390,15 +560,15 @@ fn line(w: &Phone, i: usize) {
         return;
     };
     let _ = match does {
-        Does::Copy(text) => system::copy(&text),
-        Does::Open(url) => system::open(&url),
+        Does::Copy(text) => scour_device::copy(&text),
+        Does::Open(url) => scour_device::open(&url),
         Does::Search(words) => {
             let Some(chosen) = with(|s| web::chosen(&s.settings)) else { return };
             match chosen {
-                Some(engine) => system::open(&engine.search(&words)),
+                Some(engine) => scour_device::open(&engine.search(&words)),
                 None => {
                     let fallback = scour_websearch::engine(scour_websearch::FALLBACK).map(|e| e.search(&words));
-                    system::web_search(&words, &fallback.unwrap_or_default())
+                    scour_device::web_search(&words, &fallback.unwrap_or_default())
                 }
             }
         }

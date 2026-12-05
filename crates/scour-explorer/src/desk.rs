@@ -69,6 +69,11 @@ impl Desk {
         self.beside.map(|i| &self.tabs[i])
     }
 
+    /// The index of the tab beside the front one, when split.
+    pub fn beside(&self) -> Option<usize> {
+        self.beside
+    }
+
     pub fn other_mut(&mut self) -> Option<&mut Pane> {
         self.beside.map(|i| &mut self.tabs[i])
     }

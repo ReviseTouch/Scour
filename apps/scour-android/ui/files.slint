@@ -1,0 +1,618 @@
+// The file manager: the places to start from, a folder or an archive in one
+// pane or two, tabs, choosing by holding, and the bar that acts on what was
+// chosen. Rust fills the `Explorer` global and answers its callbacks.
+
+import { ListView } from "std-widgets.slint";
+import { Theme } from "../../scour-gui/ui/theme.slint";
+import { Glyph, IconButton } from "parts.slint";
+
+export struct FileRow {
+    name: string,
+    detail: string,
+    dir: bool,
+    // The extension as the icon spells it: "PDF".
+    badge: string,
+    tint: brush,
+    chosen: bool,
+    // A share of a whole, 0 to 1, drawn as a bar; below 0, none.
+    fill: float,
+}
+
+export struct PlaceRow {
+    title: string,
+    detail: string,
+    // 0 a disk, 1 a folder, 2 a bookmark, 3 the bin, 4 the permission asked.
+    kind: int,
+    fill: float,
+}
+
+export struct TabChip {
+    title: string,
+    front: bool,
+}
+
+export struct Tool {
+    label: string,
+    glyph: string,
+}
+
+export global Explorer {
+    // 0 the places, 1 a folder or an archive, 2 the bin, 3 what fills a folder.
+    in property <int> view;
+    in property <string> title;
+    in property <string> path;
+    in property <[PlaceRow]> places;
+    in property <[FileRow]> rows;
+    in property <string> empty-note;
+    in property <[TabChip]> tabs;
+    in property <bool> split;
+    in property <string> other-path;
+    in property <[FileRow]> other-rows;
+    // The bar: what is chosen or held to paste, and what can be done.
+    in property <bool> bar;
+    in property <string> bar-label;
+    in property <[Tool]> tools;
+    in property <string> notice;
+    in property <string> notice-act;
+    // 0 to 1 while work runs; below 0 when none does.
+    in property <float> progress: -1;
+    // A name asked for: a new folder, a new name, a zip's.
+    in property <bool> prompt;
+    in property <string> prompt-title;
+    in-out property <string> prompt-text;
+    in property <string> ok-label;
+    in property <string> cancel-label;
+
+    callback up();
+    callback menu();
+    callback place(int);
+    callback open(int);
+    callback held(int);
+    callback other-open(int);
+    callback swap();
+    callback tab(int);
+    callback tool(int);
+    callback cancel-bar();
+    callback notice-tapped();
+    callback prompt-ok(string);
+    callback prompt-cancel();
+}
+
+component Holdable inherits Rectangle {
+    in property <int> index;
+    callback tapped(int);
+    callback held(int);
+    property <bool> fired;
+    out property <bool> pressed: touch.pressed;
+    hold := Timer {
+        interval: 450ms;
+        running: false;
+        triggered => {
+            self.stop();
+            root.fired = true;
+            root.held(root.index);
+        }
+    }
+    touch := TouchArea {
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                root.fired = false;
+                hold.start();
+            } else if e.kind == PointerEventKind.up || e.kind == PointerEventKind.cancel {
+                hold.stop();
+            }
+        }
+        clicked => {
+            if !root.fired {
+                root.tapped(root.index);
+            }
+            root.fired = false;
+        }
+    }
+    @children
+}
+
+component KindIcon inherits Rectangle {
+    in property <bool> dir;
+    in property <string> badge;
+    in property <brush> tint;
+    width: 32px;
+    height: 36px;
+    if root.dir: Path {
+        y: 4px;
+        width: 32px;
+        height: 28px;
+        viewbox-width: 32;
+        viewbox-height: 28;
+        commands: "M2 5a2 2 0 0 1 2-2h8l3 3h13a2 2 0 0 1 2 2v15a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2z";
+        fill: root.tint.transparentize(0.8);
+        stroke: root.tint;
+        stroke-width: 1.5px;
+    }
+    if !root.dir: Rectangle {
+        x: 1px;
+        width: 30px;
+        height: 36px;
+        border-radius: 5px;
+        border-width: 1.5px;
+        border-color: root.tint;
+        background: root.tint.transparentize(0.85);
+        Text {
+            y: parent.height - self.height - 4px;
+            width: parent.width;
+            text: root.badge;
+            font-size: 8.5px;
+            font-weight: 700;
+            color: Theme.ink-2;
+            horizontal-alignment: center;
+        }
+    }
+}
+
+component Bar inherits Rectangle {
+    in property <float> fill;
+    in property <brush> ink;
+    height: 3px;
+    border-radius: 1.5px;
+    background: Theme.line-soft;
+    Rectangle {
+        x: 0;
+        width: parent.width * clamp(root.fill, 0, 1);
+        border-radius: 1.5px;
+        background: root.ink;
+    }
+}
+
+component FileItem inherits Holdable {
+    in property <FileRow> file;
+    height: 56px;
+    background: root.file.chosen ? Theme.selection : root.pressed ? Theme.hover : Theme.panel;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        VerticalLayout {
+            alignment: center;
+            KindIcon {
+                dir: root.file.dir;
+                badge: root.file.badge;
+                tint: root.file.tint;
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 3px;
+            Text {
+                text: root.file.name;
+                font-size: 15px;
+                color: Theme.ink;
+                overflow: elide;
+            }
+            Text {
+                text: root.file.detail;
+                font-size: 12.5px;
+                color: Theme.ink-3;
+                overflow: elide;
+            }
+            if root.file.fill >= 0: Bar {
+                fill: root.file.fill;
+                ink: root.file.tint;
+            }
+        }
+    }
+}
+
+component FileList inherits Rectangle {
+    in property <[FileRow]> rows;
+    in property <string> empty-note;
+    callback tapped(int);
+    callback held(int);
+    background: Theme.panel;
+    ListView {
+        for r[i] in root.rows: FileItem {
+            file: r;
+            index: i;
+            tapped(n) => {
+                root.tapped(n);
+            }
+            held(n) => {
+                root.held(n);
+            }
+        }
+    }
+    if root.rows.length == 0: Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.empty-note;
+        font-size: 14px;
+        color: Theme.ink-3;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
+component PlaceItem inherits Holdable {
+    in property <PlaceRow> place;
+    height: 64px;
+    background: root.pressed ? Theme.hover : Theme.panel;
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 14px;
+        VerticalLayout {
+            alignment: center;
+            Glyph {
+                width: 24px;
+                height: 24px;
+                ink: root.place.kind == 4 ? Theme.danger : Theme.ink-2;
+                commands: root.place.kind == 0 ? "M4 6h16v12H4zM4 13h16M7 16h2"
+                    : root.place.kind == 2 ? "M7 4h10v16l-5-4-5 4z"
+                    : root.place.kind == 3 ? "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"
+                    : root.place.kind == 4 ? "M7 11V8a5 5 0 0 1 10 0v3M6 11h12v9H6z"
+                    : "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
+            }
+        }
+        VerticalLayout {
+            alignment: center;
+            spacing: 4px;
+            Text {
+                text: root.place.title;
+                font-size: 15px;
+                color: root.place.kind == 4 ? Theme.danger : Theme.ink;
+                overflow: elide;
+            }
+            Text {
+                text: root.place.detail;
+                font-size: 12.5px;
+                color: Theme.ink-3;
+                overflow: elide;
+            }
+            if root.place.fill >= 0: Bar {
+                fill: root.place.fill;
+                ink: Theme.disk-fixed;
+            }
+        }
+    }
+}
+
+export component FilesPage inherits Rectangle {
+    in property <length> top;
+    in property <length> bottom;
+    background: Theme.panel;
+    TouchArea { }
+    VerticalLayout {
+        Rectangle {
+            height: root.top;
+        }
+        // The head: up, where this is, the folder's menu.
+        Rectangle {
+            height: 56px;
+            Rectangle {
+                y: parent.height - self.height;
+                height: Theme.hair;
+                background: Theme.line;
+            }
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 4px;
+                spacing: 4px;
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        commands: "M15 5l-7 7 7 7";
+                        clicked => {
+                            Explorer.up();
+                        }
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 2px;
+                    Text {
+                        text: Explorer.title;
+                        font-size: 17px;
+                        font-weight: 500;
+                        color: Theme.ink;
+                        overflow: elide;
+                    }
+                    if Explorer.path != "": Text {
+                        text: Explorer.path;
+                        font-size: 12px;
+                        color: Theme.ink-3;
+                        overflow: elide;
+                    }
+                }
+                VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        dots: true;
+                        clicked => {
+                            Explorer.menu();
+                        }
+                    }
+                }
+            }
+        }
+        if Explorer.tabs.length > 1: Rectangle {
+            height: 44px;
+            Rectangle {
+                y: parent.height - self.height;
+                height: Theme.hair;
+                background: Theme.line-soft;
+            }
+            Flickable {
+                content-height: self.height;
+                content-width: chips.preferred-width;
+                chips := HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    padding-top: 6px;
+                    padding-bottom: 6px;
+                    spacing: 8px;
+                    for t[i] in Explorer.tabs: Rectangle {
+                        width: label.preferred-width + 24px;
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: t.front ? Theme.line : Theme.line-soft;
+                        background: t.front ? Theme.panel-2 : Theme.panel;
+                        TouchArea {
+                            clicked => {
+                                Explorer.tab(i);
+                            }
+                        }
+                        label := Text {
+                            text: t.title;
+                            font-size: 13.5px;
+                            color: t.front ? Theme.ink : Theme.ink-2;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+        if Explorer.view == 0: Rectangle {
+            vertical-stretch: 1;
+            ListView {
+                for p[i] in Explorer.places: PlaceItem {
+                    place: p;
+                    index: i;
+                    tapped(n) => {
+                        Explorer.place(n);
+                    }
+                }
+            }
+        }
+        if Explorer.view != 0: FileList {
+            vertical-stretch: 1;
+            rows: Explorer.rows;
+            empty-note: Explorer.empty-note;
+            tapped(n) => {
+                Explorer.open(n);
+            }
+            held(n) => {
+                Explorer.held(n);
+            }
+        }
+        // The other pane, beside the front one when the screen is split:
+        // where a copy or a move goes. Its head brings it to the front.
+        if Explorer.view == 1 && Explorer.split: Rectangle {
+            height: 32px;
+            background: other-head.pressed ? Theme.hover : Theme.panel-2;
+            other-head := TouchArea {
+                clicked => {
+                    Explorer.swap();
+                }
+            }
+            Rectangle {
+                y: 0;
+                height: Theme.hair;
+                background: Theme.line;
+            }
+            Text {
+                x: 16px;
+                width: parent.width - 32px;
+                text: Explorer.other-path;
+                font-size: 12px;
+                color: Theme.ink-2;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+        }
+        if Explorer.view == 1 && Explorer.split: FileList {
+            vertical-stretch: 1;
+            rows: Explorer.other-rows;
+            empty-note: Explorer.empty-note;
+            tapped(n) => {
+                Explorer.other-open(n);
+            }
+        }
+        if Explorer.notice != "" || Explorer.progress >= 0: Rectangle {
+            height: 44px;
+            background: Theme.panel-2;
+            Rectangle {
+                y: 0;
+                height: Theme.hair;
+                background: Theme.line;
+            }
+            if Explorer.progress >= 0: Rectangle {
+                y: 0;
+                x: 0;
+                height: 2px;
+                width: parent.width * clamp(Explorer.progress, 0, 1);
+                background: Theme.focus;
+            }
+            HorizontalLayout {
+                padding-left: 16px;
+                padding-right: 8px;
+                spacing: 8px;
+                Text {
+                    text: Explorer.notice;
+                    font-size: 13.5px;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                if Explorer.notice-act != "": Rectangle {
+                    width: act-label.preferred-width + 24px;
+                    border-radius: 6px;
+                    background: act-touch.pressed ? Theme.hover : transparent;
+                    act-touch := TouchArea {
+                        clicked => {
+                            Explorer.notice-tapped();
+                        }
+                    }
+                    act-label := Text {
+                        text: Explorer.notice-act;
+                        font-size: 13.5px;
+                        font-weight: 600;
+                        color: Theme.focus;
+                        vertical-alignment: center;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+        if Explorer.bar: Rectangle {
+            height: 60px;
+            Rectangle {
+                y: 0;
+                height: Theme.hair;
+                background: Theme.line;
+            }
+            // With a label: what is held to paste, a way to drop it, and the
+            // one tool. Without: what is chosen is counted in the head, and
+            // the tools share the width.
+            HorizontalLayout {
+                padding-left: 4px;
+                padding-right: 4px;
+                spacing: 0px;
+                if Explorer.bar-label != "": VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        commands: "M6 6l12 12M18 6L6 18";
+                        clicked => {
+                            Explorer.cancel-bar();
+                        }
+                    }
+                }
+                if Explorer.bar-label != "": Text {
+                    horizontal-stretch: 1;
+                    text: Explorer.bar-label;
+                    font-size: 15px;
+                    font-weight: 500;
+                    color: Theme.ink;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
+                for t[i] in Explorer.tools: Rectangle {
+                    horizontal-stretch: Explorer.bar-label == "" ? 1 : 0;
+                    min-width: 64px;
+                    border-radius: 10px;
+                    background: tool-touch.pressed ? Theme.hover : transparent;
+                    tool-touch := TouchArea {
+                        clicked => {
+                            Explorer.tool(i);
+                        }
+                    }
+                    VerticalLayout {
+                        alignment: center;
+                        spacing: 4px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Glyph {
+                                commands: t.glyph;
+                                ink: Theme.ink-2;
+                            }
+                        }
+                        Text {
+                            text: t.label;
+                            font-size: 11px;
+                            color: Theme.ink-2;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                    }
+                }
+            }
+        }
+        Rectangle {
+            height: root.bottom;
+        }
+    }
+
+    if Explorer.prompt: Rectangle {
+        background: #00000052;
+        TouchArea { }
+        Rectangle {
+            x: 8px;
+            width: parent.width - 16px;
+            height: ask.preferred-height;
+            y: parent.height - self.height - root.bottom - 8px;
+            border-radius: 12px;
+            background: Theme.panel;
+            ask := VerticalLayout {
+                padding: 16px;
+                spacing: 12px;
+                Text {
+                    text: Explorer.prompt-title;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.ink;
+                }
+                Rectangle {
+                    height: 44px;
+                    border-radius: 7px;
+                    border-width: Theme.hair;
+                    border-color: Theme.focus;
+                    background: Theme.panel-2;
+                    field := TextInput {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        text <=> Explorer.prompt-text;
+                        font-size: 15px;
+                        color: Theme.ink;
+                        selection-background-color: Theme.selection;
+                        vertical-alignment: center;
+                        single-line: true;
+                        init => {
+                            self.focus();
+                            self.select-all();
+                        }
+                        accepted => {
+                            Explorer.prompt-ok(self.text);
+                        }
+                    }
+                }
+                HorizontalLayout {
+                    alignment: end;
+                    spacing: 8px;
+                    for b[i] in [Explorer.cancel-label, Explorer.ok-label]: Rectangle {
+                        width: b-label.preferred-width + 32px;
+                        height: 40px;
+                        border-radius: 8px;
+                        background: b-touch.pressed ? Theme.hover : i == 1 ? Theme.panel-2 : transparent;
+                        border-width: i == 1 ? Theme.hair : 0;
+                        border-color: Theme.line;
+                        b-touch := TouchArea {
+                            clicked => {
+                                if i == 1 {
+                                    Explorer.prompt-ok(field.text);
+                                } else {
+                                    Explorer.prompt-cancel();
+                                }
+                            }
+                        }
+                        b-label := Text {
+                            text: b;
+                            font-size: 14px;
+                            color: Theme.ink;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

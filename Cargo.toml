@@ -33,6 +33,7 @@ members = [
     "crates/scour-archive",
     "crates/scour-explorer",
     "crates/scour-websearch",
+    "crates/scour-device",
     "crates/scour-sendto",
     "crates/scour-export",
     "crates/scour-settings",
@@ -109,7 +110,9 @@ scour-name           = { path = "crates/scour-name" }
 scour-openers        = { path = "crates/scour-openers" }
 scour-apps           = { path = "crates/scour-apps" }
 scour-archive        = { path = "crates/scour-archive" }
+scour-explorer       = { path = "crates/scour-explorer" }
 scour-websearch      = { path = "crates/scour-websearch" }
+scour-device         = { path = "crates/scour-device" }
 scour-sendto         = { path = "crates/scour-sendto" }
 scour-export        = { path = "crates/scour-export" }
 scour-settings      = { path = "crates/scour-settings" }
