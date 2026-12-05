@@ -1,12 +1,13 @@
 //! Zip, through the `zip` crate: the central directory for the listing, each
 //! member inflated as it is read.
 
-use crate::member::{tidy, unix_seconds};
+use crate::member::{from_wall, tidy, unix_seconds};
 use crate::open::Visit;
 use crate::{Error, Member};
 use std::fs::File;
 use std::path::Path;
 use zip::ZipArchive;
+use zip::extra_fields::ExtraField;
 use zip::result::ZipError;
 
 pub(crate) fn list(path: &Path) -> Result<Vec<Member>, Error> {
@@ -39,10 +40,20 @@ fn member(zip: &mut ZipArchive<File>, i: usize) -> Result<Member, Error> {
         dir: file.is_dir(),
         size: file.size(),
         packed: Some(file.compressed_size()),
-        modified: file.last_modified().map(|t| {
-            let (y, mo, d) = (i64::from(t.year()), u32::from(t.month()), u32::from(t.day()));
-            unix_seconds(y, mo, d, u32::from(t.hour()), u32::from(t.minute()), u32::from(t.second()))
-        }),
+        // The extended timestamp is UTC; the MS-DOS one the maker's wall clock.
+        modified: file
+            .extra_data_fields()
+            .find_map(|f| match f {
+                ExtraField::ExtendedTimestamp(t) => t.mod_time(),
+                _ => None,
+            })
+            .map(i64::from)
+            .or_else(|| {
+                file.last_modified().map(|t| {
+                    let (y, mo, d) = (i64::from(t.year()), u32::from(t.month()), u32::from(t.day()));
+                    from_wall(unix_seconds(y, mo, d, u32::from(t.hour()), u32::from(t.minute()), u32::from(t.second())))
+                })
+            }),
         encrypted: file.encrypted(),
     })
 }

@@ -32,6 +32,8 @@ fn expected() -> Vec<(String, u64)> {
 fn a_zip_made_here_lists_reads_and_unpacks_as_it_was() {
     let dir = tempfile::tempdir().unwrap();
     let root = tree(dir.path());
+    let at = std::time::UNIX_EPOCH + std::time::Duration::from_secs(STAMP as u64 + 1);
+    fs::File::options().write(true).open(root.join("a.txt")).unwrap().set_modified(at).unwrap();
     let zip = dir.path().join("out.zip");
     let mut seen = Vec::new();
     let added = make_zip(&[root], &zip, &mut |p| {
@@ -44,6 +46,9 @@ fn a_zip_made_here_lists_reads_and_unpacks_as_it_was() {
     let members = list(&zip).unwrap();
     assert_eq!(files(&members), expected());
     assert!(members.iter().any(|m| m.dir && m.path == "hello/sub"));
+    // To the second and in UTC, whatever the zone: the odd second survives.
+    let a = members.iter().find(|m| m.path == "hello/a.txt").unwrap();
+    assert_eq!(a.modified, Some(STAMP + 1));
 
     let one = dir.path().join("b.txt");
     assert_eq!(extract_one(&zip, "hello/sub/b.txt", &one).unwrap(), 7);

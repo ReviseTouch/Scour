@@ -6,7 +6,7 @@ use std::fs::File;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
-use zip::write::SimpleFileOptions;
+use zip::write::FullFileOptions;
 use zip::{CompressionMethod, DateTime, ZipWriter};
 
 /// A zip at `to` holding each of `sources` under its own name, a folder with
@@ -44,9 +44,17 @@ fn add(
     added: &mut u64,
 ) -> Result<(), Error> {
     let meta = std::fs::symlink_metadata(path)?;
-    let options = SimpleFileOptions::default()
+    let secs = meta.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map(|d| d.as_secs() as i64);
+    let mut options = FullFileOptions::default()
         .compression_method(CompressionMethod::Deflated)
-        .last_modified_time(stamp(&meta).unwrap_or_default());
+        .last_modified_time(secs.and_then(stamp).unwrap_or_default());
+    // The time to the second and in UTC, as Info-ZIP and 7-Zip write it
+    // beside the MS-DOS one: flag 1, the modification time alone.
+    if let Some(t) = secs.and_then(|s| u32::try_from(s).ok()) {
+        let mut field = vec![1u8];
+        field.extend_from_slice(&t.to_le_bytes());
+        options.add_extra_field(0x5455, field, false).map_err(fault)?;
+    }
     if meta.is_dir() {
         zip.add_directory(format!("{name}/"), options).map_err(fault)?;
         let mut children: Vec<_> = std::fs::read_dir(path)?.collect::<io::Result<_>>()?;
@@ -66,9 +74,10 @@ fn add(
     Ok(())
 }
 
-/// The file's time as zip keeps it: local-free, to the even second, 1980 on.
-fn stamp(meta: &std::fs::Metadata) -> Option<DateTime> {
-    let secs = meta.modified().ok()?.duration_since(UNIX_EPOCH).ok()?.as_secs() as i64;
+/// The file's time as MS-DOS keeps it: the wall clock here, to the even
+/// second, 1980 on; what every zip tool shows when the UTC field is missing.
+fn stamp(secs: i64) -> Option<DateTime> {
+    let secs = secs + crate::member::local_offset(secs);
     let (y, mo, d) = civil(secs.div_euclid(86_400));
     let s = secs.rem_euclid(86_400);
     let (h, mi, se) = ((s / 3600) as u8, ((s / 60) % 60) as u8, (s % 60) as u8);

@@ -44,6 +44,31 @@ pub(crate) fn unix_seconds(year: i64, month: u32, day: u32, h: u32, m: u32, s: u
     days * 86_400 + i64::from(h) * 3600 + i64::from(m) * 60 + i64::from(s)
 }
 
+/// The zone's offset from UTC in seconds at `secs`, daylight saving known:
+/// an MS-DOS time is the wall clock where the archive was made, and is read
+/// as this machine's.
+#[cfg(unix)]
+pub(crate) fn local_offset(secs: i64) -> i64 {
+    let t = secs as libc::time_t;
+    // SAFETY: `tm` is plain data the call fills; `localtime_r` writes only
+    // into it and reads only `t`.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+        return 0;
+    }
+    tm.tm_gmtoff as i64
+}
+
+#[cfg(not(unix))]
+pub(crate) fn local_offset(_secs: i64) -> i64 {
+    0
+}
+
+/// A wall-clock time, as seconds counted as if it were UTC, made UTC.
+pub(crate) fn from_wall(wall: i64) -> i64 {
+    wall - local_offset(wall - local_offset(wall))
+}
+
 /// An MS-DOS date and time packed in one number, as zip and rar keep them.
 #[cfg_attr(not(feature = "rar"), allow(dead_code))]
 pub(crate) fn dos_seconds(packed: u32) -> Option<i64> {
@@ -53,7 +78,7 @@ pub(crate) fn dos_seconds(packed: u32) -> Option<i64> {
         return None;
     }
     let year = 1980 + i64::from(date >> 9);
-    Some(unix_seconds(year, month, day, time >> 11, (time >> 5) & 0x3f, (time & 0x1f) * 2))
+    Some(from_wall(unix_seconds(year, month, day, time >> 11, (time >> 5) & 0x3f, (time & 0x1f) * 2)))
 }
 
 #[cfg(test)]
@@ -74,9 +99,10 @@ mod tests {
     }
 
     #[test]
-    fn a_dos_time_reads_as_its_date() {
+    fn a_dos_time_reads_as_its_date_on_this_wall_clock() {
         let packed = ((2026 - 1980) << 25) | (12 << 21) | (5 << 16) | (10 << 11) | (30 << 5);
-        assert_eq!(dos_seconds(packed), Some(unix_seconds(2026, 12, 5, 10, 30, 0)));
+        let utc = dos_seconds(packed).unwrap();
+        assert_eq!(utc + local_offset(utc), unix_seconds(2026, 12, 5, 10, 30, 0));
         assert_eq!(dos_seconds(0), None);
     }
 }
