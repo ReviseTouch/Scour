@@ -303,12 +303,18 @@ fn under(path: &str, prefix: &str) -> bool {
 /// Two reasons: a virtual filesystem is not files and can block for ever, and
 /// build output churns and buries real results.
 pub fn platform_defaults() -> (Vec<String>, Vec<String>, Vec<String>) {
-    // Android adds nothing to these, and an untouched `mut` is a warning.
+    // A platform may add nothing to one of these, and an untouched `mut` is a warning.
     #[allow(unused_mut)]
     let mut paths: Vec<String> = Vec::new();
     #[allow(unused_mut)]
     let mut dirs: Vec<String> = Vec::new();
     let files: Vec<String> = vec![".DS_Store".into(), "Thumbs.db".into(), "desktop.ini".into()];
+
+    // The gallery's pictures of pictures, in `DCIM/.thumbnails` and
+    // `Pictures/.thumbnails`: a phone's own `.cache`, and they fill a search
+    // for images with copies.
+    #[cfg(target_os = "android")]
+    dirs.push(".thumbnails".into());
 
     #[cfg(target_os = "linux")]
     {

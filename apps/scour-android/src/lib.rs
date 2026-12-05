@@ -20,11 +20,12 @@ mod ui {
 
 use ui::{
     AppCell, AppRow, Capsule, ChipRow, Choice, Disk, Example, Explorer, Fact, FileRow, Line, Peek,
-    Phone, Scheme, TextLine, Theme, Welcome,
+    Phone, QPiece, Scheme, TextLine, Theme, Welcome,
 };
 
 mod apps;
 mod capsules;
+mod field;
 mod files;
 mod found;
 mod peek;
@@ -65,8 +66,12 @@ const TWICE: Duration = Duration::from_millis(200);
 /// While the service reads files for a `content:` term, what it found is
 /// asked for this often…
 const AGAIN: Duration = Duration::from_millis(400);
-/// …for this long: the service itself reads for 15 s nobody has asked for.
-const READING: Duration = Duration::from_secs(20);
+/// …for this long at most: the service itself reads for 15 s nobody has
+/// asked for, and a minute after "go on".
+const READING: Duration = Duration::from_secs(90);
+/// A search out this long is said on the status line: one answered sooner
+/// would only flicker there.
+const SLOW: Duration = Duration::from_millis(150);
 /// Extension chips to a row of their sheet.
 const CHIPS: usize = 4;
 /// The service is asked how far the index is this often.
@@ -118,8 +123,18 @@ struct State {
     total: u64,
     capped: bool,
     took_us: u64,
-    reading: bool,
     answered: bool,
+    /// The query a search is out for, and whether it has been out long
+    /// enough to say so.
+    pending: Option<String>,
+    slow: bool,
+    /// How far the files of a `content:` query are read.
+    read: Read,
+    /// The disks, as `show` last read them: the field's place capsules say
+    /// them short.
+    volumes: Vec<scour_device::Volume>,
+    /// The pieces the field last drew: an unchanged layout is not drawn again.
+    drawn: Vec<QPiece>,
     /// The files shown, kept as one model so a picture coming in changes a
     /// row and not the list.
     rows_found: Rc<VecModel<FileRow>>,
@@ -140,6 +155,27 @@ struct State {
     backed: Option<Instant>,
     /// The extensions the open sheet offers, by chip.
     chips: Vec<String>,
+}
+
+/// The reading of a `content:` query, as the status line says it.
+#[derive(Default)]
+struct Read {
+    /// The query it is for.
+    query: String,
+    /// Files read so far, and how many the rest of the query names.
+    files: u64,
+    of: Option<u64>,
+    stage: Option<scour_core::ReadingStage>,
+    /// Stopped from here: no longer asked for.
+    stopped: bool,
+    /// From the first question to the answer that ended it.
+    took: Option<Duration>,
+}
+
+impl Read {
+    fn running(&self) -> bool {
+        !self.stopped && self.stage == Some(scour_core::ReadingStage::Running)
+    }
 }
 
 thread_local! {
@@ -198,8 +234,12 @@ fn setup(window: &Phone, threaded: bool) {
         total: 0,
         capped: false,
         took_us: 0,
-        reading: false,
         answered: true,
+        pending: None,
+        slow: false,
+        read: Read::default(),
+        volumes: scour_device::volumes(),
+        drawn: Vec::new(),
         rows_found: Rc::new(VecModel::default()),
         thumbs: thumbs::Thumbs::default(),
         status: None,
@@ -245,9 +285,9 @@ fn setup(window: &Phone, threaded: bool) {
         });
     }
     if let Ok(q) = std::env::var("SCOUR_PHONE_QUERY") {
-        window.set_query(q.as_str().into());
-        with(|s| s.query = q);
+        with(|s| s.query = field::tidy(&q));
     }
+    draw_field(window);
     show(window);
 }
 
@@ -372,17 +412,37 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_edited(move |text| {
         let Some(w) = weak.upgrade() else { return };
-        let begun = with(|s| {
-            let begun = s.query.trim().is_empty() && !text.trim().is_empty();
-            s.query = text.to_string();
-            begun && s.listed.is_none_or(|t| t.elapsed() > STALE)
+        let q = with(|s| {
+            let laid = field::lay(&s.query);
+            field::tidy(&field::typed(&s.query, &laid, &text))
         });
-        if begun == Some(true) {
-            list(&w);
+        if let Some(q) = q {
+            set_query(&w, q);
         }
-        show(&w);
-        ask_files(&w);
-        ask_suggestions(&w);
+    });
+    let weak = w.as_weak();
+    w.on_piece_tapped(move |at| {
+        let Some(w) = weak.upgrade() else { return };
+        let q = with(|s| field::edit(&s.query, &field::lay(&s.query), at as usize));
+        if let Some(Some(q)) = q {
+            put_query(&w, q, true);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_piece_removed(move |at| {
+        let Some(w) = weak.upgrade() else { return };
+        let q = with(|s| field::without(&s.query, &field::lay(&s.query), at as usize));
+        if let Some(Some(q)) = q {
+            put_query(&w, field::tidy(&q), false);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_field_back(move || {
+        let Some(w) = weak.upgrade() else { return };
+        let q = with(|s| field::back(&s.query, &field::lay(&s.query)));
+        if let Some(Some(q)) = q {
+            put_query(&w, q, true);
+        }
     });
     let weak = w.as_weak();
     w.on_go(move || {
@@ -552,9 +612,9 @@ fn wire(w: &Phone) {
         } else if w.get_page() != 0 {
             w.set_page(0);
             w.invoke_focus_query();
-        } else if !w.get_query().is_empty() {
-            w.set_query("".into());
+        } else if with(|s| !s.query.is_empty()) == Some(true) {
             with(|s| s.query.clear());
+            draw_field(&w);
             // The files found for it go too, as when the query is typed away.
             ask_files(&w);
         } else {
@@ -608,8 +668,37 @@ fn wire(w: &Phone) {
     });
     let weak = w.as_weak();
     w.on_status_tapped(move || {
-        if weak.upgrade().is_some() && with(|s| s.access) == Some(false) {
+        let Some(w) = weak.upgrade() else { return };
+        if with(|s| s.access) == Some(false) {
             let _ = scour_device::ask_all_files();
+            return;
+        }
+        // Stop: what was found stays, and nothing more is asked for; the
+        // service's own reading ends when its time runs out.
+        let Some((running, stopped)) = with(|s| (s.read.running(), s.read.stage.is_some())) else {
+            return;
+        };
+        if running {
+            with(|s| {
+                s.read.stopped = true;
+                s.read.took = None;
+            });
+            status_line(&w);
+            return;
+        }
+        // Go on: the service reads on from where it stopped.
+        if stopped {
+            with(|s| {
+                s.read.stopped = false;
+                s.read.took = None;
+                s.read.stage = Some(scour_core::ReadingStage::Running);
+            });
+            status_line(&w);
+            let weak = w.as_weak();
+            std::thread::spawn(move || {
+                found::read_on();
+                let _ = weak.upgrade_in_event_loop(|w| ask_files(&w));
+            });
         }
     });
     let weak = w.as_weak();
@@ -681,17 +770,85 @@ fn ext_sheet(w: &Phone) {
     w.set_sheet(true);
 }
 
-/// The query as a capsule wrote it, searched at once; the caret after it,
-/// and the keyboard up when a word is to be typed there.
+/// The query as a capsule wrote it, searched at once; the caret at the end
+/// of the field, and the keyboard up when a word is to be typed there.
 fn put_query(w: &Phone, q: String, typing: bool) {
-    w.set_query(q.as_str().into());
     if typing {
         w.invoke_type_query();
     }
-    w.invoke_caret_to(i32::try_from(q.len()).unwrap_or(i32::MAX));
-    with(|s| s.query = q);
+    set_query(w, field::tidy(&q));
+}
+
+/// The query changed: drawn in its field, and searched.
+fn set_query(w: &Phone, q: String) {
+    let begun = with(|s| {
+        let begun = s.query.trim().is_empty() && !q.trim().is_empty();
+        s.query = q;
+        begun && s.listed.is_none_or(|t| t.elapsed() > STALE)
+    });
+    if begun == Some(true) {
+        list(w);
+    }
+    draw_field(w);
     show(w);
     ask_files(w);
+    ask_suggestions(w);
+}
+
+/// The query laid out in its field: the capsules and words before it, the
+/// filter being written, and the field's own text with the caret at its end.
+fn draw_field(w: &Phone) {
+    let Some((pieces, head, draft)) = with(|s| {
+        let q = &s.query;
+        let laid = field::lay(q);
+        let pieces: Vec<QPiece> = laid
+            .pieces
+            .iter()
+            .map(|p| match p.tone {
+                Some(tone) => {
+                    let look = field::look(q, p.start, p.end, &s.words, &s.volumes);
+                    QPiece {
+                        cap: true,
+                        tone: tone as i32,
+                        icon: look.icon.into(),
+                        name: look.name.into(),
+                        label: look.label.into(),
+                    }
+                }
+                None => QPiece {
+                    label: q[p.start..p.end].into(),
+                    ..QPiece::default()
+                },
+            })
+            .collect();
+        let head = laid.head.map(|(a, b)| {
+            let look = field::head_look(q, a, b);
+            QPiece {
+                cap: true,
+                tone: field::head_tone(q, a, b) as i32,
+                icon: look.icon.into(),
+                name: look.name.into(),
+                label: "".into(),
+            }
+        });
+        let changed = s.drawn != pieces;
+        if changed {
+            s.drawn = pieces.clone();
+        }
+        (changed.then_some(pieces), head, laid.draft(q).to_owned())
+    }) else {
+        return;
+    };
+    if let Some(pieces) = pieces {
+        w.set_pieces(model(pieces));
+    }
+    w.set_writing(head.is_some());
+    w.set_head(head.unwrap_or_default());
+    if w.get_draft().as_str() != draft {
+        w.set_draft(draft.as_str().into());
+        w.invoke_caret_to(i32::try_from(draft.len()).unwrap_or(i32::MAX));
+    }
+    w.invoke_field_end();
 }
 
 /// The sheet gone, and what its items and chips did forgotten.
@@ -910,6 +1067,7 @@ fn show(w: &Phone) {
         s.rows = web::rows(&s.query, found, &s.settings, &suggested, &s.words);
         s.shown = apps;
         let volumes = scour_device::volumes();
+        s.volumes.clone_from(&volumes);
         let files: Vec<FileRow> = if only {
             Vec::new()
         } else {
@@ -1080,20 +1238,56 @@ fn status_line(w: &Phone) {
             );
         }
         let mut parts = Vec::new();
-        if s.total == 0 {
+        // Out long enough to say so: said in words, and nothing moves.
+        if s.slow && s.pending.as_deref() == Some(q) {
+            parts.push(t.get("Searching…"));
+            parts.extend(scanning);
+            return (parts.join(" · "), false, String::new(), sort);
+        }
+        let read = (s.read.query == q && s.read.stage.is_some()).then_some(&s.read);
+        let files = |r: &Read| match r.of {
+            Some(of) => format!("{} / {}", grouped(r.files), grouped(of.max(r.files))),
+            None => grouped(r.files),
+        };
+        if s.total == 0 && !read.is_some_and(Read::running) {
             parts.push(t.get("Nothing found"));
-        } else {
+        } else if s.total > 0 {
             let n = format!("{}{}", grouped(s.total), if s.capped { "+" } else { "" });
             parts.push(t.with("{n} found", &[("n", &n)]));
-            let ms = format!("{:.1}", s.took_us as f64 / 1000.0);
-            let ms = if t.comma() { ms.replace('.', ",") } else { ms };
-            parts.push(format!("{ms} ms"));
+            if read.is_none() {
+                let ms = format!("{:.1}", s.took_us as f64 / 1000.0);
+                let ms = if t.comma() { ms.replace('.', ",") } else { ms };
+                parts.push(format!("{ms} ms"));
+            }
         }
-        if s.reading {
-            parts.push(t.get("reading files"));
+        let mut act = String::new();
+        if let Some(r) = read {
+            use scour_core::ReadingStage;
+            if r.running() {
+                parts.push(t.with("reading inside: {n} files", &[("n", &files(r))]));
+                act = t.get("Stop");
+            } else if r.stopped || r.stage == Some(ReadingStage::Paused) {
+                parts.push(t.with("stopped: {n} files read", &[("n", &files(r))]));
+                act = t.get("Go on");
+            } else {
+                parts.push(t.with(scour_ui::READ_ALL, &[("n", &grouped(r.files))]));
+            }
+            if let Some(took) = r.took.filter(|_| !r.running()) {
+                parts.push(if took < Duration::from_secs(1) {
+                    format!("{} ms", took.as_millis())
+                } else {
+                    let sec = format!("{:.1}", took.as_secs_f64());
+                    let sec = if t.comma() {
+                        sec.replace('.', ",")
+                    } else {
+                        sec
+                    };
+                    t.with("{n} s", &[("n", &sec)])
+                });
+            }
         }
         parts.extend(scanning);
-        (parts.join(" · "), false, String::new(), sort)
+        (parts.join(" · "), false, act, sort)
     }) else {
         return;
     };
@@ -1377,6 +1571,8 @@ fn ask_files(w: &Phone) {
             s.hits.clear();
             s.total = 0;
             s.answered = true;
+            s.pending = None;
+            s.read = Read::default();
             return None;
         }
         let sent = if q.is_empty() {
@@ -1392,6 +1588,52 @@ fn ask_files(w: &Phone) {
         show(w);
         return;
     };
+    let count = with(|s| {
+        s.pending = Some(typed.clone());
+        s.slow = false;
+        if !scour_ui::lens::reads(&typed) {
+            s.read = Read::default();
+            return false;
+        }
+        let fresh = s.read.query != typed;
+        if fresh {
+            s.read = Read {
+                query: typed.clone(),
+                ..Read::default()
+            };
+        }
+        fresh
+    });
+    // How many files there are to read, asked beside the search.
+    if count == Some(true) {
+        let weak = w.as_weak();
+        let q = typed.clone();
+        std::thread::spawn(move || {
+            let of = found::candidates(&q);
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                with(|s| {
+                    if s.read.query == q {
+                        s.read.of = of.or_else(|| s.status.as_ref().map(|st| st.entries));
+                    }
+                });
+                status_line(&w);
+            });
+        });
+    }
+    // Said only once it has been out a moment: a quick answer would flicker.
+    let weak = w.as_weak();
+    let out = typed.clone();
+    slint::Timer::single_shot(SLOW, move || {
+        let Some(w) = weak.upgrade() else { return };
+        let still = with(|s| {
+            let still = s.pending.as_deref() == Some(out.as_str());
+            s.slow |= still;
+            still
+        });
+        if still == Some(true) {
+            status_line(&w);
+        }
+    });
     ask_query(w, typed, sent, sort, Instant::now());
 }
 
@@ -1407,6 +1649,8 @@ fn ask_query(w: &Phone, typed: String, sent: String, sort: String, begun: Instan
             capped,
             took_us,
             reading,
+            files_read,
+            stage,
             answered,
         } = answer;
         hits.reverse();
@@ -1418,22 +1662,34 @@ fn ask_query(w: &Phone, typed: String, sent: String, sort: String, begun: Instan
                     s.total = total;
                     s.capped = capped;
                     s.took_us = took_us;
-                    s.reading = reading;
                     s.answered = answered;
+                    s.pending = None;
+                    s.slow = false;
+                    if s.read.query == typed && !s.read.stopped {
+                        s.read.files = files_read;
+                        s.read.stage = stage;
+                        if !reading && s.read.took.is_none() {
+                            s.read.took = Some(begun.elapsed());
+                        }
+                    }
                 }
-                current
+                (current, !s.read.stopped)
             });
-            if current != Some(true) {
+            let Some((true, asking)) = current else {
+                return;
+            };
+            show(&w);
+            if !asking {
                 return;
             }
-            show(&w);
             // The service is still reading files for a `content:` term:
-            // asked again, it has found more. A newer query drops this one.
+            // asked again, it has found more. A newer query drops this one,
+            // and so does Stop.
             if reading && begun.elapsed() < READING {
                 let weak = w.as_weak();
                 slint::Timer::single_shot(AGAIN, move || {
                     if let Some(w) = weak.upgrade()
-                        && with(|s| s.query.trim() == typed) == Some(true)
+                        && with(|s| s.query.trim() == typed && !s.read.stopped) == Some(true)
                     {
                         ask_query(&w, typed, sent, sort, begun);
                     }
@@ -1499,7 +1755,7 @@ fn start(w: &Phone, at: usize) {
             s.apps.started(&app, now());
             s.query.clear();
         });
-        w.set_query("".into());
+        draw_field(w);
         show(w);
     }
 }

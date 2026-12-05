@@ -208,17 +208,10 @@ pub(crate) fn tint(ext: &str, dir: bool) -> slint::Brush {
     slint::Brush::SolidColor(slint::Color::from_argb_u8(a, r, g, b))
 }
 
-/// A path as a person reads it: a disk's mount point given the disk's name.
-pub(crate) fn shown(path: &str, volumes: &[scour_device::Volume]) -> String {
-    for v in volumes {
-        let root = v.path.to_string_lossy();
-        if let Some(rest) = path.strip_prefix(root.as_ref())
-            && (rest.is_empty() || rest.starts_with('/'))
-        {
-            return format!("{}{rest}", v.label);
-        }
-    }
-    path.to_owned()
+/// A path as a person reads it: a disk's mount point given the disk's short
+/// name, `Dahili/Download`, as the search's rows say it.
+pub(crate) fn shown(path: &str, volumes: &[scour_device::Volume], w: &Words) -> String {
+    crate::found::short(path, volumes, w)
 }
 
 fn file_row(e: &Entry, chosen: bool, w: &Words) -> FileRow {
@@ -292,7 +285,7 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
                 let title = volumes
                     .iter()
                     .find(|v| matches!(place, Place::Folder(p) if *p == v.path))
-                    .map_or(title, |v| v.label.clone());
+                    .map_or(title, |v| crate::found::volume_name(v, w));
                 let chosen = pane.chosen().len();
                 let title = if chosen > 0 {
                     w.with("{n} selected", &[("n", &chosen.to_string())])
@@ -300,7 +293,7 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
                     title
                 };
                 ex.set_title(title.into());
-                ex.set_path(shown(&place.shown(), &volumes).into());
+                ex.set_path(shown(&place.shown(), &volumes, w).into());
                 ex.set_rows(model(pane_rows(pane, w)));
             }
         }
@@ -323,7 +316,8 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
                             scour_ui::format::size(b.bytes, mark),
                             shown(
                                 &b.from.parent().unwrap_or(&b.from).to_string_lossy(),
-                                &volumes
+                                &volumes,
+                                w
                             )
                         )
                         .into(),
@@ -346,7 +340,7 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
         View::Weigh => {
             let (at, weights) = &f.weights;
             ex.set_title(w.get("What fills this folder").into());
-            ex.set_path(shown(&at.to_string_lossy(), &volumes).into());
+            ex.set_path(shown(&at.to_string_lossy(), &volumes, w).into());
             let most = weights.first().map_or(1, |x| x.bytes.max(1)) as f32;
             ex.set_rows(model(
                 weights
@@ -410,7 +404,7 @@ pub(crate) fn render(win: &Phone, f: &mut Files, w: &Words) {
     let other = f.desk.as_ref().and_then(Desk::other);
     ex.set_split(other.is_some() && f.view == View::Pane);
     if let Some(o) = other {
-        ex.set_other_path(shown(&o.place().shown(), &volumes).into());
+        ex.set_other_path(shown(&o.place().shown(), &volumes, w).into());
         ex.set_other_rows(model(pane_rows(o, w)));
     }
     bar(&ex, f, w);
@@ -500,7 +494,7 @@ fn places(
             _ => (v.path.to_string_lossy().into_owned(), -1.0),
         };
         rows.push(PlaceRow {
-            title: v.label.as_str().into(),
+            title: crate::found::volume_name(v, w).into(),
             detail: detail.into(),
             kind: 0,
             fill,
@@ -513,7 +507,7 @@ fn places(
             if p.is_dir() {
                 rows.push(PlaceRow {
                     title: (*name).into(),
-                    detail: shown(&p.to_string_lossy(), volumes).into(),
+                    detail: shown(&p.to_string_lossy(), volumes, w).into(),
                     kind: 1,
                     fill: -1.0,
                 });
@@ -524,7 +518,7 @@ fn places(
     for b in f.marks.items() {
         rows.push(PlaceRow {
             title: b.name.as_str().into(),
-            detail: shown(&b.path.to_string_lossy(), volumes).into(),
+            detail: shown(&b.path.to_string_lossy(), volumes, w).into(),
             kind: 2,
             fill: -1.0,
         });

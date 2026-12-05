@@ -8,12 +8,14 @@ import { Glyph, IconButton } from "parts.slint";
 import { FilesPage, FileItem, FileRow } from "files.slint";
 import { PreviewPage } from "preview.slint";
 import { WelcomeCard } from "welcome.slint";
+import { QPiece, PieceCap, CapHead, Tones } from "query.slint";
 // Rust fills the two schemes, as the desktop window does, and the file
 // manager's global.
 export { Theme, Scheme } from "../../scour-gui/ui/theme.slint";
 export { Explorer, FileRow, PlaceRow, TabChip, Tool } from "files.slint";
 export { Peek, Fact, TextLine } from "preview.slint";
 export { Welcome, Example } from "welcome.slint";
+export { QPiece } from "query.slint";
 
 export struct AppCell {
     // Where it is in what Rust holds as shown.
@@ -311,7 +313,12 @@ export component Phone inherits Window {
     // The files the query finds, the newest lowest.
     in property <[FileRow]> found;
     in property <string> hint;
-    in-out property <string> query;
+    // The query, laid out: the terms before the field, the filter being
+    // written when there is one, and the field's own text.
+    in property <[QPiece]> pieces;
+    in property <bool> writing;
+    in property <QPiece> head;
+    in-out property <string> draft;
     // 0 the search, 1 the settings, 2 the files, 3 a found file's preview.
     in property <int> page;
     // The sheet an application's long press opens.
@@ -346,7 +353,12 @@ export component Phone inherits Window {
     in property <[Choice]> tap;
     in property <string> intro-label;
 
+    // The field's text typed; a capsule tapped, its × pressed; Backspace
+    // with the field empty.
     callback edited(string);
+    callback piece-tapped(int);
+    callback piece-removed(int);
+    callback field-back();
     callback go();
     callback app(int);
     callback app-held(int);
@@ -389,9 +401,14 @@ export component Phone inherits Window {
         input.focus();
     }
 
-    // The caret at a byte offset of the query: after what a capsule wrote.
+    // The caret at a byte offset of the field's text.
     public function caret-to(at: int) {
         input.set-selection-offsets(at, at);
+    }
+
+    // The field in sight: the capsules scrolled away to its left.
+    public function field-end() {
+        qflick.content-x = min(0px, qflick.width - qflick.content-width);
     }
 
     // Away from the query, so the keyboard goes; Back still reaches `keys`.
@@ -608,7 +625,8 @@ export component Phone inherits Window {
                     spacing: 2px;
                     Rectangle {
                         horizontal-stretch: 1;
-                        if root.query == "": Text {
+                        clip: true;
+                        if root.pieces.length == 0 && !root.writing && root.draft == "": Text {
                             x: 0;
                             width: parent.width;
                             height: parent.height;
@@ -617,29 +635,113 @@ export component Phone inherits Window {
                             color: Theme.ink-3;
                             vertical-alignment: center;
                         }
-                        input := TextInput {
-                            x: 0;
+                        // Sideways, the field last: what was written before
+                        // it scrolls away to the left.
+                        qflick := Flickable {
                             width: parent.width;
                             height: parent.height;
-                            text <=> root.query;
-                            font-size: 17px;
-                            font-weight: 500;
-                            color: Theme.ink;
-                            selection-background-color: Theme.selection;
-                            vertical-alignment: center;
-                            single-line: true;
-                            // A query is typed as written: `ext:pdf`, not
-                            // `Ext:pdf`, and no word put in its place.
-                            input-method-hints: {
-                                capitalization: CapitalizationMode.none,
-                                auto-correct: false,
-                                auto-complete: false,
-                            };
-                            edited => {
-                                root.edited(self.text);
-                            }
-                            accepted => {
-                                root.go();
+                            content-height: self.height;
+                            content-width: max(self.width, qrow.preferred-width);
+                            qrow := HorizontalLayout {
+                                alignment: start;
+                                spacing: 6px;
+                                for p[i] in root.pieces: VerticalLayout {
+                                    alignment: center;
+                                    if p.cap: PieceCap {
+                                        piece: p;
+                                        tapped => {
+                                            root.piece-tapped(i);
+                                        }
+                                        removed => {
+                                            root.piece-removed(i);
+                                        }
+                                    }
+                                    if !p.cap: Rectangle {
+                                        width: word.preferred-width;
+                                        height: 34px;
+                                        TouchArea {
+                                            clicked => {
+                                                root.piece-tapped(i);
+                                            }
+                                        }
+                                        word := Text {
+                                            text: p.label;
+                                            font-size: 17px;
+                                            font-weight: 500;
+                                            color: Theme.ink;
+                                            vertical-alignment: center;
+                                        }
+                                    }
+                                }
+                                // The field: inside the capsule of the filter
+                                // being written, so its value is seen in it.
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        height: 34px;
+                                        border-radius: 9px;
+                                        background: root.writing ? Tones.ground(root.head.tone) : transparent;
+                                        HorizontalLayout {
+                                            padding-left: root.writing ? 9px : 0px;
+                                            padding-right: root.writing ? 10px : 0px;
+                                            spacing: 5px;
+                                            if root.writing: CapHead {
+                                                piece: root.head;
+                                            }
+                                            input := TextInput {
+                                                min-width: 2px;
+                                                text <=> root.draft;
+                                                font-size: root.writing ? 15px : 17px;
+                                                font-weight: 500;
+                                                color: Theme.ink;
+                                                // The drag handle under the caret takes this
+                                                // colour, alpha made whole, when the field is
+                                                // focused: the field's own ground hides it, and
+                                                // a selection is still drawn.
+                                                selection-background-color: self.anchor-position-byte-offset != self.cursor-position-byte-offset ? Theme.selection : Theme.panel;
+                                                vertical-alignment: center;
+                                                single-line: true;
+                                                // A query is typed as written: `ext:pdf`, not
+                                                // `Ext:pdf`, and no word put in its place.
+                                                input-method-hints: {
+                                                    capitalization: CapitalizationMode.none,
+                                                    auto-correct: false,
+                                                    auto-complete: false,
+                                                };
+                                                edited => {
+                                                    root.edited(self.text);
+                                                    root.field-end();
+                                                }
+                                                accepted => {
+                                                    root.go();
+                                                }
+                                                key-pressed(e) => {
+                                                    if e.text == Key.Backspace && self.text == "" {
+                                                        root.field-back();
+                                                        return accept;
+                                                    }
+                                                    reject
+                                                }
+                                            }
+                                        }
+                                        if root.writing: Rectangle {
+                                            border-radius: parent.border-radius;
+                                            border-width: Theme.hair;
+                                            border-color: Tones.ring(root.head.tone);
+                                        }
+                                    }
+                                }
+                                // The rest of the row: a press there is a press
+                                // on the field.
+                                Rectangle {
+                                    horizontal-stretch: 1;
+                                    min-width: 32px;
+                                    TouchArea {
+                                        clicked => {
+                                            root.type-query();
+                                        }
+                                    }
+                                }
                             }
                         }
                     }

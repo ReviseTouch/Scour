@@ -4051,3 +4051,18 @@ msgstr "100 MB'tan büyük dosyalar"
 
 msgid "every app on the phone"
 msgstr "telefondaki bütün uygulamalar"
+
+msgid "Searching…"
+msgstr "Aranıyor…"
+
+msgid "reading inside: {n} files"
+msgstr "İçerik okunuyor: {n} dosya"
+
+msgid "stopped: {n} files read"
+msgstr "durduruldu: {n} dosya okundu"
+
+msgid "Go on"
+msgstr "Devam"
+
+msgid "{n} s"
+msgstr "{n} sn"

@@ -42,6 +42,9 @@ pub(crate) struct Answer {
     /// What the search cost the service.
     pub took_us: u64,
     pub reading: bool,
+    /// Files read for it so far, and how far the reading is.
+    pub files_read: u64,
+    pub stage: Option<scour_core::ReadingStage>,
     /// The service answered: none found is an answer, no service is not.
     pub answered: bool,
 }
@@ -87,6 +90,8 @@ pub(crate) fn search(query: String, sort: &str) -> Answer {
             reading: r
                 .reading
                 .is_some_and(|g| g.stage == scour_core::ReadingStage::Running),
+            files_read: r.reading.map_or(0, |g| g.files),
+            stage: r.reading.map(|g| g.stage),
             hits: r.hits,
             total: r.total,
             capped: r.capped,
@@ -99,9 +104,30 @@ pub(crate) fn search(query: String, sort: &str) -> Answer {
             capped: false,
             took_us: 0,
             reading: false,
+            files_read: 0,
+            stage: None,
             answered: false,
         },
     }
+}
+
+/// How many files the rest of a `content:` query names: what its reading
+/// has to read. The words inside files are taken out; nothing left, every
+/// file is a candidate.
+pub(crate) fn candidates(query: &str) -> Option<u64> {
+    let rest = scour_query::without(query, &["content"])?;
+    match pool().call(Request::Count {
+        query: rest.trim().to_owned(),
+        cap: u32::MAX,
+    }) {
+        Ok(Response::Count { total, .. }) => Some(total),
+        _ => None,
+    }
+}
+
+/// The reading of the last `content:` query goes on where it stopped.
+pub(crate) fn read_on() {
+    let _ = pool().call(Request::Reread { from_start: false });
 }
 
 /// The service's state: what the index holds, whether a scan runs.
@@ -120,11 +146,15 @@ pub(crate) fn short(path: &str, volumes: &[scour_device::Volume], w: &Words) -> 
         if let Some(rest) = path.strip_prefix(root.as_ref())
             && (rest.is_empty() || rest.starts_with('/'))
         {
-            let name = w.get(if v.removable { "SD card" } else { "Internal" });
-            return format!("{name}{rest}");
+            return format!("{}{rest}", volume_name(v, w));
         }
     }
     path.to_owned()
+}
+
+/// A disk's name, short: `Dahili`, `SD kart`, not the system's sentence.
+pub(crate) fn volume_name(v: &scour_device::Volume, w: &Words) -> String {
+    w.get(if v.removable { "SD card" } else { "Internal" })
 }
 
 /// How long ago `t` was, as the desktop's list says it: `2 sa önce`.

@@ -396,7 +396,8 @@ Chosen without asking, for the owner to change (5 December 2026):
   odt), several at once.
 - **A row found inside a file** shows the first line found under its folder,
   the last 16 characters before the find and the find on the desktop's mark;
-  the row is asked again every 400 ms while the service reads, for 20 s.
+  the rows are asked again every 400 ms while the service reads, for
+  90 s at most.
 - **The first screen** (`welcome.rs`) says what Scour does, asks for all
   files access with one button (the app's own system page, or the list of
   apps where the phone's page is another's, as HyperOS's is), says what is
@@ -426,6 +427,40 @@ Chosen without asking, for the owner to change (5 December 2026):
   long ago the file changed in the desktop list's words; a picture of the
   file (image, video frame, cover, a PDF page's head) replaces the kind's
   icon once the system has made it, 144 px, kept for 400 files.
+- **Capsules in the query field** (`field.rs`, `ui/query.slint`). A filter
+  written whole is drawn as a capsule. The capsule shows the desktop's
+  picture for its field (folder, clock, shapes, tag, size, the reading
+  page), its value in words ("PDF", "Görsel", "son 7 gün", "Download"), and
+  a ×. Its colour is the query palette's class: filter, reads inside files,
+  excluded, not readable yet. Plain words stay words. A term settles when a
+  space follows it.
+  - The filter being written holds the field inside its capsule. `content:`
+    is the reading picture with the word typed after it, and `:.` opens the
+    extension's capsule at once.
+  - A capsule tapped is taken out and written last in the field, its value
+    editable. Backspace with the field empty first takes the head of the
+    filter being written, then opens the last capsule.
+  - A filter left empty goes. A shortcut left behind is written out (`v:` is
+    `kind:video`, `:.pdf` is `ext:pdf`). `app:` stays text: it is the
+    phone's question for the applications.
+  - The text is still the one truth: the capsules are its drawing.
+  - The caret's drag handle takes the field's own colour, so a tap on a
+    capsule shows no blue drop under the caret. A selection is still drawn,
+    but its two handles are as faint.
+- **The status line while searching and reading.** "Searching…" once a
+  search has been out 150 ms; never sooner, so a quick answer does not
+  flicker. For a `content:` query it shows:
+  - while reading: "reading inside: 120 / 450 files" with **Stop**. The second
+    number is a count of the rest of the query, the files the reading has to
+    go through.
+  - after Stop, or when the service paused for want of asking: "stopped: …"
+    with **Go on**, which asks the service to read on.
+  - when done: "4 found · 450 files read · 2.3 s".
+
+  Stop ends the asking. The service's own reading ends when its 15 s are up.
+- **Android's thumbnail folders** (`.thumbnails`, in `DCIM` and `Pictures`)
+  are a default skip rule on Android (`platform_defaults`), as `.cache` is on
+  the desktop. They filled a search for images with copies.
 
 ---
 

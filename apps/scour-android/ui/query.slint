@@ -1,0 +1,138 @@
+// The query field's capsules: a filter written whole, drawn with the
+// desktop's picture for its field and its value in words, and a × that takes
+// it out. Rust lays the text out (`field.rs`) and fills `QPiece`s.
+
+import { Theme } from "../../scour-gui/ui/theme.slint";
+
+// A term drawn before the field: a capsule, or a plain word as written.
+export struct QPiece {
+    cap: bool,
+    // 0 a filter, 1 reads inside files, 2 must not match, 3 a value not
+    // readable yet: the query palette's classes.
+    tone: int,
+    // folder, clock, shapes, ext, size, approx, read; empty for none.
+    icon: string,
+    // The field's name, where it has no picture.
+    name: string,
+    label: string,
+}
+
+// A filter's picture: the desktop's strokes (`icons/tools`), on its 16 grid.
+export component CapIcon inherits Path {
+    in property <string> icon;
+    in property <brush> ink: Theme.q-key;
+    width: 18px;
+    height: 18px;
+    viewbox-width: 16;
+    viewbox-height: 16;
+    fill: transparent;
+    stroke: root.ink;
+    stroke-width: 1.5px;
+    stroke-line-cap: round;
+    stroke-line-join: round;
+    commands: root.icon == "folder" ? "M2.5 13V5.5a1 1 0 0 1 1-1h3l1 1.5h5a1 1 0 0 1 1 1V13z"
+        : root.icon == "clock" ? "M2.5 8a5.5 5.5 0 1 0 11 0a5.5 5.5 0 1 0 -11 0M8 5v3l2 1.5"
+        : root.icon == "shapes" ? "M8 2.2l3 5H5zM2.5 11.2a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0 -4.6 0M10.1 9h2.9a0.8 0.8 0 0 1 0.8 0.8v2.9a0.8 0.8 0 0 1 -0.8 0.8h-2.9a0.8 0.8 0 0 1 -0.8 -0.8v-2.9a0.8 0.8 0 0 1 0.8 -0.8z"
+        : root.icon == "ext" ? "M2.5 3.5v4.1l6 6 5-5-6-6H3.5a1 1 0 0 0-1 1zM4.5 5.5a1 1 0 1 0 2 0a1 1 0 1 0 -2 0"
+        : root.icon == "size" ? "M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10M6.3 5.5h3.4a0.8 0.8 0 0 1 0.8 0.8v3.4a0.8 0.8 0 0 1 -0.8 0.8h-3.4a0.8 0.8 0 0 1 -0.8 -0.8v-3.4a0.8 0.8 0 0 1 0.8 -0.8z"
+        : root.icon == "approx" ? "M2.5 6.5c1.4-1.4 2.6-1.4 4 0s2.6 1.4 4 0 2.1-1 3-.6M2.5 10.5c1.4-1.4 2.6-1.4 4 0s2.6 1.4 4 0 2.1-1 3-.6"
+        : root.icon == "read" ? "M3 4h10M3 7h10M3 10h6M9.7 11.5a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0M12.8 12.8l1.2 1.2"
+        : "";
+}
+
+// The colours of a tone, as the window's capsules take them.
+export global Tones {
+    public pure function ground(tone: int) -> brush {
+        return tone == 1 ? Theme.cap-read : tone == 2 ? Theme.cap-neg : Theme.cap;
+    }
+    public pure function ring(tone: int) -> brush {
+        return tone == 1 ? Theme.cap-read-ring : tone == 2 ? Theme.cap-neg-ring : Theme.cap-ring;
+    }
+    // The picture's ink: the field's colour, the reading's amber as the
+    // window draws it, the exclusion's red.
+    public pure function ink(tone: int) -> brush {
+        return tone == 1 || tone == 3 ? Theme.q-bad : tone == 2 ? Theme.q-not : Theme.q-key;
+    }
+}
+
+// The head of a capsule: its picture, or its field's name where it has none.
+export component CapHead inherits HorizontalLayout {
+    in property <QPiece> piece;
+    alignment: start;
+    if root.piece.icon != "": VerticalLayout {
+        alignment: center;
+        CapIcon {
+            icon: root.piece.icon;
+            ink: Tones.ink(root.piece.tone);
+        }
+    }
+    if root.piece.icon == "" && root.piece.name != "": Text {
+        text: root.piece.name;
+        font-size: 13px;
+        font-weight: 600;
+        color: Tones.ink(root.piece.tone);
+        vertical-alignment: center;
+    }
+    if root.piece.tone == 2 && root.piece.icon == "" && root.piece.name == "": Text {
+        text: "!";
+        font-size: 15px;
+        font-weight: 700;
+        color: Theme.q-not;
+        vertical-alignment: center;
+    }
+}
+
+// A filter written whole. A tap on it opens it for writing; the × takes it
+// out of the query.
+export component PieceCap inherits Rectangle {
+    in property <QPiece> piece;
+    callback tapped();
+    callback removed();
+    height: 34px;
+    border-radius: 9px;
+    background: Tones.ground(root.piece.tone);
+    open := TouchArea {
+        clicked => {
+            root.tapped();
+        }
+    }
+    HorizontalLayout {
+        padding-left: 9px;
+        spacing: 5px;
+        CapHead {
+            piece: root.piece;
+        }
+        Text {
+            text: root.piece.label;
+            font-size: 15px;
+            font-weight: 500;
+            color: root.piece.tone == 3 ? Theme.q-bad : Theme.ink;
+            vertical-alignment: center;
+        }
+        Rectangle {
+            width: 30px;
+            gone := TouchArea {
+                clicked => {
+                    root.removed();
+                }
+            }
+            Path {
+                width: 12px;
+                height: 12px;
+                viewbox-width: 16;
+                viewbox-height: 16;
+                fill: transparent;
+                stroke: gone.pressed ? Theme.ink : Theme.ink-3;
+                stroke-width: 1.5px;
+                stroke-line-cap: round;
+                commands: "M4.5 4.5l7 7M11.5 4.5l-7 7";
+            }
+        }
+    }
+    // The ring over everything: a border does not inset what is inside.
+    Rectangle {
+        border-radius: parent.border-radius;
+        border-width: Theme.hair;
+        border-color: Tones.ring(root.piece.tone);
+    }
+}
