@@ -53,7 +53,7 @@ fn a_program_file_is_trusted_until_it_changes() {
     assert!(!runs.trusted(&program), "a replaced file is asked about again");
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 mod linux_tests {
     use super::super::linux::*;
     use super::*;

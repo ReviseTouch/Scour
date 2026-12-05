@@ -9,10 +9,15 @@
 mod runs;
 pub use runs::{Run, Runs, stamp};
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 mod linux;
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 use linux as os;
+
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(target_os = "android")]
+use android as os;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -86,13 +91,14 @@ pub struct Action {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Start {
     /// A command line, already split; in a terminal when it has no window.
-    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    #[cfg_attr(not(all(unix, not(any(target_os = "macos", target_os = "android")))), allow(dead_code))]
     Words { words: Vec<String>, terminal: bool },
     /// A file the system starts as a double-click would: a program, a
     /// shortcut, a bundle. In its own folder.
     File(PathBuf),
-    /// A packaged Windows app, by its AUMID.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    /// A packaged Windows app, by its AUMID; an Android activity, as
+    /// `package/class`.
+    #[cfg_attr(not(any(windows, target_os = "android")), allow(dead_code))]
     Packaged(String),
 }
 
@@ -167,6 +173,18 @@ pub fn portable(path: &Path) -> Option<App> {
 /// the system has them, so closing Scour leaves it running.
 pub fn start(app: &App) -> std::io::Result<()> {
     os::start(&app.start, &app.id)
+}
+
+/// Android: the system's page about it — storage, permissions, force stop.
+#[cfg(target_os = "android")]
+pub fn details(app: &App) -> std::io::Result<()> {
+    os::details(&app.start)
+}
+
+/// Android: the system asks whether to remove it.
+#[cfg(target_os = "android")]
+pub fn uninstall(app: &App) -> std::io::Result<()> {
+    os::uninstall(&app.start)
 }
 
 /// Start one of its actions.

@@ -15,8 +15,13 @@ workspace = true
 # readers of one table drift. Everything else is the system's own: the Start
 # menu's list through the shell, `open` on a Mac, `systemd-run` where there is
 # one. Matching and ordering are `scour-ui`'s, so every face answers alike.
-[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+[target.'cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))'.dependencies]
 scour-openers = { workspace = true }
+
+# Android's list is `PackageManager`'s, reached over JNI in the app's own VM.
+[target.'cfg(target_os = "android")'.dependencies]
+jni         = "0.22"
+ndk-context = "0.1"
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [
