@@ -17,7 +17,14 @@ const SERVICE_ONLY: &[&str] = &[
 /// Reached by the engine on the service's behalf; a face asks over the socket.
 const BEHIND_THE_ENGINE: &[&str] = &["scour-grep", "scour-dupes", "scour-export"];
 
-const FACES: &[&str] = &["scour", "scour-gui", "scour-tui", "scour-web", "scour-mcp", "scour-android"];
+const FACES: &[&str] = &[
+    "scour",
+    "scour-gui",
+    "scour-tui",
+    "scour-web",
+    "scour-mcp",
+    "scour-android",
+];
 
 /// Crates that know nothing of Scour, so another program could take them.
 /// They may share four: `scour-extract`, which reads containers,
@@ -55,7 +62,13 @@ const LEAVES: &[&str] = &[
     "scour-volumes",
     "scour-websearch",
 ];
-const LEAVES_MAY_USE: &[&str] = &["scour-archive", "scour-extract", "scour-flow", "scour-formats", "scour-tags"];
+const LEAVES_MAY_USE: &[&str] = &[
+    "scour-archive",
+    "scour-extract",
+    "scour-flow",
+    "scour-formats",
+    "scour-tags",
+];
 
 /// Every workspace crate and the `scour-*` crates it links outside tests and
 /// build scripts, on any target.
@@ -106,6 +119,8 @@ fn every_crate_keeps_to_its_layer() {
                 Some("a face asks the service; it does not read files itself")
             } else if LEAVES.contains(&from.as_str()) && !LEAVES_MAY_USE.contains(&to.as_str()) {
                 Some("a leaf crate depends on nothing of Scour's")
+            } else if to == "scourd" && from != "scour-android" {
+                Some("the service runs in a face's process only on a phone")
             } else if from == "scour-core" {
                 Some("the contract depends on nothing")
             } else {
