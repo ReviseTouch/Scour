@@ -838,7 +838,10 @@ need not: `hava sule` holds a name — and any while the book is still being
 read. Suggestions ask it before their one fetch (`ask_suggestions`, which
 counts the query first, so an older question still waiting is dropped), and
 the rows a tap would send out — the web search, an address to open — are
-dropped by it; a sum to copy stays. `a_query_naming_a_person_never_goes_to_the_web`
+dropped by it; what stays on the phone stays: a sum to copy, a timer, a
+number to dial, a settings page. `Does::outward` names each kind of row in
+one exhaustive match, so a new kind must say which it is before it builds.
+`a_query_naming_a_person_never_goes_to_the_web`
 holds the rule, `the_web_is_reached_only_past_the_guard` that the app's one
 fetch stands behind it. Found on the emulator: the first rule, a person
 only when every word named them, sent `hava sule` to the engine.
@@ -848,4 +851,38 @@ two Google, WhatsApp, Telegram, the phone, SIM1 — two of them joined from
 two accounts: the switch and both refusals, `sukru`, `contact:`, the
 account filter, the card, a long press, each action, and suggestions on.
 On the owner's phone only screenshots, once he has given the permission.
+
+---
+
+## 11. Ideas taken from a launcher
+
+KISS, a small Android launcher, answers from one search field what a phone
+is asked most: a sum, a timer, a number, a setting, an app by a loose name.
+Its code is GPL-3.0 and Scour's is MIT/Apache-2.0, so nothing of it is
+copied — no code, text or icon; only the ideas, each written here anew.
+
+| | Idea | State | Default, and why |
+|---|---|---|---|
+| A1 | A sum above the apps, `%` as a calculator reads it (`80+20%` = 96); a tap copies | done | on: it was already there; `%` is `scour_websearch::evaluate_with_percent`, a second function, so the desktop's `evaluate` reads as before |
+| A2 | A timer, `5m`, `1h 30m`, `45s`, `5dk`, `1sa 30dk` → the clock's `SET_TIMER`, which shows it running | done | on: nothing leaves the phone; `SET_ALARM` is granted at install, nothing asked |
+| A3 | A phone number → "Call …", the dialler with it in it, nothing called | done | on: ten digits or more, or seven after `+`, so a year, a date or a file's number is not taken for one |
+| A4 | An address → "Open …" | done | on: it was already there (`scour_websearch::offer`) |
+| B | A settings page by its words, in Turkish and English: Wi-Fi, Bluetooth, pil, ekran, depolama, geliştirici, uçak modu, ses, erişilebilirlik, uygulamalar… | done | on: three at most, a word written whole first; a page the phone lacks opens the settings' first page |
+| C1 | Aliases by role: telefon/ara, mesaj/sms, saat/alarm/sayaç, mağaza/market, tarayıcı/web/internet, posta/eposta, rehber/kişiler | to do | |
+| C2 | A loose name as the last resort: `ffx` Firefox, `wtsp` WhatsApp | to do | |
+| C3 | An app's shortcuts, given only to the home app | to do | |
+| D1 | Hide an app; "Hidden" in the settings | to do | |
+| D2 | Rename and tag an app; `tag:banka` | to do | |
+| D3 | Pin an app in the strip | to do | |
+| D4 | History: recent, frequent, both, frozen; apps never recorded | to do | |
+| D5 | Start a single result by itself | to do | |
+| E1 | An old-style icon drawn on a plain tile of the same shape | to do | |
+| E2 | The keyboard open at start; a touch in the list puts it away | to do | |
+| E3 | A web engine of one's own, `%s` | to do | |
+| E4 | Settings written to a file and read back | to do | |
+| F | Gestures and the wallpaper: only once Scour is the home app | note | |
+
+A sum, a timer or a number is not a question for the web: the row that would
+search for it is not drawn, so a number typed is not sent with the
+suggestions either.
 

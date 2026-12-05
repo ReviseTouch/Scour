@@ -44,7 +44,8 @@ export struct Letter {
 }
 
 export struct Line {
-    // 0 a sum, 1 the words to the web, 2 an address, 3 a suggestion.
+    // 0 a sum, 1 the words to the web, 2 an address, 3 a suggestion, 4 a
+    // timer, 5 a number to dial, 6 a page of the settings.
     kind: int,
     title: string,
     detail: string,
@@ -334,6 +335,9 @@ component LineRow inherits Rectangle {
                 Glyph {
                     commands: root.line.kind == 0 ? "M5 9h14M5 15h14"
                         : root.line.kind == 2 ? "M7 17L17 7M9 7h8v8"
+                        : root.line.kind == 4 ? "M12 5.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15M12 9v4l2.5 1.5M9.5 2.5h5"
+                        : root.line.kind == 5 ? "M6.6 3.5h3l1.5 4-2 1.3a11 11 0 0 0 6 6l1.3-2 4 1.5v3a1.5 1.5 0 0 1-1.6 1.5A16.5 16.5 0 0 1 5 5.1 1.5 1.5 0 0 1 6.6 3.5z"
+                        : root.line.kind == 6 ? "M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4"
                         : "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M15.5 15.5L20 20";
                 }
             }

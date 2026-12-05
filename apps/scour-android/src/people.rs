@@ -656,7 +656,7 @@ mod tests {
 
     /// The guard stands in the way: the app's one fetch is the
     /// suggestions', asked only past `quiet`, and the rows a tap would send
-    /// out are dropped by it, the sum to copy alone kept.
+    /// out are dropped by it, those that stay on the phone kept.
     #[test]
     fn the_web_is_reached_only_past_the_guard() {
         let code = include_str!("lib.rs");
@@ -669,7 +669,18 @@ mod tests {
         let guard = ask.find("book::quiet(s)").expect("suggestions ask quiet");
         assert!(guard < ask.find("scour_device::fetch(").unwrap());
         let rows = &code[code.find("if book::quiet(s) {").expect("rows ask quiet")..];
-        assert!(rows[..120].contains("retain(|r| matches!(r.does, Does::Copy(_)))"));
+        assert!(rows[..120].contains("retain(|r| !r.does.outward())"));
+        use crate::web::Does;
+        assert!(Does::Search(String::new()).outward());
+        assert!(Does::Open(String::new()).outward());
+        for stays in [
+            Does::Copy(String::new()),
+            Does::Timer(60),
+            Does::Dial(String::new()),
+            Does::Settings(""),
+        ] {
+            assert!(!stays.outward());
+        }
     }
 
     /// Read only, held by the code: every Java name the address book's

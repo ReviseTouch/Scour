@@ -25,6 +25,7 @@ use ui::{
 };
 
 mod add;
+mod answers;
 mod apps;
 mod book;
 mod capsules;
@@ -1521,9 +1522,10 @@ fn show(w: &Phone) {
             };
             // Words that name a person are not offered to the web, by a tap
             // either — a search or an address to open: what is in the address
-            // book stays on the phone. A sum to copy goes nowhere.
+            // book stays on the phone. A sum, a timer, a number to dial and a
+            // settings page go nowhere.
             if book::quiet(s) {
-                s.rows.retain(|r| matches!(r.does, Does::Copy(_)));
+                s.rows.retain(|r| !r.does.outward());
             }
             s.shown = apps;
             let volumes = scour_device::volumes();
@@ -2323,18 +2325,17 @@ fn start(w: &Phone, at: usize) {
 }
 
 fn line(w: &Phone, i: usize) {
-    let Some(Some(does)) = with(|s| {
-        s.rows.get(i).map(|r| match &r.does {
-            Does::Copy(t) => Does::Copy(t.clone()),
-            Does::Search(t) => Does::Search(t.clone()),
-            Does::Open(t) => Does::Open(t.clone()),
-        })
-    }) else {
+    let Some(Some(does)) = with(|s| s.rows.get(i).map(|r| r.does.clone())) else {
         return;
     };
     let _ = match does {
         Does::Copy(text) => scour_device::copy(&text),
         Does::Open(url) => scour_device::open(&url),
+        Does::Timer(seconds) => scour_device::set_timer(seconds),
+        Does::Dial(number) => scour_device::dial(&number),
+        // A page this phone does not have opens the settings' first.
+        Does::Settings(action) => scour_device::open_settings(action)
+            .or_else(|_| scour_device::open_settings("android.settings.SETTINGS")),
         Does::Search(words) => {
             let Some(chosen) = with(|s| web::chosen(&s.settings)) else {
                 return;

@@ -5,6 +5,16 @@
 /// The value of `query`, when it is a sum: two numbers and an operator at
 /// least, nothing else, and not a date such as `2026-12-05` or `05/12/2026`.
 pub fn evaluate(query: &str) -> Option<f64> {
+    worked_out(query, false)
+}
+
+/// As [`evaluate`], and `%` read as a calculator reads it: `80+20%` is 96,
+/// `80-20%` is 64, `80*20%` is 16. A percentage alone is not a sum.
+pub fn evaluate_with_percent(query: &str) -> Option<f64> {
+    worked_out(query, true)
+}
+
+fn worked_out(query: &str, percent: bool) -> Option<f64> {
     let text: String = query.chars().filter(|c| !c.is_whitespace()).collect();
     if text.is_empty() || a_date(&text) {
         return None;
@@ -14,6 +24,9 @@ pub fn evaluate(query: &str) -> Option<f64> {
         at: 0,
         operators: 0,
         numbers: 0,
+        percent,
+        marked: false,
+        share: false,
     };
     let value = p.sum()?;
     let whole = p.at == p.chars.len();
@@ -50,6 +63,13 @@ struct Parser {
     at: usize,
     operators: u32,
     numbers: u32,
+    /// `%` is read.
+    percent: bool,
+    /// The factor just read ended in `%`.
+    marked: bool,
+    /// The product just read was a percentage alone, a share of what it is
+    /// added to or taken from.
+    share: bool,
 }
 
 impl Parser {
@@ -84,10 +104,12 @@ impl Parser {
         loop {
             if self.eat('+') {
                 self.operators += 1;
-                value += self.product()?;
+                let by = self.product()?;
+                value += if self.share { value * by } else { by };
             } else if self.eat('-') || self.eat('−') {
                 self.operators += 1;
-                value -= self.product()?;
+                let by = self.product()?;
+                value -= if self.share { value * by } else { by };
             } else {
                 return Some(value);
             }
@@ -96,18 +118,22 @@ impl Parser {
 
     fn product(&mut self) -> Option<f64> {
         let mut value = self.unary()?;
+        let mut alone = self.marked;
         loop {
             if self.eat('*') || self.eat('×') {
                 self.operators += 1;
+                alone = false;
                 value *= self.unary()?;
             } else if self.eat('/') || self.eat('÷') {
                 self.operators += 1;
+                alone = false;
                 let by = self.unary()?;
                 if by == 0.0 {
                     return None;
                 }
                 value /= by;
             } else {
+                self.share = alone;
                 return Some(value);
             }
         }
@@ -127,11 +153,14 @@ impl Parser {
     /// A power leans right, and its exponent may carry a sign: `2^-1`.
     fn power(&mut self) -> Option<f64> {
         let base = self.root()?;
-        if self.eat('^') {
+        let value = if self.eat('^') {
             self.operators += 1;
-            return Some(base.powf(self.unary()?));
-        }
-        Some(base)
+            base.powf(self.unary()?)
+        } else {
+            base
+        };
+        self.marked = self.percent && self.eat('%');
+        Some(if self.marked { value / 100.0 } else { value })
     }
 
     fn root(&mut self) -> Option<f64> {
@@ -216,6 +245,21 @@ mod tests {
         assert_eq!(is("sqrt(2)^2").as_deref(), Some("2"));
         assert_eq!(is("2*pi").as_deref(), Some("6.2831853072"));
         assert_eq!(written(2.5, true), "2,5");
+    }
+
+    #[test]
+    fn a_percentage_is_a_share_of_what_it_is_added_to() {
+        let is = |q: &str| evaluate_with_percent(q).map(|v| written(v, false));
+        assert_eq!(is("80+20%").as_deref(), Some("96"));
+        assert_eq!(is("80 - 20 %").as_deref(), Some("64"));
+        assert_eq!(is("80*20%").as_deref(), Some("16"));
+        assert_eq!(is("20%×80").as_deref(), Some("16"));
+        assert_eq!(is("200/50%").as_deref(), Some("400"));
+        assert_eq!(is("2+2").as_deref(), Some("4"));
+        assert_eq!(is("20%"), None);
+        assert_eq!(is("5%3"), None);
+        // Without it `%` is not a sum's, as before.
+        assert_eq!(evaluate("80+20%"), None);
     }
 
     #[test]

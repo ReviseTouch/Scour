@@ -344,7 +344,7 @@ fn encoded(s: &str) -> String {
 /// activity: the glue's application context needs a new task to start
 /// anything, and throws without one. What was thrown is told in the log by
 /// its class alone: its message may carry the number or the address.
-fn launch(env: &mut Env, activity: &JObject, intent: &JObject) -> Result<()> {
+pub(super) fn launch(env: &mut Env, activity: &JObject, intent: &JObject) -> Result<()> {
     let r = start(env, activity, intent);
     if r.is_err()
         && let Some(thrown) = env.exception_occurred()
@@ -382,7 +382,7 @@ fn kind_of(env: &mut Env, thrown: &JThrowable) -> Option<String> {
 
 /// Runs `f` with the activity, which asks for permissions and starts other
 /// apps; the context the glue holds is the application, which cannot.
-fn on_activity<T>(f: impl FnOnce(&mut Env, &JObject) -> Result<T>) -> io::Result<T> {
+pub(super) fn on_activity<T>(f: impl FnOnce(&mut Env, &JObject) -> Result<T>) -> io::Result<T> {
     let activity = ACTIVITY
         .get()
         .map(|f| f())

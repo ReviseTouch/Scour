@@ -310,6 +310,16 @@ pub fn send_to_in(address: &str, package: &str) -> io::Result<()> {
     Ok(())
 }
 
+pub fn set_timer(seconds: u32) -> io::Result<()> {
+    eprintln!("scour-phone: timer {seconds} s");
+    Ok(())
+}
+
+pub fn open_settings(action: &str) -> io::Result<()> {
+    eprintln!("scour-phone: settings {action}");
+    Ok(())
+}
+
 pub fn open_contact(id: i64, lookup: &str) -> io::Result<()> {
     eprintln!("scour-phone: contact {id} {lookup}");
     Ok(())

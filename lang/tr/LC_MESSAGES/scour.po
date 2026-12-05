@@ -4327,3 +4327,72 @@ msgstr "Ana"
 
 msgid "Work mobile"
 msgstr "İş cebi"
+
+msgid "{n} h"
+msgstr "{n} sa"
+
+msgid "{n} min"
+msgstr "{n} dk"
+
+msgid "Set a timer: {time}"
+msgstr "Sayaç kur: {time}"
+
+msgid "In the clock"
+msgstr "Saat uygulamasında"
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Battery"
+msgstr "Pil"
+
+msgid "Display"
+msgstr "Ekran"
+
+msgid "Storage"
+msgstr "Depolama"
+
+msgid "Developer options"
+msgstr "Geliştirici seçenekleri"
+
+msgid "Airplane mode"
+msgstr "Uçak modu"
+
+msgid "Sound"
+msgstr "Ses"
+
+msgid "Accessibility"
+msgstr "Erişilebilirlik"
+
+msgid "Apps settings"
+msgstr "Uygulama ayarları"
+
+msgid "Network"
+msgstr "Ağ ve internet"
+
+msgid "Date and time"
+msgstr "Tarih ve saat"
+
+msgid "Security"
+msgstr "Güvenlik"
+
+msgid "Privacy"
+msgstr "Gizlilik"
+
+msgid "NFC"
+msgstr "NFC"
+
+msgid "VPN"
+msgstr "VPN"
+
+msgid "Default apps"
+msgstr "Varsayılan uygulamalar"
+
+msgid "Home app"
+msgstr "Ana ekran uygulaması"
+
+msgid "About phone"
+msgstr "Telefon hakkında"
