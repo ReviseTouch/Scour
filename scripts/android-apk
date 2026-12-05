@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# The phone's APK without Gradle (docs/ANDROID.md §2, §6): the Rust library
+# built by cargo-ndk, the manifest linked by aapt2 against the platform, the
+# library stored uncompressed and aligned to 16 KB pages, signed with the
+# debug key, and every step checked.
+#
+#   derle scripts/android-apk                  target/android/scour.apk
+#   scripts/android-apk --manifest-only        the manifest and the steps
+#                                              after it, with no library
+#
+# ANDROID_HOME, ANDROID_NDK_HOME, BUILD_TOOLS and PLATFORM override where the
+# SDK's pieces are; `adb install -r target/android/scour.apk` puts it on a phone.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
+tools=$sdk/build-tools/${BUILD_TOOLS:-36.1.0}
+platform=$sdk/platforms/android-${PLATFORM:-37.0}/android.jar
+export ANDROID_NDK_HOME=${ANDROID_NDK_HOME:-$sdk/ndk/28.2.13676358}
+manifest=$root/apps/scour-android/android/AndroidManifest.xml
+out=$root/target/android
+stage=$out/stage
+
+rm -rf "$stage" "$out"/*.apk
+mkdir -p "$stage/lib"
+
+if [[ ${1:-} != --manifest-only ]]; then
+    # Linked against API 35, the newest this NDK knows; minSdk 36 still holds.
+    (cd "$root" && cargo ndk -t arm64-v8a -P 35 -o "$stage/lib" build -p scour-android --lib --release)
+    test -f "$stage/lib/arm64-v8a/libscour_android.so"
+fi
+
+"$tools/aapt2" link -o "$out/base.apk" --manifest "$manifest" -I "$platform" \
+    --min-sdk-version 36 --target-sdk-version 37
+
+cp "$out/base.apk" "$out/unaligned.apk"
+if [[ -d $stage/lib/arm64-v8a ]]; then
+    # Stored, not deflated: the library is mapped from the APK in place.
+    (cd "$stage" && zip -q -0 -r "$out/unaligned.apk" lib)
+fi
+
+"$tools/zipalign" -f -P 16 4 "$out/unaligned.apk" "$out/aligned.apk"
+"$tools/zipalign" -c -P 16 4 "$out/aligned.apk"
+
+"$tools/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
+    --out "$out/scour.apk" "$out/aligned.apk"
+"$tools/apksigner" verify "$out/scour.apk"
+rm -f "$out/base.apk" "$out/unaligned.apk" "$out/aligned.apk"
+
+"$tools/aapt2" dump badging "$out/scour.apk" | grep -E "^(package|sdkVersion|targetSdkVersion|uses-permission|native-code)"
+ls -l "$out/scour.apk"

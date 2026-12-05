@@ -1,0 +1,45 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone's app: Slint's NativeActivity around libscour_android.so, the
+     Rust library holding the window and the service. No Java yet; the classes
+     docs/ANDROID.md §6 lists come with the Gradle project. Built by
+     scripts/android-apk. The application id is provisional until chosen. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.revisetouch.scour"
+    android:versionCode="1"
+    android:versionName="0.2.0-alpha.14">
+
+    <!-- The storage read whole, to index it and to manage files in it. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- Suggestions while typing, which a setting turns on; off by default. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- Uninstall, from an application's sheet: the system asks. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <!-- Every launchable activity, listed as a launcher lists them, without
+         QUERY_ALL_PACKAGES. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <application
+        android:label="Scour"
+        android:hasCode="false"
+        android:extractNativeLibs="false"
+        android:allowBackup="false">
+        <activity
+            android:name="android.app.NativeActivity"
+            android:exported="true"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density|uiMode|locale|layoutDirection">
+            <meta-data android:name="android.app.lib_name" android:value="scour_android" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
+    </application>
+</manifest>
