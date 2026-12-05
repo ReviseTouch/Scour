@@ -19,9 +19,9 @@ mod ui {
 }
 
 use ui::{
-    AccountLine, AppCell, AppRow, Badge, Capsule, Card, CardAct, ChipRow, Choice, Disk, Example,
-    Explorer, Fact, FileRow, Letter, Line, Peek, PersonRow, Phone, QPiece, Scheme, SheetRow,
-    TextLine, Theme, Way, Welcome,
+    AccountLine, Act, AppCell, AppRow, Badge, Capsule, Card, CardAct, ChipRow, Choice, Disk,
+    Example, Explorer, Fact, FileRow, Letter, Line, Mark, PageShown, Peek, PersonRow, Phone,
+    QPiece, RailPage, Scheme, SheetRow, TextLine, Theme, Way, Welcome,
 };
 
 mod add;
@@ -827,7 +827,7 @@ fn wire(w: &Phone) {
         } else if w.get_welcome() {
             close_welcome(&w);
         } else if w.get_page() == 3 {
-            peek::close(&w);
+            peek::back(&w);
         } else if w.get_page() == 4 {
             book::close(&w);
         } else if w.get_page() == 2 {
@@ -1894,7 +1894,7 @@ fn wire_peek(w: &Phone) {
     let weak = w.as_weak();
     p.on_back(move || {
         if let Some(w) = weak.upgrade() {
-            peek::close(&w);
+            peek::back(&w);
         }
     });
     let weak = w.as_weak();
@@ -1910,11 +1910,11 @@ fn wire_peek(w: &Phone) {
         }
     });
     let weak = w.as_weak();
-    p.on_button(move |i| {
+    p.on_act(move |i| {
         let Some(w) = weak.upgrade() else { return };
         let Some(Some((at, hit, id))) = with(|s| {
             let p = s.peek.as_ref()?;
-            Some((p.at, p.hit.clone(), *p.ids.get(i as usize)?))
+            Some((p.at, p.hit.clone(), *p.acts.get(i as usize)?))
         }) else {
             return;
         };
@@ -1927,12 +1927,7 @@ fn wire_peek(w: &Phone) {
             menu_sheet(&w, at);
         }
     });
-    let weak = w.as_weak();
-    p.on_more_pages(move || {
-        if let Some(w) = weak.upgrade() {
-            peek::more_pages(&w);
-        }
-    });
+    peek::wire(w);
 }
 
 /// A found file's menu: the desktop's table, what a phone can do of it.

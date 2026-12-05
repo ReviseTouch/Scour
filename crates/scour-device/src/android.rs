@@ -10,6 +10,8 @@ use std::path::{Path, PathBuf};
 
 mod contacts;
 pub use contacts::*;
+mod media;
+pub use media::*;
 
 /// Milliseconds a suggestion may take to arrive before it is not wanted.
 const PATIENCE: i32 = 3000;

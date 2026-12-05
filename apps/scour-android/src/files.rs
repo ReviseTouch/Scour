@@ -552,7 +552,7 @@ fn bar(ex: &Explorer, f: &mut Files, w: &Words) {
         let (label, glyph) = match d {
             Do::Copy => ("Copy", "M9 9h10v10H9zM5 15V5h10"),
             Do::Move => ("Move", "M5 12h14M13 6l6 6-6 6"),
-            Do::Share => ("Share", "M12 3v12M8 7l4-4 4 4M5 13v6h14v-6"),
+            Do::Share => ("Share…", "M12 3v12M8 7l4-4 4 4M5 13v6h14v-6"),
             Do::Bin => ("To the bin", "M5 7h14M10 7V5h4v2M7 7l1 12h8l1-12"),
             Do::More => ("More", "M5 12h.01M12 12h.01M19 12h.01"),
             Do::Extract => ("Extract", "M12 4v11M7 10l5 5 5-5M5 20h14"),

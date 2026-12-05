@@ -51,6 +51,81 @@ pub fn pdf_page(_path: &Path, _page: u32, _width: u32) -> Option<crate::Picture>
     None
 }
 
+/// A photo's stored size and turn: the window reads its own on a desktop.
+pub fn stored(_path: &Path) -> Option<crate::Stored> {
+    None
+}
+
+/// A stretch of a stored photo: not on a desktop.
+pub fn picture_part(_path: &Path, _rect: [u32; 4], _sample: u32) -> Option<crate::Picture> {
+    None
+}
+
+/// A film's frame: not on a desktop.
+pub fn frame_at(_path: &Path, _millis: u64, _edge: u32) -> Option<crate::Picture> {
+    None
+}
+
+/// What a film's container says: not read on a desktop.
+pub fn played(_path: &Path) -> Option<crate::Played> {
+    None
+}
+
+/// What a photo's EXIF says: not read on a desktop.
+pub fn taken(_path: &Path) -> Option<crate::Taken> {
+    None
+}
+
+/// A PDF's page sizes: unknown on a desktop.
+pub fn pdf_sizes(_path: &Path, _most: u32) -> Vec<(f32, f32)> {
+    Vec::new()
+}
+
+/// A stretch of a PDF's page: not on a desktop.
+pub fn pdf_part(_path: &Path, _page: u32, _part: [f32; 4], _width: u32) -> Option<crate::Picture> {
+    None
+}
+
+/// A PDF's words on its pages: not searched on a desktop.
+pub fn pdf_finds(_path: &Path, _words: &[String], _most: u32) -> Vec<crate::PageFind> {
+    Vec::new()
+}
+
+/// A window on a desktop is not turned.
+pub fn set_landscape(_on: bool) {}
+
+/// A desktop's window is always the one asked about.
+pub fn in_front() -> bool {
+    true
+}
+
+/// The system's player: none on a desktop, where the window plays its own.
+#[derive(Debug)]
+pub struct Player;
+
+impl Player {
+    pub fn open(_path: &Path, _frames: Option<crate::Frames>, _edge: u32) -> io::Result<Player> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+    pub fn play(&self) {}
+    pub fn pause(&self) {}
+    pub fn seek(&self, _millis: u64) {}
+    pub fn mute(&self, _on: bool) {}
+    pub fn position(&self) -> u64 {
+        0
+    }
+    pub fn length(&self) -> u64 {
+        0
+    }
+    pub fn playing(&self) -> bool {
+        false
+    }
+    pub fn set_edge(&self, _edge: u32) {}
+    pub fn frames(&self) -> u64 {
+        0
+    }
+}
+
 /// Where members opened out of archives are written.
 pub fn cache() -> PathBuf {
     home().join("cache")

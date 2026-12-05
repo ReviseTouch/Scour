@@ -18,6 +18,14 @@ mod desk;
 #[cfg(not(target_os = "android"))]
 pub use desk::*;
 
+mod pixels;
+pub use pixels::{
+    Planes, Stored, iso6709, orientation_of_turn, rgba_of_yuv, sample_for, taken_said,
+};
+
+/// Where a player sends a film's frames, from the decoder's thread.
+pub type Frames = Box<dyn FnMut(Picture) + Send>;
+
 /// A picture as the system drew it: straight RGBA, `width` pixels to a row.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Picture {
@@ -33,6 +41,45 @@ pub enum Media {
     Image,
     Video,
     Audio,
+}
+
+/// What a photo's EXIF says of how it was taken, each as written there.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Taken {
+    /// `2024:05:17 14:03:22`, EXIF's own way.
+    pub when: String,
+    pub make: String,
+    pub model: String,
+    /// Degrees, north and east positive.
+    pub place: Option<(f64, f64)>,
+    /// `f/1.8`, `1/120`, `ISO 100`, `26 mm`: what of them is there.
+    pub aperture: String,
+    pub exposure: String,
+    pub iso: String,
+    pub focal: String,
+}
+
+/// What a film says of itself through the system's reader.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct Played {
+    pub millis: u64,
+    pub width: u32,
+    pub height: u32,
+    /// Clockwise degrees it is shown turned.
+    pub turn: u32,
+    pub frames_per_second: f32,
+    pub bits_per_second: u64,
+    /// `20240517T140322.000Z`, as the container writes it.
+    pub when: String,
+    pub place: Option<(f64, f64)>,
+}
+
+/// A word found on a PDF's page: its boxes as shares of the page — left,
+/// top, right, bottom.
+#[derive(Debug, Clone, PartialEq)]
+pub struct PageFind {
+    pub page: u32,
+    pub boxes: Vec<[f32; 4]>,
 }
 
 /// A disk a person would name: the phone's own storage, a card, a stick.

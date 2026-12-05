@@ -4231,3 +4231,76 @@ msgstr "Son bir yıl"
 
 msgid "Earlier"
 msgstr "Daha eski"
+
+# The phone's preview: the bar at its bottom.
+msgid "Open with"
+msgstr "Birlikte aç"
+
+# A button that hands a file to another app; "Share" alone is the report's column.
+msgid "Share…"
+msgstr "Paylaş"
+
+msgid "Show in folder"
+msgstr "Klasöründe göster"
+
+msgid "Search here"
+msgstr "Burada ara"
+
+# The phone's preview: the facts panel and what each kind says of itself.
+msgid "Info"
+msgstr "Bilgi"
+
+msgid "Taken"
+msgstr "Çekildiği tarih"
+
+msgid "Camera"
+msgstr "Cihaz"
+
+msgid "Resolution"
+msgstr "Çözünürlük"
+
+msgid "Exposure"
+msgstr "Pozlama"
+
+msgid "Codec"
+msgstr "Kodek"
+
+msgid "Frame rate"
+msgstr "Kare hızı"
+
+msgid "Bit rate"
+msgstr "Bit hızı"
+
+msgid "Recorded"
+msgstr "Kaydedildiği tarih"
+
+msgid "Title"
+msgstr "Başlık"
+
+msgid "Artist"
+msgstr "Sanatçı"
+
+msgid "Album"
+msgstr "Albüm"
+
+msgid "Genre"
+msgstr "Tür"
+
+msgid "Track"
+msgstr "Parça"
+
+msgid "Pages"
+msgstr "Sayfa sayısı"
+
+msgid "Author"
+msgstr "Yazar"
+
+msgid "{n} fps"
+msgstr "{n} kare/sn"
+
+# The phone's player, when a film's frames cannot be read by the app.
+msgid "This file cannot be played here."
+msgstr "Bu dosya burada oynatılamıyor."
+
+msgid "Open in the system player"
+msgstr "Sistem oynatıcısıyla aç"

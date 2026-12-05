@@ -285,7 +285,7 @@ drawing thread, as `installed()` already must be.
 | Open its folder | by default the folder is listed in Scour itself (a query on that path, Back returns). By setting (§8, 9) a `DocumentsContract` address handed to the system's Files app — no standard intent opens a folder there; it works on many phones, not all |
 | Select (the sheet's head) | selection mode: the query bar becomes the selection bar — share, copy the paths, trash, more; a long press opens selection directly by setting (§8, 7) |
 | Drag as a file, Export CSV | not on a phone: the menu table's `except` gains the face |
-| Play, preview a PDF | the system's player via `ACTION_VIEW`; `android.graphics.pdf.PdfRenderer` draws PDF pages to bitmaps (API 21) where the desktop runs Poppler |
+| Play, preview a PDF | in Scour's preview: `MediaPlayer` for the sound and the time, a surfaceless `MediaCodec` for the pictures, drawn by the window (§8, the preview); the system's player via `ACTION_VIEW` where the decoder hands no frames over. `android.graphics.pdf.PdfRenderer` draws PDF pages and stretches of them, and searches their words (API 35) where the desktop runs Poppler |
 
 ---
 
@@ -476,12 +476,69 @@ Chosen without asking, for the owner to change (5 December 2026):
   (`file: !path:/.`, hidden ones left out), asked again as the index changes.
 - **A found row's tap** shows its preview (setting `tap`, default preview;
   "Open" opens it as before); the icon previews either way; a folder opens in
-  the file manager either way. The preview is the desktop panel's layers for
-  a phone: name and short folder, the summary line, what is in it (a picture,
-  a video's frame or a record's cover drawn by the system, a PDF's pages two
-  at a time to 60, text with the `content:` word marked, an archive's
-  members), the facts, and the panel's three buttons with the whole menu
-  behind `⋯`. A swipe sideways is the next or previous file found.
+  the file manager either way. The preview (`peek.rs`, `ui/preview.slint`):
+  - **The head**: the name, the query's word in it marked; the short folder;
+    which of the files found it is; ⓘ. Under it the summary line, and for a
+    `content:` search the finds bar: the word, `3 / 12`, up and down.
+  - **A photo** fills the body at the screen's sharpness. The list's small
+    picture shows at once and the decoded one replaces it — no fade.
+    `ThumbnailUtils` was the first way and is why photos were soft: for a
+    JPEG it hands back the ~160 px picture EXIF carries. Now
+    `BitmapRegionDecoder` (`BitmapFactory` where it cannot, a GIF, an AVIF)
+    with `inSampleSize`, the power of two that keeps the decoded photo no
+    smaller than the screen; EXIF's turn is made in Rust
+    (`scour_device::Stored`, `Picture::oriented`). HEIF, WebP and AVIF are
+    the system's decoders'. Pinch (`ScaleRotateGestureHandler`, 1–8×),
+    double-tap (2.5× where tapped, and back; counted by hand, `Taps` in
+    `ui/preview.slint`, as Slint gives a touch no click count and
+    `double-clicked` never comes on a phone) and drag; when a zoom settles
+    the stretch in sight is decoded again from the file at the screen's
+    pixels and laid over it, so a 50 MP photo is sharp at 8× and never
+    whole in memory.
+  - **A film plays here.** The system's `MediaPlayer` plays the sound and
+    keeps the time, with no surface; the pictures are decoded on a thread of
+    their own by a `MediaCodec` with no surface either (`MediaExtractor`
+    feeds it), read through `getOutputImage` as plain YUV 4:2:0, turned to
+    RGBA in Rust at 1280 px (1920 on the whole screen), turned as the film
+    asks, and handed to the window when the player's time reaches them — a
+    frame more than 60 ms late is dropped. A seek flushes the codec and
+    decodes forward to the new place. A film with no sound keeps its own
+    clock. Why not the player's own pictures through an `ImageReader`: on a
+    MediaTek phone (`c2.mtk.avc.decoder`) the reader is handed the decoder's
+    own compressed layout (format `0x7F000010`) labelled as plain NV12, and
+    every frame reads as green noise; a codec with no surface must give
+    plain YUV. Why not the others: a `SurfaceView` needs a Java class and a
+    view over Slint's; a GL texture needs Slint's renderer opened up. The
+    controls are Slint's: play/pause, the bar dragged, where and how long,
+    the sound off, the whole screen (turned on its side when the film is
+    wider than tall). The first picture is a frame the system's reader
+    decodes at 1280 px, not the list's. A film that plays two and a half
+    seconds without a frame says so, with the system's player a press away.
+    It pauses when the app is not the one in front.
+  - **A sound** plays with the same player: its cover, its tags, the bar.
+  - **Text** (and what the service reads as text: docx, md, srt, eml) opens
+    on the first find, every line with one marked, the one stepped to edged.
+  - **A PDF** is laid out whole (to 150 pages) from the pages' sizes; pages
+    are drawn as they come near and let go when far. A pill says the page in
+    sight, a rail of small pages under it jumps to one and marks those with
+    a find. A double-tap opens a page alone to be zoomed, sharp at any zoom
+    (`PdfRenderer` with a matrix, the stretch in sight). A `content:`
+    search's words are found by the renderer itself
+    (`PdfRenderer.Page.searchText`, Android 15): it opens on the first, each
+    boxed on its page, the one stepped to edged — what the desktop's
+    pdftotext-boxes proposal wanted, from what the page draws.
+  - **ⓘ, or a swipe up** on a picture, a film or a sound, opens the facts
+    over it: what the kind says of itself (a photo's date taken, camera,
+    resolution, exposure and place — a press opens the map; a film's length,
+    resolution, codecs, frame and bit rate, date and place; a sound's tags;
+    a PDF's pages, title and author) above the file's own (path, kind,
+    size, dates).
+  - **The bar at the bottom**: Open, Open with, Share, Show in folder,
+    Delete, and `⋯` the whole menu (a folder: Open, Search here, Copy path,
+    Show in folder, Delete). A swipe sideways is the next or previous file
+    found; down, on a picture, a film or a sound, back to the list. Back
+    goes out one layer at a time: the whole screen, the facts, a zoomed
+    page, the preview.
 - **A long press** opens the desktop's menu (`scour_ui::menu`), what a phone
   can do of it: Open, Open with…, Open its folder, Search this folder, Search
   the same kind, Copy the path, Copy the name, Send to…, Details, Rename…,
