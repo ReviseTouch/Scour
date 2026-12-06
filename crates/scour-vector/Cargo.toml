@@ -1,0 +1,20 @@
+[package]
+name        = "scour-vector"
+description = "Windows' metafiles — EMF, WMF and their gzipped EMZ and WMZ — drawn as SVG: lines, shapes, text and pictures as the GDI calls recorded them."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# Nothing of Scour's. A recorded picture's bitmap is written as a PNG with
+# `png`, a gzipped metafile opened with `flate2`, and text in a font's own
+# code page read with `encoding_rs` — all three already in the lock.
+[dependencies]
+png         = "0.18.1"
+flate2      = { workspace = true }
+encoding_rs = "0.8"

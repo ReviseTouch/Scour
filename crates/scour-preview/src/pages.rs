@@ -326,14 +326,96 @@ pub fn svg_fitting(path: &Path, side: u32) -> Option<PageImage> {
     )
 }
 
+/// SVG this program wrote — a metafile's (`picture`) — drawn so its longer
+/// side is `side`, with the system's fonts for its text.
+pub fn svg_data_fitting(svg: &[u8], side: u32) -> Option<PageImage> {
+    let options = resvg::usvg::Options {
+        fontdb: FONTS.clone(),
+        font_resolver: resvg::usvg::FontResolver {
+            select_fallback: fallback(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let tree = resvg::usvg::Tree::from_data(svg, &options).ok()?;
+    let size = tree.size();
+    draw_svg(
+        &tree,
+        side as f32 / size.width().max(size.height()).max(1.0),
+    )
+}
+
+/// Which face draws a character the chosen one lacks. Finding out reads
+/// every face on the system — a second for a line of Japanese where no face
+/// has it — so each answer is kept, and where no face drew one ideograph,
+/// none is looked for the rest.
+fn fallback() -> resvg::usvg::FallbackSelectionFn<'static> {
+    use resvg::usvg::fontdb::ID;
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static FOUND: LazyLock<Mutex<HashMap<u32, Option<ID>>>> = LazyLock::new(Default::default);
+    let find = resvg::usvg::FontResolver::default_fallback_selector();
+    Box::new(move |c, used, db| {
+        let code = c as u32;
+        // A face may lack one character and have the next; but a system
+        // with no face for one ideograph, or kana, or Hangul, has none for
+        // any.
+        let none = match code {
+            0x1100..=0x11FF | 0x3130..=0x318F | 0xAC00..=0xD7AF => 0x11_0001,
+            0x3040..=0x30FF | 0x31F0..=0x31FF | 0xFF65..=0xFF9F => 0x11_0002,
+            0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF | 0x2_0000..=0x3_FFFF => 0x11_0003,
+            _ => code,
+        };
+        if let Ok(found) = FOUND.lock() {
+            if let Some(None) = found.get(&none) {
+                return None;
+            }
+            if let Some(&Some(id)) = found.get(&code)
+                && !used.contains(&id)
+            {
+                return Some(id);
+            }
+        }
+        let face = broad(c, used, db).or_else(|| find(c, used, db));
+        if let Ok(mut found) = FOUND.lock() {
+            found.insert(if face.is_some() { code } else { none }, face);
+        }
+        face
+    })
+}
+
+/// A face of many scripts, in the weight and style of the one that lacks
+/// `c`, before the first face on the disk that has it: resvg shapes the
+/// whole line again in the face found and keeps it only if every glyph is
+/// there, so a parenthesis in a line of Arabic, found in a face of Latin
+/// alone, is a box.
+fn broad(c: char, used: &[resvg::usvg::fontdb::ID], db: &resvg::usvg::fontdb::Database) -> Option<resvg::usvg::fontdb::ID> {
+    use resvg::usvg::fontdb::{Family, Query};
+    let base = db.face(*used.first()?)?;
+    ["DejaVu Sans", "Noto Sans"].into_iter().find_map(|family| {
+        let id = db.query(&Query {
+            families: &[Family::Name(family)],
+            weight: base.weight,
+            stretch: base.stretch,
+            style: base.style,
+        })?;
+        let has = db.with_face_data(id, |data, index| {
+            ttf_parser::Face::parse(data, index).is_ok_and(|f| f.glyph_index(c).is_some())
+        });
+        (!used.contains(&id) && has == Some(true)).then_some(id)
+    })
+}
+
+/// The system's fonts, loaded once, by the first SVG that writes text.
+static FONTS: std::sync::LazyLock<std::sync::Arc<resvg::usvg::fontdb::Database>> =
+    std::sync::LazyLock::new(|| {
+        let mut db = resvg::usvg::fontdb::Database::new();
+        db.load_system_fonts();
+        std::sync::Arc::new(db)
+    });
+
 fn svg_tree(path: &Path, fonts: bool) -> Option<resvg::usvg::Tree> {
     use resvg::usvg;
-    static FONTS: std::sync::LazyLock<std::sync::Arc<usvg::fontdb::Database>> =
-        std::sync::LazyLock::new(|| {
-            let mut db = usvg::fontdb::Database::new();
-            db.load_system_fonts();
-            std::sync::Arc::new(db)
-        });
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > SVG_CAP {
         return None;

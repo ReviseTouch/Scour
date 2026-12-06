@@ -38,8 +38,14 @@ image         = { version = "=0.25.10", default-features = false, features = [
     "png", "jpeg", "bmp", "ico", "tiff", "tga", "qoi", "dds", "hdr", "exr", "pnm",
 ] }
 resvg         = { version = "=0.49.0", default-features = false, features = ["text", "raster-images", "svgz"] }
-# `fs`: what lets an SVG's `<text>` find the system's fonts. No crate added.
-fontdb        = { version = "0.24", default-features = false, features = ["std", "fs"] }
+# `fs`: what lets an SVG's `<text>` find the system's fonts. `memmap`: a face
+# is read by mapping its file, not by reading all of it for each line of text
+# — twenty megabytes a line for a Chinese face, a second for a metafile's
+# labels. memmap2 is already in the workspace.
+fontdb        = { version = "0.24", default-features = false, features = ["std", "fs", "memmap"] }
+# Whether a face has a character, for the face a metafile's text falls back
+# to: the version scour-doctext already reads fonts with.
+ttf-parser    = "0.25.1"
 png           = "0.18.1"
 # Pictures no face decodes by itself (`picture`): the `image` crate's own
 # decoders above — TGA, QOI, DDS, Radiance, OpenEXR, PNM, and the PNG, JPEG
@@ -49,6 +55,12 @@ png           = "0.18.1"
 hayro-jpeg2000 = { version = "=0.5.0", default-features = false, features = ["std", "simd"] }
 memchr        = { workspace = true }
 flate2        = { workspace = true }
+# Windows' metafiles (`picture`): EMF and WMF written as SVG by a crate that
+# knows nothing of Scour, then drawn by the resvg above.
+scour-vector  = { workspace = true }
+# XPS and OpenXPS: each fixed page written as SVG by a crate that knows
+# nothing of Scour, its text in the outlines of the fonts it carries.
+scour-xps     = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

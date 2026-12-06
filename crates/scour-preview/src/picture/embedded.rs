@@ -163,7 +163,7 @@ pub(super) fn eps(path: &Path) -> Option<DynamicImage> {
         }
         let hex = line.trim_start_matches('%');
         let digits: Vec<u8> = hex.bytes().filter(u8::is_ascii_hexdigit).collect();
-        for pair in digits.chunks_exact(2) {
+        for pair in digits.as_chunks::<2>().0 {
             let s = std::str::from_utf8(pair).ok()?;
             data.push(u8::from_str_radix(s, 16).ok()?);
         }

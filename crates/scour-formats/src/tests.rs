@@ -139,6 +139,21 @@ const FILM_THUMBS: &[(&str, &str)] = &[
     ("f4v", "video/mp4"), ("qt", "video/quicktime"), ("mk3d", "video/x-matroska"),
 ];
 
+/// Since 2026-12-06, pictures drawn of lines and pages: Illustrator's, as the
+/// PDF it is or the preview it keeps; Windows' metafiles, played as SVG.
+const VECTOR: &[&str] = &["ai", "ait", "emf", "emz", "wmf", "wmz"];
+/// Of `VECTOR`, those whose bytes hold no words to search.
+const VECTOR_BINARY: &[&str] = &["emf", "emz", "wmf", "wmz"];
+
+/// Since 2026-12-06, fixed pages: XPS's, written as SVG; zips a content
+/// search opens.
+const FIXED_PAGES: &[&str] = &["oxps", "xps"];
+/// Since 2026-12-06, DjVu's scanned pages: no words in their bytes, the
+/// hidden text compressed.
+const DJVU: &[&str] = &["djv", "djvu"];
+/// Since 2026-12-06, compiled help: its topics flow; its words compressed.
+const HELP: &[&str] = &["chm"];
+
 /// Of `DRAWN`, those that are text: read for their words like any.
 const DRAWN_TEXT: &[&str] = &["xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds"];
 
@@ -266,6 +281,7 @@ fn the_same_documents_are_made_into_pages_and_flow() {
                 STRUCTURED,
                 ARCHIVES,
                 APP_ZIPS,
+                HELP,
             ]
             .concat()
         )
@@ -319,7 +335,7 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
             &[
                 "udf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip", "jar", "whl"
             ],
-            &[ZIPPED, &["kmz"], APP_ZIPS].concat()
+            &[ZIPPED, &["kmz"], APP_ZIPS, FIXED_PAGES].concat()
         )
     );
     assert_eq!(
@@ -340,6 +356,9 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
                 ARCHIVES.iter().copied().filter(|e| *e != "iso").collect(),
                 MEDIA.to_vec(),
                 FILM_THUMBS.iter().map(|(e, _)| *e).collect(),
+                VECTOR_BINARY.to_vec(),
+                DJVU.to_vec(),
+                HELP.to_vec(),
             ]
             .concat(),
             &[
@@ -424,6 +443,9 @@ fn thumbnails_and_the_windows_own_pictures_are_the_same() {
             ]
         )
         .union(&set(DRAWN))
+        .cloned()
+        .collect::<BTreeSet<String>>()
+        .union(&set(VECTOR))
         .cloned()
         .collect()
     );

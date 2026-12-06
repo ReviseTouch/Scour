@@ -41,15 +41,20 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
     // its words, as the window leaves them.
     let made = (!entry.is_dir)
         .then(|| scour_preview::plugins::made(p))
-        .flatten();
-    // Pages that are pictures — a plugin's SVG pages, a TIFF of several — are
-    // drawn here a page a request, as the window draws them, and sent as
-    // PNGs: a browser has no TIFF, and one drawing is shown by both faces.
+        .flatten()
+        // A PDF under another name — Illustrator's — is sent as the PDF it is.
+        .or_else(|| (!entry.is_dir && scour_preview::doc::pdf_by_another_name(p)).then(|| native.clone()))
+        // An XPS's pages, written as SVG here as the window writes them.
+        .or_else(|| (!entry.is_dir).then(|| scour_preview::xps::pages(p)).flatten());
+    // Pages that are pictures — a plugin's SVG pages, a TIFF of several, a
+    // DjVu — are drawn here a page a request, as the window draws them, and
+    // sent as PNGs: a browser has neither, and one drawing is shown by both
+    // faces.
     let pictures = match &made {
         Some(m) => m.is_dir().then(|| m.clone()),
         None => (!entry.is_dir
-            && scour_preview::pages::is_tiff(p)
-            && scour_preview::pages::tiff_is_paged(p))
+            && ((scour_preview::pages::is_tiff(p) && scour_preview::pages::tiff_is_paged(p))
+                || (scour_preview::djvu::is_djvu(p) && scour_preview::djvu::can_draw())))
         .then(|| native.clone()),
     };
     if let (Some(source), Some(page)) = (

@@ -12,7 +12,11 @@
 //! - **the picture a program keeps of its document**: Krita's and
 //!   OpenRaster's merged image, Sketch's, Pages', Numbers' and Keynote's,
 //!   XMind's, CorelDRAW's, Affinity's, Blender's, InDesign's, an EPS
-//!   file's preview. A 3MF is a model, drawn as one (`scour-mesh`).
+//!   file's preview, Illustrator's where its pages cannot be drawn
+//!   (`doc::pdf_by_another_name`). A 3MF is a model, drawn as one
+//!   (`scour-mesh`);
+//! - **drawn from its records**: Windows' metafiles, EMF and WMF, gzipped
+//!   or not, written as SVG by `scour-vector` and drawn as an SVG is.
 //!
 //! A file is drawn only when its first bytes say it is what its name says:
 //! an `.hdr` or a `.dds` is as often a text file, and stays one.
@@ -56,10 +60,15 @@ enum Reader {
     Zip(&'static [&'static str]),
     Blend,
     Eps,
+    /// Illustrator's: a PDF's thumbnail in its XMP, or a PostScript one's
+    /// preview, as an EPS keeps it.
+    Illustrator,
     /// A thumbnail in the file's XMP, as base64: InDesign's.
     Xmp,
     /// The largest PNG the file holds as it is: Affinity's.
     Scan,
+    /// A metafile's records, played: EMF, WMF, and either gzipped.
+    Metafile,
 }
 
 fn reader(ext: &str) -> Option<Reader> {
@@ -97,8 +106,10 @@ fn reader(ext: &str) -> Option<Reader> {
         "odg" | "otg" => Zip(&["Thumbnails/thumbnail.png"]),
         "blend" => Blend,
         "eps" | "epsf" | "epsi" => Eps,
+        "ai" | "ait" => Illustrator,
         "indd" | "indt" => Xmp,
         "afdesign" | "afphoto" | "afpub" | "af" => Scan,
+        "emf" | "wmf" | "emz" | "wmz" => Metafile,
         _ => return None,
     })
 }
@@ -157,8 +168,10 @@ fn is(r: Reader, head: &[u8]) -> bool {
         Zip(_) => head.starts_with(b"PK\x03\x04"),
         Blend => embedded::is_blend(head),
         Eps => embedded::is_eps(head),
+        Illustrator => head.starts_with(b"%PDF-") || embedded::is_eps(head),
         Xmp => head.starts_with(&embedded::INDESIGN),
         Scan => head.starts_with(&[0x00, 0xff, b'K', b'A']),
+        Metafile => scour_vector::is_metafile(head),
     }
 }
 
@@ -169,9 +182,14 @@ pub fn draw(path: &Path, side: u32) -> Option<PageImage> {
     let side = side.clamp(16, 4096);
     let img = match r {
         Reader::Raw => return raw::preview(path, side).map(|i| fit(i, side)),
+        Reader::Metafile => {
+            let drawing = scour_vector::draw(&read_whole(path)?)?;
+            return crate::pages::svg_data_fitting(drawing.svg.as_bytes(), side);
+        }
         Reader::Zip(names) => embedded::member(path, names)?,
         Reader::Blend => embedded::blend(path)?,
         Reader::Eps => embedded::eps(path)?,
+        Reader::Illustrator => embedded::xmp(path).or_else(|| embedded::eps(path))?,
         Reader::Xmp => embedded::xmp(path)?,
         Reader::Scan => embedded::largest_png(&read_whole(path)?)?,
         _ => {

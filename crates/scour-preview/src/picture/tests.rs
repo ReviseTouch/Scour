@@ -277,6 +277,24 @@ fn blenders_thumbnail_is_its_test_block_bottom_row_first() {
 }
 
 #[test]
+fn illustrators_pdf_is_its_pages_and_its_xmp_its_picture() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut ai = b"%PDF-1.5\n%\xe2\xe3\xcf\xd3\n<x:xmpmeta><xmpGImg:image>".to_vec();
+    ai.extend_from_slice(xmp_thumbnail().as_bytes());
+    ai.extend_from_slice(b"</xmpGImg:image></x:xmpmeta>");
+    let p = file(&dir, "logo.ai", &ai);
+    assert!(crate::doc::pdf_by_another_name(&p));
+    assert!(draws_this(&p));
+    assert_eq!(draw(&p, 64).map(|i| (i.width, i.height)), Some((6, 4)));
+    // The same bytes by a PDF's own name are a PDF, not another name's; and
+    // an Illustrator 8 file is PostScript, with no preview here to draw.
+    assert!(!crate::doc::pdf_by_another_name(&file(&dir, "logo.pdf", &ai)));
+    let ps = file(&dir, "old.ai", b"%!PS-Adobe-3.0\n%%Creator: Adobe Illustrator(R) 8.0\n");
+    assert!(!crate::doc::pdf_by_another_name(&ps));
+    assert!(!draws_this(&ps));
+}
+
+#[test]
 fn an_eps_preview_in_hexadecimal_inks_its_ones() {
     let dir = tempfile::tempdir().unwrap();
     let eps = b"%!PS-Adobe-3.0 EPSF-3.0\n%%BoundingBox: 0 0 8 2\n%%BeginPreview: 8 2 1 2\n%F0\n%0F\n%%EndPreview\nshowpage\n";
@@ -434,9 +452,9 @@ fn a_lossless_jpeg_is_raw_data_and_never_a_candidate() {
     assert_eq!(raw::decodable_for_tests(&sof3), None);
 }
 
-#[test]
-fn indesigns_thumbnail_is_read_from_its_xmp() {
-    let dir = tempfile::tempdir().unwrap();
+/// `halves()` as a JPEG, in base64 as XMP writes it: in lines, each ended
+/// by an escaped line feed.
+fn xmp_thumbnail() -> String {
     let jpeg = encoded(
         &DynamicImage::ImageRgb8(halves().to_rgb8()),
         ImageFormat::Jpeg,
@@ -458,6 +476,13 @@ fn indesigns_thumbnail_is_read_from_its_xmp() {
             b64.push_str("&#xA;");
         }
     }
+    b64
+}
+
+#[test]
+fn indesigns_thumbnail_is_read_from_its_xmp() {
+    let dir = tempfile::tempdir().unwrap();
+    let b64 = xmp_thumbnail();
     let mut indd = embedded::INDESIGN.to_vec();
     indd.extend_from_slice(&[0; 200]);
     indd.extend_from_slice(b"<xmpGImg:width>6</xmpGImg:width><xmpGImg:image>");

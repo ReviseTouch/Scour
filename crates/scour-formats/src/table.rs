@@ -155,9 +155,12 @@ pub static FORMATS: &[Format] = &[
     f("afdesign").direct().binary(),
     f("afphoto").direct().binary(),
     f("afpub").direct().binary(),
+    // Illustrator's: a PDF under its own name, drawn as its pages.
+    f("ai").direct(),
     f("aif").binary(),
     f("aifc").binary(),
     f("aiff").binary(),
+    f("ait").direct(),
     f("amr").binary(),
     f("ani").direct().binary(),
     f("ape").binary(),
@@ -184,6 +187,9 @@ pub static FORMATS: &[Format] = &[
     f("caf").binary(),
     f("cdr").direct().binary(),
     f("cer").like("crt").flows(),
+    // Compiled HTML Help: its topics in its table of contents' order,
+    // decompressed and drawn as pages are (`scour-doctext`).
+    f("chm").flows().binary(),
     f("class").binary(),
     f("cr2").direct().binary(),
     f("cr3").direct().binary(),
@@ -212,6 +218,10 @@ pub static FORMATS: &[Format] = &[
     f("dff").binary(),
     f("dib").direct().binary(),
     f("divx").thumb("video/x-msvideo").binary(),
+    // DjVu: scanned pages, counted from their chunks and drawn by
+    // DjVuLibre's `ddjvu` where it is installed.
+    f("djv").like("djvu").binary(),
+    f("djvu").binary(),
     f("dll").binary(),
     f("dmg").binary(),
     f("dng").direct().binary(),
@@ -231,8 +241,11 @@ pub static FORMATS: &[Format] = &[
     f("ear").like("zip").flows().zip(),
     f("edb").database().binary(),
     f("egg").like("zip").flows().zip(),
+    // Windows' metafiles, and gzipped: their records played as SVG.
+    f("emf").direct().binary(),
     // A message, drawn: who to whom, its body as a page, what is attached.
     f("eml").flows().extractor("eml"),
+    f("emz").direct().binary(),
     f("eot").binary(),
     f("eps").direct(),
     f("epsf").direct(),
@@ -393,6 +406,10 @@ pub static FORMATS: &[Format] = &[
     f("otp").like("odp").converts().flows().here().zip(),
     f("ots").like("ods").converts().flows().here().zip(),
     f("ott").like("odt").converts().flows().here().zip(),
+    // XPS and OpenXPS: fixed pages, each written as SVG in the fonts the
+    // document carries (`scour-xps`); a zip a content search reads the
+    // pages' words in.
+    f("oxps").zip(),
     f("p12").like("crt").flows().binary(),
     f("p7b").like("crt").flows(),
     f("p7c").like("crt").flows(),
@@ -513,7 +530,9 @@ pub static FORMATS: &[Format] = &[
     f("webp").whole("image/webp").thumbed().direct().binary(),
     f("whl").like("zip").flows().zip(),
     f("wma").binary(),
+    f("wmf").direct().binary(),
     f("wmv").thumb("video/x-ms-wmv").binary(),
+    f("wmz").direct().binary(),
     f("woff").binary(),
     f("woff2").binary(),
     f("wtv").thumb("video/x-ms-wtv").binary(),
@@ -531,6 +550,7 @@ pub static FORMATS: &[Format] = &[
     f("xmind").direct().binary(),
     f("xpi").like("zip").flows().zip(),
     f("xpm").direct(),
+    f("xps").zip(),
     f("xz").binary(),
     f("zip").flows().zip(),
     f("zst").binary(),

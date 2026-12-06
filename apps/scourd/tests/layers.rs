@@ -20,12 +20,13 @@ const BEHIND_THE_ENGINE: &[&str] = &["scour-grep", "scour-dupes", "scour-export"
 const FACES: &[&str] = &["scour", "scour-gui", "scour-tui", "scour-web", "scour-mcp"];
 
 /// Crates that know nothing of Scour, so another program could take them.
-/// They may share five: `scour-extract`, which reads containers,
+/// They may share seven: `scour-extract`, which reads containers,
 /// `scour-flow`, the model of a document that flows (`serde` alone), which the
 /// extractor's reader fills, `scour-formats`, the table of what is done with a
 /// file by its extension, `scour-tags`, what a sound or a video says of
-/// itself, and `scour-mesh`, a 3D model's triangles; the last three depend on
-/// nothing.
+/// itself, `scour-mesh`, a 3D model's triangles, `scour-vector`, a
+/// metafile written as SVG, and `scour-xps`, a fixed page written as SVG;
+/// the last five depend on nothing of Scour's.
 const LEAVES: &[&str] = &[
     "scour-chart",
     "scour-clip",
@@ -51,7 +52,9 @@ const LEAVES: &[&str] = &[
     "scour-thumbs",
     "scour-trash",
     "scour-update",
+    "scour-vector",
     "scour-volumes",
+    "scour-xps",
 ];
 const LEAVES_MAY_USE: &[&str] = &[
     "scour-extract",
@@ -59,6 +62,8 @@ const LEAVES_MAY_USE: &[&str] = &[
     "scour-formats",
     "scour-mesh",
     "scour-tags",
+    "scour-vector",
+    "scour-xps",
 ];
 
 /// Every workspace crate and the `scour-*` crates it links outside tests and

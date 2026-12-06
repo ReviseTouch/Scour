@@ -1,0 +1,24 @@
+[package]
+name        = "scour-xps"
+description = "XPS and OpenXPS documents, each fixed page made an SVG: its paths, its pictures, and its text as the outlines of the fonts it carries."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# Nothing of Scour's. An XPS is a ZIP of XML: `zip` at the version
+# `scour-doctext` brings, `roxmltree` at the version resvg brings, for pages
+# whose brushes and resources nest as elements. Glyph outlines with the
+# `ttf-parser` scour-doctext reads fonts with; a TIFF picture made a PNG with
+# the `tiff` and `png` scour-preview already decodes and encodes with.
+[dependencies]
+zip        = { version = "9.1", default-features = false, features = ["deflate"] }
+roxmltree  = "0.21"
+ttf-parser = "0.25.1"
+tiff       = "0.11"
+png        = "0.18.1"

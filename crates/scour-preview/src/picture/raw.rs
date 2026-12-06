@@ -233,7 +233,7 @@ impl<'a> Tiff<'a> {
             let (mut jpeg_at, mut jpeg_len) = (None, None);
             let (mut strip_at, mut strip_len, mut compression) = (None, None, None);
             let mut below = Vec::new();
-            for e in entries[..count * 12].chunks_exact(12) {
+            for e in entries[..count * 12].as_chunks::<12>().0 {
                 let tag = self.u16(&e[0..2]);
                 match tag {
                     0x0103 => compression = self.numbers(e, 1).first().copied(),

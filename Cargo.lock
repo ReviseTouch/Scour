@@ -1771,6 +1771,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "2660c5e9157bf76d2db1294e4a9feba604ef610819a3b591088d0d8392a3290f"
 dependencies = [
  "log",
+ "memmap2",
  "slotmap",
  "tinyvec",
 ]
@@ -5621,10 +5622,13 @@ dependencies = [
  "resvg",
  "scour-extract",
  "scour-formats",
+ "scour-vector",
+ "scour-xps",
  "serde",
  "tempfile",
  "tiff",
  "toml",
+ "ttf-parser",
  "windows",
 ]
 
@@ -5774,6 +5778,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "scour-vector"
+version = "0.2.0-alpha.14"
+dependencies = [
+ "encoding_rs",
+ "flate2",
+ "png",
+]
+
+[[package]]
 name = "scour-volumes"
 version = "0.2.0-alpha.14"
 dependencies = [
@@ -5817,6 +5830,17 @@ dependencies = [
  "scour-ui",
  "serde_json",
  "tempfile",
+]
+
+[[package]]
+name = "scour-xps"
+version = "0.2.0-alpha.14"
+dependencies = [
+ "png",
+ "roxmltree",
+ "tiff",
+ "ttf-parser",
+ "zip",
 ]
 
 [[package]]
