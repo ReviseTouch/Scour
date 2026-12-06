@@ -114,11 +114,12 @@ test -f "$stage/dex/classes.dex"
 linked=$manifest
 if [[ $channel == dev ]]; then
     linked=$stage/AndroidManifest.xml
-    # The provider's authority is unique on a phone: the dev build's is its own.
+    # A provider's authority is unique on a phone: the dev build's are its own.
     sed -e 's/package="io.github.revisetouch.scour"/package="io.github.revisetouch.scour.dev"/' \
         -e 's/android:authorities="io.github.revisetouch.scour.files"/android:authorities="io.github.revisetouch.scour.dev.files"/' \
+        -e 's/android:authorities="io.github.revisetouch.scour.shelf"/android:authorities="io.github.revisetouch.scour.dev.shelf"/' \
         -e 's/android:label="Scour"/android:label="Scour (dev)"/' "$manifest" > "$linked"
-    grep -q 'scour.dev"' "$linked" && grep -q 'Scour (dev)' "$linked" && grep -q 'scour.dev.files"' "$linked"
+    grep -q 'scour.dev"' "$linked" && grep -q 'Scour (dev)' "$linked" && grep -q 'scour.dev.files"' "$linked" && grep -q 'scour.dev.shelf"' "$linked"
 fi
 # The launcher icon: the foreground drawn once as an SVG, rasterised here for
 # every density (108 dp at 1x), compiled with the rest of res/.

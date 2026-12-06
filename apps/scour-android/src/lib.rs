@@ -41,6 +41,8 @@ mod people;
 mod pick;
 mod service;
 mod settings;
+#[cfg(target_os = "android")]
+mod shelf;
 #[cfg(not(target_os = "android"))]
 mod snap;
 mod text;

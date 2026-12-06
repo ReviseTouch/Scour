@@ -935,7 +935,7 @@ Chrome 158), from a page with eight file inputs:
 | no `accept`, `.pdf` with `multiple`, `.txt,.docx`, `audio/*`, `image/*,.pdf` | the system chooser | not in it. The chooser shows the camera or the recorder where they may and "Photos and videos", the photo picker's `GET_CONTENT`, and nothing else, though sixteen activities answer `GET_CONTENT */*` here; with neither it starts the photo picker without a sheet. For a type that is not a picture the photo picker passes the request on to Files (DocumentsUI), whose drawer, "Open from", lists every app that answers `GET_CONTENT`: Scour (dev) is there, by its name among X-plore, Drive, the gallery, iScanner |
 | `image/*`, `video/*`, `image/png` with `multiple` | the photo picker, by name, no chooser | behind its ⋮: "Browse…" opens Files with the same request, and its drawer lists Scour (tried with `image/*`) |
 | an app's own `GET_CONTENT`, no chooser | Files: system, priority 100 | in its drawer, as above |
-| `OPEN_DOCUMENT` | Files, by the same priority | nowhere: Files' drawer lists only roots — document providers — for it, no apps |
+| `OPEN_DOCUMENT` | Files, by the same priority | not as an app: Files lists only roots — document providers — for it. Scour is one, `Shelf`, below |
 
 So a pick is the drawer's ≡, Scour, the file; for a picture or a film the
 photo picker's ⋮ and "Browse…" first. An app that lists files of its own
@@ -994,12 +994,36 @@ when something was typed besides the type's capsule.
 | Back | the keyboard down, then Chrome with nothing chosen; the picker's process gone |
 | × | Chrome with nothing chosen, the process gone |
 
-**A document provider: not built.** What it would give: a root in Files'
-drawer like Termux's, so the `OPEN_DOCUMENT` callers find Scour too; Files'
-own search box answered from the index (`querySearchDocuments`); grants
-that persist. What it costs: a provider with document IDs and five queries
-(roots, children, one document, search, open) each crossing to the service,
-and Files drawing the list — no capsules, no query language past its words,
-no preview of ours — beside the storage root that already shows every
-folder. So the activity now; a provider when an app that matters asks only
-by `OPEN_DOCUMENT`.
+**A place in Files: `Shelf`.** For the `OPEN_DOCUMENT` callers, who are
+shown no apps, Scour is also a document provider: a root in Files' drawer,
+"Scour", beside the phone's storage and Drive. Its top is the newest files,
+two hundred, of the types asked where Files says them; a folder found opens
+as the disk lists it. Files' search box on that root is a Scour query —
+`ext:pdf size:>1mb`, `kind:image dm:7d` — and its chips are put into the
+same words: a type as the capsule above, a size `size:>N`, a date
+`dm:>YYYY-MM-DD`. Beneath each name, the folder it is in. A picture is its
+own thumbnail.
+
+- **Who may ask.** Only the system's chooser (`MANAGE_DOCUMENTS`); the app
+  that asked is given the files chosen, by Files. Read only, and only what
+  lies under `/storage/`, as `Given`.
+- **A document's id is its path**, as the phone's own storage root does; the
+  top's id, `scour`, is no path.
+- **The search is the library's**, a native method `Shelf.ask` crossing to
+  `shelf.rs`, then to the service's socket as every face asks it. The
+  provider runs in a process of its own (`:shelf`): there no activity's glue
+  tells the library the application, so the first call does
+  (`ndk_context`), once, and starts the service if no one serves it — the
+  launcher takes it back as it does from the picker. A search waits up to
+  eight seconds for a service just started; none answering is an empty
+  list.
+- **What Files draws, not Scour:** no capsules, no preview of ours, its own
+  sort over the rows given.
+
+Tried on the Redmi (Android 13, AOSP, Pixel Files), by `OPEN_DOCUMENT` for
+`application/pdf` from the shell: "Scour (dev)" with its icon on Files' first
+page, under "Browse files in other apps"; opened, its top; its search,
+`Download`, found the folder, from the launcher's service in the other
+process. There the storage was not yet granted, so the index held 39
+folders and no file: the top was rightly empty, and a file opened through
+it is still to be tried on a phone that has granted it.

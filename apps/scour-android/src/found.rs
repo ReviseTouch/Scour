@@ -94,6 +94,11 @@ pub(crate) fn readable(query: &str) -> String {
 
 /// The same question, answered on this thread.
 pub(crate) fn search(query: String, sort: &str) -> Answer {
+    search_up_to(query, sort, ROWS)
+}
+
+/// The same, the first `rows` files: the system's file chooser takes more.
+pub(crate) fn search_up_to(query: String, sort: &str, rows: u32) -> Answer {
     let (sort, descending) = order(sort);
     let request = Request::Search {
         query: readable(&query),
@@ -101,7 +106,7 @@ pub(crate) fn search(query: String, sort: &str) -> Answer {
         descending,
         page: Page {
             offset: 0,
-            limit: ROWS,
+            limit: rows,
             count_cap: 1000,
         },
     };
