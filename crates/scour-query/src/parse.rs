@@ -141,7 +141,11 @@ fn expand(token: &str) -> Vec<String> {
         // "empty" can only mean a file of no bytes.
         "empty" => return with(&["file:", "size:=0"]),
         // The program files this system starts; the faces add its own list.
-        "app" => return with(&[APP_FILES]),
+        // What follows the colon is a word of the search, as after a space:
+        // the window leaves the caret in the capsule, and `app:krita` found
+        // every program while the word was thrown away.
+        "app" if value.is_empty() => return with(&[APP_FILES]),
+        "app" => return with(&[APP_FILES, value]),
         "startwith" if !value.is_empty() => return with(&[&format!("{value}*")]),
         "endwith" if !value.is_empty() => return with(&[&format!("*{value}")]),
         _ => {}
@@ -394,6 +398,11 @@ fn parse_alt(raw: &str, now: i64, home: Option<&str>) -> Option<(bool, Match)> {
     }
     if is_launcher(rest) {
         return None;
+    }
+    // `a:`, the applications in two keystrokes, as `app:` reads.
+    if crate::fields::short_app(rest) {
+        let not = if negated { "!" } else { "" };
+        return parse_alt(&format!("{not}{APP_FILES}"), now, home);
     }
     // `v:`, a type in two keystrokes, one alternative at a time so `v:|i:`
     // is videos or pictures.

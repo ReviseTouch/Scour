@@ -590,6 +590,13 @@ fn only_two_positive_numbers_count_as_a_remembered_size() {
 #[test]
 fn the_bar_spells_out_the_types_the_service_reads() {
     assert_eq!(scour_ui::frame::SHORT_KINDS, scour_query::SHORT_KINDS);
+    assert_eq!(scour_ui::frame::SHORT_APP, scour_query::SHORT_APP);
+    let short = format!("{}:", scour_query::SHORT_APP);
+    assert!(scour_query::short_app(&short));
+    assert_eq!(
+        scour_query::parse_at(&short, 0),
+        scour_query::parse_at(&scour_ui::frame::short_kind(&short).unwrap(), 0)
+    );
     for (c, kind) in scour_query::SHORT_KINDS {
         let short = format!("{c}:");
         assert_eq!(scour_query::short_kind(&short), Some(*kind));

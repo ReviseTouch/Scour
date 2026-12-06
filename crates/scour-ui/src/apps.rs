@@ -26,8 +26,15 @@ pub fn ask(query: &str) -> Ask {
     let mut other = false;
     for t in lens::terms(query) {
         let raw = &query[t.start..t.end];
-        if t.field == Some("app") && !t.not {
+        // `app:`, or `a:` before it is written out. What follows the colon
+        // narrows them as a word after a space does: the window leaves the
+        // caret in the capsule, and `app:krita` listed every application.
+        let short = t.field.is_none() && crate::frame::short_kind(raw).as_deref() == Some("app:");
+        if (t.field == Some("app") || short) && !t.not {
             only = true;
+            if t.field.is_some() {
+                words.extend(t.value.split_whitespace().map(fold));
+            }
             continue;
         }
         let plain = t.field.is_none()
@@ -232,6 +239,11 @@ mod tests {
         assert_eq!(ask("visual code"), Ask::Above(w("visual code")));
         assert_eq!(ask("İnkscape"), Ask::Above(vec!["inkscape".into()]));
         assert_eq!(ask("app: kri"), Ask::Only(w("kri")));
+        assert_eq!(ask("app:kri"), Ask::Only(w("kri")));
+        assert_eq!(ask("app:\"visual code\""), Ask::Only(w("visual code")));
+        assert_eq!(ask("a:"), Ask::Only(vec![]));
+        assert_eq!(ask("A: kri"), Ask::Only(w("kri")));
+        assert_eq!(ask("s:"), Ask::No);
         assert_eq!(ask("uygulama:"), Ask::Only(vec![]));
         for q in [
             "",

@@ -22,10 +22,17 @@ fn a_colon_and_a_dot_is_an_extension() {
         (":.pdf;.docx", "ext:pdf;docx"),
         ("rapor !:.pdf", "rapor !ext:pdf"),
     ] {
-        assert_eq!(parse_at(short, 0).groups, parse_at(long, 0).groups, "{short}");
+        assert_eq!(
+            parse_at(short, 0).groups,
+            parse_at(long, 0).groups,
+            "{short}"
+        );
     }
     assert!(parse_at(":.", 0).groups.is_empty());
-    assert_ne!(parse_at(".config", 0).groups, parse_at("ext:config", 0).groups);
+    assert_ne!(
+        parse_at(".config", 0).groups,
+        parse_at("ext:config", 0).groups
+    );
     assert_eq!(crate::short_ext(":.pdf;docx").as_deref(), Some("pdf;docx"));
     for bad in [":.", ":.pdf;", ":.a b", ":.pdf:x", ".pdf", "::.pdf"] {
         assert_eq!(crate::short_ext(bad), None, "{bad}");
@@ -420,6 +427,9 @@ fn app_is_the_program_files_of_this_system() {
     } else {
         "ext:appimage"
     };
-    assert_eq!(parse_at("krita app:", 0).groups, parse_at(&format!("krita {want}"), 0).groups);
+    assert_eq!(
+        parse_at("krita app:", 0).groups,
+        parse_at(&format!("krita {want}"), 0).groups
+    );
     assert_eq!(parse_at("uygulama:", 0).groups, parse_at(want, 0).groups);
 }

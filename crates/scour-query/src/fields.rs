@@ -329,26 +329,41 @@ pub const SHORT_KINDS: &[(char, &str)] = &[
     ('i', "image"),
     ('d', "doc"),
     ('z', "archive"),
-    ('a', "audio"),
+    // Sound, ses: `a:` is the applications'.
+    ('s', "audio"),
     ('e', "exec"),
 ];
 
-/// The kind `term` (`!` already off) stands for when it is one of
-/// [`SHORT_KINDS`]: `v:` or `V:`, and `İ:` or `I:` for pictures.
-pub fn short_kind(term: &str) -> Option<&'static str> {
+/// The applications in two keystrokes: `a:` is `app:`, as `v:` is the videos.
+pub const SHORT_APP: char = 'a';
+
+/// The letter of `term` (`!` already off) when it is a letter and a colon
+/// and nothing after it, folded: `V:` is `v`, `İ:` and `I:` are `i`.
+fn short_letter(term: &str) -> Option<char> {
     let mut chars = term.chars();
     let (letter, colon, rest) = (chars.next()?, chars.next()?, chars.next());
     if colon != ':' || rest.is_some() {
         return None;
     }
-    let letter = match letter {
-        'İ' | 'I' | 'ı' => 'i',
-        c => c.to_lowercase().next()?,
-    };
+    match letter {
+        'İ' | 'I' | 'ı' => Some('i'),
+        c => c.to_lowercase().next(),
+    }
+}
+
+/// The kind `term` (`!` already off) stands for when it is one of
+/// [`SHORT_KINDS`]: `v:` or `V:`, and `İ:` or `I:` for pictures.
+pub fn short_kind(term: &str) -> Option<&'static str> {
+    let letter = short_letter(term)?;
     SHORT_KINDS
         .iter()
         .find(|(c, _)| *c == letter)
         .map(|(_, kind)| *kind)
+}
+
+/// Whether `term` (`!` already off) is [`SHORT_APP`], `a:` or `A:`.
+pub fn short_app(term: &str) -> bool {
+    short_letter(term) == Some(SHORT_APP)
 }
 
 /// The extensions `term` (`!` already off) stands for when it is `:.pdf`, or
@@ -358,8 +373,7 @@ pub fn short_ext(term: &str) -> Option<String> {
     let rest = term.strip_prefix(":.")?;
     let ok = |e: &str| {
         !e.is_empty()
-            && e
-                .chars()
+            && e.chars()
                 .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '+'))
     };
     let exts: Vec<&str> = rest.split(';').map(|e| e.trim_start_matches('.')).collect();

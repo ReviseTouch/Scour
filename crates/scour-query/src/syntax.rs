@@ -125,7 +125,8 @@ reads the expansion back — nothing happens that cannot be seen.
 | `dm:2026-01-01..2026-02-01` | the same, for dates |
 | `<a\|b> c` | grouping, as `(a\|b) c` |
 | `pic:` `audio:` `video:` `doc:` `exe:` `zip:` | `kind:image`, `kind:audio`, … |
-| `v:` `i:` `d:` `z:` `a:` `e:` | the same in two keystrokes: video, image, doc, archive, audio, exec. The window and the page write it out as the `kind:` capsule when it is left |
+| `v:` `i:` `d:` `z:` `s:` `e:` | the same in two keystrokes: video, image, doc, archive, sound, exec. The window and the page write it out as the `kind:` capsule when it is left |
+| `app:` `a:` | the applications, the system's own above the files and its program files among them; words after it, with or without a space (`app:krita`), narrow both |
 | `empty:` | a file of no bytes |
 | `startwith:IMG_` | `IMG_*` |
 | `endwith:.pdf` | `*.pdf` |

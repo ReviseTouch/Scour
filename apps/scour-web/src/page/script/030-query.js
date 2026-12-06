@@ -9,7 +9,9 @@
 
   /* A type in two keystrokes, `v:`, written out as its capsule when it is
      left: the window's `frame::SHORT_KINDS`, and the service's table. */
-  const SHORT_KINDS = { v: "video", i: "image", d: "doc", z: "archive", a: "audio", e: "exec" };
+  const SHORT_KINDS = { v: "video", i: "image", d: "doc", z: "archive", s: "audio", e: "exec" };
+  /* `a:` is `app:`: `frame::SHORT_APP`. */
+  const SHORT_APP = "a";
   function shortKind(raw) {
     const not = raw.startsWith("!") ? "!" : "";
     /* `:.pdf` is `ext:pdf`, `frame::short_ext`. */
@@ -21,6 +23,7 @@
     const m = /^(.):$/u.exec(raw.slice(not.length));
     if (!m) return null;
     const letter = /[\u0130I\u0131]/.test(m[1]) ? "i" : m[1].toLowerCase();
+    if (letter === SHORT_APP) return `${not}app:`;
     return Object.hasOwn(SHORT_KINDS, letter) ? `${not}kind:${SHORT_KINDS[letter]}` : null;
   }
   /* A space typed right after one: written out, the space after it, the

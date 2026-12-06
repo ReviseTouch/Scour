@@ -275,9 +275,13 @@ pub const SHORT_KINDS: &[(char, &str)] = &[
     ('i', "image"),
     ('d', "doc"),
     ('z', "archive"),
-    ('a', "audio"),
+    ('s', "audio"),
     ('e', "exec"),
 ];
+
+/// The applications in two keystrokes, `a:` for `app:`: the service's
+/// `scour_query::SHORT_APP`.
+pub const SHORT_APP: char = 'a';
 
 /// `:.pdf` as `ext:pdf`, several kept apart by `;`: the service's
 /// `scour_query::short_ext`, which the window's tests hold this to.
@@ -292,8 +296,8 @@ pub fn short_ext(bare: &str) -> Option<String> {
     exts.iter().all(|e| ok(e)).then(|| exts.join(";"))
 }
 
-/// `v:` as the capsule it stands for, `kind:video`, and `:.pdf` as
-/// `ext:pdf`, the `!` kept; `None` for any other term.
+/// `v:` as the capsule it stands for, `kind:video`, `a:` as `app:`, and
+/// `:.pdf` as `ext:pdf`, the `!` kept; `None` for any other term.
 pub fn short_kind(raw: &str) -> Option<String> {
     let (not, bare) = match raw.strip_prefix('!') {
         Some(b) => ("!", b),
@@ -311,6 +315,9 @@ pub fn short_kind(raw: &str) -> Option<String> {
         'İ' | 'I' | 'ı' => 'i',
         c => c.to_lowercase().next()?,
     };
+    if letter == SHORT_APP {
+        return Some(format!("{not}app:"));
+    }
     SHORT_KINDS
         .iter()
         .find(|(c, _)| *c == letter)
@@ -414,9 +421,10 @@ mod tests {
             assert_eq!(spell_at(q, q.len()), None, "{q}");
         }
         assert_eq!(
-            spell_out("v: rapor Z: !a:"),
-            "kind:video rapor kind:archive !kind:audio"
+            spell_out("v: rapor Z: !s: A:"),
+            "kind:video rapor kind:archive !kind:audio app:"
         );
+        assert_eq!(spell_at("a:", 2), Some(("app: ".into(), 5)));
         assert_eq!(spell_out("d:\\proje"), "d:\\proje");
     }
 
