@@ -1920,9 +1920,10 @@ export component MainWindow inherits Window {
                     }
 
                     // A capsule that emptied the list: a red mark at its top
-                    // right, outside the line's flow.
+                    // right, outside the line's flow. Not under `app:`
+                    // alone: the list is not shown.
                     for c in root.caps: Rectangle {
-                        visible: c.rescues && c.line >= root.q-first && c.line < root.q-first + root.q-shown;
+                        visible: c.rescues && !root.apps-alone && c.line >= root.q-first && c.line < root.q-first + root.q-shown;
                         x: field.pad + c.x + c.w - 2px;
                         y: field.top + (c.line - root.q-first) * root.q-pitch;
                         width: 7px;

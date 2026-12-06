@@ -727,7 +727,7 @@
       return;
     }
     const c = q.selectionStart ?? 0, v = q.value;
-    const spelt = e.data === " " && spellAt(v, c);
+    const spelt = e.data === " " ? spellAt(v, c) : spellAppAt(v, c, e.data);
     if (spelt) {
       e.preventDefault();
       q.value = spelt[0];

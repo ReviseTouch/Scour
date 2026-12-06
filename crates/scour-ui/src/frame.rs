@@ -296,8 +296,9 @@ pub fn short_ext(bare: &str) -> Option<String> {
     exts.iter().all(|e| ok(e)).then(|| exts.join(";"))
 }
 
-/// `v:` as the capsule it stands for, `kind:video`, `a:` as `app:`, and
-/// `:.pdf` as `ext:pdf`, the `!` kept; `None` for any other term.
+/// `v:` as the capsule it stands for, `kind:video`, `a:` as `app:` — and
+/// `a:krita` as `app:krita`, the words kept — and `:.pdf` as `ext:pdf`, the
+/// `!` kept; `None` for any other term.
 pub fn short_kind(raw: &str) -> Option<String> {
     let (not, bare) = match raw.strip_prefix('!') {
         Some(b) => ("!", b),
@@ -305,6 +306,9 @@ pub fn short_kind(raw: &str) -> Option<String> {
     };
     if let Some(exts) = short_ext(bare) {
         return Some(format!("{not}ext:{exts}"));
+    }
+    if let Some(words) = app_words(bare) {
+        return Some(format!("{not}app:{words}"));
     }
     let mut chars = bare.chars();
     let (letter, colon, rest) = (chars.next()?, chars.next()?, chars.next());
@@ -322,6 +326,42 @@ pub fn short_kind(raw: &str) -> Option<String> {
         .iter()
         .find(|(c, _)| *c == letter)
         .map(|(_, kind)| format!("{not}kind:{kind}"))
+}
+
+/// The words after `a:` (`!` already off), when there are some: `a:krita`
+/// is `app:krita`. Not a slash: `a:\x` and `a:/x` are a drive's paths.
+fn app_words(bare: &str) -> Option<&str> {
+    let mut chars = bare.char_indices();
+    let (_, letter) = chars.next()?;
+    let (at, colon) = chars.next()?;
+    if colon != ':' || !letter.to_lowercase().eq([SHORT_APP]) {
+        return None;
+    }
+    let rest = &bare[at + 1..];
+    (!rest.is_empty() && !rest.starts_with(['\\', '/'])).then_some(rest)
+}
+
+/// A letter typed right after `a:`: the capsule it stands for, `app:`, with
+/// the letter in it and the caret after it — the words narrow it from the
+/// first. A space, a slash or a backslash is not one: `a: ` is
+/// [`spell_at`]'s, `a:\` a drive's path.
+pub fn spell_app_at(query: &str, caret: usize, typed: &str) -> Option<(String, usize)> {
+    let c = clamp_boundary(query, caret);
+    let first = typed.chars().next()?;
+    if first.is_whitespace() || matches!(first, '\\' | '/' | '"' | '(') {
+        return None;
+    }
+    let t = lens::terms(query).into_iter().find(|t| t.end == c)?;
+    if short_kind(&query[t.start..t.end])?.trim_start_matches('!') != "app:" {
+        return None;
+    }
+    let not = if query[t.start..].starts_with('!') {
+        "!"
+    } else {
+        ""
+    };
+    let out = format!("{}{not}app:{typed}{}", &query[..t.start], &query[c..]);
+    Some((out, t.start + not.len() + "app:".len() + typed.len()))
 }
 
 /// A space typed right after `v:`: the shortcut written out, the space after
@@ -352,6 +392,37 @@ mod tests {
 
     fn known(t: &Term) -> bool {
         t.field.is_some()
+    }
+
+    /// `a:krita` is `app:krita`: written out whole, on a space, and from the
+    /// first letter typed after the colon. A drive's path is left alone.
+    #[test]
+    fn the_words_after_a_are_the_applications_words() {
+        assert_eq!(short_kind("a:chrome").as_deref(), Some("app:chrome"));
+        assert_eq!(short_kind("!A:chrome").as_deref(), Some("!app:chrome"));
+        assert_eq!(short_kind("a:\\x"), None);
+        assert_eq!(short_kind("a:/x"), None);
+        assert_eq!(short_kind("v:x"), None, "a type takes no words");
+        assert_eq!(spell_out("rapor a:chrome"), "rapor app:chrome");
+        assert_eq!(
+            spell_out("aç a€ ağaç"),
+            "aç a€ ağaç",
+            "a letter after a, not a colon"
+        );
+        assert_eq!(spell_at("a:chrome", 8), Some(("app:chrome ".into(), 11)));
+        assert_eq!(spell_app_at("a:", 2, "c"), Some(("app:c".into(), 5)));
+        assert_eq!(
+            spell_app_at("x !A: y", 5, "k"),
+            Some(("x !app:k y".into(), 8))
+        );
+        assert_eq!(spell_app_at("a:", 2, "/"), None);
+        assert_eq!(spell_app_at("a:", 2, " "), None);
+        assert_eq!(spell_app_at("v:", 2, "c"), None);
+        assert_eq!(
+            spell_app_at("a:c", 3, "h"),
+            None,
+            "once only: then it is a capsule"
+        );
     }
 
     /// One Ctrl+Backspace at a time, from `ext:pdf;docx` to nothing: the

@@ -20,6 +20,10 @@
       const parts = ext[1].split(";").map((e) => e.replace(/^\.+/, ""));
       return parts.every((e) => /^[\p{L}\p{N}_+\-]+$/u.test(e)) ? `${not}ext:${parts.join(";")}` : null;
     }
+    /* `a:krita` is `app:krita`, the words kept; not `a:\x` or `a:/x`, a
+       drive's paths. `frame::app_words`. */
+    const words = /^(.):([^\\/].*)$/su.exec(raw.slice(not.length));
+    if (words && words[1].toLowerCase() === SHORT_APP) return `${not}app:${words[2]}`;
     const m = /^(.):$/u.exec(raw.slice(not.length));
     if (!m) return null;
     const letter = /[\u0130I\u0131]/.test(m[1]) ? "i" : m[1].toLowerCase();
@@ -33,6 +37,20 @@
       if (tb !== caret) continue;
       const long = shortKind(text.slice(ta, tb));
       return long ? [text.slice(0, ta) + long + " " + text.slice(tb), ta + long.length + 1] : null;
+    }
+    return null;
+  }
+  /* A letter typed right after `a:`: the `app:` capsule with the letter in
+     it, the caret after it. `frame::spell_app_at`. */
+  function spellAppAt(text, caret, typed) {
+    if (!typed || /^[\s\\/"(]/u.test(typed)) return null;
+    for (const [ta, tb] of terms(text)) {
+      if (tb !== caret) continue;
+      const long = shortKind(text.slice(ta, tb));
+      if (!long || long.replace(/^!/, "") !== "app:") return null;
+      const not = text.startsWith("!", ta) ? "!" : "";
+      const out = text.slice(0, ta) + not + "app:" + typed + text.slice(tb);
+      return [out, ta + not.length + 4 + typed.length];
     }
     return null;
   }

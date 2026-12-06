@@ -27,15 +27,24 @@ pub fn ask(query: &str) -> Ask {
     let mut other = false;
     for t in lens::terms(query) {
         let raw = &query[t.start..t.end];
-        // `app:`, or `a:` before it is written out. What follows the colon
-        // narrows them as a word after a space does: the window leaves the
-        // caret in the capsule, and `app:krita` listed every application.
-        let short = t.field.is_none() && crate::frame::short_kind(raw).as_deref() == Some("app:");
-        if (t.field == Some("app") || short) && !t.not {
+        // `app:`, or `a:` and `a:krita` before they are written out. What
+        // follows the colon narrows them as a word after a space does: the
+        // window leaves the caret in the capsule, and `app:krita` listed
+        // every application.
+        let long = t
+            .field
+            .is_none()
+            .then(|| crate::frame::short_kind(raw))
+            .flatten();
+        let short = long.as_deref().and_then(|l| l.strip_prefix("app:"));
+        if (t.field == Some("app") || short.is_some()) && !t.not {
             only = true;
-            if t.field.is_some() {
-                words.extend(t.value.split_whitespace().map(fold));
-            }
+            let value = if t.field.is_some() {
+                t.value.as_str()
+            } else {
+                short.unwrap_or_default()
+            };
+            words.extend(value.trim_matches('"').split_whitespace().map(fold));
             continue;
         }
         let plain = t.field.is_none()
@@ -221,6 +230,16 @@ pub fn about(generic: &str, from: &str, installed: bool, folder: Option<&str>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_with_words_is_app_with_words() {
+        assert_eq!(ask("a:chrome"), Ask::Only(vec!["chrome".into()]));
+        assert_eq!(
+            ask("A:Chr web"),
+            Ask::Only(vec!["chr".into(), "web".into()])
+        );
+        assert_eq!(ask("!a:chrome"), Ask::No);
+    }
 
     #[test]
     fn the_setting_takes_them_off_plain_words_and_leaves_app_alone() {

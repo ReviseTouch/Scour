@@ -361,6 +361,19 @@ pub fn short_kind(term: &str) -> Option<&'static str> {
         .map(|(_, kind)| *kind)
 }
 
+/// The words after [`SHORT_APP`]'s colon (`!` already off): `a:krita` is
+/// `app:krita`. Not a slash: `a:\x` and `a:/x` are a drive's paths.
+pub fn short_app_words(term: &str) -> Option<&str> {
+    let mut chars = term.char_indices();
+    let (_, letter) = chars.next()?;
+    let (at, colon) = chars.next()?;
+    if colon != ':' || !letter.to_lowercase().eq([SHORT_APP]) {
+        return None;
+    }
+    let rest = &term[at + 1..];
+    (!rest.is_empty() && !rest.starts_with(['\\', '/'])).then_some(rest)
+}
+
 /// Whether `term` (`!` already off) is [`SHORT_APP`], `a:` or `A:`.
 pub fn short_app(term: &str) -> bool {
     short_letter(term) == Some(SHORT_APP)

@@ -116,7 +116,11 @@ fn expand(token: &str) -> Vec<String> {
             parts.iter().map(|p| (*p).to_owned()).collect()
         }
     };
-    let Some((field, value)) = split_field(body) else {
+    // `a:krita` is `app:krita`; one letter is otherwise never a field.
+    let split = crate::fields::short_app_words(body)
+        .map(|words| ("app".to_owned(), words))
+        .or_else(|| split_field(body));
+    let Some((field, value)) = split else {
         return vec![token.to_owned()];
     };
     let canonical = match crate::fields::lookup(&field) {

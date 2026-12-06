@@ -965,6 +965,17 @@ fn spell_short(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
     anchor == c && frame::spell_at(&text, c).is_some_and(|next| apply_frame_edit(w, s, next))
 }
 
+/// A letter right after `a:`: the `app:` capsule, the letter in it.
+fn spell_app(w: &MainWindow, s: &Rc<RefCell<State>>, ch: &str) -> bool {
+    let text = w.get_query().to_string();
+    let (anchor, c) = {
+        let st = s.borrow();
+        (st.qb.anchor, st.qb.cursor.min(text.len()))
+    };
+    anchor == c
+        && frame::spell_app_at(&text, c, ch).is_some_and(|next| apply_frame_edit(w, s, next))
+}
+
 fn known_field(spans: &[scour_core::Span], t: &lens::Term) -> bool {
     let inside = |sp: &&scour_core::Span| {
         (sp.start as usize) < t.end && (sp.start + sp.len) as usize > t.start
@@ -1434,6 +1445,7 @@ pub fn wire(
                     lens::term_at(&text, c).is_some_and(|t| c == t.end && lens::unwritten(&t))
                         && drop_empty(&w, &state, None)
                 }) || (ch.as_str() == " " && spell_short(&w, &state))
+                    || spell_app(&w, &state, ch.as_str())
                     || crate::qpair::typed(&w, &state, ch.as_str())
                     || frame_before_char(&w, &state, ch.as_str())
             })

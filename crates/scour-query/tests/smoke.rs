@@ -449,6 +449,9 @@ fn a_type_is_a_letter_and_a_colon() {
         ("!A:", "!app:"),
         ("app:krita", "app: krita"),
         ("a: krita", "app: krita"),
+        ("a:krita", "app:krita"),
+        ("A:krita", "app: krita"),
+        ("!a:krita", "!app:krita"),
         ("e:", "kind:exec"),
         ("rapor !d:", "rapor !kind:doc"),
         ("v:|i:", "kind:video|kind:image"),
@@ -467,6 +470,9 @@ fn a_type_is_a_letter_and_a_colon() {
         describe(&parse_at("v:", NOW)),
         describe(&parse_at("kind:video", NOW))
     );
+    // A drive's path is not the applications.
+    assert_ne!(parse_at("a:\\x", NOW), parse_at("app:\\x", NOW));
+    assert_ne!(parse_at("a:/x", NOW), parse_at("app:/x", NOW));
 }
 
 #[test]

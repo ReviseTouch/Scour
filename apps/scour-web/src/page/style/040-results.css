@@ -60,7 +60,8 @@
   }
   .apps .apps-none { margin: 48px 0 0; text-align: center; font-size: 13px; color: var(--ink-3); }
   /* `app:`: the applications take the room, and nothing of the files shows —
-     not their list, their headings, their ribbon or what would narrow them. */
+     not their list, their headings, their ribbon, what would narrow them or
+     the mark of what emptied them. */
   .apps-alone .apps { flex: 1 1 auto; max-height: none; border-bottom: none; }
   .apps-alone .results > .scroll,
   .apps-alone .results .ribbon,
@@ -69,6 +70,8 @@
   .apps-alone #narrow-lbl,
   .apps-alone #narrow-all,
   .apps-alone #narrow-more,
+  .apps-alone #rescue,
+  .apps-alone .qshadow .term.cap.rescues::after,
   .apps-alone .narrow .qread:not(.warn) { display: none !important; }
   /* What the list is as tall as: stated, never summed. See `paintWindow`. */
   .sizer { position: absolute; top: 0; left: 0; width: 1px; height: 0; pointer-events: none; }

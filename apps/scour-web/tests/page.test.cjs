@@ -2635,6 +2635,17 @@ test('a letter and a colon is written out as its type when it is left', () => {
   assert.deepEqual(at('rapor !:.pdf;docx', 17), ['rapor !ext:pdf;docx ', 20]);
   assert.equal(run('spellOut(":.pdf rapor")'), 'ext:pdf rapor');
   for (const q of [':.', ':.pdf;', '.pdf', ':.a:b', ':.tar.gz']) assert.equal(at(q, q.length), null, q);
+  // `a:chrome` is `app:chrome`; `a:\x` a drive (frame.rs the_words_after_a_are_the_applications_words).
+  assert.equal(run('spellOut("rapor a:chrome")'), 'rapor app:chrome');
+  assert.equal(run('spellOut("!A:chrome a:\\\\x a:/x")'), '!app:chrome a:\\x a:/x');
+  assert.deepEqual(at('a:chrome', 8), ['app:chrome ', 11]);
+  const typed = (q, caret, ch) => JSON.parse(JSON.stringify(run(`spellAppAt(${JSON.stringify(q)}, ${caret}, ${JSON.stringify(ch)})`)));
+  assert.deepEqual(typed('a:', 2, 'c'), ['app:c', 5]);
+  assert.deepEqual(typed('x !A: y', 5, 'k'), ['x !app:k y', 8]);
+  assert.deepEqual(typed('a: x', 2, 'c'), ['app:c x', 5]);
+  for (const [q, ch] of [['a:', '/'], ['a:', ' '], ['a:', '\\'], ['v:', 'c'], ['a:c', 'h']]) {
+    assert.equal(typed(q, q.indexOf(':') + 1 + (q === 'a:c' ? 1 : 0), ch), null, q + ch);
+  }
 });
 
 test('Ctrl+Backspace takes a word of a capsule and the capsule only once it is empty (frame.rs)', () => {
