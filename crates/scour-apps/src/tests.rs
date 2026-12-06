@@ -29,7 +29,8 @@ fn starts_are_counted_and_survive_a_second_reader() {
     // Another face counts meanwhile: the first reads the file before writing.
     let mut b = Runs::open(&at);
     b.record("firefox.desktop", None, 200).unwrap();
-    a.record("/opt/a b\tc/x.AppImage", Some((5, 7)), 300).unwrap();
+    a.record("/opt/a b\tc/x.AppImage", Some((5, 7)), 300)
+        .unwrap();
     let again = Runs::open(&at);
     assert_eq!(again.get("firefox.desktop").unwrap().count, 2);
     assert_eq!(again.get("firefox.desktop").unwrap().last, 200);
@@ -50,7 +51,91 @@ fn a_program_file_is_trusted_until_it_changes() {
     runs.record(&id, stamp(&program), 1).unwrap();
     assert!(runs.trusted(&program));
     std::fs::write(&program, b"another").unwrap();
-    assert!(!runs.trusted(&program), "a replaced file is asked about again");
+    assert!(
+        !runs.trusted(&program),
+        "a replaced file is asked about again"
+    );
+}
+
+/// An entry that starts `program`, as the system's reading would make it.
+#[cfg(unix)]
+fn entry(name: &str, program: &Path) -> App {
+    App {
+        id: format!("{name}.desktop"),
+        name: name.into(),
+        generic: String::new(),
+        also: Vec::new(),
+        icon: String::new(),
+        from: From::Installed,
+        path: PathBuf::from(format!("/usr/share/applications/{name}.desktop")),
+        actions: Vec::new(),
+        start: Start::Words {
+            words: vec![
+                "env".into(),
+                "A=1".into(),
+                program.to_string_lossy().into_owned(),
+                "--x".into(),
+            ],
+            terminal: false,
+        },
+    }
+}
+
+#[cfg(unix)]
+#[test]
+fn a_program_file_stands_once_and_not_beside_the_entry_that_starts_it() {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().unwrap();
+    let at = |p: &str| dir.path().join(p);
+    for d in ["apps", "dl", "tools"] {
+        std::fs::create_dir(at(d)).unwrap();
+    }
+    let write = |p: &str, body: &[u8]| {
+        std::fs::write(at(p), body).unwrap();
+        std::fs::set_permissions(at(p), std::fs::Permissions::from_mode(0o755)).unwrap();
+    };
+    write("apps/Sign-1.0.AppImage", b"sign");
+    // The download it was put away from: the same name and size.
+    write("dl/Sign-1.0.AppImage", b"sign");
+    write("tools/Code-3.1-x64.AppImage", b"code");
+    // A link to it, as `Code.AppImage` beside it.
+    std::os::unix::fs::symlink(at("tools/Code-3.1-x64.AppImage"), at("tools/Code.AppImage"))
+        .unwrap();
+    // The same name but another program: kept.
+    write("dl/Code-3.1-x64.AppImage", b"another");
+    let installed = [entry("Sign", &at("apps/Sign-1.0.AppImage"))];
+    assert_eq!(installed[0].place(), at("apps/Sign-1.0.AppImage"));
+    let got = program_files(
+        &installed,
+        [
+            "dl/Sign-1.0.AppImage",
+            "tools/Code.AppImage",
+            "tools/Code-3.1-x64.AppImage",
+            "dl/Code-3.1-x64.AppImage",
+            "tools/gone.AppImage",
+        ]
+        .map(at),
+    );
+    let paths: Vec<PathBuf> = got.iter().map(|a| a.path.clone()).collect();
+    assert_eq!(
+        paths,
+        [at("tools/Code.AppImage"), at("dl/Code-3.1-x64.AppImage")]
+    );
+    assert!(
+        got.iter()
+            .all(|a| a.from == From::Portable && a.place() == a.path)
+    );
+}
+
+#[cfg(all(unix, not(target_os = "macos")))]
+#[test]
+fn an_entry_naming_its_program_bare_is_placed_where_path_finds_it() {
+    let sh = entry("Shell", Path::new("sh"));
+    let place = sh.place();
+    assert!(place.is_absolute() && place.ends_with("sh"), "{place:?}");
+    let mut flat = entry("Flat", Path::new("/usr/bin/flatpak"));
+    flat.from = From::Flatpak;
+    assert_eq!(flat.place(), flat.path, "a Flatpak is where its entry is");
 }
 
 #[cfg(all(unix, not(target_os = "macos")))]

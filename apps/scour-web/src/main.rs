@@ -366,7 +366,7 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         "/api/status" => api_status(&mut stream, client),
         "/api/icon" => api_icon(&mut stream, client, &req, doing.pictures),
         "/api/sysicon" => api_sysicon(&mut stream, &req),
-        "/api/apps" => apps::api_apps(&mut stream, &req, doing.launch, doing.run),
+        "/api/apps" => apps::api_apps(&mut stream, client, &req, doing.launch, doing.run),
         "/api/thumb" if doing.pictures => api_thumb(&mut stream, addr, &req),
         "/api/thumb" => http::fail(
             &mut stream,

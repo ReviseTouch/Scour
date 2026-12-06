@@ -71,9 +71,23 @@ impl App {
             .first()
             .map(|h| h.path.clone())
             .unwrap_or_default();
+        // Under `app:` the first page is the program files, drawn among the
+        // applications rather than as rows.
+        let programs = (offset == 0 && self.apps.alone).then(|| {
+            reply
+                .hits
+                .iter()
+                .filter(|h| !h.is_dir)
+                .map(|h| std::path::PathBuf::from(&h.path))
+                .collect::<Vec<_>>()
+        });
         match self.pages.put(page, reply.hits, total) {
             Change::Nothing => {}
             _ => self.dirty = true,
+        }
+        if let Some(found) = programs {
+            self.apps.found = found;
+            let _ = self.apps_follow();
         }
         trace(&format!(
             "landed page {page} ({arrived} rows, total {total}); its first is {first}"

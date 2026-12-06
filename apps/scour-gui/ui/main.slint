@@ -50,6 +50,12 @@ export component MainWindow inherits Window {
     // and the one the keyboard is on; -1 when it is in the list.
     in property <[AppLine]> apps;
     in-out property <int> app-sel: -1;
+    // `app:`: the applications alone, the program files among them, and no
+    // list of files under them (`Ask::Only`). A content search keeps its own.
+    in property <bool> apps-only;
+    property <bool> apps-alone: root.apps-only && !root.grep-active;
+    // What `app:` says when nothing answers to its words.
+    in property <string> apps-none;
     // A row of the list taken: the keyboard leaves the applications.
     changed selected => {
         if (root.selected >= 0) { root.app-sel = -1; }
@@ -2340,7 +2346,7 @@ export component MainWindow inherits Window {
                             if (e.text == Key.DownArrow && root.app-sel >= 0) {
                                 if (root.app-sel < root.apps.length - 1) {
                                     root.app-sel += 1;
-                                } else if (root.rows.length > 0) {
+                                } else if (root.rows.length > 0 && !root.apps-alone) {
                                     root.selected = 0;
                                     root.navigated(0);
                                     list.content-y = 0px;
@@ -2359,6 +2365,13 @@ export component MainWindow inherits Window {
                             if (e.text == Key.UpArrow && root.app-sel == 0) {
                                 return accept;
                             }
+                        }
+                        // Under `app:` there is no list for the keys to walk
+                        // or Enter to open: it is there, only not shown.
+                        if (root.apps-alone && !root.past-open
+                                && (e.text == Key.DownArrow || e.text == Key.UpArrow
+                                    || e.text == Key.PageDown || e.text == Key.PageUp)) {
+                            return accept;
                         }
                         // While the list is open the arrows belong to it.
                         if (root.past-open && e.text == Key.DownArrow) {
@@ -2470,6 +2483,9 @@ export component MainWindow inherits Window {
                                 && !e.modifiers.alt && !e.modifiers.shift) {
                             root.query-committed();
                             root.app-start(root.app-sel, e.modifiers.control);
+                            return accept;
+                        }
+                        if (e.text == Key.Return && root.apps-alone && !root.past-open) {
                             return accept;
                         }
                         if (e.text == Key.Return) {
@@ -3224,13 +3240,13 @@ export component MainWindow inherits Window {
                                 clicked => { root.fix-taken(); }
                             }
                         }
-                        if root.chips.length > 0 && root.fix-said == "" && !root.reading-warn: Text {
+                        if root.chips.length > 0 && root.fix-said == "" && !root.reading-warn && !root.apps-alone: Text {
                             text: root.word-narrow;
                             color: Theme.ink-3;
                             font-size: 12px;
                             vertical-alignment: center;
                         }
-                        if root.chips.length > 0 && root.fix-said == "" && !root.reading-warn: chip-flick := Flickable {
+                        if root.chips.length > 0 && root.fix-said == "" && !root.reading-warn && !root.apps-alone: chip-flick := Flickable {
                             horizontal-stretch: 1;
                             interactive: false;
                             content-width: chip-row.preferred-width;
@@ -3313,7 +3329,8 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
-                        if root.chips.length == 0 || root.fix-said != "" || root.reading-warn: Text {
+                        if (root.chips.length == 0 || root.fix-said != "" || root.reading-warn)
+                                && (!root.apps-alone || root.reading-warn): Text {
                             text: root.reading;
                             color: root.reading-warn ? Theme.q-bad : Theme.ink-3;
                             font-size: 11.5px;
@@ -3327,7 +3344,7 @@ export component MainWindow inherits Window {
                         // ones the line has no room for too.
                         // A chip of its own kind: a word and a chevron, after
                         // a fade that says the line goes on.
-                        if root.chips.length > 0: VerticalLayout {
+                        if root.chips.length > 0 && !root.apps-alone: VerticalLayout {
                             alignment: center;
                             padding-left: 0px;
                             padding-right: 10px;
@@ -3787,9 +3804,22 @@ export component MainWindow inherits Window {
 
                 // The applications the query names: a few rows of their own
                 // above the files, the first one Enter's when it is typed.
-                if root.apps.length > 0 && !root.grep-active: Rectangle {
-                    height: min(root.apps.length, 8) * Theme.row-height + 1px;
+                // Under `app:` they are all there is, and take the room.
+                if (root.apps.length > 0 || root.apps-alone) && !root.grep-active: Rectangle {
+                    property <length> rows-h: min(root.apps.length, 8) * Theme.row-height + 1px;
+                    min-height: root.apps-alone ? 0px : self.rows-h;
+                    max-height: root.apps-alone ? 100000px : self.rows-h;
+                    vertical-stretch: root.apps-alone ? 1 : 0;
                     background: Theme.ground;
+                    if root.apps-alone && root.apps.length == 0: Text {
+                        y: 48px;
+                        width: parent.width;
+                        height: 20px;
+                        text: root.apps-none;
+                        color: Theme.ink-3;
+                        font-size: 13px;
+                        horizontal-alignment: center;
+                    }
                     apps-flick := Flickable {
                         height: parent.height - 1px;
                         content-width: self.width;
@@ -3808,7 +3838,10 @@ export component MainWindow inherits Window {
                                 self.viewport-y = self.height - bottom;
                             }
                         }
-                        for a[i] in root.apps: Rectangle {
+                        for a[i] in root.apps: app-row := Rectangle {
+                            // Where the path begins: the same for every row,
+                            // so the places stand in a column.
+                            property <length> split: max(280px, self.width * 0.42);
                             y: i * Theme.row-height;
                             height: Theme.row-height;
                             background: i == root.app-sel ? Theme.selection
@@ -3828,7 +3861,10 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 padding-left: 12px;
                                 padding-right: 12px;
+                                spacing: 16px;
+                                HorizontalLayout {
                                 spacing: 10px;
+                                width: app-row.split - 12px - 16px;
                                 VerticalLayout {
                                     alignment: center;
                                     Rectangle {
@@ -3864,6 +3900,18 @@ export component MainWindow inherits Window {
                                     text: a.about;
                                     color: Theme.ink-3;
                                     font-size: 12.5px;
+                                    vertical-alignment: center;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                }
+                                // Where it lives: data, so set as the list's
+                                // paths are.
+                                Text {
+                                    text: a.place;
+                                    color: Theme.ink-3;
+                                    font-family: Fonts.mono;
+                                    font-size: 12px;
                                     vertical-alignment: center;
                                     overflow: elide;
                                     horizontal-stretch: 1;
@@ -3908,7 +3956,8 @@ export component MainWindow inherits Window {
                 // wide are `heads` and `cw`, both handed in from `scour-ui`.
                 Rectangle {
                     // Shorter than a row and quieter: a ruler, not a row.
-                    height: 28px;
+                    height: root.apps-alone ? 0px : 28px;
+                    visible: !root.apps-alone;
                     background: Theme.panel;
 
                     Rectangle {
@@ -3966,11 +4015,11 @@ export component MainWindow inherits Window {
                     // Capped to nothing rather than put behind an `if`: an id
                     // inside a conditional is out of scope, and both views must
                     // stay readable by name.
-                    visible: !root.grid && !root.grep-active;
+                    visible: !root.grid && !root.grep-active && !root.apps-alone;
                     // With `max-height`: a `ScrollView` asks for fifty pixels
                     // whatever it holds, so capping the height alone leaves a band.
                     min-height: 0px;
-                    max-height: (root.grid || root.grep-active) ? 0px : 100000px;
+                    max-height: (root.grid || root.grep-active || root.apps-alone) ? 0px : 100000px;
 
                     // Slots that are never destroyed, not a `ListView`: that one
                     // drops the row scrolling out and builds the one scrolling
@@ -4277,9 +4326,9 @@ export component MainWindow inherits Window {
                 // an `if`, which would take its id out of scope.
                 tiles := ListView {
                     vertical-scrollbar-policy: ScrollBarPolicy.always-off;
-                    visible: root.grid && !root.grep-active;
+                    visible: root.grid && !root.grep-active && !root.apps-alone;
                     min-height: 0px;
-                    max-height: (root.grid && !root.grep-active) ? 100000px : 0px;
+                    max-height: (root.grid && !root.grep-active && !root.apps-alone) ? 100000px : 0px;
 
                     for line[i] in root.lines: Rectangle {
                         height: root.tile-h;
@@ -4651,10 +4700,11 @@ export component MainWindow inherits Window {
                         // Quiet until it is wanted.
                         background: grab.pressed ? Theme.ink-2
                             : grab.has-hover ? Theme.ink-3 : Theme.line;
-                        visible: root.sb-span > 0px;
+                        visible: root.sb-span > 0px && !root.apps-alone;
                     }
 
                     grab := TouchArea {
+                        enabled: !root.apps-alone;
                         // Where the thumb was when this press began.
                         property <length> from;
 
@@ -7119,7 +7169,7 @@ export component MainWindow inherits Window {
 
     // Elevated Zero-Hit Similar Rescue Card when a search finds nothing.
     // Away while the lens is open: drawn above the card, they would lie over it.
-    if root.similar-said != "" && root.panel == "" && !root.grep-active && !root.lens-open: Rectangle {
+    if root.similar-said != "" && root.panel == "" && !root.grep-active && !root.lens-open && !root.apps-alone: Rectangle {
         x: list.absolute-position.x + (list.width - self.width) / 2;
         y: list.absolute-position.y + 68px;
         width: min(500px, list.width - 32px);
@@ -7182,7 +7232,7 @@ export component MainWindow inherits Window {
 
     // Nothing found: each filter, left out on its own, and what would then be
     // found. A press takes that filter out.
-    if root.offers.length > 0 && root.panel == "" && !root.grep-active && !root.lens-open: Rectangle {
+    if root.offers.length > 0 && root.panel == "" && !root.grep-active && !root.lens-open && !root.apps-alone: Rectangle {
         x: list.absolute-position.x + (list.width - self.width) / 2;
         y: list.absolute-position.y + (root.similar-said != "" ? 168px : 104px);
         width: max(offers-col.preferred-width, 200px);
@@ -7227,7 +7277,7 @@ export component MainWindow inherits Window {
     // everything but the menu.
     // Not over a content search's stream of files: `first-row` is the list's
     // behind it, and a list scrolled before the search showed the pill over one file.
-    if root.first-row > 0 && root.panel == "" && !root.grep-active: top-pill := Rectangle {
+    if root.first-row > 0 && root.panel == "" && !root.grep-active && !root.apps-alone: top-pill := Rectangle {
         x: (root.grid ? tiles.absolute-position.x + tiles.width : list.absolute-position.x + list.width)
             - self.width - 14px;
         // Above the selection strip when it is out: a long path runs under

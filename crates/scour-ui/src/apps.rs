@@ -5,8 +5,9 @@ use crate::lens;
 
 /// How many stand above the files on a query of plain words.
 pub const ABOVE: usize = 3;
-/// How many `app:` lists.
-pub const ONLY: usize = 60;
+/// How many `app:` lists: every one, near enough. They are all a face shows
+/// under it, so a cut at sixty left T to Z out of `app:` alone.
+pub const ONLY: usize = 400;
 
 /// What a query asks of the applications.
 #[derive(Debug, Clone, PartialEq, Eq)]

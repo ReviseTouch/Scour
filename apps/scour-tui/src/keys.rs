@@ -382,6 +382,23 @@ pub fn press(app: &mut App, key: KeyEvent) -> Want {
             app.dirty = true;
             return Want::Nothing;
         }
+        // Under `app:` the rows are there, only not drawn: no key walks into
+        // them, and Enter opens nothing of them.
+        KeyCode::Down
+        | KeyCode::Up
+        | KeyCode::PageDown
+        | KeyCode::PageUp
+        | KeyCode::Home
+        | KeyCode::End
+            if !app.in_rail && app.apps.alone && app.apps.sel.is_none() =>
+        {
+            return Want::Nothing;
+        }
+        KeyCode::PageDown | KeyCode::PageUp | KeyCode::Home | KeyCode::End
+            if !app.in_rail && app.apps.alone =>
+        {
+            return Want::Nothing;
+        }
         // The applications above the rows have the arrows first.
         KeyCode::Down if !app.in_rail && app.apps.sel.is_some() => return app.apps_walk(1),
         KeyCode::Up if !app.in_rail && app.apps.sel.is_some() => return app.apps_walk(-1),
@@ -410,6 +427,7 @@ pub fn press(app: &mut App, key: KeyEvent) -> Want {
         KeyCode::Enter if app.in_rail => return app.rail_press(),
         // `Shift`: where it lives, as for a row.
         KeyCode::Enter if app.apps.sel.is_some() => return app.apps_start(shift),
+        KeyCode::Enter if !app.in_rail && app.apps.alone => return Want::Nothing,
         // Nothing to open, and something nearly found: Enter shows it.
         KeyCode::Enter if app.similar.is_some() && app.pages.total() == 0 => {
             return app.show_similar();
@@ -729,7 +747,7 @@ pub fn mouse(app: &mut App, m: MouseEvent, size: (u16, u16)) -> Want {
                     app.clicked = (!double).then_some((row, now));
                     if double {
                         let (width, _) = size;
-                        let from = if width >= 100 && app.rail {
+                        let from = if app.rail_drawn(width) {
                             crate::draw::RAIL_WIDE
                         } else {
                             0
@@ -757,10 +775,9 @@ pub fn mouse(app: &mut App, m: MouseEvent, size: (u16, u16)) -> Want {
                 Spot::App(i) => {
                     app.in_rail = false;
                     let now = std::time::Instant::now();
-                    let double = app
-                        .apps
-                        .clicked
-                        .is_some_and(|(at, then)| at == i && now.duration_since(then) < DOUBLE_CLICK);
+                    let double = app.apps.clicked.is_some_and(|(at, then)| {
+                        at == i && now.duration_since(then) < DOUBLE_CLICK
+                    });
                     app.apps.clicked = (!double).then_some((i, now));
                     app.apps.sel = Some(i);
                     if double {
@@ -924,7 +941,7 @@ pub fn spot_at(app: &App, col: u16, row: u16, size: (u16, u16)) -> Spot {
         return Spot::Strip(at);
     }
 
-    let railed = width >= 100 && app.rail;
+    let railed = app.rail_drawn(width);
     if railed && col < RAIL_WIDE {
         if row < RAIL_TOP || row >= list_to {
             return Spot::Nothing;

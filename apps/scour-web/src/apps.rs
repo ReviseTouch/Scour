@@ -2,7 +2,8 @@
 //! the background and kept, laid out by `scour_ui::apps` exactly as the
 //! window lays them out, and started from this process — the person's own.
 //!
-//! `GET  /api/apps?q=…&lang=…`         the lines a query names
+//! `GET  /api/apps?q=…&lang=…`         the lines a query names; under `app:`
+//!                                    the program files the index holds too
 //! `GET  /api/apps?icon=<id>&s=<px>`  one line's picture
 //! `POST /api/apps?start=<id>`        started; `&folder=1` shows where it is,
 //!                                    `&run=yes` answers the question about
@@ -12,7 +13,9 @@ use std::net::TcpStream;
 use std::sync::{Arc, Mutex};
 
 use scour_apps::{App, Freshness, From, Runs};
+use scour_client::Pool;
 use scour_core::Catalog;
+use scour_proto::{Request, Response};
 use scour_ui::apps::{ABOVE, Ask, Named, ONLY, ask, order};
 
 use crate::http;
@@ -57,37 +60,54 @@ fn now() -> i64 {
         .map_or(0, |d| d.as_secs() as i64)
 }
 
-/// Program files started before: they stand with the system's own.
-fn portables(runs: &Runs) -> Vec<App> {
-    runs.iter()
-        .filter(|(id, _)| std::path::Path::new(id).is_absolute())
-        .filter_map(|(id, _)| scour_apps::portable(std::path::Path::new(id)))
-        .collect()
+/// Program files beside the system's own: the ones started before, and
+/// under `app:` the ones the index holds for the query.
+fn portables(installed: &[App], runs: &Runs, found: Vec<std::path::PathBuf>) -> Vec<App> {
+    let ran = runs
+        .iter()
+        .map(|(id, _)| std::path::PathBuf::from(id))
+        .filter(|p| p.is_absolute());
+    scour_apps::program_files(installed, ran.chain(found))
 }
 
-/// An id the page sent, found again: one the system lists, or a program file
-/// started before. Nothing else is started from here — a file not yet run
-/// comes through `/api/open`, which asks the index about it first.
-fn find(id: &str) -> Option<App> {
+/// An id the page sent, found again: one the system lists, a program file
+/// started before, or one the index holds — what `app:` lists. Nothing else
+/// is started from here; a program file not yet run is asked about first.
+fn find(client: &Pool, id: &str) -> Option<App> {
     if let Some(app) = installed().iter().find(|a| a.id == id) {
         return Some(app.clone());
     }
     let runs = Runs::open(&scour_config::runs_path());
-    runs.get(id)?;
+    if runs.get(id).is_none()
+        && !matches!(
+            client.call(Request::Stat {
+                path: id.to_owned()
+            }),
+            Ok(Response::Stat(_))
+        )
+    {
+        return None;
+    }
     scour_apps::portable(std::path::Path::new(id))
 }
 
-pub(super) fn api_apps(stream: &mut TcpStream, req: &http::Req, launch: bool, may_run: bool) {
+pub(super) fn api_apps(
+    stream: &mut TcpStream,
+    client: &Pool,
+    req: &http::Req,
+    launch: bool,
+    may_run: bool,
+) {
     if let Some(id) = req.param("start") {
-        start(stream, req, id, launch, may_run);
+        start(stream, client, req, id, launch, may_run);
     } else if let Some(id) = req.param("icon") {
         icon(stream, req, id);
     } else {
-        lines(stream, req);
+        lines(stream, client, req);
     }
 }
 
-fn lines(stream: &mut TcpStream, req: &http::Req) {
+fn lines(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
     let query = req.param("q").unwrap_or_default();
     let (words, limit, only) = match ask(query) {
         Ask::No => {
@@ -100,7 +120,15 @@ fn lines(stream: &mut TcpStream, req: &http::Req) {
     let cat = scour_i18n::Catalogue::for_language(req.param("lang").unwrap_or("en"));
     let installed = installed();
     let runs = Runs::open(&scour_config::runs_path());
-    let files = portables(&runs);
+    let found = if only {
+        client
+            .call(scour_client::programs(query.to_owned()))
+            .map(scour_client::program_paths)
+            .unwrap_or_default()
+    } else {
+        Vec::new()
+    };
+    let files = portables(&installed, &runs, found);
     let pool: Vec<&App> = installed.iter().chain(files.iter()).collect();
     let named: Vec<Named> = pool
         .iter()
@@ -118,9 +146,6 @@ fn lines(stream: &mut TcpStream, req: &http::Req) {
         .into_iter()
         .map(|i| {
             let a = pool[i];
-            let folder = (a.from == From::Portable)
-                .then(|| a.path.parent().map(|d| d.to_string_lossy().into_owned()))
-                .flatten();
             serde_json::json!({
                 "id": a.id,
                 "name": a.name,
@@ -128,8 +153,10 @@ fn lines(stream: &mut TcpStream, req: &http::Req) {
                     &a.generic,
                     &cat.get(a.from.msgid()),
                     a.from == From::Installed,
-                    folder.as_deref(),
+                    None,
                 ),
+                // Where it lives: its own column, as in the window.
+                "place": a.place().to_string_lossy(),
                 "icon": !a.icon.is_empty(),
             })
         })
@@ -169,12 +196,19 @@ fn icon(stream: &mut TcpStream, req: &http::Req, id: &str) {
     }
 }
 
-fn start(stream: &mut TcpStream, req: &http::Req, id: &str, launch: bool, may_run: bool) {
+fn start(
+    stream: &mut TcpStream,
+    client: &Pool,
+    req: &http::Req,
+    id: &str,
+    launch: bool,
+    may_run: bool,
+) {
     if !launch {
         http::fail(stream, "403 Forbidden", "opening is off (--no-launch)");
         return;
     }
-    let Some(app) = find(id) else {
+    let Some(app) = find(client, id) else {
         http::fail(stream, "404 Not Found", "no such application");
         return;
     };

@@ -3724,6 +3724,9 @@ msgstr "Uygulama"
 msgid "Portable"
 msgstr "Taşınabilir"
 
+msgid "No application or program file by this name"
+msgstr "Bu adla bir uygulama ya da program dosyası yok"
+
 msgid "Flatpak"
 msgstr "Flatpak"
 

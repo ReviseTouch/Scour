@@ -1,6 +1,8 @@
 //! The applications above the files: the system's list read off the drawing
 //! thread, laid out by `scour_ui::apps` as the window and the page lay them
 //! out. The arrows walk them before the rows; Enter starts the one marked.
+//! Under `app:` they are all the face draws, the program files the query's
+//! first page holds among them.
 //!
 //! A program file is the one thing this face starts that is not the system's
 //! own, and only one that ran before and has not changed since: a question
@@ -8,12 +10,8 @@
 
 use super::*;
 use scour_apps::{Freshness, From, Runs};
-use scour_ui::apps::{ABOVE, Ask, Named, ask, order};
+use scour_ui::apps::{ABOVE, Ask, Named, ONLY, ask, order};
 use std::sync::{Arc, Mutex};
-
-/// At most this many lines above the rows, `app:` too: a terminal has fewer
-/// rows to give than a window.
-pub const MOST: usize = 8;
 
 type Landed = Arc<Mutex<Option<(Vec<scour_apps::App>, Freshness)>>>;
 
@@ -28,8 +26,14 @@ pub struct Apps {
     /// What the query names, and the line beside each.
     pub shown: Vec<scour_apps::App>,
     pub about: Vec<String>,
+    /// Where each lives: the program it starts, or its entry.
+    pub places: Vec<String>,
     /// The one Enter starts; `None` while the cursor is in the rows.
     pub sel: Option<usize>,
+    /// `app:`: they alone are drawn, where the heading and the rows were.
+    pub alone: bool,
+    /// The program files the query's first page held, under `app:`.
+    pub found: Vec<std::path::PathBuf>,
     /// The list's room before these lines took theirs.
     pub(crate) base_room: usize,
     /// The last press on one, for a second within the double-click time.
@@ -90,27 +94,47 @@ fn now() -> i64 {
 }
 
 impl App {
+    /// Whether the rail is drawn in a terminal this wide. Not under `app:`:
+    /// it counts the files, which are not shown there.
+    pub fn rail_drawn(&self, width: u16) -> bool {
+        width >= 100 && self.rail && !(self.apps.alone && !self.reporting)
+    }
+
     /// The query changed, or the system's list landed: the applications it
     /// names, laid out again. What the list's new room asks for comes back.
     pub fn apps_follow(&mut self) -> Want {
         self.apps.take();
-        let (words, limit) = match ask(&self.query) {
-            Ask::No => (Vec::new(), 0),
-            Ask::Above(words) => (words, ABOVE),
-            Ask::Only(words) => (words, MOST),
+        // Under `app:`, as many as the heading's line and the rows' hold.
+        let space = if self.apps.base_room > 0 {
+            self.apps.base_room
+        } else {
+            self.room + self.apps.high() as usize
+        } + 1;
+        let (words, limit, alone) = match ask(&self.query) {
+            Ask::No => (Vec::new(), 0, false),
+            Ask::Above(words) => (words, ABOVE, false),
+            Ask::Only(words) => (words, ONLY.min(space), true),
         };
+        if !alone {
+            self.apps.found.clear();
+        }
+        self.apps.alone = alone;
         if limit > 0 && !self.apps.reading && self.apps.read.as_ref().is_none_or(Freshness::stale) {
             self.apps.read();
         }
         let mut shown = Vec::new();
         if limit > 0 {
             let runs = Runs::open(&scour_config::runs_path());
-            let files: Vec<scour_apps::App> = runs
+            let ran = runs
                 .iter()
-                .filter(|(id, _)| std::path::Path::new(id).is_absolute())
-                .filter_map(|(id, _)| scour_apps::portable(std::path::Path::new(id)))
-                .collect();
-            let pool: Vec<&scour_apps::App> = self.apps.installed.iter().chain(files.iter()).collect();
+                .map(|(id, _)| std::path::PathBuf::from(id))
+                .filter(|p| p.is_absolute());
+            let files = scour_apps::program_files(
+                &self.apps.installed,
+                ran.chain(self.apps.found.iter().cloned()),
+            );
+            let pool: Vec<&scour_apps::App> =
+                self.apps.installed.iter().chain(files.iter()).collect();
             let named: Vec<Named> = pool
                 .iter()
                 .map(|a| {
@@ -128,19 +152,21 @@ impl App {
                 .map(|i| pool[i].clone())
                 .collect();
         }
+        // Where each lives is a column of its own.
         self.apps.about = shown
             .iter()
             .map(|a| {
-                let folder = (a.from == From::Portable)
-                    .then(|| a.path.parent().map(|d| d.to_string_lossy().into_owned()))
-                    .flatten();
                 scour_ui::apps::about(
                     &a.generic,
                     &self.say(a.from.msgid()),
                     a.from == From::Installed,
-                    folder.as_deref(),
+                    None,
                 )
             })
+            .collect();
+        self.apps.places = shown
+            .iter()
+            .map(|a| a.place().to_string_lossy().into_owned())
             .collect();
         let before = self.apps.high();
         self.apps.sel = (!shown.is_empty()).then_some(0);
@@ -164,7 +190,8 @@ impl App {
         let last = self.apps.shown.len().saturating_sub(1);
         self.dirty = true;
         if by > 0 && at >= last {
-            if self.pages.total() == 0 {
+            // Under `app:` the rows are there, only not drawn.
+            if self.pages.total() == 0 || self.apps.alone {
                 return Want::Nothing;
             }
             self.apps.sel = None;

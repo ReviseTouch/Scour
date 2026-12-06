@@ -2,9 +2,13 @@
    * The few a query of plain words names, or every one under `app:`: laid
    * out by `scour_ui::apps` in the bridge, as the window lays them out. The
    * query keeps the keys: ↓ and ↑ walk the applications and then the rows,
-   * Enter starts the one marked, Ctrl+Enter shows where it lives. */
+   * Enter starts the one marked, Ctrl+Enter shows where it lives. Under
+   * `app:` they are all the page shows: the program files the index holds
+   * stand among them, and the list of files is not drawn (`apps-alone`). */
   const appsBox = document.getElementById("apps");
   let APPS = [];
+  /* `app:`: the applications alone. */
+  let APPS_ONLY = false;
   /* The application Enter starts; -1 when the walk is in the rows. */
   let APP_SEL = -1;
   let appsAsk = null;
@@ -25,12 +29,14 @@
       .then((j) => {
         if (mine !== appsAsk) return;
         APPS = Array.isArray(j.apps) ? j.apps : [];
+        APPS_ONLY = !!j.only;
         APP_SEL = APPS.length ? 0 : -1;
         drawApps();
       })
       .catch((e) => {
         if (e.name === "AbortError") return;
         APPS = [];
+        APPS_ONLY = false;
         APP_SEL = -1;
         drawApps();
       });
@@ -49,12 +55,26 @@
     return g;
   }
 
+  /* Under `app:`, and not over a stream of files from a content search. */
+  function appsAlone() {
+    return APPS_ONLY && grepBar.hidden;
+  }
+
   function drawApps() {
     if (!appsBox) return;
     appsBox.textContent = "";
-    const shown = APPS.length > 0 && grepBar.hidden;
+    const alone = appsAlone();
+    document.body.classList.toggle("apps-alone", alone);
+    const shown = (APPS.length > 0 || alone) && grepBar.hidden;
     appsBox.hidden = !shown;
     if (!shown) return;
+    if (!APPS.length) {
+      const none = document.createElement("p");
+      none.className = "apps-none";
+      none.textContent = T("No application or program file by this name");
+      appsBox.append(none);
+      return;
+    }
     APPS.forEach((a, i) => {
       const row = document.createElement("div");
       row.className = "app" + (i === APP_SEL ? " sel" : "");
@@ -65,6 +85,9 @@
         pic = document.createElement("img");
         pic.className = "app-icon";
         pic.alt = "";
+        /* `app:` alone draws every application: the pictures out of sight
+           wait until they are scrolled to. */
+        pic.loading = "lazy";
         pic.src = `/api/apps?${new URLSearchParams({ icon: a.id, s: 40, t: TOKEN })}`;
         pic.addEventListener("error", () => pic.replaceWith(appGlyph()), { once: true });
       } else {
@@ -76,7 +99,15 @@
       const about = document.createElement("span");
       about.className = "app-about";
       about.textContent = a.about || "";
-      row.append(pic, name, about);
+      /* The name's side and where it lives, each a column. */
+      const lead = document.createElement("span");
+      lead.className = "app-lead";
+      lead.append(pic, name, about);
+      const place = document.createElement("span");
+      place.className = "app-place";
+      place.textContent = a.place || "";
+      row.title = [a.name, a.about, a.place].filter(Boolean).join(" — ");
+      row.append(lead, place);
       appsBox.append(row);
     });
     appsEdges();
@@ -145,8 +176,21 @@
   /* The query's keys while applications stand above the files. True when
      the key was theirs. */
   function appsKey(e) {
-    if (!APPS.length || !appsBox || appsBox.hidden) return false;
+    if (!appsBox || appsBox.hidden) return false;
     if (e.shiftKey || e.altKey || e.metaKey) return false;
+    /* Under `app:` the list is there, only not shown: no key walks into
+       it, and Enter opens nothing of it. */
+    const alone = appsAlone();
+    if (alone && ["ArrowDown", "ArrowUp", "PageDown", "PageUp"].includes(e.key) && !e.ctrlKey &&
+        (!APPS.length || e.key.startsWith("Page") || (e.key === "ArrowDown" && APP_SEL >= APPS.length - 1))) {
+      e.preventDefault();
+      return true;
+    }
+    if (alone && e.key === "Enter" && APP_SEL < 0) {
+      e.preventDefault();
+      return true;
+    }
+    if (!APPS.length) return false;
     if (e.key === "Enter" && APP_SEL >= 0) {
       e.preventDefault();
       startApp(APP_SEL, e.ctrlKey, false);

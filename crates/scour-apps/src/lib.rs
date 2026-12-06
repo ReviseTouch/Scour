@@ -48,6 +48,93 @@ pub struct App {
     start: Start,
 }
 
+impl App {
+    /// Where it lives, what "where is it" asks: the program its command
+    /// starts (found on `PATH` when the entry names it bare), a program
+    /// file's or a shortcut's own path. A Flatpak's, a Snap's or a Store
+    /// app's command is the store's, so for those the entry it was read from.
+    pub fn place(&self) -> PathBuf {
+        if matches!(self.from, From::Flatpak | From::Snap | From::Store) {
+            return self.path.clone();
+        }
+        self.program().unwrap_or_else(|| self.path.clone())
+    }
+
+    /// The program file its command starts, when there is one to find.
+    pub fn program(&self) -> Option<PathBuf> {
+        match &self.start {
+            Start::File(path) => Some(path.clone()),
+            Start::Packaged(_) => None,
+            Start::Words { .. } => {
+                let word = self.command()?;
+                let path = Path::new(word);
+                if path.is_absolute() {
+                    Some(path.to_path_buf())
+                } else if word.contains('/') {
+                    None
+                } else {
+                    std::env::split_paths(&std::env::var_os("PATH")?)
+                        .map(|dir| dir.join(word))
+                        .find(|p| p.is_file())
+                }
+            }
+        }
+    }
+
+    /// The command's program as written: past `env` and its `NAME=value`s.
+    fn command(&self) -> Option<&str> {
+        let Start::Words { words, .. } = &self.start else {
+            return None;
+        };
+        words
+            .iter()
+            .map(String::as_str)
+            .find(|w| *w != "env" && !w.contains('='))
+    }
+}
+
+/// Program files beside the system's applications, read as applications and
+/// each once. One an application already starts is left out — its entry
+/// stands for it — and so is a link to one already in, or a copy of it: the
+/// same name and size elsewhere, the download beside the one put away.
+/// `paths` in the order they are wanted: of two copies, the first stays.
+pub fn program_files(installed: &[App], paths: impl IntoIterator<Item = PathBuf>) -> Vec<App> {
+    // What a file is, past its links: a name and a size.
+    fn key(path: &Path) -> Option<(String, u64)> {
+        let real = std::fs::canonicalize(path).ok()?;
+        let size = std::fs::metadata(&real).ok()?.len();
+        Some((real.file_name()?.to_string_lossy().to_lowercase(), size))
+    }
+    let found: Vec<(PathBuf, (String, u64))> = paths
+        .into_iter()
+        .filter_map(|p| key(&p).map(|k| (p, k)))
+        .collect();
+    let names: std::collections::HashSet<&str> = found.iter().map(|(_, k)| k.0.as_str()).collect();
+    let mut seen: std::collections::HashSet<(String, u64)> = installed
+        .iter()
+        // Only an entry whose command could be one of them is looked up:
+        // a few hundred `PATH` walks a keystroke otherwise.
+        .filter(|a| {
+            a.command()
+                .and_then(|c| Path::new(c).file_name())
+                .is_some_and(|n| names.contains(n.to_string_lossy().to_lowercase().as_str()))
+                || matches!(&a.start, Start::File(_))
+        })
+        .filter_map(|a| key(&a.program()?))
+        .collect();
+    let mut out = Vec::new();
+    for (path, k) in found {
+        if seen.contains(&k) {
+            continue;
+        }
+        if let Some(app) = portable(&path) {
+            seen.insert(k);
+            out.push(app);
+        }
+    }
+    out
+}
+
 /// Where an application came from: shown beside it, and a program file is
 /// asked about before it first runs.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

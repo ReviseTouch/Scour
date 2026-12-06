@@ -103,7 +103,7 @@ pub fn frame(f: &mut Frame, app: &App, theme: &Theme) {
     across(f, rule, theme);
     // The rail needs a hundred columns to be worth its twenty-four: at eighty
     // it left the name ten characters wide, which is a hint, not a name.
-    let wide = area.width >= 100 && app.rail;
+    let wide = app.rail_drawn(area.width);
     let (heads, list, rail) = if wide {
         let [rail, heads] =
             Layout::horizontal([Constraint::Length(RAIL_WIDE), Constraint::Fill(1)]).areas(heads);
@@ -120,9 +120,14 @@ pub fn frame(f: &mut Frame, app: &App, theme: &Theme) {
     } else {
         (heads, list, None)
     };
-    // The applications a query names, above the heading.
+    // The applications a query names, above the heading; under `app:` in
+    // the heading's place and the rows', which are not drawn.
+    let alone = app.apps.alone && !app.reporting;
     let apps_high = app.apps.high();
-    let (heads, list) = if apps_high > 0 && !app.reporting {
+    let (heads, list) = if alone {
+        apps_lines(f, heads.union(list), app, theme);
+        (heads, list)
+    } else if apps_high > 0 && !app.reporting {
         let [apps, heads, list] = Layout::vertical([
             Constraint::Length(apps_high),
             Constraint::Length(1),
@@ -137,7 +142,7 @@ pub fn frame(f: &mut Frame, app: &App, theme: &Theme) {
     // The peek takes the bottom of the list, so the row it is about stays on
     // screen. Twelve lines is the ten the facts need plus two of the file, and
     // eighteen is where it stops taking room from the list.
-    let (list, peek) = if app.peeking && list.height >= 20 {
+    let (list, peek) = if app.peeking && list.height >= 20 && !alone {
         let want = (list.height * 2 / 5).clamp(12, 18);
         let [list, peek] =
             Layout::vertical([Constraint::Fill(1), Constraint::Length(want)]).areas(list);
@@ -148,7 +153,7 @@ pub fn frame(f: &mut Frame, app: &App, theme: &Theme) {
     if app.reporting {
         // The report takes the heading line as well: it has its own headings.
         report(f, heads.union(list), app, theme, mark);
-    } else {
+    } else if !alone {
         heading(f, heads, app, theme);
         rows(f, list, app, theme, mark);
     }
@@ -187,8 +192,19 @@ pub fn frame(f: &mut Frame, app: &App, theme: &Theme) {
 }
 
 /// The applications above the heading: a picture's place, the name, what it
-/// is. The marked one in the selection's ground, as a row is.
+/// is, and where it lives in a column of its own. The marked one in the
+/// selection's ground, as a row is.
 fn apps_lines(f: &mut Frame, area: Rect, app: &App, theme: &Theme) {
+    if app.apps.shown.is_empty() {
+        let none = app.say("No application or program file by this name");
+        f.render_widget(
+            Paragraph::new(Line::from(Span::styled(format!("   {none}"), Style::new().fg(theme.ink_3())))),
+            area,
+        );
+        return;
+    }
+    // Where the path begins: the same for every line.
+    let split = (area.width as usize * 42 / 100).max(28);
     let lines: Vec<Line> = app
         .apps
         .shown
@@ -205,13 +221,28 @@ fn apps_lines(f: &mut Frame, area: Rect, app: &App, theme: &Theme) {
                 Style::new()
             };
             let about = app.apps.about.get(i).map(String::as_str).unwrap_or_default();
+            let place = app.apps.places.get(i).map(String::as_str).unwrap_or_default();
+            // The name side cut to its column, and padded out to it.
+            let name: String = a.name.chars().take(split.saturating_sub(4)).collect();
+            let room = split.saturating_sub(3 + name.chars().count());
+            let about = if about.is_empty() || room < 4 {
+                String::new()
+            } else {
+                let mut s: String = format!("  {about}").chars().take(room).collect();
+                if format!("  {about}").chars().count() > room {
+                    s.pop();
+                    s.push('…');
+                }
+                s
+            };
+            let pad = split.saturating_sub(3 + name.chars().count() + about.chars().count());
+            let place_room = (area.width as usize).saturating_sub(split + 2);
             Line::from(vec![
                 Span::styled(if here { " ▸ " } else { "   " }, Style::new().fg(theme.key())),
-                Span::styled(a.name.clone(), Style::new().fg(theme.ink()).add_modifier(Modifier::BOLD)),
-                Span::styled(
-                    if about.is_empty() { String::new() } else { format!("  {about}") },
-                    Style::new().fg(theme.ink_3()),
-                ),
+                Span::styled(name, Style::new().fg(theme.ink()).add_modifier(Modifier::BOLD)),
+                Span::styled(about, Style::new().fg(theme.ink_3())),
+                Span::raw(" ".repeat(pad + 2)),
+                Span::styled(list::tail(place, place_room), Style::new().fg(theme.ink_3())),
             ])
             .style(ground)
         })
@@ -243,8 +274,8 @@ fn footer(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: (char, char
         }
         said
     } else if let Some(a) = app.apps.sel.and_then(|i| app.apps.shown.get(i)) {
-        // The application marked: the entry or the file it was read from.
-        tail(&a.path.to_string_lossy(), room)
+        // The application marked: where it lives.
+        tail(&a.place().to_string_lossy(), room)
     } else {
         app.here()
             .map(|h| tail(&h.path, room))

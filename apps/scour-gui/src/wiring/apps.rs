@@ -1,7 +1,8 @@
 //! The applications above the files: the system's list read once, off this
 //! thread; laid out by `scour_ui::apps` on every query; started from here.
-//! A program file that has not run before, or has changed since, is asked
-//! about first.
+//! Under `app:` they are all the window shows, the program files the index
+//! holds among them, asked for off this thread too. A program file that has
+//! not run before, or has changed since, is asked about first.
 
 use super::*;
 use crate::ui::AppLine;
@@ -19,6 +20,15 @@ struct Held {
     /// A program file waiting on its question.
     asked: Option<App>,
     cat: Option<Rc<RefCell<Rc<Catalogue>>>>,
+    /// The service, for the program files `app:` names.
+    service: Option<std::sync::Arc<scour_client::Pool>>,
+    /// Those files, and the query they were found for. The last answer stays
+    /// shown until the next lands: the words narrow it meanwhile.
+    found: Vec<std::path::PathBuf>,
+    found_for: String,
+    /// Pictures by the name their entry gives: `app:` alone draws a few
+    /// hundred, each a theme lookup and a decode, at every keystroke.
+    icons: std::collections::HashMap<String, (slint::Image, bool)>,
 }
 
 thread_local! {
@@ -37,8 +47,17 @@ fn now() -> i64 {
 }
 
 pub(crate) fn wire(wiring: &Wiring) {
-    let Wiring { window, cat, .. } = *wiring;
-    HELD.with(|h| h.borrow_mut().cat = Some(Rc::clone(cat)));
+    let Wiring {
+        window, cat, addr, ..
+    } = *wiring;
+    HELD.with(|h| {
+        let mut h = h.borrow_mut();
+        h.cat = Some(Rc::clone(cat));
+        h.service = Some(std::sync::Arc::new(scour_client::Pool::new(
+            addr.as_str(),
+            1,
+        )));
+    });
     read(window);
 
     let weak = window.as_weak();
@@ -87,30 +106,72 @@ pub(crate) fn follow(w: &MainWindow, query: &str) {
         h.query = query.to_owned();
         h.read.as_ref().is_some_and(Freshness::stale)
     });
-    if stale && !matches!(ask(query), Ask::No) {
+    let asked = ask(query);
+    if stale && !matches!(asked, Ask::No) {
         read(w);
+    }
+    if matches!(asked, Ask::Only(_)) {
+        seek(w, query);
+    } else {
+        HELD.with(|h| {
+            let mut h = h.borrow_mut();
+            h.found.clear();
+            h.found_for.clear();
+        });
     }
     show(w);
 }
 
+/// **Off this thread**: the program files the query names, from the index.
+/// An answer for a query since replaced is dropped.
+fn seek(w: &MainWindow, query: &str) {
+    let Some(service) = HELD.with(|h| h.borrow().service.clone()) else {
+        return;
+    };
+    let weak = w.as_weak();
+    let query = query.to_owned();
+    std::thread::spawn(move || {
+        let paths = service
+            .call(scour_client::programs(query.clone()))
+            .map(scour_client::program_paths)
+            .unwrap_or_default();
+        let _ = slint::invoke_from_event_loop(move || {
+            let current = HELD.with(|h| {
+                let mut h = h.borrow_mut();
+                if h.query != query {
+                    return false;
+                }
+                h.found = paths;
+                h.found_for = query;
+                true
+            });
+            if current && let Some(w) = weak.upgrade() {
+                show(&w);
+            }
+        });
+    });
+}
+
 fn show(w: &MainWindow) {
-    let lines: Vec<AppLine> = HELD.with(|h| {
+    let (lines, only): (Vec<AppLine>, bool) = HELD.with(|h| {
         let mut h = h.borrow_mut();
-        let (words, limit) = match ask(&h.query) {
+        let (words, limit, only) = match ask(&h.query) {
             Ask::No => {
                 h.shown.clear();
-                return Vec::new();
+                return (Vec::new(), false);
             }
-            Ask::Above(words) => (words, ABOVE),
-            Ask::Only(words) => (words, ONLY),
+            Ask::Above(words) => (words, ABOVE, false),
+            Ask::Only(words) => (words, ONLY, true),
         };
         let runs = Runs::open(&runs_at());
-        // Program files started before stand with the system's own.
-        let files: Vec<App> = runs
+        // Program files started before stand with the system's own; under
+        // `app:` so do the ones the index holds.
+        let ran = runs
             .iter()
-            .filter(|(id, _)| std::path::Path::new(id).is_absolute())
-            .filter_map(|(id, _)| scour_apps::portable(std::path::Path::new(id)))
-            .collect();
+            .map(|(id, _)| std::path::PathBuf::from(id))
+            .filter(|p| p.is_absolute());
+        let found = if only { h.found.clone() } else { Vec::new() };
+        let files = scour_apps::program_files(&h.installed, ran.chain(found));
         let pool: Vec<&App> = h.installed.iter().chain(files.iter()).collect();
         let named: Vec<Named> = pool
             .iter()
@@ -132,19 +193,28 @@ fn show(w: &MainWindow) {
         let lines = picked
             .iter()
             .map(|a| {
-                let (icon, iconed) = icon_of(a);
+                let (icon, iconed) = h
+                    .icons
+                    .entry(a.icon.clone())
+                    .or_insert_with(|| icon_of(a))
+                    .clone();
                 AppLine {
                     name: a.name.as_str().into(),
                     about: cat.as_ref().map(|c| about(a, c)).unwrap_or_default().into(),
+                    place: a.place().to_string_lossy().as_ref().into(),
                     icon,
                     iconed,
                 }
             })
             .collect();
         h.shown = picked;
-        lines
+        (lines, only)
     });
     let any = !lines.is_empty();
+    w.set_apps_only(only);
+    if let Some(cat) = HELD.with(|h| h.borrow().cat.as_ref().map(|c| c.borrow().clone())) {
+        w.set_apps_none(t(&cat, "No application or program file by this name"));
+    }
     w.set_apps(slint::ModelRc::new(slint::VecModel::from(lines)));
     if any {
         w.set_selected(-1);
@@ -157,16 +227,14 @@ fn show(w: &MainWindow) {
     }
 }
 
-/// What it is, and where it came from when that is not the system.
+/// What it is, and where it came from when that is not the system. Where it
+/// lives is its own column.
 fn about(app: &App, cat: &Catalogue) -> String {
-    let folder = (app.from == From::Portable)
-        .then(|| app.path.parent().map(|d| d.to_string_lossy().into_owned()))
-        .flatten();
     scour_ui::apps::about(
         &app.generic,
         &t(cat, app.from.msgid()),
         app.from == From::Installed,
-        folder.as_deref(),
+        None,
     )
 }
 
@@ -178,17 +246,19 @@ fn icon_of(app: &App) -> (slint::Image, bool) {
     } else if !app.icon.is_empty() {
         lookup(&format!("app:{}", app.icon), 64).and_then(|ic| match ic {
             SystemIcon::Svg(bytes) => slint::Image::load_from_svg_data(&bytes).ok(),
-            SystemIcon::Png(bytes) => image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
-                .ok()
-                .map(|i| i.into_rgba8())
-                .filter(|i| i.width() > 0 && i.height() > 0)
-                .map(|i| {
-                    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(
-                        i.as_raw(),
-                        i.width(),
-                        i.height(),
-                    ))
-                }),
+            SystemIcon::Png(bytes) => {
+                image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
+                    .ok()
+                    .map(|i| i.into_rgba8())
+                    .filter(|i| i.width() > 0 && i.height() > 0)
+                    .map(|i| {
+                        slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(
+                            i.as_raw(),
+                            i.width(),
+                            i.height(),
+                        ))
+                    })
+            }
             SystemIcon::Rgba {
                 width,
                 height,
@@ -255,7 +325,10 @@ fn start(w: &MainWindow, app: &App, cat: &Catalogue) {
             if let Err(e) = Runs::open(&runs_at()).record(&app.id, file, now()) {
                 trace(&format!("apps: the start was not counted: {e}"));
             }
-            told(w, t(cat, "Started {name}").replace("{name}", &app.name).into());
+            told(
+                w,
+                t(cat, "Started {name}").replace("{name}", &app.name).into(),
+            );
         }
         Err(e) => told(
             w,
