@@ -518,6 +518,20 @@ export component MainWindow inherits Window {
     in property <bool> peek-native;
     in property <string> word-peek-native: "Open in the system previewer";
     callback peek-native-open();
+    /// A packed file — a zip under any name, a tar, a package, a disc — whose
+    /// entries can be walked as folders: the header's button, and the view it
+    /// opens over the preview. See `archive_view.rs`.
+    in property <bool> peek-opens;
+    in property <bool> peek-archive;
+    in property <[TreeLine]> archive-lines;
+    in property <int> archive-cursor;
+    in property <string> archive-note;
+    in property <string> word-archive-open: "Open as a folder";
+    in property <string> word-archive-shut: "Back to the preview";
+    callback archive-open();
+    callback archive-toggled(string);
+    callback archive-pressed(string);
+    callback archive-key(string) -> bool;
     /// Under a picture: its pixels and its extension.
     in property <string> peek-shot-said;
     /// Which line of the text the caret is on, once a press put it there: the
@@ -5330,6 +5344,33 @@ export component MainWindow inherits Window {
                                 }
                             }
 
+                            if root.peek-opens: VerticalLayout {
+                                alignment: start;
+                                Tool {
+                                    width: 26px;
+                                    height: 26px;
+                                    icon: @image-url("icons/archive.svg");
+                                    has-icon: true;
+                                    on: root.peek-archive;
+                                    accessible-role: button;
+                                    accessible-label: root.peek-archive ? root.word-archive-shut : root.word-archive-open;
+                                    clicked => { root.archive-open(); }
+                                    changed hover => {
+                                        if (self.hover) {
+                                            root.tip-owner = -38;
+                                            root.tip-mono = false;
+                                            root.tip-pending = root.peek-archive ? root.word-archive-shut : root.word-archive-open;
+                                            root.tip-x = self.absolute-position.x;
+                                            root.tip-y = self.absolute-position.y + self.height + 4px;
+                                        } else if (root.tip-owner == -38) {
+                                            root.tip-owner = -1;
+                                            root.tip-pending = "";
+                                            root.tip-text = "";
+                                        }
+                                    }
+                                }
+                            }
+
                             VerticalLayout {
                                 alignment: start;
                                 Tool {
@@ -5822,6 +5863,71 @@ export component MainWindow inherits Window {
                                 label: root.word-peek-native;
                                 horizontal-stretch: 0;
                                 clicked => { root.peek-native-open(); }
+                            }
+                        }
+                    }
+
+                    // The packed file as folders, over whatever the preview
+                    // drew of it: the rail's tree, a line per entry, and under
+                    // it how many files there are. Escape or the button again
+                    // gives the preview back.
+                    if root.peek-archive: Rectangle {
+                        width: parent.width;
+                        height: parent.height;
+                        background: Theme.panel-2;
+                        // Nothing under it takes the hand or the wheel.
+                        TouchArea {
+                            scroll-event(e) => { return accept; }
+                        }
+                        archive-keys := FocusScope {
+                            property <int> at: root.archive-cursor;
+                            changed at => {
+                                if (self.at * 24px < -archive-list.content-y) {
+                                    archive-list.content-y = -(self.at * 24px);
+                                } else if ((self.at + 1) * 24px > -archive-list.content-y + archive-list.visible-height) {
+                                    archive-list.content-y = -((self.at + 1) * 24px - archive-list.visible-height);
+                                }
+                            }
+                            key-pressed(e) => {
+                                if (root.archive-key(e.text)) {
+                                    return accept;
+                                }
+                                return reject;
+                            }
+                            VerticalLayout {
+                                padding-top: 4px;
+                                spacing: 0px;
+                                archive-list := ListView {
+                                    vertical-stretch: 1;
+                                    for l in root.archive-lines: TreeRow {
+                                        line: l;
+                                        wide: archive-list.width > 400px;
+                                        toggled => {
+                                            archive-keys.focus();
+                                            root.archive-toggled(l.key);
+                                        }
+                                        pressed(how) => {
+                                            archive-keys.focus();
+                                            root.archive-pressed(l.key);
+                                        }
+                                    }
+                                }
+                                Rectangle {
+                                    height: 1px;
+                                    background: Theme.line;
+                                }
+                                HorizontalLayout {
+                                    height: 28px;
+                                    padding-left: 14px;
+                                    padding-right: 14px;
+                                    Text {
+                                        text: root.archive-lines.length == 0 && root.archive-note == "" ? "…" : root.archive-note;
+                                        color: Theme.ink-3;
+                                        font-size: 12px;
+                                        vertical-alignment: center;
+                                        overflow: elide;
+                                    }
+                                }
                             }
                         }
                     }

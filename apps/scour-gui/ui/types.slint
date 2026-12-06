@@ -143,6 +143,8 @@ export struct TreeLine {
     cursor: bool,
     // The query finds nothing under it.
     dim: bool,
+    // When it was last written: only a packed file's entries say it.
+    when: string,
 }
 
 // One dot of the scope chip: a disk with something indexed on it, or ringed,

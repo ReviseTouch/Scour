@@ -335,6 +335,7 @@ pub fn select(w: &MainWindow, s: &mut State, link: &Link, cat: &Catalogue, fi: i
     w.set_grep_sel(fi);
     crate::grep_list::reveal(w, fi);
     s.peek_path = gf.path.clone();
+    crate::archive_view::follow(w, &gf.path);
     w.set_peeking(true);
     // The heading the list's rows get, path and buttons with it: written here
     // only the name came, under it an empty band and a lone "⋯".

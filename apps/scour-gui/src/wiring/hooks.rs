@@ -261,6 +261,34 @@ pub(crate) fn wire(wiring: &Wiring) {
         });
     }
 
+    // `SCOUR_GUI_ARCHIVE=1` opens the preview's packed file as folders, once
+    // the service has said it opens; `=down,right,…` walks it with the keys.
+    if let Ok(spec) = std::env::var("SCOUR_GUI_ARCHIVE") {
+        let weak = window.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(1800), move || {
+            let Some(w) = weak.upgrade() else { return };
+            if w.get_peek_opens() && !w.get_peek_archive() {
+                w.invoke_archive_open();
+            }
+            let weak = w.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_millis(400), move || {
+                let Some(w) = weak.upgrade() else { return };
+                use slint::platform::Key as K;
+                for step in spec.split(',') {
+                    let key = match step {
+                        "down" => K::DownArrow,
+                        "up" => K::UpArrow,
+                        "right" => K::RightArrow,
+                        "left" => K::LeftArrow,
+                        "end" => K::End,
+                        _ => continue,
+                    };
+                    w.invoke_archive_key(slint::SharedString::from(key));
+                }
+            });
+        });
+    }
+
     // `SCOUR_GUI_RESOURCES=1` opens the status bar's panel; `=index` opens a
     // row's ask as well, and `=sort:go` presses its second step.
     if let Ok(spec) = std::env::var("SCOUR_GUI_RESOURCES") {

@@ -256,6 +256,7 @@ fn run(
                 .filter(|f| f.flows);
             // A name others use for binaries, `libc.so.6`, is drawn only
             // when its bytes are text.
+            look.opens = !entry.is_dir && scour_extract::opens(&native);
             look.flow = format.is_some_and(|f| {
                 !(f.converts && scour_preview::office::can_convert())
                     && (!f.text_only || look.shape == "text")
@@ -263,7 +264,7 @@ fn run(
             });
             Response::Preview(look)
         }
-        Request::Flow { path } => {
+        Request::Flow { path, archive } => {
             let entry = engine.stat(&path)?;
             let Ok(_as) = crate::as_owner::for_a_read() else {
                 return Err(scour_core::Error::PermissionDenied { path });
@@ -279,8 +280,11 @@ fn run(
                 path: entry.path.clone(),
                 size: entry.meta.size,
                 mtime: entry.meta.mtime,
+                archive,
             };
-            let made = if scour_extract::lists(&native) {
+            let made = if archive {
+                crate::drawn::drawn(key, || scour_extract::entries_of(&native))
+            } else if scour_extract::lists(&native) {
                 crate::drawn::drawn(key, || scour_extract::listing_of(&native))
             } else {
                 let Some(documents) = crate::documents::shared() else {

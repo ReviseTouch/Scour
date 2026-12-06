@@ -26,8 +26,8 @@ pub use dbase::{dbase, dbase_words, is_dbase};
 pub use document::*;
 pub use inflate::*;
 pub use listing::{
-    bytes as size, cell, format_of, gunzip, listing, listing_of, lists, sheet, unix_time as utc,
-    width_of,
+    MOST_ENTRIES, bytes as size, cell, entries_of, format_of, gunzip, listing, listing_of, lists,
+    opens, sheet, unix_time as utc, width_of,
 };
 pub use normal::*;
 pub use rtf::*;

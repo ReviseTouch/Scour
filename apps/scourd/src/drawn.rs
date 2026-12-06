@@ -23,6 +23,8 @@ pub(crate) struct Key {
     pub path: String,
     pub size: i64,
     pub mtime: i64,
+    /// What it holds, opened as a folder, rather than its drawing.
+    pub archive: bool,
 }
 
 #[derive(Default)]
@@ -120,6 +122,7 @@ mod tests {
             path: path.into(),
             size: 1,
             mtime,
+            archive: false,
         }
     }
 

@@ -253,6 +253,7 @@ export component Tool inherits Rectangle {
     in property <bool> has-icon: false;
     in property <bool> on;
     in property <length> glyph-size: 14px;
+    out property <bool> hover: touch.has-hover;
     callback clicked();
 
     // A header bar's button, never framed: on, a soft fill and the accent's

@@ -48,6 +48,7 @@ pub(crate) fn wire(wiring: &Wiring) {
     }
     qwire::wire(window, state, link, cat);
     crate::foldertree::wire(window, state, link);
+    crate::archive_view::wire(window, state, link);
     grep_ui::wire(window, state, link, cat);
 
     // Two buttons: one writes a file, the other opens the settings. A second

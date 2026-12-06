@@ -169,6 +169,8 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
                 "native": QUICKLOOK.get().and_then(|q| q.as_ref()).is_some(),
                 // A word processor's document that flows: `?flow=1`.
                 "flow": look.flow,
+                // A packed file whose entries open as folders: `?archive=1`.
+                "opens": look.opens,
                 // Pages that are pictures: how many, and the first one's
                 // height over its width, `?page=N&w=W` each.
                 "pages": paged.map(|i| i.pages),
@@ -178,12 +180,30 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
         return;
     }
 
+    // A packed file's every entry, for the preview's folder view: the rows of
+    // the service's listing, as `scour_ui::archive` takes them.
+    if req.param("archive") == Some("1") {
+        match call(
+            client,
+            Request::Flow {
+                path: entry.path.clone(),
+                archive: true,
+            },
+        ) {
+            Ok(Response::Flow(flow)) => http::json(stream, &entries_json(&flow)),
+            Ok(_) => http::fail(stream, "502 Bad Gateway", "unexpected reply"),
+            Err(e) => http::fail(stream, "415 Unsupported Media Type", &e),
+        }
+        return;
+    }
+
     // A word processor's document, drawn by this program as a page of its own.
     if req.param("flow") == Some("1") {
         match call(
             client,
             Request::Flow {
                 path: entry.path.clone(),
+                archive: false,
             },
         ) {
             Ok(Response::Flow(flow)) => {
@@ -272,6 +292,34 @@ const PREVIEW_HEADERS: &str = "Cache-Control: no-store\r\n\
      Connection: close\r\n";
 
 /// A document's words as the service read them, framed as a text file's head.
+/// The listing's one sheet as entries — name, size, date, and whether it is
+/// a folder, which the listing says in bold — and whether it was cut.
+fn entries_json(flow: &scour_flow::Flow) -> serde_json::Value {
+    let sheet = flow.blocks.iter().find_map(|b| match b {
+        scour_flow::Block::Sheet(s) => Some(s),
+        _ => None,
+    });
+    let Some(sheet) = sheet else {
+        return serde_json::json!({ "entries": [], "cut": false });
+    };
+    let entries: Vec<serde_json::Value> = sheet
+        .rows
+        .iter()
+        .skip(1)
+        .filter_map(|r| {
+            let cell = |i: usize| r.cells.get(i).map_or("", |c| c.text.as_str());
+            let name = r.cells.first()?;
+            Some(serde_json::json!({
+                "path": name.text,
+                "size": cell(1),
+                "when": cell(2),
+                "folder": name.bold,
+            }))
+        })
+        .collect();
+    serde_json::json!({ "entries": entries, "cut": sheet.cut })
+}
+
 fn send_words(stream: &mut TcpStream, look: &scour_preview::Look) -> std::io::Result<bool> {
     let head = format!(
         "HTTP/1.1 200 OK\r\n\

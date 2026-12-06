@@ -67,6 +67,11 @@ pub struct Look {
     /// the reader.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flow: bool,
+    /// What it holds opens as a folder: a zip by its bytes — a document, a
+    /// book, an application's package — or an archive the service lists.
+    /// Asked for with `Request::Flow` and `archive`. Set by the service.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opens: bool,
 }
 
 /// [`look_at`], and when it is text, the stretch around a place in it rather

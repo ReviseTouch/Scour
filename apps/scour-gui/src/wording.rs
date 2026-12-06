@@ -236,6 +236,8 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
     w.set_word_media_install(t(cat, "Install it"));
     w.set_word_peek_full(t(cat, "Full window"));
     w.set_word_peek_unfull(t(cat, "Back to its panel"));
+    w.set_word_archive_open(t(cat, "Open as a folder"));
+    w.set_word_archive_shut(t(cat, "Back to the preview"));
     w.set_word_narrow_all(t(cat, "All"));
     w.set_word_peek(t(cat, "Preview"));
     w.set_word_tab(t(cat, "Tab"));

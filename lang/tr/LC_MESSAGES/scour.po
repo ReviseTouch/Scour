@@ -3744,3 +3744,15 @@ msgstr "Mağaza uygulaması"
 
 msgid "could not start {name}: {why}"
 msgstr "{name} başlatılamadı: {why}"
+
+msgid "Open as a folder"
+msgstr "Klasör olarak aç"
+
+msgid "Back to the preview"
+msgstr "Önizlemeye dön"
+
+msgid "only the first {n} entries"
+msgstr "yalnız ilk {n} kayıt"
+
+msgid "Nothing could be read of it."
+msgstr "İçinden hiçbir şey okunamadı."

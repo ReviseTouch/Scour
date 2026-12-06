@@ -108,6 +108,7 @@
       peekBody.className = "peek-body";
       peekBody.textContent = "";
       PEEK.path = null;
+      archiveFollow(null, false);
       if (PEEK.ctrl) PEEK.ctrl.abort();
     } else if (SEL.size > 1) {
       peekMany();
@@ -611,6 +612,7 @@
     const rows = [...SEL.values()].filter(Boolean);
     const key = "many:" + SEL.size + ":" + [...SEL.keys()].join("\n").length;
     if (PEEK.path === key) return;
+    archiveFollow(null, false);
     PEEK.path = key;
     PEEK.many = true;
     clearTimeout(PEEK.timer);
@@ -665,6 +667,7 @@
     if (SEL.size > 1) { peekMany(); return; }
     const full = f.path + "/" + f.name;
     if (full === PEEK.path) return;
+    archiveFollow(full, false);
     PEEK.path = full;
     PEEK.row = f;
     PEEK.many = false;
@@ -691,6 +694,7 @@
         .then((meta) => {
           if (ctrl.signal.aborted) return;
           showPeekView(!!meta.flow);
+          archiveFollow(full, !!meta.opens);
           const url = SERVICE.peekUrl(full);
           const shown = (el) => {
             peekBody.className = "peek-body";

@@ -36,6 +36,7 @@ pub(super) fn peek(
     if !w.get_peeking() {
         if !state.borrow().peek_path.is_empty() {
             state.borrow_mut().peek_path.clear();
+            crate::archive_view::follow(w, "");
             media::offer(w, cat, "", "");
         }
         return;
@@ -53,6 +54,7 @@ pub(super) fn peek(
             if key == state.borrow().peek_path {
                 return;
             }
+            crate::archive_view::follow(w, &key);
             state.borrow_mut().peek_path = key;
             media::offer(w, cat, "", "");
             draw_many(w, cat, &held);
@@ -75,6 +77,7 @@ pub(super) fn peek(
         s.peek_path = path.clone();
         s.peek_dir = DirParts::default();
     }
+    crate::archive_view::follow(w, &path);
     if path.is_empty() {
         media::offer(w, cat, "", "");
         blank(w);
@@ -733,6 +736,7 @@ pub(super) fn show_peek(
     // An Office document: its text now, drawn when it comes — unless its text
     // is what was chosen.
     w.set_peek_can_flow(look.flow);
+    w.set_peek_opens(look.opens);
     if look.flow && !w.get_peek_office_text() {
         ask_flow(link, path);
     }

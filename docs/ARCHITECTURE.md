@@ -379,6 +379,16 @@ tests check that it names every extension the code draws.
 | anything else whose first 8 KB has no NUL | text: UTF-8; UTF-16 with its mark; else, with almost no control bytes, Windows-1254 as content search reads it | — |
 | anything else | its facts | — |
 
+**What is packed opens as folders.** A zip by its first bytes, whatever its
+name — a document, a book, an application's package — and every archive the
+table lists (zip, tar, RAR, 7z, deb, rpm, cab, iso) put a button in the
+preview's head (`Look::opens`, set by the service). It asks for every entry,
+up to 20,000 rather than the sheet's 2,000 (`Request::Flow` with `archive`,
+`scour_extract::entries_of`), and draws them with the rail's folder tree's
+lines (`scour_ui::archive`): folders made from the paths under them, folders
+first, one folder alone at the top open. The window's is `archive_view.rs`,
+the page's `131-archive.js`, held to the crate by a test.
+
 **Plugins make pages** (`scour_preview::plugins`). A TOML file in the config
 folder's `plugins` (`~/.config/scour/plugins`, `%APPDATA%\scour\config\plugins`)
 names extensions and a command that writes `{in}` as pages to `{out}`: a

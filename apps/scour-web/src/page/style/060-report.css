@@ -181,6 +181,30 @@
   .peek-acts .pi:hover { background: var(--line-soft); color: var(--ink); }
   .peek-acts .pi:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
   .peek-acts .pi svg { width: 16px; height: 16px; }
+  /* The packed file's button, then the way out: one cell, so the name keeps
+     its width whether the button stands or not. */
+  .peek-tools { display: flex; gap: 1px; align-items: start; }
+  #peek-open {
+    width: 26px; height: 26px; padding: 0; border: 0; border-radius: 6px; cursor: pointer;
+    display: grid; place-items: center; background: none; color: var(--ink-2);
+  }
+  #peek-open[hidden] { display: none; }
+  #peek-open svg { width: 16px; height: 16px; }
+  #peek-open:hover { background: var(--line-soft); color: var(--ink); }
+  #peek-open[aria-pressed="true"] { color: var(--q-key); }
+  #peek-open:focus-visible { outline: 2px solid var(--focus); outline-offset: 1px; }
+  /* The packed file as folders: the rail's tree lines, and how many files. */
+  .peek-body.arch {
+    display: flex; flex-direction: column; align-items: stretch; justify-content: flex-start;
+    padding: 4px 0 0; overflow: hidden;
+  }
+  .ptree { flex: 1; min-height: 0; overflow: auto; outline: none; container-type: inline-size; }
+  .ptree .ft-when { font: 11.5px var(--mono); color: var(--ink-3); width: 118px; flex: none; text-align: right; }
+  @container (max-width: 400px) { .ptree .ft-when { display: none; } }
+  .ptree-note {
+    flex: none; height: 28px; line-height: 28px; padding: 0 14px; border-top: 1px solid var(--line);
+    color: var(--ink-3); font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
   .peek .act {
     height: 30px; padding: 0 6px; border-radius: 6px; cursor: pointer;
     border: 1px solid var(--line); background: var(--panel); color: var(--ink-2);

@@ -1669,6 +1669,140 @@ fn the_pages_folder_tree_is_the_crates() {
     }
 }
 
+/// A packed file's folders are the window's: the page's copy of
+/// `scour_ui::archive` (`131-archive.js`) is run under `node` through the same
+/// presses and keys over the same entries, and says the same lines after
+/// each. No node, no check.
+#[test]
+fn the_pages_archive_tree_is_the_crates() {
+    use scour_ui::archive::{Archive, Entry, Row};
+    use scour_ui::tree::Key;
+    use serde_json::{Value, json};
+
+    let from = PAGE
+        .find("  /* ---- the crate's archive ---- */")
+        .expect("the page has no block of the crate's archive");
+    let to = PAGE
+        .find("  /* ---- end of the crate's archive ---- */")
+        .expect("the block of the crate's archive has no end");
+    let e = |path: &str, size: &str, when: &str, folder: bool| Entry {
+        path: path.into(),
+        size: size.into(),
+        when: when.into(),
+        folder,
+    };
+    // A document's parts, folders never named, odd separators, names a
+    // case apart, and letters past the first plane: what orders them.
+    let sets = [
+        vec![
+            e("word/document.xml", "12 KB", "2026-11-28 13:04", false),
+            e("[Content_Types].xml", "1 KB", "", false),
+            e("_rels/.rels", "590 B", "", false),
+            e("word/media/image1.png", "88 KB", "", false),
+            e("word/_rels/document.xml.rels", "1 KB", "", false),
+            e("docProps/", "", "", true),
+            e("docProps/app.xml", "700 B", "", false),
+            e("Word/upper.xml", "1 B", "", false),
+            e("./x\\y.txt", "2 B", "", false),
+            e("Ünlü/ğ.txt", "3 B", "", false),
+            e("🙂/a", "1 B", "", false),
+            e("z/", "", "", true),
+        ],
+        vec![
+            e("project/", "", "", true),
+            e("project/src/main.rs", "4 KB", "2025-01-02 03:04", false),
+            e("project/README.md", "1 KB", "", false),
+        ],
+        vec![],
+    ];
+    let keys = [
+        ("down", Key::Down),
+        ("down", Key::Down),
+        ("right", Key::Right),
+        ("right", Key::Right),
+        ("down", Key::Down),
+        ("left", Key::Left),
+        ("left", Key::Left),
+        ("last", Key::Last),
+        ("up", Key::Up),
+        ("first", Key::First),
+        ("right", Key::Right),
+    ];
+    let row_json = |r: &Row| {
+        json!({
+            "key": r.key, "label": r.label, "depth": r.depth, "folder": r.folder,
+            "open": r.open, "may_open": r.may_open, "size": r.size, "files": r.files,
+            "when": r.when, "cursor": r.cursor,
+        })
+    };
+    let mut want: Vec<Value> = Vec::new();
+    for set in &sets {
+        let mut a = Archive::new(set);
+        want.push(json!(a.files()));
+        want.push(json!(a.rows().iter().map(row_json).collect::<Vec<_>>()));
+        for (_, key) in keys {
+            let rows = a.rows();
+            let changed = a.key(&rows, key);
+            want.push(json!([changed, a.cursor]));
+        }
+        a.press("word");
+        a.press("project/src");
+        want.push(json!(a.toggle("word/media")));
+        want.push(json!(a.toggle("[Content_Types].xml")));
+        want.push(json!(a.rows().iter().map(row_json).collect::<Vec<_>>()));
+    }
+    let sets_json: Vec<Value> = sets
+        .iter()
+        .map(|set| {
+            json!(set
+                .iter()
+                .map(|e| json!({ "path": e.path, "size": e.size, "when": e.when, "folder": e.folder }))
+                .collect::<Vec<_>>())
+        })
+        .collect();
+    let harness = format!(
+        "{block}\n\
+         const out = [];\n\
+         const row = (r) => ({{ key: r.key, label: r.label, depth: r.depth, folder: r.folder, open: r.open, may_open: r.may_open, size: r.size, files: r.files, when: r.when, cursor: r.cursor }});\n\
+         for (const set of {sets}) {{\n\
+           const a = new ArchiveTree(set);\n\
+           out.push(a.files());\n\
+           out.push(a.rows().map(row));\n\
+           for (const k of {keys}) {{ const changed = a.key(a.rows(), k); out.push([changed, a.cursor]); }}\n\
+           a.press(\"word\");\n\
+           a.press(\"project/src\");\n\
+           out.push(a.toggle(\"word/media\"));\n\
+           out.push(a.toggle(\"[Content_Types].xml\"));\n\
+           out.push(a.rows().map(row));\n\
+         }}\n\
+         console.log(JSON.stringify(out));\n",
+        block = &PAGE[from..to],
+        sets = json!(sets_json),
+        keys = json!(keys.iter().map(|(n, _)| n).collect::<Vec<_>>()),
+    );
+    let path = std::env::temp_dir().join(format!("scour-archive-check-{}.js", std::process::id()));
+    std::fs::write(&path, &harness).expect("writing the harness out");
+    let out = match std::process::Command::new("node").arg(&path).output() {
+        Ok(out) => out,
+        Err(e) => {
+            eprintln!("the_pages_archive_tree_is_the_crates: skipped, no node here ({e})");
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+    };
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        out.status.success(),
+        "node failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let got: Vec<Value> = serde_json::from_slice(&out.stdout).expect("the harness printed JSON");
+    assert_eq!(got.len(), want.len(), "a step missing");
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        assert_eq!(g, w, "step {i} differs between the page and the crate");
+    }
+}
+
 /// The page writes quotes and parentheses as `scour_ui::pairs` does: its own
 /// block runs under `node` for every caret and selection in a set of queries,
 /// typed, wrapped and rubbed out, and each answer is compared. No node, no check.

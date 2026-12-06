@@ -487,8 +487,11 @@
         <div class="peek-head">
           <span class="nm" id="peek-name"></span>
           <span class="peek-acts" id="peek-acts"></span>
-          <button type="button" id="peek-close" data-t-title="close (Space)"
-                  data-t-aria="close the preview">×</button>
+          <span class="peek-tools">
+            <button type="button" class="pi" id="peek-open" hidden aria-pressed="false"><svg viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round" aria-hidden="true"><path d="M2.4 5.6h11.2v7.2H2.4zM2.4 3.2h11.2v2.4H2.4z"/><path d="M6.6 8.4h2.8"/></svg></button>
+            <button type="button" id="peek-close" data-t-title="close (Space)"
+                    data-t-aria="close the preview">×</button>
+          </span>
           <div class="crumbs" id="peek-crumbs"></div>
         </div>
         <div class="peek-body" id="peek-body"></div>

@@ -136,6 +136,10 @@ pub enum Ask {
     Warm {
         path: String,
     },
+    /// What a packed file holds, every entry, for the preview's folder view.
+    Archive {
+        path: String,
+    },
     /// What the preview shows of a folder, from the index and with no file read:
     /// its heaviest folders (`slot` 0), its heaviest files (1), its newest (2).
     PeekDir {
@@ -272,6 +276,11 @@ pub enum Got {
         slot: u32,
         reply: Box<Response>,
     },
+    /// What a packed file holds, or why it could not be read.
+    Archive {
+        path: String,
+        outcome: Result<scour_flow::Flow, String>,
+    },
     Thumbnails(Box<Response>),
     /// One tile's direct RGBA pixel buffer decoded off the UI thread.
     Tile {
@@ -382,7 +391,10 @@ impl Freshness {
             Ask::PeekDir { generation, .. } => {
                 self.peek.fetch_max(*generation, Ordering::Release);
             }
-            Ask::Peek { path, .. } | Ask::PeekFacts { path } | Ask::Flow { path } => {
+            Ask::Peek { path, .. }
+            | Ask::PeekFacts { path }
+            | Ask::Flow { path }
+            | Ask::Archive { path } => {
                 path.clone_into(&mut self.peek_path.lock().unwrap_or_else(|p| p.into_inner()));
             }
             _ => {}
@@ -401,7 +413,10 @@ impl Freshness {
             Ask::Lens { generation, .. } => *generation == self.lens.load(Ordering::Acquire),
             Ask::Grep { generation, .. } => *generation == self.grep.load(Ordering::Acquire),
             Ask::PeekDir { generation, .. } => *generation == self.peek.load(Ordering::Acquire),
-            Ask::Peek { path, .. } | Ask::PeekFacts { path } | Ask::Flow { path } => {
+            Ask::Peek { path, .. }
+            | Ask::PeekFacts { path }
+            | Ask::Flow { path }
+            | Ask::Archive { path } => {
                 *path == *self.peek_path.lock().unwrap_or_else(|p| p.into_inner())
             }
             // Asked once and never superseded.
@@ -499,9 +514,11 @@ impl Link {
         self.freshness.note(&ask);
         let lane = match &ask {
             Ask::Await { .. } => &self.wait,
-            Ask::Peek { .. } | Ask::PeekFacts { .. } | Ask::Flow { .. } | Ask::PeekDir { .. } => {
-                &self.peek
-            }
+            Ask::Peek { .. }
+            | Ask::PeekFacts { .. }
+            | Ask::Flow { .. }
+            | Ask::Archive { .. }
+            | Ask::PeekDir { .. } => &self.peek,
             // Never the fast lane: it coalesces to the newest queued request,
             // which swallows anything asked once. All of these are cheap.
             Ask::Facets { .. }
@@ -597,6 +614,8 @@ enum Lane {
     Thumbnails,
     /// What can be shown of one file.
     Peek,
+    /// Every entry a packed file holds.
+    Archive,
     /// A folder's preview, in parts.
     PeekDir,
     /// A drawing asked for ahead of the hand: its answer is the service's to keep.
@@ -676,6 +695,7 @@ fn spawn_lane(
                 | Ask::Peek { path, .. }
                 | Ask::PeekFacts { path }
                 | Ask::Flow { path }
+                | Ask::Archive { path }
                 | Ask::PeekDir { path, .. }
                 | Ask::Tree { path, .. } => path.clone(),
                 _ => String::new(),
@@ -860,8 +880,30 @@ fn spawn_lane(
                     (0, Request::Preview { path, at, line }, Lane::Peek)
                 }
                 Ask::PeekFacts { path } => (0, Request::Stat { path }, Lane::Peek),
-                Ask::Flow { path } => (0, Request::Flow { path }, Lane::Peek),
-                Ask::Warm { path } => (0, Request::Flow { path }, Lane::Warm),
+                Ask::Flow { path } => (
+                    0,
+                    Request::Flow {
+                        path,
+                        archive: false,
+                    },
+                    Lane::Peek,
+                ),
+                Ask::Warm { path } => (
+                    0,
+                    Request::Flow {
+                        path,
+                        archive: false,
+                    },
+                    Lane::Warm,
+                ),
+                Ask::Archive { path } => (
+                    0,
+                    Request::Flow {
+                        path,
+                        archive: true,
+                    },
+                    Lane::Archive,
+                ),
                 Ask::PeekDir { request, .. } => (0, request, Lane::PeekDir),
                 Ask::Rules => (0, Request::Rules {}, Lane::Rules),
                 Ask::Volumes => (0, Request::Volumes {}, Lane::Volumes),
@@ -984,6 +1026,13 @@ fn spawn_lane(
                             slot,
                             reply,
                         },
+                        Lane::Archive => Got::Archive {
+                            path: weighed.clone(),
+                            outcome: match *reply {
+                                Response::Flow(flow) => Ok(flow),
+                                _ => Err(String::new()),
+                            },
+                        },
                         // Kept by the service; taken above.
                         Lane::Warm => continue,
                         Lane::Thumbnails => Got::Thumbnails(reply),
@@ -1021,6 +1070,11 @@ fn spawn_lane(
                         });
                     } else if matches!(facets, Lane::Resources) {
                         sink(Got::Resources(Err(e.to_string())));
+                    } else if matches!(facets, Lane::Archive) {
+                        sink(Got::Archive {
+                            path: weighed,
+                            outcome: Err(e.to_string()),
+                        });
                     } else if matches!(
                         facets,
                         Lane::Lens | Lane::Narrow | Lane::PeekDir | Lane::Warm
@@ -1050,6 +1104,7 @@ fn spawn_lane(
                             | Lane::Tree
                             | Lane::Thumbnails
                             | Lane::Peek
+                            | Lane::Archive
                             | Lane::PeekDir
                             | Lane::Warm
                             | Lane::Lens

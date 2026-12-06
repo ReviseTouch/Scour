@@ -31,6 +31,7 @@ use table::*;
 use wiring::Wiring;
 pub(crate) use wording::*;
 
+mod archive_view;
 mod autostart;
 mod disks;
 mod drag;
@@ -1197,6 +1198,12 @@ fn apply(
                 Response::Stat(entry) => peek_facts(w, cat, &entry),
                 _ => {}
             }
+        }
+        Got::Archive { path, outcome } => {
+            if path != state.borrow().peek_path {
+                return;
+            }
+            archive_view::heard(w, cat, &path, outcome);
         }
         Got::PeekDir { path, slot, reply } => {
             let mut s = state.borrow_mut();
