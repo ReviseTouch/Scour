@@ -2793,6 +2793,88 @@ fn the_stored_order_still_stops_early_with_several_segments() {
     );
 }
 
+/// A size band is a `size:` term counted in the same walk: what the window's
+/// narrowing chips add up to has to be what pressing one finds.
+#[test]
+fn size_bands_add_up_to_the_size_terms_they_stand_for() {
+    let tmp = tempfile::tempdir().expect("tmpdir");
+    let index = NativeIndex::open_or_create(tmp.path()).expect("create");
+    let sizes: [i64; 14] = [
+        -1,
+        0,
+        1,
+        102_399,
+        102_400,
+        102_401,
+        1_048_575,
+        1_048_576,
+        1_048_577,
+        104_857_600,
+        104_857_601,
+        1_073_741_824,
+        1_073_741_825,
+        5_000_000_000,
+    ];
+    let mut rows: Vec<Entry> = sizes
+        .iter()
+        .enumerate()
+        .map(|(i, &size)| {
+            let mut e = entry(&format!("/home/u/s-{i:02}.bin"), NOW - i as i64, i as u64);
+            e.meta.size = size;
+            e
+        })
+        .collect();
+    let mut folder = entry("/home/u/d", NOW, 99);
+    folder.is_dir = true;
+    folder.meta.size = 4096;
+    rows.push(folder);
+    index
+        .apply(&mut rows.into_iter().map(Change::Upsert))
+        .expect("apply");
+    index.commit().expect("commit");
+
+    let count = |q: &str| {
+        index
+            .search(&SearchRequest {
+                query: parse_at(q, NOW),
+                page: Page {
+                    offset: 0,
+                    limit: 1,
+                    count_cap: 1_000,
+                },
+                ..Default::default()
+            })
+            .expect("search")
+            .total
+    };
+    let edges: Vec<u64> = vec![102_399, 1_048_576, 104_857_600, 1_073_741_824];
+    let answer = index
+        .facets(&FacetRequest {
+            query: parse_at("", NOW),
+            by: vec![
+                FacetBy::Kind,
+                FacetBy::Size {
+                    edges: edges.clone(),
+                },
+            ],
+        })
+        .expect("facets");
+    let group = &answer.groups[1].facets;
+    let band = |key: &str| group.iter().find(|f| f.key == key).map_or(0, |f| f.count);
+    let keys: Vec<String> = edges
+        .iter()
+        .map(u64::to_string)
+        .chain(["larger".to_owned()])
+        .collect();
+    let from = |first: usize| keys[first..].iter().map(|k| band(k)).sum::<u64>();
+    assert_eq!(band("102399"), count("size:<100kb"));
+    assert_eq!(from(2), count("size:>1mb"));
+    assert_eq!(from(3), count("size:>100mb"));
+    assert_eq!(band("larger"), count("size:>1gb"));
+    assert_eq!(from(0), answer.total, "every row is in one band");
+    assert!(!answer.capped);
+}
+
 #[test]
 fn facets_count_what_a_search_would_have_returned() {
     let f = Fixture::new(6_000, 1_500);

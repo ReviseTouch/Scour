@@ -182,21 +182,28 @@ pub(super) fn schedule_background(
             let for_kinds = scour_query::without(&query, &["kind"]);
             let for_ages = scour_query::without(&query, &["dm"]);
             match (for_kinds, for_ages) {
-                (None, None) => link.send(Ask::Facets {
-                    query_revision,
-                    query,
-                    half: Half::Both,
-                }),
+                (None, None) => {
+                    // The narrowing line's questions about this query, in the same walk.
+                    let with = crate::qwire::board(&mut state.borrow_mut(), query_revision, &query);
+                    link.send(Ask::Facets {
+                        query_revision,
+                        query,
+                        half: Half::Both,
+                        with,
+                    });
+                }
                 (kinds, ages) => {
                     link.send(Ask::Facets {
                         query_revision,
                         query: kinds.unwrap_or_else(|| query.clone()),
                         half: Half::Kinds,
+                        with: Vec::new(),
                     });
                     link.send(Ask::Facets {
                         query_revision,
                         query: ages.unwrap_or_else(|| query.clone()),
                         half: Half::Ages,
+                        with: Vec::new(),
                     });
                     // **And the count, which neither of those answers any more**:
                     // two walks over two wider queries count something else.

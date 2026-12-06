@@ -1975,11 +1975,44 @@ A 317 MB SQLite file was read through, a page at a time. The service's
 memory rose to 315 MB at the first search: its words, up to 64 MB, and the
 copy kept of them. It was 14 MB idle.
 
+## A settled query's counts, one walk instead of six (2026-12-06)
+
+Once a query settles, the window used to ask for six walks over the matches:
+the rail's facets (kind, 24 age bands), the narrowing line's facets (kind,
+six extensions, four age bands) and four `size:` counts, one per size chip.
+Now the narrowing line's groups ride on the rail's request, and the four
+counts are size bands in the same walk (`FacetBy::Size`). The line still asks
+alone when the rail splits in two (a `kind:` or `dm:` term) or has not gone
+out by the time the line asks.
+
+Both ways were run on a reflink copy of this machine's index (8.76 M rows),
+alternating, eight warm rounds each. Every answer was the same both ways:
+kinds, extensions and size counts exactly, and age bands by their totals,
+since the bands move with the clock.
+
+| query | six walks | one walk | |
+|---|---:|---:|---|
+| (empty), CPU | 430 ms | 340 ms | −21 %, faster in 8 of 8 |
+| `a`, CPU | 830 ms | 610 ms | −27 %, faster in 8 of 8 |
+| `rapor`, wall | 33.5 ms | 12.7 ms | 2.6× |
+| `ext:pdf`, wall | 72 ms | 29.5 ms | 2.4× |
+| `pdf 2025`, wall | 1.6 ms | 0.3 ms | |
+
+On a broad query most of the cost is decoding each row's columns, not
+walking the rows. So one walk saves a quarter there, and more than half where
+the matching set is small. To save more on the broad queries, a whole block
+would have to be counted from its own minimum and maximum instead of row by
+row. That has not been done.
+
+In a headless GNOME, the window on `scour` sent one facets request for the
+rail and the line together. On `kind:doc` the line asked alone.
+
 ## Reproducing
 
 ```sh
 scripts/bench [label]                         # queries, service CPU/RSS, first frame → /tmp/scour-bench-<label>.txt
 cargo run --release -p scour-index-native --example searchcost
 cargo run --release -p scour-index-native --example build_cost -- segment 1000000
+cargo run --release -p scour-index-native --example settlecost -- /var/tmp/idx/native 8   # a settled query: six walks against one
 python3 scripts/reliability-probe.py 2000     # 2,000 files: create, mutate, replace; checks convergence
 ```

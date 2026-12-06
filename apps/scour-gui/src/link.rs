@@ -35,6 +35,8 @@ pub enum Ask {
         query_revision: u64,
         query: String,
         half: Half,
+        /// More questions about the same rows, answered by the same walk.
+        with: Vec<scour_core::FacetBy>,
     },
     /// Read the query back: the runs, and what each one is. Sent beside every
     /// search, on the slow lane, since only the newest colouring is ever seen.
@@ -747,7 +749,14 @@ fn spawn_lane(
                     query_revision,
                     query,
                     half: _,
-                } => (query_revision, rail_facets(query), Lane::Facets),
+                    with,
+                } => {
+                    let mut request = rail_facets(query);
+                    if let Request::Facets { by, .. } = &mut request {
+                        by.extend(with);
+                    }
+                    (query_revision, request, Lane::Facets)
+                }
                 Ask::Explain {
                     query_revision,
                     query,
@@ -1201,6 +1210,7 @@ mod tests {
             query_revision: 2,
             query: "rapor".into(),
             half: Half::Both,
+            with: Vec::new(),
         }));
         assert!(!freshness.accepts(&Ask::Count {
             query_revision: 1,

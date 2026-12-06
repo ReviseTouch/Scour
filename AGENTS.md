@@ -70,7 +70,7 @@ fields, never a bare string; `every_response_round_trips` guards it.
 |---|---|---|
 | `search` | | `query`, `sort`, `descending`, `page{offset,limit,count_cap}` → rows, `rows_visited`, `rows_built`; a query with `content:` is answered from the files as they are read — `total` is a floor and `capped` true until every candidate is, and `revision` moves as rows arrive; a first page that found nothing may carry `similar{total,capped,query}` — what its words nearly name, and the `fuzzy:` query that shows them |
 | `count` | | `query`, `cap` — a floor when `capped` |
-| `facets` | | `query`, `by`: a list of `kind`/`ext{top}`/`dir{path,top}`/`age{edges}`, one walk for all of them; any `age` group lifts the 200,000-row sampling cap |
+| `facets` | | `query`, `by`: a list of `kind`/`ext{top}`/`dir{path,top}`/`age{edges}`/`size{edges}`, one walk for all of them; `size` bands are bytes, a row in the first edge it is not above, as `size:` reads it, past the last `larger`; any `age` or `size` group lifts the 200,000-row sampling cap |
 | `tree` | | `path`, `depth`, `limit` — bounded per level |
 | `stat` | | `path`, answered from the source |
 | `usage` | | `path`, `top` → what a subtree weighs; hard links charged `disk / links` per name |

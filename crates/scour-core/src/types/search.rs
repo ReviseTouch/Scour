@@ -325,6 +325,12 @@ pub enum FacetBy {
     Age {
         edges: Vec<u32>,
     },
+    /// How large the matching rows are, as `size:` reads a row: its own size, a
+    /// folder's entry included. `edges` are **bytes**, ascending; a row lands in
+    /// the first band whose edge it is not larger than, past the last in `larger`.
+    Size {
+        edges: Vec<u64>,
+    },
 }
 
 /// One question's answer, beside the question.

@@ -57,8 +57,8 @@ pub struct QueryBar {
     narrow_usage: Option<scour_core::UsageResponse>,
     /// Group, label, count and the term a press writes.
     chips: Vec<(&'static str, String, u64, String)>,
-    /// How many files each size band would leave, as asked.
-    narrow_sizes: [Option<u64>; 4],
+    /// The line's facet questions, offered to the rail's walk of the same query.
+    ride: Option<Ride>,
     /// How many months the time lens's calendar is moved back from today's.
     pub(crate) cal_back: i64,
     /// How wide the window draws each word a capsule shows in its own face —
@@ -570,16 +570,64 @@ pub fn narrow(
     slint::Timer::single_shot(
         std::time::Duration::from_millis(NARROW_IDLE_MS),
         move || {
-            let s = state.borrow();
+            let mut s = state.borrow_mut();
             if s.qb.narrow_gen != mine || s.query_revision != revision {
                 return;
             }
+            let carried = s.qb.ride.as_ref().is_some_and(|r| r.taken);
+            // Not taken yet: the line asks alone, and the rail no longer may.
+            if !carried {
+                s.qb.ride = None;
+            }
             drop(s);
+            crate::trace(&format!(
+                "narrow {revision}: {}",
+                if carried {
+                    "rides the rail"
+                } else {
+                    "asks alone"
+                }
+            ));
             for ask in asks {
+                if carried && matches!(ask, Ask::Narrow { slot: 0, .. }) {
+                    continue;
+                }
                 link.send(ask);
             }
         },
     );
+}
+
+/// The narrowing line's questions waiting for the rail's walk of the same
+/// query: the rail goes out first, and a ride it did not take is asked alone.
+struct Ride {
+    revision: u64,
+    narrow_gen: u64,
+    query: String,
+    taken: bool,
+}
+
+/// The line's questions, for the rail's request of this query and revision;
+/// none when the line asks on its own.
+pub fn board(s: &mut State, revision: u64, query: &str) -> Vec<scour_core::FacetBy> {
+    let asked = s.qb.narrow_gen;
+    match s.qb.ride.as_mut() {
+        Some(r) if r.revision == revision && r.narrow_gen == asked && r.query == query.trim() => {
+            r.taken = true;
+            // The rail asks for kinds already.
+            let mut by = crate::qnarrow::groups();
+            by.retain(|b| !matches!(b, scour_core::FacetBy::Kind));
+            by
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The rail's reply for this revision also answers the narrowing line.
+pub fn carried(s: &State, revision: u64) -> bool {
+    s.qb.ride
+        .as_ref()
+        .is_some_and(|r| r.taken && r.revision == revision && r.narrow_gen == s.qb.narrow_gen)
 }
 
 /// How long the query has to stay as it is before the narrowing line asks.
@@ -619,7 +667,7 @@ fn narrow_asks(w: &MainWindow, s: &mut State, cat: &Catalogue, total: u64) -> Op
     s.qb.narrow_total = total;
     s.qb.narrow_facets = None;
     s.qb.narrow_usage = None;
-    s.qb.narrow_sizes = [None; 4];
+    s.qb.ride = None;
     s.qb.chips.clear();
     show_chips(w, &s.qb, cat);
     let ts = lens::terms(&text);
@@ -633,27 +681,20 @@ fn narrow_asks(w: &MainWindow, s: &mut State, cat: &Catalogue, total: u64) -> Op
         slot: 0,
         request: scour_proto::Request::Facets {
             query: text.clone(),
-            by: vec![
-                scour_core::FacetBy::Kind,
-                scour_core::FacetBy::Ext { top: 6 },
-                scour_core::FacetBy::Age {
-                    edges: vec![1, 7, 30, 365],
-                },
-            ],
+            by: crate::qnarrow::groups(),
         },
     });
-    // What each size band would leave: one count apiece, asked beside the rest.
-    if !ts.iter().any(|t| t.field == Some("size") && !t.not) {
-        for (i, (term, _)) in SIZE_CHIPS.iter().enumerate() {
-            asks.push(Ask::Narrow {
-                query_revision: revision,
-                slot: 2 + i as u32,
-                request: scour_proto::Request::Count {
-                    query: format!("{text} size:{term}"),
-                    cap: 1_000_000,
-                },
-            });
-        }
+    // The rail walks this query once more, unless it is already asked for this
+    // revision or counted without a term of its own: those questions go with it.
+    let rail_whole = scour_query::without(&text, &["kind"]).is_none()
+        && scour_query::without(&text, &["dm"]).is_none();
+    if s.background_query != Some(revision) && rail_whole {
+        s.qb.ride = Some(Ride {
+            revision,
+            narrow_gen: s.qb.narrow_gen,
+            query: text.trim().to_owned(),
+            taken: false,
+        });
     }
     let home = home();
     if !home.is_empty()
@@ -677,14 +718,6 @@ fn narrow_asks(w: &MainWindow, s: &mut State, cat: &Catalogue, total: u64) -> Op
     Some(asks)
 }
 
-/// The size bands a chip offers, as the term and the msgid that names them.
-const SIZE_CHIPS: [(&str, &str); 4] = [
-    ("<100kb", "under 100 KB"),
-    (">1mb", "over 1 MB"),
-    (">100mb", "over 100 MB"),
-    (">1gb", "over 1 GB"),
-];
-
 /// An answer for the narrowing line.
 pub fn narrowed(
     w: &MainWindow,
@@ -698,13 +731,8 @@ pub fn narrowed(
         return;
     }
     match reply {
-        Response::Facets(f) => s.qb.narrow_facets = Some(f),
+        Response::Facets(f) if slot == 0 => s.qb.narrow_facets = Some(f),
         Response::Usage(u) => s.qb.narrow_usage = Some(u),
-        // A count that stopped at its cap is not a number to print: the band
-        // is left out rather than offered as "1.000.000".
-        Response::Count { total, capped, .. } if (2..6).contains(&slot) => {
-            s.qb.narrow_sizes[(slot - 2) as usize] = Some(if capped { 0 } else { total });
-        }
         _ => return,
     }
     let text = s.qb.narrow_for.clone();
@@ -753,7 +781,11 @@ pub fn narrowed(
     if !has("dm") {
         // The bands are apart (a file is in the first it is not older than),
         // and a chip says "within": each one counts the ones before it too.
-        let bands = group(|b| matches!(b, scour_core::FacetBy::Age { .. }));
+        let bands =
+            s.qb.narrow_facets
+                .as_ref()
+                .map(|f| crate::qnarrow::ages(f, &crate::qnarrow::AGES).to_vec())
+                .unwrap_or_default();
         let mut within = 0;
         for (key, label, term) in [
             ("1", "last 24 hours", "dm:24h"),
@@ -768,8 +800,12 @@ pub fn narrowed(
         }
     }
     if !has("size") {
-        for (i, (term, label)) in SIZE_CHIPS.iter().enumerate() {
-            if let Some(n) = s.qb.narrow_sizes[i]
+        let sizes =
+            s.qb.narrow_facets
+                .as_ref()
+                .map_or([None; 4], crate::qnarrow::size_counts);
+        for ((term, label, _), n) in crate::qnarrow::SIZE_CHIPS.iter().zip(sizes) {
+            if let Some(n) = n
                 && n > 0
                 && n < all
             {
@@ -799,6 +835,14 @@ pub fn narrowed(
             chips.push(("under", shown, c.files, term));
         }
     }
+    crate::trace(&format!(
+        "narrowed {revision} slot {slot}: {}",
+        chips
+            .iter()
+            .map(|c| c.3.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    ));
     s.qb.chips = chips;
     show_chips(w, &s.qb, cat);
 }

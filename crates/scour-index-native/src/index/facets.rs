@@ -26,7 +26,7 @@ enum Tally {
 impl Tally {
     /// The counts by key, as the answer names them: a kind by its token — not
     /// its label, which a rail turns into a `kind:` term and which translates —
-    /// and a band by its edge, or `older`. Only what was seen.
+    /// and a band by its edge, or `older` / `larger`. Only what was seen.
     fn into_keys(self, by: &FacetBy) -> HashMap<String, u64> {
         match (self, by) {
             (Tally::Keyed(map), _) => map,
@@ -40,20 +40,24 @@ impl Tally {
                 }
                 map
             }
-            (Tally::Bands(n), FacetBy::Age { edges }) => n
-                .iter()
-                .enumerate()
-                .filter(|&(_, &count)| count > 0)
-                .map(|(band, &count)| {
-                    let key = edges
-                        .get(band)
-                        .map_or_else(|| "older".to_owned(), |e| e.to_string());
-                    (key, count)
-                })
-                .collect(),
+            (Tally::Bands(n), FacetBy::Age { edges }) => {
+                banded(&n, |band| edges.get(band).map(u32::to_string), "older")
+            }
+            (Tally::Bands(n), FacetBy::Size { edges }) => {
+                banded(&n, |band| edges.get(band).map(u64::to_string), "larger")
+            }
             (Tally::Bands(_), _) => HashMap::new(),
         }
     }
+}
+
+/// Bands keyed by their edge, the one past the last by `past`; empty ones left out.
+fn banded(n: &[u64], edge: impl Fn(usize) -> Option<String>, past: &str) -> HashMap<String, u64> {
+    n.iter()
+        .enumerate()
+        .filter(|&(_, &count)| count > 0)
+        .map(|(band, &count)| (edge(band).unwrap_or_else(|| past.to_owned()), count))
+        .collect()
 }
 
 /// How many live rows a segment has, and how many of them under each
@@ -147,7 +151,11 @@ impl NativeIndex {
             .unwrap_or(0);
         // The most demanding question decides, because they share the walk: a
         // distribution cannot be sampled, so it makes a top-ten exact too.
-        let cap = if req.by.iter().any(|b| matches!(b, FacetBy::Age { .. })) {
+        let cap = if req
+            .by
+            .iter()
+            .any(|b| matches!(b, FacetBy::Age { .. } | FacetBy::Size { .. }))
+        {
             AGE_SCAN_CAP
         } else {
             FACET_SCAN_CAP
@@ -175,6 +183,7 @@ impl NativeIndex {
             .map(|b| match b {
                 FacetBy::Kind => Tally::Kinds(Box::new([0; 256])),
                 FacetBy::Age { edges } => Tally::Bands(vec![0; edges.len() + 1]),
+                FacetBy::Size { edges } => Tally::Bands(vec![0; edges.len() + 1]),
                 _ => Tally::Keyed(HashMap::new()),
             })
             .collect();
@@ -219,13 +228,17 @@ impl NativeIndex {
                 }
                 let ext = ext_by_row.then(|| names.ext(&seg, row));
                 let name = wants_name.then(|| names.of(&seg, row).unwrap_or_default());
+                // Read once however many age groups ask: the rail's and the line's.
+                let mut age_days = None;
                 for (i, by) in req.by.iter().enumerate() {
                     match (by, &mut tallies[i]) {
                         (FacetBy::Kind, Tally::Kinds(n)) => {
                             n[seg.num_of(Field::Kind, row) as u8 as usize] += 1;
                         }
                         (FacetBy::Age { edges }, Tally::Bands(n)) => {
-                            let days = (now - seg.num_of(Field::Mtime, row)).max(0) / 86_400;
+                            let days = *age_days.get_or_insert_with(|| {
+                                (now - seg.num_of(Field::Mtime, row)).max(0) / 86_400
+                            });
                             // Ascending, so the first band it fits is its own.
                             // Linear because there are a couple of dozen.
                             let band = edges
@@ -233,6 +246,11 @@ impl NativeIndex {
                                 .position(|&e| days <= e as i64)
                                 .unwrap_or(edges.len());
                             n[band] += 1;
+                        }
+                        (FacetBy::Size { edges }, Tally::Bands(n)) => {
+                            // Unknown (-1) is below every edge, as `size:<…` reads it.
+                            let size = seg.num_of(Field::Size, row).max(0) as u64;
+                            n[edges.partition_point(|&e| e < size)] += 1;
                         }
                         (FacetBy::Ext { .. }, Tally::Keyed(counts)) => {
                             // Looked up before it is owned: nearly every row's
@@ -284,6 +302,7 @@ impl NativeIndex {
                     FacetBy::Ext { top } | FacetBy::Dir { top, .. } => (*top).max(1) as usize,
                     // Every band, or the chart has holes in it.
                     FacetBy::Age { edges } => edges.len() + 1,
+                    FacetBy::Size { edges } => edges.len() + 1,
                 };
                 let mut facets: Vec<Facet> = map
                     .into_iter()

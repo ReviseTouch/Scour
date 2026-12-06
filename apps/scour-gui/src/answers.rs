@@ -931,12 +931,8 @@ pub(super) fn facets(cx: &Cx, got: Got) {
         .find(|g| matches!(g.by, scour_core::FacetBy::Kind))
         .map(|g| g.facets.as_slice())
         .unwrap_or(&f.facets);
-    let ages: &[scour_core::Facet] = f
-        .groups
-        .iter()
-        .find(|g| matches!(g.by, scour_core::FacetBy::Age { .. }))
-        .map(|g| g.facets.as_slice())
-        .unwrap_or(&[]);
+    // By its edges: the narrowing line's ages can come in the same reply.
+    let ages: &[scour_core::Facet] = crate::qnarrow::ages(&f, &scour_ui::bar_edges());
 
     if half.kinds() {
         // The bar is that kind's share of the largest, ordered by the
@@ -1039,5 +1035,10 @@ pub(super) fn facets(cx: &Cx, got: Got) {
                 query,
             });
         }
+    }
+    // The narrowing line's questions went with this walk, so this is its answer too.
+    if half == Half::Both && crate::qwire::carried(&state.borrow(), query_revision) {
+        let s = &mut state.borrow_mut();
+        crate::qwire::narrowed(w, s, cat, query_revision, 0, Response::Facets(f));
     }
 }

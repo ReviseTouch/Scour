@@ -65,6 +65,7 @@ mod qgroup;
 mod qlay;
 mod qlens;
 mod qlist;
+mod qnarrow;
 mod qpair;
 mod qpanel;
 mod qplace;
