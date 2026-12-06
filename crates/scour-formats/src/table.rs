@@ -125,8 +125,10 @@ pub static FORMATS: &[Format] = &[
     f("1p").like("man").flows().text_only(),
     f("2").like("man").flows().text_only(),
     f("3").like("man").flows().text_only(),
+    f("3ds").flows().binary(),
     f("3fr").direct().binary(),
-    f("3mf").direct().binary(),
+    // A 3D model, drawn and measured (`scour-mesh`).
+    f("3mf").flows().binary(),
     f("3p").like("man").flows().text_only(),
     f("3pm").like("man").flows().text_only(),
     f("4").like("man").flows().text_only(),
@@ -209,6 +211,8 @@ pub static FORMATS: &[Format] = &[
     f("fods").like("fodt").converts().flows().here(),
     f("fodt").converts().flows().here(),
     f("gif").whole("image/gif").thumbed().direct().binary(),
+    f("glb").like("gltf").flows().binary(),
+    f("gltf").flows(),
     // An archive, drawn as what it holds; a gzip is read as a tar inside.
     f("gz").like("tar").flows().binary(),
     f("hdr").direct(),
@@ -276,11 +280,14 @@ pub static FORMATS: &[Format] = &[
     // JATS, a journal article, as PubMed Central keeps it.
     f("nxml").flows(),
     f("o").binary(),
-    f("obj").binary(),
+    // A compiled object, or a Wavefront model: drawn when its bytes are text.
+    f("obj").flows().text_only().binary(),
     f("odg").direct().binary(),
     f("odp").converts().flows().here().zip(),
     f("ods").converts().flows().here().zip(),
     f("odt").converts().flows().here().zip(),
+    // A model, or a file switched off by its name: drawn when it says OFF.
+    f("off").flows().text_only(),
     f("oga").streamed("audio/ogg"),
     f("ogg").streamed("audio/ogg").binary(),
     f("ogv").streamed("video/ogg"),
@@ -311,6 +318,7 @@ pub static FORMATS: &[Format] = &[
         .binary(),
     f("pef").direct().binary(),
     f("pgm").direct().binary(),
+    f("ply").flows().binary(),
     f("png").whole("image/png").thumbed().direct().binary(),
     f("pnm").direct().binary(),
     // Perl's documentation, drawn as perlpod lays it out.
@@ -351,6 +359,7 @@ pub static FORMATS: &[Format] = &[
     f("sr2").direct().binary(),
     f("srf").direct().binary(),
     f("srw").direct().binary(),
+    f("stl").flows().binary(),
     // Drawn by the window itself (resvg), sharp at any size: Windows has no
     // thumbnailer for it, and a desktop's `rsvg-convert` may not be there.
     f("svg").whole("image/svg+xml").thumbed().direct(),

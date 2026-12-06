@@ -11,8 +11,8 @@
 //!   the sensor's data, and that is what is shown;
 //! - **the picture a program keeps of its document**: Krita's and
 //!   OpenRaster's merged image, Sketch's, Pages', Numbers' and Keynote's,
-//!   XMind's, CorelDRAW's, a 3MF's, Affinity's, Blender's, InDesign's, an
-//!   EPS file's preview.
+//!   XMind's, CorelDRAW's, Affinity's, Blender's, InDesign's, an EPS
+//!   file's preview. A 3MF is a model, drawn as one (`scour-mesh`).
 //!
 //! A file is drawn only when its first bytes say it is what its name says:
 //! an `.hdr` or a `.dds` is as often a text file, and stays one.
@@ -94,7 +94,6 @@ fn reader(ext: &str) -> Option<Reader> {
             "previews/thumbnail.png",
         ]),
         "procreate" => Zip(&["QuickLook/Thumbnail.png"]),
-        "3mf" => Zip(&["Metadata/thumbnail.png", "Thumbnails/thumbnail.png"]),
         "odg" | "otg" => Zip(&["Thumbnails/thumbnail.png"]),
         "blend" => Blend,
         "eps" | "epsf" | "epsi" => Eps,

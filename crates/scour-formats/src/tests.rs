@@ -78,9 +78,14 @@ const DRAWN: &[&str] = &[
     "3fr", "arw", "cr2", "cr3", "crw", "dcr", "dng", "erf", "iiq", "k25", "kdc", "mef", "mos",
     "mrw", "nef", "nrw", "orf", "pef", "raf", "rw2", "rwl", "sr2", "srf", "srw", "x3f",
     "cur", "ani", "dib", "icns", "xbm", "xpm",
-    "kra", "ora", "sketch", "pages", "numbers", "xmind", "cdr", "procreate", "3mf", "odg", "otg",
+    "kra", "ora", "sketch", "pages", "numbers", "xmind", "cdr", "procreate", "odg", "otg",
     "blend", "eps", "epsf", "epsi", "indd", "indt", "afdesign", "afphoto", "afpub", "af",
 ];
+
+/// Since 2026-12-06, the 3D models `scour-mesh` reads, drawn and measured
+/// as a flow; those of them that are text are drawn only when they are.
+const MODELS: &[&str] = &["3ds", "3mf", "glb", "gltf", "obj", "off", "ply", "stl"];
+const MODELS_TEXT: &[&str] = &["gltf", "off"];
 
 /// Of `DRAWN`, those that are text: read for their words like any.
 const DRAWN_TEXT: &[&str] = &["xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds"];
@@ -198,6 +203,7 @@ fn the_same_documents_are_made_into_pages_and_flow() {
                 &["pod", "texi", "texinfo", "txi", "typ"],
                 &["dbk", "docbook", "fb2", "nxml", "opml"],
                 &["tex", "latex", "ltx", "bib"],
+                MODELS,
             ]
             .concat()
         )
@@ -261,7 +267,15 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
     assert_eq!(
         rows(|f| f.binary),
         with(
-            &drawn_binary(),
+            &[
+                drawn_binary(),
+                MODELS
+                    .iter()
+                    .copied()
+                    .filter(|e| !MODELS_TEXT.contains(e))
+                    .collect(),
+            ]
+            .concat(),
             &[
                 "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "tif", "tiff", "mp3",
                 "mp4", "m4a", "mkv", "avi", "mov", "webm", "wav", "flac", "ogg", "opus", "woff",

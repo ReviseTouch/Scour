@@ -16,9 +16,9 @@ pub use shape::*;
 pub mod doc;
 pub mod office;
 pub mod pages;
-pub mod picture;
 mod pdf_macos;
 mod pdf_win;
+pub mod picture;
 pub mod plugins;
 mod ppm;
 

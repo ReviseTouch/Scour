@@ -18,6 +18,7 @@ members = [
     "crates/scour-psd",
     "crates/scour-media",
     "crates/scour-tags",
+    "crates/scour-mesh",
     "crates/scour-update",
     "crates/scour-dupes",
     "crates/scour-grep",
@@ -92,6 +93,7 @@ scour-formats       = { path = "crates/scour-formats" }
 scour-psd           = { path = "crates/scour-psd" }
 scour-media         = { path = "crates/scour-media" }
 scour-tags          = { path = "crates/scour-tags" }
+scour-mesh          = { path = "crates/scour-mesh" }
 scour-update        = { path = "crates/scour-update" }
 scour-dupes        = { path = "crates/scour-dupes" }
 scour-grep          = { path = "crates/scour-grep" }

@@ -5321,6 +5321,7 @@ dependencies = [
  "scour-extract",
  "scour-flow",
  "scour-formats",
+ "scour-mesh",
  "serde_json",
  "ttf-parser",
  "zip",
@@ -5556,6 +5557,15 @@ dependencies = [
  "objc2 0.6.5",
  "windows",
  "windows-core",
+]
+
+[[package]]
+name = "scour-mesh"
+version = "0.2.0-alpha.14"
+dependencies = [
+ "quick-xml 0.42.0",
+ "serde_json",
+ "zip",
 ]
 
 [[package]]

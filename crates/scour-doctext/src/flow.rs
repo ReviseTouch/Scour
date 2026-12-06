@@ -37,6 +37,9 @@ pub fn flow(bytes: &[u8], extension: &str) -> Result<Flow, String> {
         "ipynb" => return crate::notebook::flow(bytes),
         "rtf" => return crate::rtf::flow(bytes),
         "ttf" => return crate::font::flow(bytes),
+        "stl" | "obj" | "ply" | "off" | "3mf" | "gltf" | "3ds" => {
+            return crate::model::flow(bytes, like);
+        }
         "rst" => return crate::rst::flow(bytes),
         "adoc" => return crate::adoc::flow(bytes),
         "org" => return crate::org::flow(bytes),

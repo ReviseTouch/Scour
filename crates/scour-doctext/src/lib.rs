@@ -16,6 +16,7 @@ mod latex;
 mod mail;
 mod man;
 mod markdown;
+mod model;
 mod msg;
 mod notebook;
 mod odf;

@@ -472,7 +472,6 @@ fn indesigns_thumbnail_is_read_from_its_xmp() {
 fn every_reader_is_a_direct_row_of_the_table() {
     for e in [
         "3fr",
-        "3mf",
         "af",
         "afdesign",
         "afphoto",
