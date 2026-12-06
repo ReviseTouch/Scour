@@ -94,6 +94,27 @@ const SPELLINGS: &[(&str, &[&str])] = &[
     ("app", &["app", "apps", "uygulama"]),
 ];
 
+/// The fields complete as written, the service's `Takes::Nothing`: with
+/// nothing after the colon they are a filter, not one left unwritten.
+const WHOLE: &[&str] = &["empty", "app"];
+
+/// Whether `field` (canonical) is complete with nothing after its colon.
+pub fn whole(field: &str) -> bool {
+    WHOLE.contains(&field)
+}
+
+/// A filter with nothing after its colon that wants something there: `dm:`,
+/// drawn idle and taken out when left; never `app:` or `empty:`, which the
+/// window once took out the moment a space followed them.
+pub fn unwritten(t: &Term) -> bool {
+    t.field.is_some_and(|f| !whole(f)) && t.value.trim().is_empty()
+}
+
+/// Every field the lens answers to, by its canonical name.
+pub fn fields() -> impl Iterator<Item = &'static str> {
+    SPELLINGS.iter().map(|(c, _)| *c)
+}
+
 /// Folded as the service folds a field's name: case aside, and the dotted
 /// and dotless i one letter, so `sizE:` and `ALTINDA:` are fields.
 fn canonical(name: &str) -> Option<&'static str> {

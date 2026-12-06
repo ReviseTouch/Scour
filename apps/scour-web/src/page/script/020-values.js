@@ -187,6 +187,7 @@
     { name: "parent",  alias: ["child", "children"],       takes: "path",  about: "directly inside this folder, one level",         eg: "parent:/etc" },
     { name: "file",    alias: ["files"],                   takes: "none",  about: "files only",                                     eg: "" },
     { name: "folder",  alias: ["folders", "dir"],          takes: "none",  about: "folders only",                                   eg: "" },
+    { name: "app",     alias: ["apps", "uygulama"],       takes: "none",  about: "applications: the system's own, and program files that can be started", eg: "" },
     { name: "size",    alias: [],                          takes: "size",  about: "size, in binary units, comparison optional",      eg: "size:>1mb" },
     { name: "kind",    alias: ["type", "tur", "tür"],      takes: "kind",  about: "the rough kind of file",                         eg: "kind:image" },
     { name: "dm",      alias: ["modified"],                takes: "time",  about: "when it last changed",                           eg: "dm:7d" },

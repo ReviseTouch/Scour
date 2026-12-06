@@ -260,3 +260,15 @@ fn a_value_a_bar_or_semicolon_would_cut_is_written_quoted() {
     let q = r#"under:"/a|b""#;
     assert_eq!(place_flipped(&terms(q)[0]).term, r#"parent:"/a|b""#);
 }
+
+#[test]
+fn a_field_complete_as_written_is_not_a_filter_left_unwritten() {
+    let first = |q: &str| terms(q).into_iter().next().unwrap();
+    assert!(unwritten(&first("dm:")));
+    assert!(unwritten(&first("kind: rapor")));
+    assert!(!unwritten(&first("dm:7d")));
+    assert!(!unwritten(&first("app:")));
+    assert!(!unwritten(&first("uygulama:")));
+    assert!(!unwritten(&first("empty:")));
+    assert!(!unwritten(&first("rapor")));
+}

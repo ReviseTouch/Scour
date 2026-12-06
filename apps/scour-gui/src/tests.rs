@@ -600,11 +600,37 @@ fn the_bar_spells_out_the_types_the_service_reads() {
             "{short}"
         );
     }
-    for t in [":.pdf", ":.PDF;docx", ":.", ":.a b", ".pdf", ":.x;", ":.tar.gz"] {
+    for t in [
+        ":.pdf",
+        ":.PDF;docx",
+        ":.",
+        ":.a b",
+        ".pdf",
+        ":.x;",
+        ":.tar.gz",
+    ] {
         assert_eq!(
             scour_ui::frame::short_ext(t),
             scour_query::short_ext(t),
             "{t}"
+        );
+    }
+}
+
+/// The window keeps its own short list of fields that are whole with nothing
+/// after the colon; the service's table says which those are. A field added
+/// to either and not the other would be dropped as unwritten, or kept empty.
+#[test]
+fn the_window_knows_the_fields_the_service_takes_whole() {
+    for f in scour_ui::lens::fields() {
+        let field = scour_query::FIELDS
+            .iter()
+            .find(|x| x.name == f)
+            .unwrap_or_else(|| panic!("{f} is no field"));
+        assert_eq!(
+            scour_ui::lens::whole(f),
+            field.takes == scour_query::Takes::Nothing,
+            "{f}"
         );
     }
 }

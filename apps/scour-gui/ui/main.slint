@@ -300,6 +300,8 @@ export component MainWindow inherits Window {
     callback q-tab() -> bool;
     callback lens-escape();
     callback q-backspace() -> bool;
+    // Ctrl+Backspace in a capsule: a word of its value, then the capsule.
+    callback q-backspace-word() -> bool;
     callback q-delete() -> bool;
     callback q-before-char(string) -> bool;
     // `"` or `(` over a selection: it goes inside the pair.
@@ -2147,6 +2149,10 @@ export component MainWindow inherits Window {
                                 && root.q-backspace()) {
                             return accept;
                         }
+                        if (e.text == Key.Backspace && e.modifiers.control && !e.modifiers.alt
+                                && !e.modifiers.shift && root.q-backspace-word()) {
+                            return accept;
+                        }
                         // To the trash, or for good, after asking. Delete is the
                         // row's only where the query has nothing left to take, and
                         // a held key stops at the end of the text.
@@ -3788,6 +3794,20 @@ export component MainWindow inherits Window {
                         height: parent.height - 1px;
                         content-width: self.width;
                         content-height: root.apps.length * Theme.row-height;
+                        // The marked one stays in sight, with the one after
+                        // it: ↓ past the eighth went on walking where nothing
+                        // showed it, and the edge's fade lies on its neighbour.
+                        property <int> marked: root.app-sel;
+                        changed marked => {
+                            if (self.marked < 0) { return; }
+                            let top = (self.marked > 0 ? self.marked - 1 : 0) * Theme.row-height;
+                            let bottom = min(self.marked + 2, root.apps.length) * Theme.row-height;
+                            if (top < 0px - self.viewport-y) {
+                                self.viewport-y = 0px - top;
+                            } else if (bottom > self.height - self.viewport-y) {
+                                self.viewport-y = self.height - bottom;
+                            }
+                        }
                         for a[i] in root.apps: Rectangle {
                             y: i * Theme.row-height;
                             height: Theme.row-height;
@@ -3850,6 +3870,32 @@ export component MainWindow inherits Window {
                                 }
                             }
                         }
+                    }
+                    // More above or below than the eight rows show: that
+                    // edge fades, as the page's does. Without it the block
+                    // read as all there was.
+                    Rectangle {
+                        y: 0px;
+                        height: 18px;
+                        visible: apps-flick.viewport-y < 0px;
+                        background: @linear-gradient(180deg, Theme.ground 0%, Theme.ground.with-alpha(0) 100%);
+                    }
+                    Rectangle {
+                        y: apps-flick.height - 18px;
+                        height: 18px;
+                        visible: apps-flick.height - apps-flick.viewport-y < apps-flick.viewport-height - 1px;
+                        background: @linear-gradient(180deg, Theme.ground.with-alpha(0) 0%, Theme.ground 100%);
+                    }
+                    // And where in them the eight are, as the page's scroll
+                    // bar says: the list's own thumb, in the rows' margin.
+                    Rectangle {
+                        x: parent.width - 9px;
+                        width: 6px;
+                        border-radius: 3px;
+                        height: apps-flick.height * apps-flick.height / max(1px, apps-flick.viewport-height);
+                        y: (0px - apps-flick.viewport-y) * apps-flick.height / max(1px, apps-flick.viewport-height);
+                        background: Theme.line;
+                        visible: apps-flick.viewport-height > apps-flick.height + 1px;
                     }
                     Rectangle {
                         y: parent.height - 1px;

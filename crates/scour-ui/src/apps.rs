@@ -109,9 +109,12 @@ pub fn used(count: u32, last: i64, now: i64) -> u32 {
 }
 
 /// The indices of `items` that `words` name, best first, at most `limit`.
-/// The fit decides, then use, then the shorter name. No words is every item,
-/// by use and then by name: what `app:` alone lists.
+/// The fit decides, then use, then the shorter name: `fire` puts Firefox
+/// before Firefox Developer Edition. No words is every item, by use and then
+/// in the alphabet's order, what `app:` alone lists: by length there, before
+/// anything was started, Vim and Zed came first and the rest looked thrown.
 pub fn order(words: &[String], items: &[Named], now: i64, limit: usize) -> Vec<usize> {
+    let shorter = !words.is_empty();
     let mut scored: Vec<(u32, u32, usize)> = items
         .iter()
         .enumerate()
@@ -127,7 +130,14 @@ pub fn order(words: &[String], items: &[Named], now: i64, limit: usize) -> Vec<u
     scored.sort_by(|a, b| {
         b.0.cmp(&a.0)
             .then(b.1.cmp(&a.1))
-            .then_with(|| items[a.2].name.chars().count().cmp(&items[b.2].name.chars().count()))
+            .then_with(|| {
+                let len = |i: usize| items[i].name.chars().count();
+                if shorter {
+                    len(a.2).cmp(&len(b.2))
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
             .then_with(|| fold(items[a.2].name).cmp(&fold(items[b.2].name)))
     });
     scored.into_iter().take(limit).map(|(_, _, i)| i).collect()
@@ -162,7 +172,13 @@ fn pieces(name: &str) -> Vec<String> {
 /// Folded as a typed name is matched: case aside, dotted and dotless i one.
 pub fn fold(s: &str) -> String {
     s.chars()
-        .map(|c| if matches!(c, 'İ' | 'I' | 'ı') { 'i' } else { c })
+        .map(|c| {
+            if matches!(c, 'İ' | 'I' | 'ı') {
+                'i'
+            } else {
+                c
+            }
+        })
         .collect::<String>()
         .to_lowercase()
 }
@@ -191,9 +207,15 @@ mod tests {
 
     #[test]
     fn the_line_beside_a_name_says_where_it_came_from_when_that_is_news() {
-        assert_eq!(about("Web Browser", "Application", true, None), "Web Browser");
+        assert_eq!(
+            about("Web Browser", "Application", true, None),
+            "Web Browser"
+        );
         assert_eq!(about("", "Application", true, None), "Application");
-        assert_eq!(about("Image Editor", "Flatpak", false, None), "Image Editor · Flatpak");
+        assert_eq!(
+            about("Image Editor", "Flatpak", false, None),
+            "Image Editor · Flatpak"
+        );
         assert_eq!(
             about("", "Portable", false, Some("/opt/tools")),
             "Portable · /opt/tools"
@@ -211,7 +233,17 @@ mod tests {
         assert_eq!(ask("İnkscape"), Ask::Above(vec!["inkscape".into()]));
         assert_eq!(ask("app: kri"), Ask::Only(w("kri")));
         assert_eq!(ask("uygulama:"), Ask::Only(vec![]));
-        for q in ["", "f", "rapor ext:pdf", "*.pdf", "~/x", "!tmp", "a|b", "dm:7d", ":.pdf"] {
+        for q in [
+            "",
+            "f",
+            "rapor ext:pdf",
+            "*.pdf",
+            "~/x",
+            "!tmp",
+            "a|b",
+            "dm:7d",
+            ":.pdf",
+        ] {
             assert_eq!(ask(q), Ask::No, "{q}");
         }
     }
@@ -236,10 +268,30 @@ mod tests {
         let none: Vec<String> = vec![];
         let now = 100 * 86_400;
         let items = [
-            Named { name: "Files", also: &none, count: 0, last: 0 },
-            Named { name: "Firefox", also: &none, count: 3, last: now },
-            Named { name: "Fish", also: &none, count: 20, last: 0 },
-            Named { name: "Gimp", also: &none, count: 99, last: now },
+            Named {
+                name: "Files",
+                also: &none,
+                count: 0,
+                last: 0,
+            },
+            Named {
+                name: "Firefox",
+                also: &none,
+                count: 3,
+                last: now,
+            },
+            Named {
+                name: "Fish",
+                also: &none,
+                count: 20,
+                last: 0,
+            },
+            Named {
+                name: "Gimp",
+                also: &none,
+                count: 99,
+                last: now,
+            },
         ];
         assert_eq!(order(&w("fi"), &items, now, 3), vec![2, 1, 0]);
         // Twenty starts long ago weigh less than twenty this week.
@@ -247,5 +299,42 @@ mod tests {
         // No words: every one, the used first.
         assert_eq!(order(&[], &items, now, 10), vec![3, 2, 1, 0]);
         assert_eq!(order(&w("fi"), &items, now, 1), vec![2]);
+    }
+
+    #[test]
+    fn app_alone_before_anything_ran_is_the_alphabet_and_words_prefer_the_shorter() {
+        let none: Vec<String> = vec![];
+        let n = |name| Named {
+            name,
+            also: &none,
+            count: 0,
+            last: 0,
+        };
+        let items = [
+            n("Zed"),
+            n("CMake"),
+            n("Meld"),
+            n("Vim"),
+            n("Deste"),
+            n("Firefox Developer Edition"),
+            n("Firefox"),
+        ];
+        let names = |ix: Vec<usize>| ix.into_iter().map(|i| items[i].name).collect::<Vec<_>>();
+        assert_eq!(
+            names(order(&[], &items, 0, 10)),
+            [
+                "CMake",
+                "Deste",
+                "Firefox",
+                "Firefox Developer Edition",
+                "Meld",
+                "Vim",
+                "Zed"
+            ]
+        );
+        assert_eq!(
+            names(order(&w("fire"), &items, 0, 10)),
+            ["Firefox", "Firefox Developer Edition"]
+        );
     }
 }

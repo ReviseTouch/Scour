@@ -881,11 +881,9 @@ pub fn explained(w: &MainWindow, s: &mut State, cat: &Catalogue) {
 
 /// A filter with nothing after its colon, which the caret `at` is not in.
 fn empty_filter(text: &str, at: Option<usize>) -> Option<lens::Term> {
-    lens::terms(text).into_iter().find(|t| {
-        t.field.is_some()
-            && t.value.trim().is_empty()
-            && at.is_none_or(|c| !(c > t.start && c <= t.end))
-    })
+    lens::terms(text)
+        .into_iter()
+        .find(|t| lens::unwritten(t) && at.is_none_or(|c| !(c > t.start && c <= t.end)))
 }
 
 /// A filter with nothing in it does not stay behind: leaving it takes it
@@ -932,7 +930,7 @@ fn exit(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
         return had;
     }
     // Left with nothing in it, a filter goes rather than stays empty.
-    if t.field.is_some() && t.value.trim().is_empty() {
+    if lens::unwritten(&t) {
         return drop_empty(w, s, None);
     }
     let query = if text[c..].starts_with(char::is_whitespace) {
@@ -1046,6 +1044,24 @@ fn frame_backspace(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
     frame::backspace(&text, c, |t| known_field(&spans, t))
         .is_some_and(|next| apply_frame_edit(w, s, next))
         || crate::qpair::backspace(w, s)
+}
+
+/// Ctrl+Backspace: what Backspace takes out of a place or a list capsule,
+/// else a word of a capsule's value, and the capsule once it is empty.
+fn frame_backspace_word(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
+    if group_key(w, s, true) {
+        return true;
+    }
+    let text = w.get_query().to_string();
+    let (anchor, c, spans) = {
+        let st = s.borrow();
+        (st.qb.anchor, st.qb.cursor.min(text.len()), st.spans.clone())
+    };
+    if anchor != c {
+        return false;
+    }
+    frame::backspace_word(&text, c, |t| known_field(&spans, t))
+        .is_some_and(|next| apply_frame_edit(w, s, next))
 }
 
 fn frame_delete(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
@@ -1391,6 +1407,13 @@ pub fn wire(
     }
     {
         let (weak, state) = (window.as_weak(), Rc::clone(state));
+        window.on_q_backspace_word(move || {
+            weak.upgrade()
+                .is_some_and(|w| frame_backspace_word(&w, &state))
+        });
+    }
+    {
+        let (weak, state) = (window.as_weak(), Rc::clone(state));
         window.on_q_arrow(move |forward| {
             weak.upgrade()
                 .is_some_and(|w| crate::qcaret::arrow(&w, &state, forward))
@@ -1408,9 +1431,8 @@ pub fn wire(
                 (ch.as_str() == " " && {
                     let text = w.get_query().to_string();
                     let c = state.borrow().qb.cursor.min(text.len());
-                    lens::term_at(&text, c).is_some_and(|t| {
-                        c == t.end && t.field.is_some() && t.value.trim().is_empty()
-                    }) && drop_empty(&w, &state, None)
+                    lens::term_at(&text, c).is_some_and(|t| c == t.end && lens::unwritten(&t))
+                        && drop_empty(&w, &state, None)
                 }) || (ch.as_str() == " " && spell_short(&w, &state))
                     || crate::qpair::typed(&w, &state, ch.as_str())
                     || frame_before_char(&w, &state, ch.as_str())

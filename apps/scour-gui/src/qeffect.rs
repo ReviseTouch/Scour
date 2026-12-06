@@ -57,7 +57,8 @@ pub fn counted(text: &str, t: &Term) -> bool {
         .into_iter()
         .filter(|m| m.start >= t.start && m.end <= t.end)
         .count();
-    let filter = members > 1 || ((t.field.is_some() || t.not) && !t.value.trim().is_empty());
+    let written = !t.value.trim().is_empty() || t.field.is_some_and(lens::whole);
+    let filter = members > 1 || ((t.field.is_some() || t.not) && written);
     filter && !lens::reads(text)
 }
 

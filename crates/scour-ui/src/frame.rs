@@ -157,6 +157,55 @@ pub fn backspace(
     None
 }
 
+/// Ctrl+Backspace in a capsule, by stages: the word of its value before the
+/// caret, the frame kept; with nothing left in it, the capsule. Slint's word
+/// runs from space to space, so `ext:docx` went whole, frame and all.
+pub fn backspace_word(
+    query: &str,
+    cursor: usize,
+    mut known_field: impl FnMut(&Term) -> bool,
+) -> Option<(String, usize)> {
+    let c = clamp_boundary(query, cursor);
+    let b = query.as_bytes();
+    for t in lens::terms(query) {
+        if c <= t.start || c > t.end {
+            continue;
+        }
+        let Some(head) = head_of(query, &t, &mut known_field) else {
+            continue;
+        };
+        let entry = value_start(query, head, t.end);
+        // A closing quote is the frame's: the caret past it is at the value's end.
+        let close = if entry > head && t.end > entry && b[t.end - 1] == b'"' {
+            t.end - 1
+        } else {
+            t.end
+        };
+        let at = c.min(close);
+        if at <= entry {
+            return Some(if close <= entry {
+                lens::replace(query, &t, "")
+            } else {
+                (query.to_string(), entry)
+            });
+        }
+        let word = |ch: char| ch.is_alphanumeric() || ch == '_';
+        let kept = query[entry..at]
+            .trim_end_matches(|ch: char| !word(ch))
+            .trim_end_matches(word);
+        let mut j = entry + kept.len();
+        // The last of a list goes with the `;` before it: `ext:pdf;docx`, then `ext:pdf`.
+        if at == close {
+            let rest = query[entry..j].trim_end_matches([';', ' ']);
+            if query[entry + rest.len()..j].contains(';') {
+                j = entry + rest.len();
+            }
+        }
+        return Some((format!("{}{}", &query[..j], &query[at..]), j));
+    }
+    None
+}
+
 /// Delete at a capsule's leading edge removes the whole capsule instead of its first letter.
 pub fn delete_forward(
     query: &str,
@@ -236,8 +285,7 @@ pub fn short_ext(bare: &str) -> Option<String> {
     let rest = bare.strip_prefix(":.")?;
     let ok = |e: &str| {
         !e.is_empty()
-            && e
-                .chars()
+            && e.chars()
                 .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '+'))
     };
     let exts: Vec<&str> = rest.split(';').map(|e| e.trim_start_matches('.')).collect();
@@ -297,6 +345,46 @@ mod tests {
 
     fn known(t: &Term) -> bool {
         t.field.is_some()
+    }
+
+    /// One Ctrl+Backspace at a time, from `ext:pdf;docx` to nothing: the
+    /// words first, the capsule only once it is empty.
+    #[test]
+    fn ctrl_backspace_takes_a_word_and_the_capsule_only_once_it_is_empty() {
+        let mut q = "rapor ext:pdf;docx".to_string();
+        let mut c = q.len();
+        let mut seen = Vec::new();
+        while let Some((next, at)) = backspace_word(&q, c, known) {
+            seen.push(format!("{next}|{at}"));
+            (q, c) = (next, at);
+        }
+        assert_eq!(seen, ["rapor ext:pdf|13", "rapor ext:|10", "rapor|5"]);
+        // In the middle of a list the `;` stays: only the end of one leaves it hanging.
+        assert_eq!(
+            backspace_word("ext:pdf;docx", 7, known),
+            Some(("ext:;docx".into(), 4))
+        );
+        // Inside quotes the quotes stay until nothing is between them.
+        assert_eq!(
+            backspace_word(r#"under:"a b""#, 11, known),
+            Some((r#"under:"a ""#.into(), 9))
+        );
+        assert_eq!(
+            backspace_word(r#"under:"""#, 8, known),
+            Some((String::new(), 0))
+        );
+        // In the middle of the value, only what is before the caret.
+        assert_eq!(
+            backspace_word("dm:7d rapor", 4, known),
+            Some(("dm:d rapor".into(), 3))
+        );
+        // A capsule whole with nothing in it goes at once; a plain word is not ours.
+        assert_eq!(
+            backspace_word("app: krita", 4, known),
+            Some(("krita".into(), 0))
+        );
+        assert_eq!(backspace_word("rapor", 5, known), None);
+        assert_eq!(backspace_word("ext:pdf rapor", 13, known), None);
     }
 
     /// `v:` and a space is the type capsule and room for the next term;

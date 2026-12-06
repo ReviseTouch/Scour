@@ -79,7 +79,18 @@
       row.append(pic, name, about);
       appsBox.append(row);
     });
+    appsEdges();
   }
+
+  /* More above or below than the eight rows show: that edge fades, as the
+     window's does. A scroll bar alone did not say it. */
+  function appsEdges() {
+    if (!appsBox || appsBox.hidden) return;
+    const top = appsBox.scrollTop;
+    appsBox.classList.toggle("more-above", top > 0);
+    appsBox.classList.toggle("more-below", top + appsBox.clientHeight < appsBox.scrollHeight - 1);
+  }
+  if (appsBox) appsBox.addEventListener("scroll", appsEdges, { passive: true });
 
   /* Only the marks move: the rows and their pictures stay as they were. */
   function markApp(i) {

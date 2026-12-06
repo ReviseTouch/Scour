@@ -918,6 +918,9 @@ msgstr "doğrudan bu klasörün içinde, bir seviye"
 msgid "files only"
 msgstr "yalnız dosyalar"
 
+msgid "applications: the system's own, and program files that can be started"
+msgstr "uygulamalar: sistemin kendileri ve başlatılabilen program dosyaları"
+
 msgid "folders only"
 msgstr "yalnız klasörler"
 

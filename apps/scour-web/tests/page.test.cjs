@@ -2636,3 +2636,27 @@ test('a letter and a colon is written out as its type when it is left', () => {
   assert.equal(run('spellOut(":.pdf rapor")'), 'ext:pdf rapor');
   for (const q of [':.', ':.pdf;', '.pdf', ':.a:b', ':.tar.gz']) assert.equal(at(q, q.length), null, q);
 });
+
+test('Ctrl+Backspace takes a word of a capsule and the capsule only once it is empty (frame.rs)', () => {
+  const c = lensModel();
+  Object.assign(c, { q: {}, placeKeyed: () => false, render() {}, lensClose() {}, lastQueryCaret: 0 });
+  vm.runInContext(section('  const EMPTY_TERM = ', '\n'), c);
+  vm.runInContext(section('  function capHeadOf(text, a, b) {', '\n  /* The canonical name'), c);
+  vm.runInContext(section('  /* A capsule taken out whole', '\n  function frameBackspace() {'), c);
+  const press = (value, caret) => {
+    Object.assign(c.q, { value, selectionStart: caret, selectionEnd: caret, setSelectionRange(a) { this.selectionStart = this.selectionEnd = a; } });
+    return vm.runInContext('frameBackspaceWord()', c) ? `${c.q.value}|${c.q.selectionStart}` : null;
+  };
+  // ctrl_backspace_takes_a_word_and_the_capsule_only_once_it_is_empty
+  const seen = [];
+  let [v, at] = ['rapor ext:pdf;docx', 18];
+  for (let r; (r = press(v, at)); ) { seen.push(r); [v, at] = [r.slice(0, r.lastIndexOf('|')), Number(r.slice(r.lastIndexOf('|') + 1))]; }
+  assert.deepEqual(seen, ['rapor ext:pdf|13', 'rapor ext:|10', 'rapor|5']);
+  assert.equal(press('ext:pdf;docx', 7), 'ext:;docx|4');
+  assert.equal(press('under:"a b"', 11), 'under:"a "|9');
+  assert.equal(press('under:""', 8), '|0');
+  assert.equal(press('dm:7d rapor', 4), 'dm:d rapor|3');
+  assert.equal(press('app: krita', 4), 'krita|0');
+  assert.equal(press('rapor', 5), null);
+  assert.equal(press('ext:pdf rapor', 13), null);
+});
