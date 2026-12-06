@@ -512,6 +512,7 @@ fn main() -> Result<()> {
     window.set_typos_choice(typos_choice(&kept.typos).into());
     window.set_typos_strict(kept.typos_strict);
     window.set_field_words(kept.field_words);
+    window.set_apps_above(!kept.apps_above_off);
     // Said again: the words were put in above, before the choice was known,
     // and said "offer it" whatever had been chosen.
     window.set_typos_said(typos_said(&cat.borrow(), &window.get_typos_choice()).into());

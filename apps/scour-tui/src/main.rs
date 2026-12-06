@@ -104,6 +104,7 @@ fn main() -> Result<()> {
     state.optical = kept.optical.clone();
     state.folders = kept.folders.clone();
     state.accents_exact = kept.accents_exact;
+    state.apps_above_off = kept.apps_above_off;
     state.typos = kept.typos.clone();
 
     if let Some(size) = args.once.clone() {

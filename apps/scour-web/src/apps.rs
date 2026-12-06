@@ -16,7 +16,7 @@ use scour_apps::{App, Freshness, From, Runs};
 use scour_client::Pool;
 use scour_core::Catalog;
 use scour_proto::{Request, Response};
-use scour_ui::apps::{ABOVE, Ask, Named, ONLY, ask, order};
+use scour_ui::apps::{ABOVE, Ask, Named, ONLY, ask_with, order};
 
 use crate::http;
 
@@ -109,7 +109,9 @@ pub(super) fn api_apps(
 
 fn lines(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
     let query = req.param("q").unwrap_or_default();
-    let (words, limit, only) = match ask(query) {
+    // The person's setting, as the page sends it: `above=0` is off.
+    let above = req.param("above") != Some("0");
+    let (words, limit, only) = match ask_with(query, above) {
         Ask::No => {
             http::json(stream, &serde_json::json!({ "apps": [], "only": false }));
             return;

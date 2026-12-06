@@ -7,7 +7,7 @@
 use super::*;
 use crate::ui::AppLine;
 use scour_apps::{App, Freshness, From, Runs};
-use scour_ui::apps::{ABOVE, Ask, Named, ONLY, ask, order};
+use scour_ui::apps::{ABOVE, Ask, Named, ONLY, ask, ask_with, order};
 
 #[derive(Default)]
 struct Held {
@@ -155,7 +155,7 @@ fn seek(w: &MainWindow, query: &str) {
 fn show(w: &MainWindow) {
     let (lines, only): (Vec<AppLine>, bool) = HELD.with(|h| {
         let mut h = h.borrow_mut();
-        let (words, limit, only) = match ask(&h.query) {
+        let (words, limit, only) = match ask_with(&h.query, w.get_apps_above()) {
             Ask::No => {
                 h.shown.clear();
                 return (Vec::new(), false);

@@ -237,6 +237,10 @@ export component SettingsPage inherits Rectangle {
     in property <[string]> field-words-labels;
     in property <bool> field-words;
     callback field-words-picked(bool);
+    in property <string> set-apps-above;
+    in property <string> set-apps-above-note;
+    in property <bool> apps-above;
+    callback apps-above-picked(bool);
     in property <string> set-tabs;
     in property <string> set-tabs-note;
     in property <bool> tabs-on;
@@ -861,6 +865,17 @@ export component SettingsPage inherits Rectangle {
                                         values: ["icons", "words"];
                                         value: root.field-words ? "words" : "icons";
                                         picked(v) => { root.field-words-picked(v == "words"); }
+                                    }
+                                }
+                                Rectangle { height: Theme.hair; background: Theme.line; }
+                                SettingRow {
+                                    label: root.set-apps-above;
+                                    note: root.set-apps-above-note;
+                                    Choice {
+                                        labels: root.grid-labels;
+                                        values: ["on", "off"];
+                                        value: root.apps-above ? "on" : "off";
+                                        picked(v) => { root.apps-above-picked(v == "on"); }
                                     }
                                 }
                                 Rectangle { height: Theme.hair; background: Theme.line; }

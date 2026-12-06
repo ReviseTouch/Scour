@@ -25,7 +25,9 @@
     if (appsAsk) appsAsk.abort();
     appsAsk = new AbortController();
     const mine = appsAsk;
-    SERVICE.get("apps", { q: text, lang: LANG }, mine.signal)
+    /* The setting rides along: the bridge keeps none of its own. */
+    const above = KEPT && KEPT.apps_above_off ? "0" : "1";
+    SERVICE.get("apps", { q: text, lang: LANG, above }, mine.signal)
       .then((j) => {
         if (mine !== appsAsk) return;
         APPS = Array.isArray(j.apps) ? j.apps : [];
@@ -40,6 +42,12 @@
         APP_SEL = -1;
         drawApps();
       });
+  }
+
+  /* The setting changed: the query in sight is laid out again. */
+  function appsAgain() {
+    appsFor = null;
+    appsFollow(q.value);
   }
 
   /* The window's four squares, for an application that names no picture. */

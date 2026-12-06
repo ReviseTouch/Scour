@@ -30,6 +30,23 @@ pub(crate) fn wire(wiring: &Wiring) {
     {
         let weak = window.as_weak();
         let link = Rc::clone(link);
+        window.on_apps_above_picked(move |on| {
+            if let Some(w) = weak.upgrade() {
+                w.set_apps_above(on);
+                // Laid out again for the query in sight.
+                super::apps::follow(&w, &w.get_query());
+            }
+            link.send(Ask::Remember {
+                change: scour_settings::Change {
+                    apps_above_off: Some(!on),
+                    ..Default::default()
+                },
+            });
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let link = Rc::clone(link);
         window.on_typos_strict_picked(move |strict| {
             if let Some(w) = weak.upgrade() {
                 w.set_typos_strict(strict);

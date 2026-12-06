@@ -956,6 +956,11 @@ export component MainWindow inherits Window {
     in property <string> set-typos-rule;
     /// A filter's header drawn as a picture (`dm:` a clock) or as its letters.
     in property <bool> field-words;
+    // The applications above the files on plain words: the person's setting.
+    in property <bool> apps-above: true;
+    in property <string> set-apps-above;
+    in property <string> set-apps-above-note;
+    callback apps-above-picked(bool);
     in property <string> set-field-words;
     in property <string> set-field-words-note;
     in property <[string]> field-words-labels;
@@ -7004,6 +7009,10 @@ export component MainWindow inherits Window {
         field-words-labels: root.field-words-labels;
         field-words: root.field-words;
         field-words-picked(a0) => { root.field-words-picked(a0); }
+        set-apps-above: root.set-apps-above;
+        set-apps-above-note: root.set-apps-above-note;
+        apps-above: root.apps-above;
+        apps-above-picked(a0) => { root.apps-above-picked(a0); }
         set-tabs: root.set-tabs;
         set-tabs-note: root.set-tabs-note;
         tabs-on: root.tabs-on;

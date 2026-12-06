@@ -182,6 +182,12 @@
       keep({ accents_exact: KEPT.accents_exact });
       drawSettings();
     });
+    seg("seg-apps-above", [["on", T("On")], ["off", T("Off")]], k.apps_above_off ? "off" : "on", (v) => {
+      KEPT.apps_above_off = v === "off";
+      keep({ apps_above_off: KEPT.apps_above_off });
+      appsAgain();
+      drawSettings();
+    });
     seg("seg-typos", [["off", T("Off")], ["", T("When nothing is found")], ["always", T("Always")]],
       k.typos === "off" || k.typos === "always" ? k.typos : "", (v) => {
         KEPT.typos = v;

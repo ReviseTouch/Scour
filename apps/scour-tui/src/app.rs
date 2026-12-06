@@ -393,6 +393,9 @@ pub struct App {
     pub folders: Vec<String>,
     /// How the service reads words: `Settings::accents_exact` and `typos`.
     pub accents_exact: bool,
+    /// `Settings::apps_above_off`: no applications above the files on
+    /// plain words.
+    pub apps_above_off: bool,
     pub typos: String,
     /// What the search in sight nearly found, when it found nothing.
     pub similar: Option<scour_core::Similar>,
@@ -542,6 +545,7 @@ impl Default for App {
             optical: String::new(),
             folders: Vec::new(),
             accents_exact: false,
+            apps_above_off: false,
             typos: String::new(),
             similar: None,
             menu_title: String::new(),

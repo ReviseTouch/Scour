@@ -38,6 +38,8 @@ pub struct Change {
     pub office_view: Option<String>,
     pub typos_strict: Option<bool>,
     pub field_words: Option<bool>,
+    /// See [`Settings::apps_above_off`].
+    pub apps_above_off: Option<bool>,
     pub dupes_open: Option<bool>,
     pub key_hint_seen: Option<bool>,
     /// A BCP-47 tag, or `""` to hand the decision back to the config file and the
@@ -210,6 +212,9 @@ impl Change {
         }
         if let Some(v) = self.field_words {
             to.field_words = v;
+        }
+        if let Some(v) = self.apps_above_off {
+            to.apps_above_off = v;
         }
         if let Some(v) = self.key_hint_seen {
             to.key_hint_seen = v;

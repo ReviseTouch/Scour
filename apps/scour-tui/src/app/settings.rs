@@ -203,6 +203,13 @@ impl App {
                 self.say("Typing mistakes").into_owned(),
                 format!("‹ {} ›", self.say(typos)),
             ),
+            (
+                self.say("Applications above the files").into_owned(),
+                format!(
+                    "‹ {} ›",
+                    self.say(if self.apps_above_off { "Off" } else { "On" })
+                ),
+            ),
         ]
     }
 
@@ -213,6 +220,15 @@ impl App {
                 self.accents_exact = !self.accents_exact;
                 scour_settings::Change {
                     accents_exact: Some(self.accents_exact),
+                    ..Default::default()
+                }
+            }
+            2 => {
+                self.apps_above_off = !self.apps_above_off;
+                // Laid out again for the query in sight.
+                let _ = self.apps_follow();
+                scour_settings::Change {
+                    apps_above_off: Some(self.apps_above_off),
                     ..Default::default()
                 }
             }
@@ -448,7 +464,7 @@ impl App {
             Panel::General => 5,
             // The two rules, a line a folder, and the one that adds.
             Panel::Later => 3 + self.folders.len(),
-            Panel::Searching => 2,
+            Panel::Searching => 3,
             Panel::Lens => self.lens_len(),
             Panel::Keys | Panel::About | Panel::None => 0,
         }

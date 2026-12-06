@@ -10,7 +10,7 @@
 
 use super::*;
 use scour_apps::{Freshness, From, Runs};
-use scour_ui::apps::{ABOVE, Ask, Named, ONLY, ask, order};
+use scour_ui::apps::{ABOVE, Ask, Named, ONLY, ask_with, order};
 use std::sync::{Arc, Mutex};
 
 type Landed = Arc<Mutex<Option<(Vec<scour_apps::App>, Freshness)>>>;
@@ -110,7 +110,7 @@ impl App {
         } else {
             self.room + self.apps.high() as usize
         } + 1;
-        let (words, limit, alone) = match ask(&self.query) {
+        let (words, limit, alone) = match ask_with(&self.query, !self.apps_above_off) {
             Ask::No => (Vec::new(), 0, false),
             Ask::Above(words) => (words, ABOVE, false),
             Ask::Only(words) => (words, ONLY.min(space), true),

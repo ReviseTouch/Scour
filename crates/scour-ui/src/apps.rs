@@ -60,6 +60,15 @@ pub fn ask(query: &str) -> Ask {
     Ask::Above(words)
 }
 
+/// [`ask`], with the applications above the files switched off when `above`
+/// is false — the person's setting. `app:` asks for them all the same.
+pub fn ask_with(query: &str, above: bool) -> Ask {
+    match ask(query) {
+        Ask::Above(_) if !above => Ask::No,
+        asked => asked,
+    }
+}
+
 /// One application as the rule sees it.
 #[derive(Debug, Clone, Copy)]
 pub struct Named<'a> {
@@ -212,6 +221,14 @@ pub fn about(generic: &str, from: &str, installed: bool, folder: Option<&str>) -
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_setting_takes_them_off_plain_words_and_leaves_app_alone() {
+        assert!(matches!(ask_with("firefox", true), Ask::Above(_)));
+        assert_eq!(ask_with("firefox", false), Ask::No);
+        assert_eq!(ask_with("app:fire", false), Ask::Only(vec!["fire".into()]));
+        assert_eq!(ask_with("ext:pdf", true), Ask::No);
+    }
 
     #[test]
     fn the_line_beside_a_name_says_where_it_came_from_when_that_is_news() {

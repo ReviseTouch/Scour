@@ -268,6 +268,11 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         "A filter's name in the query drawn as a picture — a clock for when, a folder for where — or written out. The caret in it writes it out either way.",
     ));
     w.set_field_words_labels(list(&["Pictures", "Words"]));
+    w.set_set_apps_above(t(cat, "Applications above the files"));
+    w.set_set_apps_above_note(t(
+        cat,
+        "A few words show the applications they name above the files, and Enter starts the first. app: lists them either way.",
+    ));
     w.set_word_calendar(t(cat, "Calendar"));
     w.set_cal_hint(t(
         cat,

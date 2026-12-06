@@ -195,6 +195,10 @@ pub struct Settings {
     /// as a picture (a clock). Pictures by default.
     #[serde(default)]
     pub field_words: bool,
+    /// The few applications a query of plain words names, above the files,
+    /// switched off. `app:` lists them all the same. On by default.
+    #[serde(default)]
+    pub apps_above_off: bool,
     /// Whether the duplicates panel in the report is open. Closed by default: opening
     /// the report must not also hunt duplicates over thirty thousand candidates.
     #[serde(default)]

@@ -3727,6 +3727,12 @@ msgstr "Taşınabilir"
 msgid "No application or program file by this name"
 msgstr "Bu adla bir uygulama ya da program dosyası yok"
 
+msgid "Applications above the files"
+msgstr "Dosyaların üstünde uygulamalar"
+
+msgid "A few words show the applications they name above the files, and Enter starts the first. app: lists them either way."
+msgstr "Düz kelimeyle aranınca adı geçen uygulamalar dosyaların üstünde çıkar, Enter ilkini başlatır. app: her durumda listeler."
+
 msgid "Flatpak"
 msgstr "Flatpak"
 
