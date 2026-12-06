@@ -81,6 +81,35 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
         }
         return;
     }
+    // A picture no browser decodes — a camera's raw file, a TGA, Krita's —
+    // drawn here as the window draws it, and sent as a PNG
+    // (`scour_preview::picture`). Only when its bytes say it is one: an
+    // `.hdr` that is text stays text.
+    let drawn = made.is_none() && !entry.is_dir && scour_preview::picture::draws_this(p);
+    if drawn && req.param("meta") != Some("1") {
+        let side = req
+            .param("w")
+            .and_then(|v| v.parse::<u32>().ok())
+            .unwrap_or(1600)
+            .clamp(64, 4096);
+        match scour_preview::picture::draw(p, side).and_then(|d| scour_preview::pages::png(&d)) {
+            Some(png) => {
+                let head = format!(
+                    "HTTP/1.1 200 OK\r\n\
+                     Content-Type: image/png\r\n\
+                     Content-Length: {}\r\n\
+                     {PREVIEW_HEADERS}\r\n",
+                    png.len()
+                );
+                let _ = stream
+                    .write_all(head.as_bytes())
+                    .and_then(|()| stream.write_all(&png))
+                    .and_then(|()| stream.flush());
+            }
+            None => http::fail(stream, "415 Unsupported Media Type", "nothing to show"),
+        }
+        return;
+    }
     // A plugin's PDF is streamed; its SVG pages are only ever asked a page at
     // a time, above, and the file itself is what it was without them.
     let shape = if made.as_ref().is_some_and(|m| m.is_file()) {
@@ -121,6 +150,8 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
             ("pages".to_owned(), "image/png".to_owned())
         } else if made.is_some() {
             ("pdf".to_owned(), "application/pdf".to_owned())
+        } else if drawn {
+            ("image".to_owned(), "image/png".to_owned())
         } else {
             (look.shape, look.kind)
         };

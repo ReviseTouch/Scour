@@ -125,9 +125,88 @@ pub fn tiff_page(path: &Path, page: u32, width_px: u32) -> Option<PageImage> {
     }
     let (w, h) = d.dimensions().ok()?;
     let color = d.colortype().ok()?;
-    let rgba = to_rgba(color, d.read_image().ok()?, w)?;
+    let rgba = to_rgba(color, d.read_image().ok()?, w, None)?;
     let img = image::RgbaImage::from_raw(w, h, rgba)?;
     Some(scaled(img, width_px))
+}
+
+/// A TIFF held in memory, its first picture decoded — a palette's too,
+/// which neither `image` nor `tiff` reads: its indices are read as a grey's
+/// and coloured by its map.
+pub(crate) fn tiff_bytes(bytes: &[u8]) -> Option<image::RgbaImage> {
+    let grey = palette_as_grey(bytes);
+    let mut d =
+        tiff::decoder::Decoder::new(std::io::Cursor::new(grey.as_deref().unwrap_or(bytes))).ok()?;
+    let (w, h) = d.dimensions().ok()?;
+    let (color, map) = match (grey.is_some(), d.colortype().ok()?) {
+        (true, tiff::ColorType::Gray(bits)) => (
+            tiff::ColorType::Palette(bits),
+            Some(d.get_tag_u16_vec(tiff::tags::Tag::ColorMap).ok()?),
+        ),
+        (true, _) => return None,
+        (false, color) => (color, None),
+    };
+    let rgba = to_rgba(color, d.read_image().ok()?, w, map.as_deref())?;
+    image::RgbaImage::from_raw(w, h, rgba)
+}
+
+/// The TIFF, its first directory's palette (photometric 3) told it is a
+/// grey (1); None when it is no palette's.
+fn palette_as_grey(bytes: &[u8]) -> Option<Vec<u8>> {
+    let le = match bytes.get(..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let u16_at = |at: usize| -> Option<u16> {
+        let b: [u8; 2] = bytes.get(at..at + 2)?.try_into().ok()?;
+        Some(if le {
+            u16::from_le_bytes(b)
+        } else {
+            u16::from_be_bytes(b)
+        })
+    };
+    let b: [u8; 4] = bytes.get(4..8)?.try_into().ok()?;
+    let ifd = usize::try_from(if le {
+        u32::from_le_bytes(b)
+    } else {
+        u32::from_be_bytes(b)
+    })
+    .ok()?;
+    let n = usize::from(u16_at(ifd)?);
+    for k in 0..n.min(1024) {
+        let at = ifd + 2 + k * 12;
+        if u16_at(at)? != 262 {
+            continue;
+        }
+        // One SHORT: its value is the entry's last four bytes' first two.
+        if u16_at(at + 2)? != 3 || u16_at(at + 8)? != 3 {
+            return None;
+        }
+        let mut out = bytes.to_vec();
+        let one = if le {
+            1u16.to_le_bytes()
+        } else {
+            1u16.to_be_bytes()
+        };
+        out[at + 8..at + 10].copy_from_slice(&one);
+        return Some(out);
+    }
+    None
+}
+
+/// A row's samples of `bits` each, a row padded to a byte, as numbers.
+fn unpacked(bytes: &[u8], width: u32, bits: u8) -> impl Iterator<Item = u16> + '_ {
+    let per = 8 / bits as usize;
+    let row = (width as usize).div_ceil(per);
+    let top = (1u16 << bits) - 1;
+    bytes.chunks(row).flat_map(move |r| {
+        (0..width as usize).map(move |x| {
+            let b = r.get(x / per).copied().unwrap_or(0);
+            let shift = 8 - bits as usize * (x % per + 1);
+            (b >> shift) as u16 & top
+        })
+    })
 }
 
 /// A decoded TIFF's samples as straight RGBA, for the colour types scans and
@@ -136,6 +215,7 @@ fn to_rgba(
     color: tiff::ColorType,
     data: tiff::decoder::DecodingResult,
     width: u32,
+    map: Option<&[u16]>,
 ) -> Option<Vec<u8>> {
     use tiff::ColorType as C;
     use tiff::decoder::DecodingResult as D;
@@ -150,21 +230,34 @@ fn to_rgba(
         // A bilevel scan, a row padded to a byte: `tiff` has already turned
         // WhiteIsZero round, so 1 is white.
         C::Gray(bits @ (1 | 2 | 4)) => {
-            let per = 8 / bits as usize;
-            let row = (width as usize).div_ceil(per);
             let top = (1u16 << bits) - 1;
-            bytes
-                .chunks(row)
-                .flat_map(|r| {
-                    (0..width as usize).map(move |x| {
-                        let b = r.get(x / per).copied().unwrap_or(0);
-                        let shift = 8 - bits as usize * (x % per + 1);
-                        let v = ((b >> shift) as u16 & top) * 255 / top;
-                        v as u8
-                    })
-                })
+            unpacked(&bytes, width, bits)
+                .map(|v| (v * 255 / top) as u8)
                 .flat_map(|g| [g, g, g, 255])
                 .collect()
+        }
+        // The map is every red, then every green, then every blue, in
+        // sixteen bits; an index past it is black.
+        C::Palette(bits @ (1 | 2 | 4 | 8)) => {
+            let map = map?;
+            let n = 1usize << bits;
+            if map.len() < 3 * n {
+                return None;
+            }
+            let colour = |i: u16| {
+                let i = usize::from(i);
+                [
+                    (map[i] >> 8) as u8,
+                    (map[n + i] >> 8) as u8,
+                    (map[2 * n + i] >> 8) as u8,
+                    255,
+                ]
+            };
+            if bits == 8 {
+                bytes.iter().flat_map(|&i| colour(u16::from(i))).collect()
+            } else {
+                unpacked(&bytes, width, bits).flat_map(colour).collect()
+            }
         }
         C::GrayA(8) | C::GrayA(16) => bytes
             .as_chunks::<2>()

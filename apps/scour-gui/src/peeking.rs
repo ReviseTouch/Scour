@@ -739,7 +739,11 @@ pub(super) fn show_peek(
     // Pages a plugin makes (`scour_preview::plugins`) come in over the words
     // the service read, which stand until they do — and stay if none come.
     let paged = scour_preview::doc::is_paged(&scour_core::path::to_path(path));
-    if look.shape == "text" && !look.head.is_empty() && !paged {
+    // A picture written as text — an X pixmap, an EPS with its preview — is
+    // drawn; its words stand until it is.
+    let drawn_text = look.shape == "text"
+        && scour_preview::picture::draws_this(&scour_core::path::to_path(path));
+    if look.shape == "text" && !look.head.is_empty() && !paged && !drawn_text {
         w.set_peek_note(slint::SharedString::new());
         rail(w, look, &shown);
         return false;

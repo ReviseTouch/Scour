@@ -138,7 +138,7 @@ pub fn gzipped(path: &std::path::Path) -> Option<&'static Format> {
 /// with LibreOffice or Microsoft Office there.
 pub fn table() -> String {
     let mut out = format!(
-        "{:<9}{:<10}{:<7}{:<7}{:<15}{:<9}{}\n",
+        "{:<10}{:<10}{:<7}{:<7}{:<15}{:<9}{}\n",
         "ext", "preview", "pages", "flows", "words", "in a zip", "thumbnail"
     );
     for f in FORMATS {
@@ -164,7 +164,7 @@ pub fn table() -> String {
         };
         let thumb = if f.thumb { f.mime.unwrap_or("") } else { "—" };
         out.push_str(&format!(
-            "{:<9}{:<10}{:<7}{:<7}{:<15}{:<9}{}\n",
+            "{:<10}{:<10}{:<7}{:<7}{:<15}{:<9}{}\n",
             f.ext,
             preview,
             yes(f.converts),

@@ -67,6 +67,32 @@ const ZIPPED: &[&str] = &[
     "ots", "otp",
 ];
 
+/// Since 2026-12-06, the pictures `scour_preview::picture` draws, in both
+/// faces: the `image` crate's other decoders, JPEG 2000, a camera's raw
+/// file's picture, icons and cursors, X11's, and the picture a program keeps
+/// of its document.
+#[rustfmt::skip]
+const DRAWN: &[&str] = &[
+    "tga", "qoi", "dds", "hdr", "exr", "pbm", "pgm", "ppm", "pnm", "pam",
+    "jp2", "j2k", "j2c", "jpf", "jpx",
+    "3fr", "arw", "cr2", "cr3", "crw", "dcr", "dng", "erf", "iiq", "k25", "kdc", "mef", "mos",
+    "mrw", "nef", "nrw", "orf", "pef", "raf", "rw2", "rwl", "sr2", "srf", "srw", "x3f",
+    "cur", "ani", "dib", "icns", "xbm", "xpm",
+    "kra", "ora", "sketch", "pages", "numbers", "xmind", "cdr", "procreate", "3mf", "odg", "otg",
+    "blend", "eps", "epsf", "epsi", "indd", "indt", "afdesign", "afphoto", "afpub", "af",
+];
+
+/// Of `DRAWN`, those that are text: read for their words like any.
+const DRAWN_TEXT: &[&str] = &["xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds"];
+
+fn drawn_binary() -> Vec<&'static str> {
+    DRAWN
+        .iter()
+        .copied()
+        .filter(|e| !DRAWN_TEXT.contains(e))
+        .collect()
+}
+
 fn with(old: &[&str], added: &[&str]) -> BTreeSet<String> {
     set(old).union(&set(added)).cloned().collect()
 }
@@ -234,14 +260,18 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
     );
     assert_eq!(
         rows(|f| f.binary),
-        set(&[
-            "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "tif", "tiff", "mp3", "mp4",
-            "m4a", "mkv", "avi", "mov", "webm", "wav", "flac", "ogg", "opus", "woff", "woff2",
-            "ttf", "otf", "eot", "so", "dll", "dylib", "exe", "o", "obj", "a", "lib", "rlib",
-            "rmeta", "pdb", "class", "dex", "pyc", "wasm", "7z", "rar", "gz", "bz2", "xz", "zst",
-            "lz4", "iso", "img", "dmg", "pdf", "db", "sqlite", "parquet", "dbf", "accdb", "edb",
-            "fdb", "ibd", "ldb", "mdb", "mdf", "myd", "myi", "ndf", "nsf", "realm", "sdf",
-        ])
+        with(
+            &drawn_binary(),
+            &[
+                "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "tif", "tiff", "mp3",
+                "mp4", "m4a", "mkv", "avi", "mov", "webm", "wav", "flac", "ogg", "opus", "woff",
+                "woff2", "ttf", "otf", "eot", "so", "dll", "dylib", "exe", "o", "obj", "a", "lib",
+                "rlib", "rmeta", "pdb", "class", "dex", "pyc", "wasm", "7z", "rar", "gz", "bz2",
+                "xz", "zst", "lz4", "iso", "img", "dmg", "pdf", "db", "sqlite", "parquet", "dbf",
+                "accdb", "edb", "fdb", "ibd", "ldb", "mdb", "mdf", "myd", "myi", "ndf", "nsf",
+                "realm", "sdf",
+            ]
+        ),
     );
     // Each is one of the three at most, so their order did not matter.
     for f in FORMATS {
@@ -301,7 +331,7 @@ fn thumbnails_and_the_windows_own_pictures_are_the_same() {
     // scour-gui `peeking::has_direct_image_ext`; and since 2026-11-28 the
     // pictures `image` decodes with its features turned on there, and
     // Photoshop's, which `scour-psd` reads; and since 2026-11-30 SVG, which
-    // resvg draws.
+    // resvg draws; and since 2026-12-06 `DRAWN`.
     assert_eq!(
         rows(|f| f.direct),
         with(
@@ -310,6 +340,9 @@ fn thumbnails_and_the_windows_own_pictures_are_the_same() {
                 "gif", "webp", "bmp", "ico", "tif", "tiff", "psd", "psb", "svg"
             ]
         )
+        .union(&set(DRAWN))
+        .cloned()
+        .collect()
     );
 }
 

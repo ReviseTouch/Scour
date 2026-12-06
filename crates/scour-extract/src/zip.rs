@@ -315,3 +315,44 @@ pub fn read_raw(
     *read_bytes += e.comp_size;
     true
 }
+
+/// The first of `wanted` a ZIP file holds, inflated, at most `cap` bytes:
+/// a picture a container keeps of itself, by the names its program writes,
+/// in the order they are preferred. A name is matched whole, any case, with
+/// or without a leading `/`.
+pub fn member(path: &std::path::Path, wanted: &[&str], cap: usize) -> Option<Vec<u8>> {
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let mut names = Vec::new();
+    let mut entries = Vec::new();
+    let mut read = 0u64;
+    if !load_central(&mut file, len, &mut names, &mut read, |e| entries.push(e)) {
+        return None;
+    }
+    let found = wanted.iter().find_map(|w| {
+        let w = w.trim_start_matches('/').as_bytes();
+        entries.iter().find(|e| {
+            let n = e.name_in(&names);
+            let n = n.strip_prefix(b"/").unwrap_or(n);
+            n.eq_ignore_ascii_case(w)
+        })
+    })?;
+    if found.encrypted() || found.uncomp_size > cap as u64 {
+        return None;
+    }
+    let mut raw = Vec::new();
+    if !read_raw(&mut file, len, found, &mut raw, &mut read) {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut inflate = flate2::Decompress::new(false);
+    crate::inflate_whole(
+        &mut inflate,
+        found.method,
+        &raw,
+        found.uncomp_size,
+        &mut out,
+        cap,
+    )
+    .then_some(out)
+}

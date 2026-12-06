@@ -34,11 +34,21 @@ directories   = { workspace = true }
 # and features, so the window's SVG pictures are drawn here too. `image` for
 # its resize, `png` for the page's bridge: both already in the workspace.
 tiff          = "0.11"
-image         = { version = "=0.25.10", default-features = false }
+image         = { version = "=0.25.10", default-features = false, features = [
+    "png", "jpeg", "bmp", "ico", "tiff", "tga", "qoi", "dds", "hdr", "exr", "pnm",
+] }
 resvg         = { version = "=0.49.0", default-features = false, features = ["text", "raster-images", "svgz"] }
 # `fs`: what lets an SVG's `<text>` find the system's fonts. No crate added.
 fontdb        = { version = "0.24", default-features = false, features = ["std", "fs"] }
 png           = "0.18.1"
+# Pictures no face decodes by itself (`picture`): the `image` crate's own
+# decoders above — TGA, QOI, DDS, Radiance, OpenEXR, PNM, and the PNG, JPEG
+# and BMP programs keep of their documents — JPEG 2000 in pure Rust (no
+# OpenJPEG), and the search and inflate a camera's raw file and a Blender
+# file are read through.
+hayro-jpeg2000 = { version = "=0.5.0", default-features = false, features = ["std", "simd"] }
+memchr        = { workspace = true }
+flate2        = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

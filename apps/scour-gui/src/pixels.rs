@@ -40,6 +40,12 @@ pub fn load_direct_image(path: &Path, max_px: u32) -> Option<RgbaBuf> {
     if f.ext == "svg" {
         return svg(path, max_px.clamp(64, 2048));
     }
+    // What neither this window nor a browser decodes is drawn where the
+    // page's bridge draws it too (`scour_preview::picture`).
+    if scour_preview::picture::draws(path) {
+        let p = scour_preview::picture::draw(path, max_px.clamp(64, 2048))?;
+        return Some(RgbaBuf::clone_from_slice(&p.rgba, p.width, p.height));
+    }
     let fmt = match f.ext {
         "jfif" => ImageFormat::Jpeg,
         ext => ImageFormat::from_extension(ext)?,
