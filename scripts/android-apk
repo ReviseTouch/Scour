@@ -120,8 +120,26 @@ if [[ $channel == dev ]]; then
         -e 's/android:label="Scour"/android:label="Scour (dev)"/' "$manifest" > "$linked"
     grep -q 'scour.dev"' "$linked" && grep -q 'Scour (dev)' "$linked" && grep -q 'scour.dev.files"' "$linked"
 fi
+# The launcher icon: the foreground drawn once as an SVG, rasterised here for
+# every density (108 dp at 1x), compiled with the rest of res/.
+res=$stage/res
+rm -rf "$res"
+cp -r "$root/apps/scour-android/android/res" "$res"
+while read -r density px; do
+    mkdir -p "$res/mipmap-$density"
+    rsvg-convert -w "$px" -h "$px" "$root/apps/scour-android/android/icon-foreground.svg" \
+        -o "$res/mipmap-$density/ic_launcher_foreground.png"
+done <<'DENSITIES'
+mdpi 108
+hdpi 162
+xhdpi 216
+xxhdpi 324
+xxxhdpi 432
+DENSITIES
+"$tools/aapt2" compile --dir "$res" -o "$out/res.zip"
 "$tools/aapt2" link -o "$out/base.apk" --manifest "$linked" -I "$platform" \
-    --min-sdk-version $min --target-sdk-version $target
+    --min-sdk-version $min --target-sdk-version $target "$out/res.zip"
+rm -f "$out/res.zip"
 
 cp "$out/base.apk" "$out/unaligned.apk"
 (cd "$stage/dex" && zip -q "$out/unaligned.apk" classes.dex)

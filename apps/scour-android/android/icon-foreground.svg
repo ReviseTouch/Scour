@@ -1,0 +1,33 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108" width="108" height="108">
+  <!--
+    The launcher's foreground layer: assets/scour.svg without its ground, which
+    the launcher draws itself (res/values/colors.xml) and cuts to its own
+    shape. An adaptive icon is 108 dp of which only the middle 66 are promised
+    to be seen, so the mark is drawn at .52 of its size and sits inside that.
+    scripts/android-apk rasterises this for every density.
+  -->
+  <defs>
+    <linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="94">
+      <stop offset="0" stop-color="#ffbe3d"/>
+      <stop offset="1" stop-color="#fba316"/>
+    </linearGradient>
+  </defs>
+  <g transform="translate(54 54) scale(.52) translate(-64 -64)">
+  <rect x="29" y="6.5" width="70" height="5" rx="2.5" fill="#66666c"/>
+  <rect x="23" y="15.5" width="82" height="9" rx="4.5" fill="#9a9aa0"/>
+  <rect x="23" y="103.5" width="82" height="9" rx="4.5" fill="#9a9aa0"/>
+  <rect x="29" y="116.5" width="70" height="5" rx="2.5" fill="#66666c"/>
+  <rect x="10" y="34" width="108" height="60" rx="17" fill="url(#mark)"/>
+  <g stroke="#1b1b1e" stroke-width="9.5" stroke-linecap="round">
+  <path d="M35.00 46.00L35.00 80.00"/>
+  <path d="M49.72 54.50L20.28 71.50"/>
+  <path d="M49.72 71.50L20.28 54.50"/>
+  </g>
+  <g stroke="#1b1b1e" stroke-width="9.5" stroke-linecap="round">
+  <path d="M93.00 46.00L93.00 80.00"/>
+  <path d="M107.72 54.50L78.28 71.50"/>
+  <path d="M107.72 71.50L78.28 54.50"/>
+  </g>
+  <circle cx="64" cy="76.94" r="6.4" fill="#1b1b1e"/>
+  </g>
+</svg>

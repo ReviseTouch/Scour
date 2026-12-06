@@ -933,11 +933,13 @@ Chrome 158), from a page with eight file inputs:
 | the input | what Chrome starts | where Scour is |
 |---|---|---|
 | no `accept`, `.pdf` with `multiple`, `.txt,.docx`, `audio/*`, `image/*,.pdf` | the system chooser | not in it. The chooser shows the camera or the recorder where they may and "Photos and videos", the photo picker's `GET_CONTENT`, and nothing else, though sixteen activities answer `GET_CONTENT */*` here; with neither it starts the photo picker without a sheet. For a type that is not a picture the photo picker passes the request on to Files (DocumentsUI), whose drawer, "Open from", lists every app that answers `GET_CONTENT`: Scour (dev) is there, by its name among X-plore, Drive, the gallery, iScanner |
-| `image/*`, `video/*`, `image/png` with `multiple` | the photo picker, by name, no chooser | not offered; whether the photo picker's browse leads to Files' drawer was not tried |
+| `image/*`, `video/*`, `image/png` with `multiple` | the photo picker, by name, no chooser | behind its ⋮: "Browse…" opens Files with the same request, and its drawer lists Scour (tried with `image/*`) |
 | an app's own `GET_CONTENT`, no chooser | Files: system, priority 100 | in its drawer, as above |
 | `OPEN_DOCUMENT` | Files, by the same priority | nowhere: Files' drawer lists only roots — document providers — for it, no apps |
 
-So a pick is the drawer's ≡, Scour, the file. The order of the drawer is
+So a pick is the drawer's ≡, Scour, the file; for a picture or a film the
+photo picker's ⋮ and "Browse…" first. An app that lists files of its own
+and never asks Android is out of reach either way. The order of the drawer is
 the apps' names: X-plore calls its picker "Dosya seç", "choose file", and
 is first.
 

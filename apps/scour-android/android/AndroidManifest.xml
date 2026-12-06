@@ -35,6 +35,7 @@
          as lib/<abi>/libscour_extractor.so, and a program runs from a file. -->
     <application
         android:label="Scour"
+        android:icon="@mipmap/ic_launcher"
         android:hasCode="true"
         android:extractNativeLibs="true"
         android:allowBackup="false">
