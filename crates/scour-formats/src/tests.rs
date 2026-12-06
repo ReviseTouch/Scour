@@ -106,6 +106,18 @@ const STRUCTURED_BINARY: &[&str] = &[
     "npy", "npz", "img", "qcow", "qcow2", "vdi", "vhd", "vhdx", "vmdk",
 ];
 
+/// Since 2026-12-06, the archives listed from their own headers — a package's
+/// facts beside its files — and the packages that are zips.
+#[rustfmt::skip]
+const ARCHIVES: &[&str] = &[
+    "deb", "udeb", "rpm", "cab", "msu", "iso", "txz", "tzst",
+];
+#[rustfmt::skip]
+const APP_ZIPS: &[&str] = &[
+    "aab", "aar", "apk", "apks", "appx", "appxbundle", "ear", "egg", "ipa", "msix", "msixbundle",
+    "nupkg", "vsix", "war", "xapk", "xpi",
+];
+
 /// Of `DRAWN`, those that are text: read for their words like any.
 const DRAWN_TEXT: &[&str] = &["xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds"];
 
@@ -224,6 +236,8 @@ fn the_same_documents_are_made_into_pages_and_flow() {
                 &["tex", "latex", "ltx", "bib"],
                 MODELS,
                 STRUCTURED,
+                ARCHIVES,
+                APP_ZIPS,
             ]
             .concat()
         )
@@ -277,7 +291,7 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
             &[
                 "udf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip", "jar", "whl"
             ],
-            &[ZIPPED, &["kmz"]].concat()
+            &[ZIPPED, &["kmz"], APP_ZIPS].concat()
         )
     );
     assert_eq!(
@@ -295,6 +309,7 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
                     .filter(|e| !MODELS_TEXT.contains(e))
                     .collect(),
                 STRUCTURED_BINARY.to_vec(),
+                ARCHIVES.iter().copied().filter(|e| *e != "iso").collect(),
             ]
             .concat(),
             &[
@@ -391,6 +406,23 @@ fn the_printed_table_has_a_line_for_every_row() {
         assert_eq!(line.split_whitespace().next(), Some(f.ext));
     }
     assert!(table.contains("extractor:pdf") && table.contains("application/pdf"));
+}
+
+#[test]
+fn a_tar_packed_whole_is_known_by_its_name() {
+    use std::path::Path;
+    let tar = |p: &str| packed_tar(Path::new(p)).map(|f| f.ext);
+    assert_eq!(
+        tar("/var/cache/pacman/pkg/zstd-1.5.7-2-x86_64.pkg.tar.zst"),
+        Some("tar")
+    );
+    assert_eq!(tar("linux-6.12.tar.XZ"), Some("tar"));
+    assert_eq!(tar("a.tar.lz"), Some("tar"));
+    // A module packed alone is no archive; nor is a name that is all suffix.
+    assert_eq!(tar("/usr/lib/modules/6.12/kernel/ext4.ko.zst"), None);
+    assert_eq!(tar("firmware.bin.xz"), None);
+    assert_eq!(tar(".tar.zst"), None);
+    assert_eq!(tar("a.tar.gz"), None, "its own row lists it");
 }
 
 #[test]

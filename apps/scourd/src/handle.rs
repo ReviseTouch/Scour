@@ -251,7 +251,7 @@ fn run(
             // pages are not made, and with an extractor to read it — an
             // archive is listed here, and needs none.
             let format = (!entry.is_dir)
-                .then(|| scour_formats::of_path(&native))
+                .then(|| scour_extract::format_of(&native))
                 .flatten()
                 .filter(|f| f.flows);
             // A name others use for binaries, `libc.so.6`, is drawn only

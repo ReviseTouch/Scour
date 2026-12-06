@@ -139,7 +139,11 @@ pub static FORMATS: &[Format] = &[
     f("8").like("man").flows().text_only(),
     f("9").like("man").flows().text_only(),
     f("a").binary(),
+    // An application's or a library's package, a zip: listed as one, and
+    // opened as one when it sits inside another.
+    f("aab").like("zip").flows().zip(),
     f("aac").streamed("audio/aac"),
+    f("aar").like("zip").flows().zip(),
     f("accdb").database().binary(),
     // AsciiDoc, drawn as Asciidoctor lays it out.
     f("adoc").flows(),
@@ -148,6 +152,10 @@ pub static FORMATS: &[Format] = &[
     f("afphoto").direct().binary(),
     f("afpub").direct().binary(),
     f("ani").direct().binary(),
+    f("apk").like("zip").flows().zip(),
+    f("apks").like("zip").flows().zip(),
+    f("appx").like("zip").flows().zip(),
+    f("appxbundle").like("zip").flows().zip(),
     f("arw").direct().binary(),
     f("asciidoc").like("adoc").flows(),
     f("avi").thumb("video/x-msvideo").binary(),
@@ -159,6 +167,8 @@ pub static FORMATS: &[Format] = &[
     f("blend").direct().binary(),
     f("bmp").whole("image/bmp").thumbed().direct().binary(),
     f("bz2").binary(),
+    // A Windows cabinet, listed from its own file entries.
+    f("cab").flows().binary(),
     f("cdr").direct().binary(),
     f("cer").like("crt").flows(),
     f("class").binary(),
@@ -182,6 +192,8 @@ pub static FORMATS: &[Format] = &[
     f("dbk").like("docbook").flows(),
     f("dcr").direct().binary(),
     f("dds").direct(),
+    // A Debian package: its control fields, and the files it installs.
+    f("deb").flows().binary(),
     f("der").like("crt").flows().binary(),
     f("dex").binary(),
     f("dib").direct().binary(),
@@ -199,7 +211,9 @@ pub static FORMATS: &[Format] = &[
     f("dotm").like("docx").converts().flows().here().zip(),
     f("dotx").like("docx").converts().flows().here().zip(),
     f("dylib").binary(),
+    f("ear").like("zip").flows().zip(),
     f("edb").database().binary(),
+    f("egg").like("zip").flows().zip(),
     // A message, drawn: who to whom, its body as a page, what is attached.
     f("eml").flows().extractor("eml"),
     f("eot").binary(),
@@ -245,9 +259,12 @@ pub static FORMATS: &[Format] = &[
     f("img").flows().binary(),
     f("indd").direct().binary(),
     f("indt").direct().binary(),
+    f("ipa").like("zip").flows().zip(),
     // A notebook: its cells, and what they printed.
     f("ipynb").flows(),
-    f("iso").binary(),
+    // A CD or DVD image: its volume, and its tree as Rock Ridge, Joliet or
+    // ISO 9660 name it.
+    f("iso").flows().binary(),
     f("j2c").direct().binary(),
     f("j2k").direct().binary(),
     f("jar").like("zip").flows().zip(),
@@ -298,6 +315,9 @@ pub static FORMATS: &[Format] = &[
     f("mrw").direct().binary(),
     // An Outlook message: drawn as an e-mail is, its words handed over.
     f("msg").flows().extractor("msg"),
+    f("msix").like("zip").flows().zip(),
+    f("msixbundle").like("zip").flows().zip(),
+    f("msu").like("cab").flows().binary(),
     f("myd").database().binary(),
     f("myi").database().binary(),
     f("ncx").markup(),
@@ -309,6 +329,7 @@ pub static FORMATS: &[Format] = &[
     f("nrw").direct().binary(),
     f("nsf").database().binary(),
     f("numbers").direct().binary(),
+    f("nupkg").like("zip").flows().zip(),
     // JATS, a journal article, as PubMed Central keeps it.
     f("nxml").flows(),
     f("o").binary(),
@@ -390,6 +411,8 @@ pub static FORMATS: &[Format] = &[
     f("rlib").binary(),
     f("rmeta").binary(),
     f("rmi").like("mid").flows().binary(),
+    // An RPM package: its header's facts, and the files it installs.
+    f("rpm").flows().binary(),
     // reStructuredText, drawn as it reads: titles, lists, tables, directives.
     f("rst").flows(),
     f("rtf").converts().flows().here(),
@@ -425,8 +448,11 @@ pub static FORMATS: &[Format] = &[
     f("ttc").like("ttf").flows(),
     f("ttf").flows().binary(),
     f("txi").like("texinfo").flows(),
+    f("txz").like("tar").flows().binary(),
     // Typst, its markup and elements drawn; its code is not run.
     f("typ").flows(),
+    f("tzst").like("tar").flows().binary(),
+    f("udeb").like("deb").flows().binary(),
     f("udf").here().zip(),
     f("vcard").like("vcf").flows().text_only(),
     f("vcf").flows().text_only(),
@@ -434,6 +460,8 @@ pub static FORMATS: &[Format] = &[
     f("vhd").like("img").flows().binary(),
     f("vhdx").like("img").flows().binary(),
     f("vmdk").like("img").flows().binary(),
+    f("vsix").like("zip").flows().zip(),
+    f("war").like("zip").flows().zip(),
     f("wasm").binary(),
     f("wav").streamed("audio/wav").binary(),
     f("webloc").like("plist").flows(),
@@ -443,6 +471,7 @@ pub static FORMATS: &[Format] = &[
     f("woff").binary(),
     f("woff2").binary(),
     f("x3f").direct().binary(),
+    f("xapk").like("zip").flows().zip(),
     f("xbm").direct(),
     f("xhtml").like("html").flows().markup(),
     f("xls").converts().flows().extractor("xls"),
@@ -452,6 +481,7 @@ pub static FORMATS: &[Format] = &[
     f("xltm").like("xlsx").converts().flows().here().zip(),
     f("xltx").like("xlsx").converts().flows().here().zip(),
     f("xmind").direct().binary(),
+    f("xpi").like("zip").flows().zip(),
     f("xpm").direct(),
     f("xz").binary(),
     f("zip").flows().zip(),

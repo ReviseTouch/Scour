@@ -3316,6 +3316,9 @@ name = "lzma-rust2"
 version = "0.25.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "ef1d73c59a56771343712b22ea5615092c612c16ba291c0979e3105dfeec4890"
+dependencies = [
+ "sha2 0.11.1",
+]
 
 [[package]]
 name = "mac_address"
@@ -5376,10 +5379,12 @@ version = "0.2.0-alpha.14"
 dependencies = [
  "flate2",
  "icu_normalizer",
+ "lzma-rust2",
  "memchr",
  "scour-flow",
  "scour-formats",
  "sevenz-rust2",
+ "structured-zstd",
 ]
 
 [[package]]

@@ -108,7 +108,11 @@ pub(crate) fn mbox(file: File) -> Result<Flow, String> {
         (true, 1) => "1 message".to_owned(),
         (true, n) if n == shown => format!("{} messages", grouped(n)),
         (true, n) => format!("the first {} of {} messages", grouped(shown), grouped(n)),
-        (false, n) => format!("the first {} of more than {} messages", grouped(shown), grouped(n)),
+        (false, n) => format!(
+            "the first {} of more than {} messages",
+            grouped(shown),
+            grouped(n)
+        ),
     };
     let widths = vec![
         10.0,
@@ -152,7 +156,8 @@ fn fill(m: &mut Message, header: &[u8]) {
 
 /// Header bytes as text: UTF-8 when they are, else Windows-1252.
 fn raw_text(b: &[u8]) -> String {
-    String::from_utf8(b.to_vec()).unwrap_or_else(|_| b.iter().map(|&c| crate::cp1252_char(c)).collect())
+    String::from_utf8(b.to_vec())
+        .unwrap_or_else(|_| b.iter().map(|&c| crate::cp1252_char(c)).collect())
 }
 
 /// `"Ada Örnek" <ada@example.com>` as `Ada Örnek`; an address alone as it is.
@@ -180,7 +185,9 @@ fn words(s: &str) -> String {
         let Some((charset, tail)) = after[2..].split_once('?') else {
             break;
         };
-        let Some((enc, tail)) = tail.split_once('?') else { break };
+        let Some((enc, tail)) = tail.split_once('?') else {
+            break;
+        };
         let Some(end) = tail.find("?=") else { break };
         let data = &tail[..end];
         // White space between two encoded words is not text.
@@ -252,7 +259,11 @@ fn date(d: &str) -> String {
         if year < 100 {
             year += if year < 50 { 2000 } else { 1900 };
         }
-        let t: Vec<i64> = p.get(3)?.split(':').filter_map(|x| x.parse().ok()).collect();
+        let t: Vec<i64> = p
+            .get(3)?
+            .split(':')
+            .filter_map(|x| x.parse().ok())
+            .collect();
         let zone = p.get(4).copied().unwrap_or("+0000");
         let off = if zone.len() == 5 && (zone.starts_with('+') || zone.starts_with('-')) {
             let v: i64 = zone[1..].parse().ok()?;
@@ -308,7 +319,9 @@ Two\n";
         std::fs::write(&p, mbox).unwrap();
         let flow = super::mbox(File::open(&p).unwrap()).unwrap();
         std::fs::remove_file(&p).unwrap();
-        let Block::Sheet(s) = &flow.blocks[0] else { panic!() };
+        let Block::Sheet(s) = &flow.blocks[0] else {
+            panic!()
+        };
         assert_eq!(s.name, "2 messages");
         let t = |r: usize, c: usize| s.rows[r].cells[c].text.clone();
         assert_eq!(t(1, 0), "2024-05-01 06:12");

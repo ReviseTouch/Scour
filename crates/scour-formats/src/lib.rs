@@ -133,12 +133,32 @@ pub fn gzipped(path: &std::path::Path) -> Option<&'static Format> {
         .filter(|f| f.flows && !matches!(f.like, "zip" | "tar" | "rar" | "7z" | "sqlite"))
 }
 
+/// A tar packed whole by what its row does not list by itself, `a.tar.xz`,
+/// `a.pkg.tar.zst`, `a.tar.lz`: the tar's row, which lists it. By its name
+/// alone, as `.tar.gz`'s own row is not: a `.zst` or an `.xz` by itself is a
+/// kernel module or firmware as often, and is no archive.
+pub fn packed_tar(path: &std::path::Path) -> Option<&'static Format> {
+    let name = path.file_name()?.to_str()?;
+    let (stem, _) = name.rsplit_once('.')?;
+    let packer = &name[stem.len() + 1..];
+    let tar = stem.len() > 4 && stem[stem.len() - 4..].eq_ignore_ascii_case(".tar");
+    if tar
+        && ["xz", "zst", "lz"]
+            .iter()
+            .any(|p| packer.eq_ignore_ascii_case(p))
+    {
+        of("tar")
+    } else {
+        None
+    }
+}
+
 /// The table as `scour formats` prints it: a row per extension, a column per
 /// question. Pages are made only where that is allowed — Windows and macOS,
 /// with LibreOffice or Microsoft Office there.
 pub fn table() -> String {
     let mut out = format!(
-        "{:<10}{:<10}{:<7}{:<7}{:<15}{:<9}{}\n",
+        "{:<13}{:<10}{:<7}{:<7}{:<15}{:<9}{}\n",
         "ext", "preview", "pages", "flows", "words", "in a zip", "thumbnail"
     );
     for f in FORMATS {
@@ -164,7 +184,7 @@ pub fn table() -> String {
         };
         let thumb = if f.thumb { f.mime.unwrap_or("") } else { "—" };
         out.push_str(&format!(
-            "{:<10}{:<10}{:<7}{:<7}{:<15}{:<9}{}\n",
+            "{:<13}{:<10}{:<7}{:<7}{:<15}{:<9}{}\n",
             f.ext,
             preview,
             yes(f.converts),

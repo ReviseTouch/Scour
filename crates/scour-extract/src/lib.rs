@@ -12,9 +12,11 @@ mod inflate;
 mod listing;
 mod mailbox;
 mod normal;
+mod package;
 mod rtf;
 mod sqlite;
 mod strings;
+mod udf;
 pub mod wire;
 mod xml;
 pub mod zip;
@@ -24,7 +26,8 @@ pub use dbase::{dbase, dbase_words, is_dbase};
 pub use document::*;
 pub use inflate::*;
 pub use listing::{
-    bytes as size, cell, gunzip, listing, listing_of, lists, sheet, unix_time as utc, width_of,
+    bytes as size, cell, format_of, gunzip, listing, listing_of, lists, sheet, unix_time as utc,
+    width_of,
 };
 pub use normal::*;
 pub use rtf::*;

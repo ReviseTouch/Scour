@@ -8,7 +8,7 @@
 use std::fs::File;
 use std::io::Read;
 
-use scour_flow::{Block, Flow, GridCell, GridRow, Sheet};
+use scour_flow::{Block, Flow, GridRow, Sheet};
 
 use crate::listing::{bytes, cell, grouped, read_at, sheet, unix_time, width_of};
 
@@ -21,43 +21,49 @@ const MOST_READ: u64 = 4 << 20;
 /// Seconds from 1970 to 2000, where a VHD counts from.
 const Y2K: u64 = 946_684_800;
 
-fn get<const N: usize>(b: &[u8], at: usize) -> [u8; N] {
+pub(crate) fn get<const N: usize>(b: &[u8], at: usize) -> [u8; N] {
     b.get(at..at + N)
         .and_then(|s| s.try_into().ok())
         .unwrap_or([0; N])
 }
-fn le16(b: &[u8], at: usize) -> u64 {
+pub(crate) fn le16(b: &[u8], at: usize) -> u64 {
     u64::from(u16::from_le_bytes(get(b, at)))
 }
-fn le32(b: &[u8], at: usize) -> u64 {
+pub(crate) fn le32(b: &[u8], at: usize) -> u64 {
     u64::from(u32::from_le_bytes(get(b, at)))
 }
-fn le64(b: &[u8], at: usize) -> u64 {
+pub(crate) fn le64(b: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(get(b, at))
 }
-fn be16(b: &[u8], at: usize) -> u64 {
+pub(crate) fn be16(b: &[u8], at: usize) -> u64 {
     u64::from(u16::from_be_bytes(get(b, at)))
 }
-fn be32(b: &[u8], at: usize) -> u64 {
+pub(crate) fn be32(b: &[u8], at: usize) -> u64 {
     u64::from(u32::from_be_bytes(get(b, at)))
 }
-fn be64(b: &[u8], at: usize) -> u64 {
+pub(crate) fn be64(b: &[u8], at: usize) -> u64 {
     u64::from_be_bytes(get(b, at))
 }
 
 /// Text in a fixed field: up to its first NUL, spaces trimmed.
-fn field(b: &[u8]) -> String {
+pub(crate) fn field(b: &[u8]) -> String {
     let end = b.iter().position(|&c| c == 0).unwrap_or(b.len());
     String::from_utf8_lossy(&b[..end]).trim().to_owned()
 }
 
 /// UTF-16 text in a fixed field, up to its first NUL.
-fn utf16(b: &[u8], big: bool) -> String {
+pub(crate) fn utf16(b: &[u8], big: bool) -> String {
     let units: Vec<u16> = b
         .as_chunks::<2>()
         .0
         .iter()
-        .map(|&c| if big { u16::from_be_bytes(c) } else { u16::from_le_bytes(c) })
+        .map(|&c| {
+            if big {
+                u16::from_be_bytes(c)
+            } else {
+                u16::from_le_bytes(c)
+            }
+        })
         .take_while(|&u| u != 0)
         .collect();
     String::from_utf16_lossy(&units).trim().to_owned()
@@ -73,7 +79,10 @@ fn guid(b: &[u8]) -> String {
         u16::from_le_bytes([b[6], b[7]]),
         b[8],
         b[9],
-        b[10..].iter().map(|x| format!("{x:02X}")).collect::<String>()
+        b[10..]
+            .iter()
+            .map(|x| format!("{x:02X}"))
+            .collect::<String>()
     )
 }
 
@@ -82,13 +91,35 @@ enum Map {
     /// From an offset on, as they are.
     Raw(u64),
     /// QEMU's two levels of tables; `entry` is an L2 entry's width.
-    Qcow { bits: u32, l1: u64, l1_size: u64, entry: u64, zstd: bool },
+    Qcow {
+        bits: u32,
+        l1: u64,
+        l1_size: u64,
+        entry: u64,
+        zstd: bool,
+    },
     /// VMware's grain directory and tables, the grains deflated when `packed`.
-    Vmdk { grain: u64, gd: u64, per_gt: u64, packed: bool },
+    Vmdk {
+        grain: u64,
+        gd: u64,
+        per_gt: u64,
+        packed: bool,
+    },
     /// VirtualBox's block map.
-    Vdi { map: u64, data: u64, block: u64, extra: u64, blocks: u64 },
+    Vdi {
+        map: u64,
+        data: u64,
+        block: u64,
+        extra: u64,
+        blocks: u64,
+    },
     /// A dynamic VHD's block table; each block after its sector bitmap.
-    Vhd { bat: u64, block: u64, bitmap: u64, entries: u64 },
+    Vhd {
+        bat: u64,
+        block: u64,
+        bitmap: u64,
+        entries: u64,
+    },
     /// A VHDX's block table, a sector bitmap's entry after every `chunk`.
     Vhdx { bat: u64, block: u64, chunk: u64 },
     /// Not read, and why.
@@ -123,7 +154,13 @@ impl Image<'_> {
                 const B: u64 = 1 << 20;
                 (B, Spot::At(base + pos / B * B))
             }
-            Map::Qcow { bits, l1, l1_size, entry, zstd } => {
+            Map::Qcow {
+                bits,
+                l1,
+                l1_size,
+                entry,
+                zstd,
+            } => {
                 let cluster = 1u64 << bits;
                 let per = cluster / entry;
                 let n = pos >> bits;
@@ -144,13 +181,32 @@ impl Image<'_> {
                     let at = e & ((1 << x) - 1);
                     let more = (e >> x) & ((1 << (62 - x)) - 1);
                     let len = (more + 1) * 512 - (at & 511);
-                    (cluster, Spot::Packed { at, len, zlib: false })
+                    (
+                        cluster,
+                        Spot::Packed {
+                            at,
+                            len,
+                            zlib: false,
+                        },
+                    )
                 } else {
                     let at = e & 0x00ff_ffff_ffff_fe00;
-                    (cluster, if at == 0 || e & 1 != 0 { Spot::Zero } else { Spot::At(at) })
+                    (
+                        cluster,
+                        if at == 0 || e & 1 != 0 {
+                            Spot::Zero
+                        } else {
+                            Spot::At(at)
+                        },
+                    )
                 }
             }
-            Map::Vmdk { grain, gd, per_gt, packed } => {
+            Map::Vmdk {
+                grain,
+                gd,
+                per_gt,
+                packed,
+            } => {
                 let n = pos / grain;
                 let gt = le32(&self.file_at(gd + n / per_gt * 4, 4)?, 0);
                 if gt == 0 {
@@ -163,12 +219,25 @@ impl Image<'_> {
                 if packed {
                     // A grain marker: the sector it is for, then its length.
                     let m = self.file_at(g * 512, 12)?;
-                    (grain, Spot::Packed { at: g * 512 + 12, len: le32(&m, 8), zlib: true })
+                    (
+                        grain,
+                        Spot::Packed {
+                            at: g * 512 + 12,
+                            len: le32(&m, 8),
+                            zlib: true,
+                        },
+                    )
                 } else {
                     (grain, Spot::At(g * 512))
                 }
             }
-            Map::Vdi { map, data, block, extra, blocks } => {
+            Map::Vdi {
+                map,
+                data,
+                block,
+                extra,
+                blocks,
+            } => {
                 let n = pos / block;
                 if n >= blocks {
                     return Some((block, Spot::Zero));
@@ -179,7 +248,12 @@ impl Image<'_> {
                 }
                 (block, Spot::At(data + e * (block + extra) + extra))
             }
-            Map::Vhd { bat, block, bitmap, entries } => {
+            Map::Vhd {
+                bat,
+                block,
+                bitmap,
+                entries,
+            } => {
                 let n = pos / block;
                 if n >= entries {
                     return Some((block, Spot::Zero));
@@ -229,9 +303,13 @@ impl Image<'_> {
                     let raw = self.file_at(at, len as usize)?;
                     let mut whole = Vec::new();
                     let read = if zlib {
-                        flate2::read::ZlibDecoder::new(&raw[..]).take(block).read_to_end(&mut whole)
+                        flate2::read::ZlibDecoder::new(&raw[..])
+                            .take(block)
+                            .read_to_end(&mut whole)
                     } else {
-                        flate2::read::DeflateDecoder::new(&raw[..]).take(block).read_to_end(&mut whole)
+                        flate2::read::DeflateDecoder::new(&raw[..])
+                            .take(block)
+                            .read_to_end(&mut whole)
                     };
                     read.ok()?;
                     let got = whole.get(inside as usize..).unwrap_or_default();
@@ -249,7 +327,7 @@ impl Image<'_> {
 type Facts = Vec<(&'static str, String)>;
 
 /// A size, and its bytes counted when it is over a kilobyte.
-fn sized(n: u64) -> String {
+pub(crate) fn sized(n: u64) -> String {
     if n >= 1024 {
         format!("{} ({} bytes)", bytes(n), grouped(n))
     } else {
@@ -263,7 +341,11 @@ fn share(part: u64, of: u64) -> String {
         return bytes(part);
     }
     let p = part as f64 * 100.0 / of as f64;
-    let p = if p > 0.0 && p < 1.0 { "under 1%".to_owned() } else { format!("{p:.0}%") };
+    let p = if p > 0.0 && p < 1.0 {
+        "under 1%".to_owned()
+    } else {
+        format!("{p:.0}%")
+    };
     format!("{} ({p} of the disk)", bytes(part))
 }
 
@@ -276,7 +358,12 @@ pub(crate) fn disk(file: &File, len: u64) -> Result<Flow, String> {
     }
     let mut facts = Facts::new();
     let mut more = Vec::new();
-    let raw = |size: u64, base: u64| Image { file, len, map: Map::Raw(base), size };
+    let raw = |size: u64, base: u64| Image {
+        file,
+        len,
+        map: Map::Raw(base),
+        size,
+    };
     let (img, layered) = if head.starts_with(b"QFI\xfb") {
         qcow(file, len, &mut facts, &mut more)?
     } else if head.starts_with(b"KDMV") {
@@ -289,7 +376,15 @@ pub(crate) fn disk(file: &File, len: u64) -> Result<Flow, String> {
         if let Some(s) = d.extents_sheet() {
             more.push(s);
         }
-        (Image { file, len, map: Map::Closed("not read: the disk is in the files it names"), size }, false)
+        (
+            Image {
+                file,
+                len,
+                map: Map::Closed("not read: the disk is in the files it names"),
+                size,
+            },
+            false,
+        )
     } else if le32(&head, 0x40) == 0xbeda_107f {
         vdi(file, len, &head, &mut facts)?
     } else if head.starts_with(b"vhdxfile") {
@@ -316,11 +411,17 @@ pub(crate) fn disk(file: &File, len: u64) -> Result<Flow, String> {
             facts.push(("Partitions", table));
             blocks.push(partitions_sheet(&parts));
         }
-        Err(_) if matches!(img.map, Map::Raw(0)) && facts.first().is_some_and(|f| f.1 == "Raw disk image") => {
+        Err(_)
+            if matches!(img.map, Map::Raw(0))
+                && facts.first().is_some_and(|f| f.1 == "Raw disk image") =>
+        {
             return Err("not a disk image".into());
         }
         Err(why) if layered => {
-            facts.push(("Partitions", format!("{why} in this layer; the rest is in its backing file")));
+            facts.push((
+                "Partitions",
+                format!("{why} in this layer; the rest is in its backing file"),
+            ));
         }
         Err(why) => facts.push(("Partitions", why)),
     }
@@ -334,31 +435,17 @@ pub(crate) fn disk(file: &File, len: u64) -> Result<Flow, String> {
 }
 
 fn facts_sheet(facts: Facts) -> Sheet {
-    let rows: Vec<GridRow> = facts
-        .into_iter()
-        .map(|(k, v)| GridRow {
-            cells: vec![
-                GridCell {
-                    text: k.to_owned(),
-                    bold: true,
-                    ..GridCell::default()
-                },
-                cell(v, false),
-            ],
-        })
-        .collect();
-    Sheet {
-        name: "Disk".into(),
-        widths: vec![width_of(&rows, 0, 8, 24), width_of(&rows, 1, 20, 80)],
-        rows,
-        frozen: false,
-        cut: false,
-    }
+    crate::listing::facts_sheet("Disk", facts)
 }
 
 /// A QEMU copy-on-write image: its header, the extensions after it, its
 /// backing file and its snapshots.
-fn qcow<'a>(file: &'a File, len: u64, facts: &mut Facts, more: &mut Vec<Sheet>) -> Result<(Image<'a>, bool), String> {
+fn qcow<'a>(
+    file: &'a File,
+    len: u64,
+    facts: &mut Facts,
+    more: &mut Vec<Sheet>,
+) -> Result<(Image<'a>, bool), String> {
     let mut h = vec![0u8; len.min(64 << 10) as usize];
     if !read_at(file, 0, &mut h) {
         return Err("cut short".into());
@@ -369,7 +456,12 @@ fn qcow<'a>(file: &'a File, len: u64, facts: &mut Facts, more: &mut Vec<Sheet>) 
     facts.push(("Disk size", sized(size)));
     facts.push(("File size", share(len, size)));
     if version < 2 {
-        let img = Image { file, len, map: Map::Closed("not read in a version 1 image"), size };
+        let img = Image {
+            file,
+            len,
+            map: Map::Closed("not read in a version 1 image"),
+            size,
+        };
         return Ok((img, false));
     }
     let bits = be32(&h, 20) as u32;
@@ -379,7 +471,11 @@ fn qcow<'a>(file: &'a File, len: u64, facts: &mut Facts, more: &mut Vec<Sheet>) 
     let crypt = be32(&h, 32);
     let (incompatible, header_len, zstd) = if version >= 3 {
         let header_len = be32(&h, 100) as usize;
-        (be64(&h, 72), header_len, header_len > 104 && h.get(104) == Some(&1))
+        (
+            be64(&h, 72),
+            header_len,
+            header_len > 104 && h.get(104) == Some(&1),
+        )
     } else {
         (0, 72, false)
     };
@@ -409,7 +505,11 @@ fn qcow<'a>(file: &'a File, len: u64, facts: &mut Facts, more: &mut Vec<Sheet>) 
     }
     let layered = !backing.is_empty();
     if layered {
-        let format = if format.is_empty() { String::new() } else { format!(" ({format})") };
+        let format = if format.is_empty() {
+            String::new()
+        } else {
+            format!(" ({format})")
+        };
         facts.push(("Backing file", format!("{backing}{format}")));
     }
     if !data_file.is_empty() {
@@ -452,7 +552,15 @@ fn qcow<'a>(file: &'a File, len: u64, facts: &mut Facts, more: &mut Vec<Sheet>) 
             zstd,
         }
     };
-    Ok((Image { file, len, map, size }, layered))
+    Ok((
+        Image {
+            file,
+            len,
+            map,
+            size,
+        },
+        layered,
+    ))
 }
 
 /// A qcow2 image's snapshot table, entry by entry.
@@ -468,25 +576,53 @@ fn snapshots(file: &File, len: u64, mut at: u64, count: u64) -> Sheet {
         if !read_at(file, at + 40, &mut rest) {
             break;
         }
-        let id = String::from_utf8_lossy(rest.get(extra as usize..(extra + id_len) as usize).unwrap_or_default());
-        let name = String::from_utf8_lossy(rest.get((extra + id_len) as usize..).unwrap_or_default());
+        let id = String::from_utf8_lossy(
+            rest.get(extra as usize..(extra + id_len) as usize)
+                .unwrap_or_default(),
+        );
+        let name =
+            String::from_utf8_lossy(rest.get((extra + id_len) as usize..).unwrap_or_default());
         let clock = be64(&h, 24) / 1_000_000_000;
-        let state = if extra >= 8 { be64(&rest, 0) } else { be32(&h, 32) };
+        let state = if extra >= 8 {
+            be64(&rest, 0)
+        } else {
+            be32(&h, 32)
+        };
         rows.push(GridRow {
             cells: vec![
                 cell(id.into_owned(), false),
                 cell(name.into_owned(), false),
                 cell(unix_time(be32(&h, 16) as i64), false),
-                cell(format!("{}:{:02}:{:02}", clock / 3600, clock / 60 % 60, clock % 60), true),
-                cell(if state > 0 { bytes(state) } else { String::new() }, true),
+                cell(
+                    format!("{}:{:02}:{:02}", clock / 3600, clock / 60 % 60, clock % 60),
+                    true,
+                ),
+                cell(
+                    if state > 0 {
+                        bytes(state)
+                    } else {
+                        String::new()
+                    },
+                    true,
+                ),
             ],
         });
         at = (at + 40 + extra + id_len + name_len).div_ceil(8) * 8;
     }
     let widths = vec![4.0, width_of(&rows, 1, 10, 40), 10.0, 8.0, 8.0];
     let cut = (rows.len() as u64) < count;
-    let name = if count == 1 { "1 snapshot".into() } else { format!("{} snapshots", grouped(count)) };
-    sheet(name, &["ID", "Name", "Taken", "VM clock", "Saved state"], widths, rows, cut)
+    let name = if count == 1 {
+        "1 snapshot".into()
+    } else {
+        format!("{} snapshots", grouped(count))
+    };
+    sheet(
+        name,
+        &["ID", "Name", "Taken", "VM clock", "Saved state"],
+        widths,
+        rows,
+        cut,
+    )
 }
 
 /// What a VMware descriptor says: its settings and the files it is made of.
@@ -505,7 +641,10 @@ impl Descriptor {
             if line.is_empty() || line.starts_with('#') {
                 continue;
             }
-            if let Some(access) = ["RW ", "RDONLY ", "NOACCESS "].iter().find(|a| line.starts_with(**a)) {
+            if let Some(access) = ["RW ", "RDONLY ", "NOACCESS "]
+                .iter()
+                .find(|a| line.starts_with(**a))
+            {
                 let mut words = line.split_whitespace();
                 let _ = words.next();
                 let sectors = words.next().and_then(|n| n.parse().ok()).unwrap_or(0);
@@ -520,7 +659,10 @@ impl Descriptor {
     }
 
     fn get(&self, key: &str) -> &str {
-        self.keys.iter().find(|(k, _)| k == key).map_or("", |(_, v)| v.as_str())
+        self.keys
+            .iter()
+            .find(|(k, _)| k == key)
+            .map_or("", |(_, v)| v.as_str())
     }
 
     fn facts(&self, size: u64, len: u64, facts: &mut Facts) {
@@ -533,12 +675,21 @@ impl Descriptor {
             "streamOptimized" => "compressed, for moving",
             "vmfs" | "vmfsPreallocated" | "vmfsEagerZeroedThick" => "ESXi, allocated in full",
             "vmfsSparse" | "vmfsThin" | "seSparse" => "ESXi, growing",
-            "fullDevice" | "partitionedDevice" | "vmfsRaw" | "vmfsRawDeviceMap" | "vmfsPassthroughRawDeviceMap" => {
-                "a physical disk"
-            }
+            "fullDevice"
+            | "partitionedDevice"
+            | "vmfsRaw"
+            | "vmfsRawDeviceMap"
+            | "vmfsPassthroughRawDeviceMap" => "a physical disk",
             other => other,
         };
-        facts.push(("Format", if said.is_empty() { "VMware virtual disk".into() } else { format!("VMware virtual disk ({said})") }));
+        facts.push((
+            "Format",
+            if said.is_empty() {
+                "VMware virtual disk".into()
+            } else {
+                format!("VMware virtual disk ({said})")
+            },
+        ));
         facts.push(("Disk size", sized(size)));
         facts.push(("File size", share(len, size)));
         let adapter = match self.get("ddb.adapterType") {
@@ -581,15 +732,30 @@ impl Descriptor {
             })
             .collect();
         let n = self.extents.len() as u64;
-        let name = if n == 1 { "1 file".into() } else { format!("{} files", grouped(n)) };
+        let name = if n == 1 {
+            "1 file".into()
+        } else {
+            format!("{} files", grouped(n))
+        };
         let widths = vec![width_of(&rows, 0, 12, 50), 8.0, 8.0, 8.0];
-        Some(sheet(name, &["File", "Size", "Kind", "Access"], widths, rows, n > ROWS as u64))
+        Some(sheet(
+            name,
+            &["File", "Size", "Kind", "Access"],
+            widths,
+            rows,
+            n > ROWS as u64,
+        ))
     }
 }
 
 /// A VMware sparse disk: its header, the descriptor inside it, and the
 /// footer a stream-optimised one keeps its directory's place in.
-fn vmdk<'a>(file: &'a File, len: u64, head: &[u8], facts: &mut Facts) -> Result<(Image<'a>, bool), String> {
+fn vmdk<'a>(
+    file: &'a File,
+    len: u64,
+    head: &[u8],
+    facts: &mut Facts,
+) -> Result<(Image<'a>, bool), String> {
     let mut h = head.get(..512).ok_or("cut short")?.to_vec();
     if le64(&h, 56) == u64::MAX && len > 1536 {
         let mut footer = vec![0u8; 512];
@@ -624,13 +790,31 @@ fn vmdk<'a>(file: &'a File, len: u64, head: &[u8], facts: &mut Facts) -> Result<
     let map = if gd == 0 || gd == u64::MAX {
         Map::Closed("not read: its grain directory is not found")
     } else {
-        Map::Vmdk { grain: grain * 512, gd: gd * 512, per_gt, packed }
+        Map::Vmdk {
+            grain: grain * 512,
+            gd: gd * 512,
+            per_gt,
+            packed,
+        }
     };
-    Ok((Image { file, len, map, size }, layered))
+    Ok((
+        Image {
+            file,
+            len,
+            map,
+            size,
+        },
+        layered,
+    ))
 }
 
 /// A VirtualBox disk image: its header, version 1's.
-fn vdi<'a>(file: &'a File, len: u64, h: &[u8], facts: &mut Facts) -> Result<(Image<'a>, bool), String> {
+fn vdi<'a>(
+    file: &'a File,
+    len: u64,
+    h: &[u8],
+    facts: &mut Facts,
+) -> Result<(Image<'a>, bool), String> {
     let version = le32(h, 0x44);
     let kind = match le32(h, 0x4c) {
         1 => "dynamic",
@@ -641,10 +825,24 @@ fn vdi<'a>(file: &'a File, len: u64, h: &[u8], facts: &mut Facts) -> Result<(Ima
     };
     facts.push((
         "Format",
-        format!("VirtualBox disk image {}.{}{}", version >> 16, version & 0xffff, if kind.is_empty() { String::new() } else { format!(" ({kind})") }),
+        format!(
+            "VirtualBox disk image {}.{}{}",
+            version >> 16,
+            version & 0xffff,
+            if kind.is_empty() {
+                String::new()
+            } else {
+                format!(" ({kind})")
+            }
+        ),
     ));
     if version >> 16 != 1 {
-        let img = Image { file, len, map: Map::Closed("not read in this version"), size: 0 };
+        let img = Image {
+            file,
+            len,
+            map: Map::Closed("not read in this version"),
+            size: 0,
+        };
         return Ok((img, false));
     }
     let (size, block, extra) = (le64(h, 0x170), le32(h, 0x178), le32(h, 0x17c));
@@ -666,13 +864,32 @@ fn vdi<'a>(file: &'a File, len: u64, h: &[u8], facts: &mut Facts) -> Result<(Ima
     if block == 0 {
         return Err("not a VirtualBox disk".into());
     }
-    let map = Map::Vdi { map: le32(h, 0x154), data: le32(h, 0x158), block, extra, blocks };
-    Ok((Image { file, len, map, size }, layered))
+    let map = Map::Vdi {
+        map: le32(h, 0x154),
+        data: le32(h, 0x158),
+        block,
+        extra,
+        blocks,
+    };
+    Ok((
+        Image {
+            file,
+            len,
+            map,
+            size,
+        },
+        layered,
+    ))
 }
 
 /// A Virtual PC or Hyper-V disk, by its footer: fixed, its disk the file;
 /// dynamic or differencing, through its block table.
-fn vhd<'a>(file: &'a File, len: u64, f: &[u8], facts: &mut Facts) -> Result<(Image<'a>, bool), String> {
+fn vhd<'a>(
+    file: &'a File,
+    len: u64,
+    f: &[u8],
+    facts: &mut Facts,
+) -> Result<(Image<'a>, bool), String> {
     let kind = be32(f, 60);
     let size = be64(f, 48);
     let said = match kind {
@@ -701,7 +918,10 @@ fn vhd<'a>(file: &'a File, len: u64, f: &[u8], facts: &mut Facts) -> Result<(Ima
         _ => "",
     };
     if !creator.is_empty() {
-        facts.push(("Made by", format!("{creator} {}.{}{host}", ver >> 16, ver & 0xffff)));
+        facts.push((
+            "Made by",
+            format!("{creator} {}.{}{host}", ver >> 16, ver & 0xffff),
+        ));
     }
     let made = be32(f, 24);
     if made > 0 {
@@ -712,7 +932,15 @@ fn vhd<'a>(file: &'a File, len: u64, f: &[u8], facts: &mut Facts) -> Result<(Ima
         facts.push(("State", "a machine's state saved in it".into()));
     }
     if kind == 2 {
-        return Ok((Image { file, len, map: Map::Raw(0), size }, false));
+        return Ok((
+            Image {
+                file,
+                len,
+                map: Map::Raw(0),
+                size,
+            },
+            false,
+        ));
     }
     let at = be64(f, 16);
     let mut d = vec![0u8; 1024];
@@ -726,7 +954,12 @@ fn vhd<'a>(file: &'a File, len: u64, f: &[u8], facts: &mut Facts) -> Result<(Ima
     facts.push(("Block size", bytes(block)));
     let mut table = vec![0u8; (entries * 4).min(MOST_READ) as usize];
     if read_at(file, bat, &mut table) {
-        let used = table.as_chunks::<4>().0.iter().filter(|e| **e != [0xff; 4]).count() as u64;
+        let used = table
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .filter(|e| **e != [0xff; 4])
+            .count() as u64;
         facts.push(("Allocated", share(used * block, size)));
     }
     let layered = kind == 4;
@@ -737,7 +970,20 @@ fn vhd<'a>(file: &'a File, len: u64, f: &[u8], facts: &mut Facts) -> Result<(Ima
         }
     }
     let bitmap = (block / 512).div_ceil(8).div_ceil(512) * 512;
-    Ok((Image { file, len, map: Map::Vhd { bat, block, bitmap, entries }, size }, layered))
+    Ok((
+        Image {
+            file,
+            len,
+            map: Map::Vhd {
+                bat,
+                block,
+                bitmap,
+                entries,
+            },
+            size,
+        },
+        layered,
+    ))
 }
 
 /// A Hyper-V VHDX: the newer of its two headers, its region table, and the
@@ -748,7 +994,10 @@ fn vhdx<'a>(file: &'a File, len: u64, facts: &mut Facts) -> Result<(Image<'a>, b
     let mut newest: Option<Vec<u8>> = None;
     for at in [64u64 << 10, 128 << 10] {
         let mut h = vec![0u8; 80];
-        if read_at(file, at, &mut h) && h.starts_with(b"head") && newest.as_ref().is_none_or(|n| le64(&h, 8) > le64(n, 8)) {
+        if read_at(file, at, &mut h)
+            && h.starts_with(b"head")
+            && newest.as_ref().is_none_or(|n| le64(&h, 8) > le64(n, 8))
+        {
             newest = Some(h);
         }
     }
@@ -769,7 +1018,8 @@ fn vhdx<'a>(file: &'a File, len: u64, facts: &mut Facts) -> Result<(Image<'a>, b
     if meta == 0 || !read_at(file, meta, &mut m) || !m.starts_with(b"metadata") {
         return Err("its metadata is not found".into());
     }
-    let (mut block, mut fixed, mut has_parent, mut size, mut id) = (0, false, false, 0, String::new());
+    let (mut block, mut fixed, mut has_parent, mut size, mut id) =
+        (0, false, false, 0, String::new());
     let (mut logical, mut physical, mut parent) = (512, 0, String::new());
     for i in 0..le16(&m, 10).min(2047) as usize {
         let e = m.get(32 + i * 32..64 + i * 32).unwrap_or_default();
@@ -789,7 +1039,13 @@ fn vhdx<'a>(file: &'a File, len: u64, facts: &mut Facts) -> Result<(Image<'a>, b
             _ => {}
         }
     }
-    let said = if has_parent { "differencing" } else if fixed { "fixed" } else { "dynamic" };
+    let said = if has_parent {
+        "differencing"
+    } else if fixed {
+        "fixed"
+    } else {
+        "dynamic"
+    };
     facts.push(("Format", format!("Hyper-V disk (VHDX, {said})")));
     facts.push(("Disk size", sized(size)));
     facts.push(("File size", share(len, size)));
@@ -828,10 +1084,24 @@ fn vhdx<'a>(file: &'a File, len: u64, facts: &mut Facts) -> Result<(Image<'a>, b
     if !parent.is_empty() {
         facts.push(("Parent", parent));
     }
-    if newest.as_ref().is_some_and(|h| h[48..64].iter().any(|&b| b != 0)) {
-        facts.push(("State", "not closed cleanly: its log is still to be replayed".into()));
+    if newest
+        .as_ref()
+        .is_some_and(|h| h[48..64].iter().any(|&b| b != 0))
+    {
+        facts.push((
+            "State",
+            "not closed cleanly: its log is still to be replayed".into(),
+        ));
     }
-    Ok((Image { file, len, map: Map::Vhdx { bat, block, chunk }, size }, has_parent))
+    Ok((
+        Image {
+            file,
+            len,
+            map: Map::Vhdx { bat, block, chunk },
+            size,
+        },
+        has_parent,
+    ))
 }
 
 /// A VHDX parent locator's path: the relative one, else the absolute.
@@ -847,7 +1117,12 @@ fn locator(item: &[u8]) -> String {
     }
     ["relative_path", "absolute_win32_path", "volume_path"]
         .iter()
-        .find_map(|want| found.iter().find(|(k, _)| k == want).map(|(_, v)| v.clone()))
+        .find_map(|want| {
+            found
+                .iter()
+                .find(|(k, _)| k == want)
+                .map(|(_, v)| v.clone())
+        })
         .unwrap_or_default()
 }
 
@@ -882,7 +1157,11 @@ fn partitions(img: &Image) -> Result<(String, Vec<Part>), String> {
         return Ok(("none: the disk is one file system".into(), vec![whole]));
     }
     if first[510..512] != [0x55, 0xaa] {
-        return Err(if first.iter().all(|&b| b == 0) { "none found".into() } else { "no partition table".into() });
+        return Err(if first.iter().all(|&b| b == 0) {
+            "none found".into()
+        } else {
+            "no partition table".into()
+        });
     }
     let mut parts = Vec::new();
     for i in 0..4 {
@@ -926,7 +1205,9 @@ fn partitions(img: &Image) -> Result<(String, Vec<Part>), String> {
 fn logical(img: &Image, base: u64, parts: &mut Vec<Part>) {
     let mut at = base;
     for n in 5..5 + MOST_PARTITIONS {
-        let Some(s) = img.read(at * 512, 512) else { return };
+        let Some(s) = img.read(at * 512, 512) else {
+            return;
+        };
         if s[510..512] != [0x55, 0xaa] {
             return;
         }
@@ -954,7 +1235,9 @@ fn gpt(img: &Image, sector: u64, h: &[u8]) -> Result<(String, Vec<Part>), String
         return Err("a damaged GPT".into());
     }
     let count = count.min(MOST_PARTITIONS as u64);
-    let entries = img.read(table * sector, (count * size) as usize).ok_or("not read")?;
+    let entries = img
+        .read(table * sector, (count * size) as usize)
+        .ok_or("not read")?;
     let mut parts = Vec::new();
     for (i, e) in entries.chunks_exact(size as usize).enumerate() {
         if e[..16].iter().all(|&b| b == 0) {
@@ -962,7 +1245,10 @@ fn gpt(img: &Image, sector: u64, h: &[u8]) -> Result<(String, Vec<Part>), String
         }
         let (first, last) = (le64(e, 32), le64(e, 40));
         let kind = guid(e);
-        let known = GPT_KINDS.iter().find(|(g, _)| *g == kind).map(|(_, n)| (*n).to_owned());
+        let known = GPT_KINDS
+            .iter()
+            .find(|(g, _)| *g == kind)
+            .map(|(_, n)| (*n).to_owned());
         parts.push(Part {
             number: (i + 1).to_string(),
             kind: known.unwrap_or(kind),
@@ -973,26 +1259,48 @@ fn gpt(img: &Image, sector: u64, h: &[u8]) -> Result<(String, Vec<Part>), String
         });
     }
     let n = parts.len();
-    Ok((format!("GPT, {n} partition{} · disk {}", if n == 1 { "" } else { "s" }, guid(&h[56..72])), parts))
+    Ok((
+        format!(
+            "GPT, {n} partition{} · disk {}",
+            if n == 1 { "" } else { "s" },
+            guid(&h[56..72])
+        ),
+        parts,
+    ))
 }
 
 const GPT_KINDS: &[(&str, &str)] = &[
     ("C12A7328-F81F-11D2-BA4B-00A0C93EC93B", "EFI system"),
     ("21686148-6449-6E6F-744E-656564454649", "BIOS boot"),
     ("E3C9E316-0B5C-4DB8-817D-F92DF00215AE", "Microsoft reserved"),
-    ("EBD0A0A2-B9E5-4433-87C0-68B6B72699C7", "Microsoft basic data"),
+    (
+        "EBD0A0A2-B9E5-4433-87C0-68B6B72699C7",
+        "Microsoft basic data",
+    ),
     ("DE94BBA4-06D1-4D40-A16A-BFD50179D6AC", "Windows recovery"),
-    ("5808C8AA-7E8F-42E0-85D2-E1E90434CFB3", "Windows LDM metadata"),
+    (
+        "5808C8AA-7E8F-42E0-85D2-E1E90434CFB3",
+        "Windows LDM metadata",
+    ),
     ("AF9B60A0-1431-4F62-BC68-3311714A69AD", "Windows LDM data"),
-    ("E75CAF8F-F680-4CEE-AFA3-B001E56EFC2D", "Windows Storage Spaces"),
+    (
+        "E75CAF8F-F680-4CEE-AFA3-B001E56EFC2D",
+        "Windows Storage Spaces",
+    ),
     ("0FC63DAF-8483-4772-8E79-3D69D8477DE4", "Linux file system"),
-    ("4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709", "Linux root (x86-64)"),
+    (
+        "4F68BCE3-E8CD-4DB1-96E7-FBCAF984B709",
+        "Linux root (x86-64)",
+    ),
     ("44479540-F297-41B2-9AF7-D131D5F0458A", "Linux root (x86)"),
     ("B921B045-1DF0-41C3-AF44-4C6F280D3FAE", "Linux root (ARM64)"),
     ("69DAD710-2CE4-4E3C-B16C-21A1D49ABED3", "Linux root (ARM)"),
     ("933AC7E1-2EB4-4F13-B844-0E14E2AEF915", "Linux home"),
     ("3B8F8425-20E0-4F3B-907F-1A25A76F98E8", "Linux server data"),
-    ("BC13C2FF-59E6-4262-A352-B275FD6F7172", "Linux extended boot"),
+    (
+        "BC13C2FF-59E6-4262-A352-B275FD6F7172",
+        "Linux extended boot",
+    ),
     ("0657FD6D-A4AB-43C4-84E5-0933C84B4F4F", "Linux swap"),
     ("E6D6D379-F507-44C2-A23C-238F2A3DF928", "Linux LVM"),
     ("A19D880F-05FC-4D3B-A006-743F0F84911E", "Linux RAID"),
@@ -1060,7 +1368,11 @@ fn filesystem(img: &Image, at: u64) -> Option<(String, String)> {
         return fs("FAT32", fat_label(0x47..0x52));
     }
     if boot && matches!(&b[0x36..0x3b], b"FAT12" | b"FAT16" | b"FAT  ") {
-        let kind = if &b[0x36..0x3b] == b"FAT  " { "FAT" } else { std::str::from_utf8(&b[0x36..0x3b]).unwrap_or("FAT") };
+        let kind = if &b[0x36..0x3b] == b"FAT  " {
+            "FAT"
+        } else {
+            std::str::from_utf8(&b[0x36..0x3b]).unwrap_or("FAT")
+        };
         return fs(kind, fat_label(0x2b..0x36));
     }
     if b.starts_with(b"XFSB") {
@@ -1068,7 +1380,11 @@ fn filesystem(img: &Image, at: u64) -> Option<(String, String)> {
     }
     if b.starts_with(b"LUKS\xba\xbe") {
         let v = be16(&b, 6);
-        let label = if v == 2 { field(&b[24..72]) } else { String::new() };
+        let label = if v == 2 {
+            field(&b[24..72])
+        } else {
+            String::new()
+        };
         return fs(&format!("LUKS{v} (encrypted)"), label);
     }
     if b.starts_with(b"hsqs") {
@@ -1123,7 +1439,12 @@ fn partitions_sheet(parts: &[Part]) -> Sheet {
             if named {
                 cells.push(cell(p.name.clone(), false));
             }
-            cells.extend([cell(fs, false), cell(label, false), cell(bytes(p.start), true), cell(bytes(p.size), true)]);
+            cells.extend([
+                cell(fs, false),
+                cell(label, false),
+                cell(bytes(p.start), true),
+                cell(bytes(p.size), true),
+            ]);
             GridRow { cells }
         })
         .collect();
@@ -1135,9 +1456,18 @@ fn partitions_sheet(parts: &[Part]) -> Sheet {
     }
     let k = heads.len();
     heads.extend(["File system", "Label", "Start", "Size"]);
-    widths.extend([width_of(&rows, k, 8, 22), width_of(&rows, k + 1, 6, 30), 8.0, 8.0]);
+    widths.extend([
+        width_of(&rows, k, 8, 22),
+        width_of(&rows, k + 1, 6, 30),
+        8.0,
+        8.0,
+    ]);
     let n = parts.len() as u64;
-    let name = if n == 1 { "1 partition".into() } else { format!("{} partitions", grouped(n)) };
+    let name = if n == 1 {
+        "1 partition".into()
+    } else {
+        format!("{} partitions", grouped(n))
+    };
     sheet(name, &heads, widths, rows, false)
 }
 
@@ -1151,7 +1481,10 @@ mod tests {
             .filter_map(|b| match b {
                 Block::Sheet(s) => Some((
                     s.name.clone(),
-                    s.rows.iter().map(|r| r.cells.iter().map(|c| c.text.clone()).collect()).collect(),
+                    s.rows
+                        .iter()
+                        .map(|r| r.cells.iter().map(|c| c.text.clone()).collect())
+                        .collect(),
                 )),
                 _ => None,
             })
@@ -1159,7 +1492,11 @@ mod tests {
     }
 
     fn fact<'a>(sheets: &'a [(String, Vec<Vec<String>>)], key: &str) -> &'a str {
-        sheets[0].1.iter().find(|r| r[0] == key).map_or("", |r| r[1].as_str())
+        sheets[0]
+            .1
+            .iter()
+            .find(|r| r[0] == key)
+            .map_or("", |r| r[1].as_str())
     }
 
     fn open(bytes: &[u8], tag: &str) -> Result<Flow, String> {
@@ -1196,7 +1533,10 @@ mod tests {
         assert_eq!(fact(&s, "Format"), "Raw disk image");
         assert_eq!(fact(&s, "Partitions"), "MBR, 1 partition · disk 0x1234ABCD");
         assert_eq!(s[1].0, "1 partition");
-        assert_eq!(s[1].1[0], ["#", "Type", "File system", "Label", "Start", "Size"]);
+        assert_eq!(
+            s[1].1[0],
+            ["#", "Type", "File system", "Label", "Start", "Size"]
+        );
         assert_eq!(s[1].1[1], PLAIN_ROW);
         assert!(open(&[7u8; 8192], "noise").is_err());
     }
@@ -1216,7 +1556,8 @@ mod tests {
         let e = 1024;
         // EFI system, C12A7328-F81F-11D2-BA4B-00A0C93EC93B, as Windows stores it.
         d[e..e + 16].copy_from_slice(&[
-            0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11, 0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e, 0xc9, 0x3b,
+            0x28, 0x73, 0x2a, 0xc1, 0x1f, 0xf8, 0xd2, 0x11, 0xba, 0x4b, 0x00, 0xa0, 0xc9, 0x3e,
+            0xc9, 0x3b,
         ]);
         d[e + 16] = 1;
         d[e + 32..e + 40].copy_from_slice(&40u64.to_le_bytes());
@@ -1234,8 +1575,14 @@ mod tests {
             fact(&s, "Partitions"),
             "GPT, 1 partition · disk 11111111-1111-1111-1111-111111111111"
         );
-        assert_eq!(s[1].1[0], ["#", "Type", "Name", "File system", "Label", "Start", "Size"]);
-        assert_eq!(s[1].1[1], ["1", "EFI system", "EFI", "FAT32", "BOOT", "20 KB", "8 KB"]);
+        assert_eq!(
+            s[1].1[0],
+            ["#", "Type", "Name", "File system", "Label", "Start", "Size"]
+        );
+        assert_eq!(
+            s[1].1[1],
+            ["1", "EFI system", "EFI", "FAT32", "BOOT", "20 KB", "8 KB"]
+        );
     }
 
     /// A qcow2 image of the plain disk, its clusters 512 bytes: the MBR's
@@ -1285,7 +1632,10 @@ mod tests {
         assert_eq!(fact(&s, "Backing file"), "base.qcow2 (qcow2)");
         assert_eq!(s[1].1[1], PLAIN_ROW);
         assert_eq!(s[2].0, "1 snapshot");
-        assert_eq!(s[2].1[1], ["1", "before", "2025-11-28 13:04", "1:02:03", ""]);
+        assert_eq!(
+            s[2].1[1],
+            ["1", "before", "2025-11-28 13:04", "1:02:03", ""]
+        );
     }
 
     #[test]
@@ -1353,7 +1703,10 @@ mod tests {
         v.extend(&disk[1 << 20..(1 << 20) + block]);
         v.extend(footer);
         let s = cells(&open(&v, "vhd").unwrap());
-        assert_eq!(fact(&s, "Format"), "Virtual PC / Hyper-V disk (VHD, dynamic)");
+        assert_eq!(
+            fact(&s, "Format"),
+            "Virtual PC / Hyper-V disk (VHD, dynamic)"
+        );
         assert_eq!(fact(&s, "Made by"), "QEMU 5.3 on Windows");
         assert_eq!(fact(&s, "Created"), "2025-11-28 13:04");
         assert_eq!(s[1].1[1], PLAIN_ROW);

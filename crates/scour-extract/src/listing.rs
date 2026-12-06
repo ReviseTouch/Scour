@@ -1,30 +1,49 @@
 //! What an archive holds, as a sheet: each entry's path, its size and when it
 //! was changed, in the order the archive keeps them. A zip by its central
-//! directory, read from its end whatever its size; a tar, plain or gzipped,
-//! header by header from its start, its contents passed over. Nothing in it
-//! is unpacked to disk, and no entry is opened.
+//! directory, read from its end whatever its size; a tar, plain or packed
+//! with gzip, xz, zstd or lzip, header by header from its start, its contents
+//! passed over. Nothing in it is unpacked to disk, and no entry is opened.
 
 use std::fs::File;
-use std::io::{BufReader, Read};
+use std::io::{BufRead, BufReader, Read};
 use std::path::Path;
 
 use scour_flow::{Align, Block, Flow, GridCell, GridRow, Sheet};
 
 /// Rows listed at most.
 const MOST_ROWS: usize = scour_flow::MOST_SHEET_ROWS;
-/// Bytes of a gzipped tar unpacked at most, to reach its headers.
+/// Bytes of a packed tar unpacked at most, to reach its headers.
 const MOST_UNPACKED: u64 = 256 << 20;
 
 /// Whether `path` is an archive listed here: the format table's `zip` and
 /// `tar` readers (`scour_formats`).
 pub fn lists(path: &Path) -> bool {
-    scour_formats::of_path(path).is_some_and(|f| {
+    format_of(path).is_some_and(|f| {
         f.flows
             && matches!(
                 f.like,
-                "zip" | "tar" | "rar" | "7z" | "sqlite" | "dbf" | "npy" | "npz" | "mbox" | "img"
+                "zip"
+                    | "tar"
+                    | "rar"
+                    | "7z"
+                    | "sqlite"
+                    | "dbf"
+                    | "npy"
+                    | "npz"
+                    | "mbox"
+                    | "img"
+                    | "deb"
+                    | "rpm"
+                    | "cab"
+                    | "iso"
             )
     }) && scour_formats::gzipped(path).is_none()
+}
+
+/// The format table's row for `path`: a tar's for one packed whole by what
+/// lists it by its bytes alone, `a.tar.zst`; else its extension's.
+pub fn format_of(path: &Path) -> Option<&'static scour_formats::Format> {
+    scour_formats::packed_tar(path).or_else(|| scour_formats::of_path(path))
 }
 
 /// A dBase table's sheet: its header and the records a sheet shows, read.
@@ -53,16 +72,20 @@ pub fn gunzip(packed: &[u8], most: u64) -> Result<Vec<u8>, String> {
 }
 
 /// What the file at `path` holds, by what its name says it is: an array, a
-/// mailbox or a disk image read by its own reader, anything else listed as
-/// an archive by its bytes.
+/// mailbox, a disk image or a package read by its own reader, anything else
+/// listed as an archive by its bytes.
 pub fn listing_of(path: &Path) -> Result<Flow, String> {
     let mut file = File::open(path).map_err(|e| e.to_string())?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
-    match scour_formats::of_path(path).map(|f| f.like) {
+    match format_of(path).map(|f| f.like) {
         Some("npy") => crate::array::npy(&file, len),
         Some("npz") => crate::array::npz(&mut file, len),
         Some("mbox") => crate::mailbox::mbox(file),
         Some("img") => crate::disk::disk(&file, len),
+        Some("deb") => crate::package::deb(&file, len),
+        Some("rpm") => crate::package::rpm(&file, len),
+        Some("cab") => crate::package::cab(&file, len),
+        Some("iso") => crate::package::iso(&file, len),
         _ => listing(file),
     }
 }
@@ -89,26 +112,59 @@ pub fn listing(mut file: File) -> Result<Flow, String> {
     } else {
         use std::io::Seek;
         file.rewind().map_err(|e| e.to_string())?;
-        let reader = BufReader::new(file);
-        if head[..got].starts_with(&[0x1f, 0x8b]) {
-            let unpacked = flate2::read::GzDecoder::new(reader).take(MOST_UNPACKED);
-            tar(unpacked, &mut rows)?
-        } else {
-            tar(reader, &mut rows)?
+        let mut info = None;
+        let cut = tar(unpacked(BufReader::new(file))?, &mut rows, &mut info)?;
+        // A package of Arch's or Alpine's says what it is in its first entry.
+        if let Some(info) = info {
+            let facts = crate::package::pkginfo(&String::from_utf8_lossy(&info));
+            return Ok(Flow {
+                blocks: vec![
+                    Block::Sheet(facts_sheet("Package", facts)),
+                    Block::Sheet(entries("Files".into(), rows, cut)),
+                ],
+                cut: false,
+            }
+            .bounded());
         }
+        cut
     };
-    let name_width = width_of(&rows, 0, 12, 60);
     Ok(Flow {
-        blocks: vec![Block::Sheet(sheet(
-            String::new(),
-            &["Name", "Size", "Modified"],
-            vec![name_width, 7.0, 10.0],
-            rows,
-            cut,
-        ))],
+        blocks: vec![Block::Sheet(entries(String::new(), rows, cut))],
         cut: false,
     }
     .bounded())
+}
+
+/// A listing's sheet: each entry's name, size and date, under `name`.
+pub(crate) fn entries(name: String, rows: Vec<GridRow>, cut: bool) -> Sheet {
+    let name_width = width_of(&rows, 0, 12, 60);
+    sheet(
+        name,
+        &["Name", "Size", "Modified"],
+        vec![name_width, 7.0, 10.0],
+        rows,
+        cut,
+    )
+}
+
+/// `r` unpacked by what its first bytes say packed it — gzip, xz, zstd or
+/// lzip — or as it is when nothing did; at most `MOST_UNPACKED` bytes of it.
+pub(crate) fn unpacked<'a>(mut r: impl BufRead + 'a) -> Result<Box<dyn Read + 'a>, String> {
+    let head = r.fill_buf().map_err(|e| e.to_string())?;
+    let out: Box<dyn Read + 'a> = if head.starts_with(&[0x1f, 0x8b]) {
+        Box::new(flate2::read::MultiGzDecoder::new(r))
+    } else if head.starts_with(b"\xfd7zXZ\0") {
+        Box::new(lzma_rust2::XzReader::new(r, true))
+    } else if head.starts_with(&[0x28, 0xb5, 0x2f, 0xfd]) {
+        Box::new(structured_zstd::decoding::StreamingDecoder::new(r))
+    } else if head.starts_with(b"LZIP") {
+        Box::new(lzma_rust2::LzipReader::new(r))
+    } else if head.starts_with(b"BZh") {
+        return Err("packed with bzip2, which is not read here".into());
+    } else {
+        Box::new(r)
+    };
+    Ok(Box::new(out.take(MOST_UNPACKED)))
 }
 
 /// A sheet whose first row names its columns and stays in view: what a
@@ -142,6 +198,33 @@ pub fn sheet(
     }
 }
 
+/// A sheet of facts: each one's name bold, its value beside it.
+pub(crate) fn facts_sheet<K: Into<String>>(
+    name: &str,
+    facts: impl IntoIterator<Item = (K, String)>,
+) -> Sheet {
+    let rows: Vec<GridRow> = facts
+        .into_iter()
+        .map(|(k, v)| GridRow {
+            cells: vec![
+                GridCell {
+                    text: k.into(),
+                    bold: true,
+                    ..GridCell::default()
+                },
+                cell(v, false),
+            ],
+        })
+        .collect();
+    Sheet {
+        name: name.into(),
+        widths: vec![width_of(&rows, 0, 8, 24), width_of(&rows, 1, 20, 80)],
+        rows,
+        frozen: false,
+        cut: false,
+    }
+}
+
 /// A column's width in ems, by the longest text in it, held between `least`
 /// and `most` characters.
 pub fn width_of(rows: &[GridRow], column: usize, least: usize, most: usize) -> f32 {
@@ -165,7 +248,7 @@ pub fn cell(text: impl Into<String>, right: bool) -> GridCell {
 }
 
 /// One entry as a row: a folder's name bold, a file's size beside it.
-fn row(name: &str, size: Option<u64>, when: String, folder: bool) -> GridRow {
+pub(crate) fn row(name: &str, size: Option<u64>, when: String, folder: bool) -> GridRow {
     GridRow {
         cells: vec![
             GridCell {
@@ -394,7 +477,7 @@ fn sevenz(file: &mut File, rows: &mut Vec<GridRow>) -> Result<bool, String> {
 }
 
 /// A DOS date and time, as `2026-11-28 13:04`; empty when unset.
-fn dos_time(v: u32) -> String {
+pub(crate) fn dos_time(v: u32) -> String {
     let (date, time) = (v >> 16, v & 0xffff);
     if date == 0 {
         return String::new();
@@ -409,24 +492,57 @@ fn dos_time(v: u32) -> String {
     )
 }
 
-/// A tar's headers, read in order; each entry's contents read past.
-fn tar(mut r: impl Read, rows: &mut Vec<GridRow>) -> Result<bool, String> {
+/// A tar's headers, read in order; each entry's contents read past but a
+/// package's `.PKGINFO`, kept in `info`. Cut when it holds more than a sheet
+/// shows or its bytes end early.
+fn tar(r: impl Read, rows: &mut Vec<GridRow>, info: &mut Option<Vec<u8>>) -> Result<bool, String> {
+    let mut full = false;
+    let (seen, whole) = tar_walk(r, |e, body| {
+        if rows.len() >= MOST_ROWS {
+            full = true;
+            return false;
+        }
+        if e.name == ".PKGINFO" && info.is_none() {
+            let mut text = Vec::new();
+            let _ = body.take(64 << 10).read_to_end(&mut text);
+            *info = Some(text);
+        }
+        rows.push(row(&e.name, Some(e.size), unix_time(e.mtime), e.folder));
+        true
+    });
+    if seen == 0 {
+        return Err("nothing here to list".into());
+    }
+    Ok(full || !whole)
+}
+
+/// One tar entry, as its header and any long name before it say.
+pub(crate) struct TarEntry {
+    pub name: String,
+    pub size: u64,
+    pub mtime: i64,
+    pub folder: bool,
+}
+
+/// A tar's entries in order, each handed to `each` with its contents to read
+/// as far as it likes; `each` says false to stop. How many were handed, and
+/// whether the tar was read to its end.
+pub(crate) fn tar_walk(
+    mut r: impl Read,
+    mut each: impl FnMut(&TarEntry, &mut dyn Read) -> bool,
+) -> (usize, bool) {
     let mut header = [0u8; 512];
     let mut long_name: Option<String> = None;
+    let mut seen = 0;
     loop {
-        if r.read_exact(&mut header).is_err() || header.iter().all(|&b| b == 0) {
-            return if rows.is_empty() {
-                Err("nothing here to list".into())
-            } else {
-                Ok(false)
-            };
+        if r.read_exact(&mut header).is_err() {
+            return (seen, false);
+        }
+        if header.iter().all(|&b| b == 0) {
+            return (seen, true);
         }
         if !checksum_holds(&header) {
-            return if rows.is_empty() {
-                Err("nothing here to list".into())
-            } else {
-                Ok(false)
-            };
+            return (seen, false);
         }
         let size = number(&header[124..136]);
         let kind = header[156];
@@ -434,7 +550,9 @@ fn tar(mut r: impl Read, rows: &mut Vec<GridRow>) -> Result<bool, String> {
         // A long name, GNU's or POSIX's, is an entry of its own before the one it names.
         if matches!(kind, b'L' | b'x') && size <= 64 << 10 {
             let mut data = vec![0u8; padded as usize];
-            r.read_exact(&mut data).map_err(|e| e.to_string())?;
+            if r.read_exact(&mut data).is_err() {
+                return (seen, false);
+            }
             let data = &data[..size as usize];
             long_name = if kind == b'L' {
                 Some(cstr(data))
@@ -444,7 +562,9 @@ fn tar(mut r: impl Read, rows: &mut Vec<GridRow>) -> Result<bool, String> {
             continue;
         }
         if kind == b'g' || kind == b'x' || kind == b'L' || kind == b'K' {
-            skip(&mut r, padded)?;
+            if skip(&mut r, padded).is_err() {
+                return (seen, false);
+            }
             continue;
         }
         let name = long_name.take().unwrap_or_else(|| {
@@ -460,18 +580,22 @@ fn tar(mut r: impl Read, rows: &mut Vec<GridRow>) -> Result<bool, String> {
                 format!("{prefix}/{name}")
             }
         });
-        let folder = kind == b'5' || name.ends_with('/');
-        rows.push(row(
-            &name,
-            Some(size),
-            unix_time(number(&header[136..148]) as i64),
-            folder,
-        ));
-        if rows.len() > MOST_ROWS {
-            rows.truncate(MOST_ROWS);
-            return Ok(true);
+        let entry = TarEntry {
+            folder: kind == b'5' || name.ends_with('/'),
+            name,
+            size,
+            mtime: number(&header[136..148]) as i64,
+        };
+        seen += 1;
+        let mut body = (&mut r).take(size);
+        let go = each(&entry, &mut body);
+        let left = body.limit() + (padded - size);
+        if !go {
+            return (seen, false);
         }
-        skip(&mut r, padded)?;
+        if skip(&mut r, left).is_err() {
+            return (seen, false);
+        }
     }
 }
 
@@ -630,6 +754,31 @@ mod tests {
         assert!(gunzip(&packed, 4).is_err());
         assert!(gunzip(b"not gzip", 64).is_err());
         assert!(!lists(Path::new("ls.1.gz")) && lists(Path::new("a.tar.gz")));
+        assert!(lists(Path::new("zstd-1.5.7-2-x86_64.pkg.tar.zst")));
+        assert!(!lists(Path::new("ext4.ko.zst")) && !lists(Path::new("ext4.ko.xz")));
+    }
+
+    #[test]
+    fn a_stream_is_unpacked_by_what_packed_it() {
+        // `hello` and a line's end, as `xz` and `zstd` pack it.
+        const XZ: &[u8] = &[
+            0xfd, 0x37, 0x7a, 0x58, 0x5a, 0x00, 0x00, 0x04, 0xe6, 0xd6, 0xb4, 0x46, 0x04, 0xc0,
+            0x0a, 0x06, 0x21, 0x01, 0x16, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00, 0x00,
+            0xaa, 0x30, 0x8e, 0xa6, 0x01, 0x00, 0x05, 0x68, 0x65, 0x6c, 0x6c, 0x6f, 0x0a, 0x00,
+            0x00, 0x00, 0xa5, 0x60, 0x97, 0xf1, 0x94, 0xf6, 0xfd, 0xe0, 0x00, 0x01, 0x26, 0x06,
+            0x3a, 0x93, 0x3b, 0x0a, 0x1f, 0xb6, 0xf3, 0x7d, 0x01, 0x00, 0x00, 0x00, 0x00, 0x04,
+            0x59, 0x5a,
+        ];
+        const ZSTD: &[u8] = &[
+            0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x31, 0x00, 0x00, 0x68, 0x65, 0x6c, 0x6c, 0x6f,
+            0x0a, 0x53, 0x88, 0xbd, 0x91,
+        ];
+        for packed in [XZ, ZSTD, b"hello\n"] {
+            let mut out = Vec::new();
+            unpacked(packed).unwrap().read_to_end(&mut out).unwrap();
+            assert_eq!(out, b"hello\n");
+        }
+        assert!(unpacked(&b"BZh91AY&SY"[..]).is_err());
     }
 
     #[test]

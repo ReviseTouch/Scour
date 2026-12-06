@@ -153,12 +153,20 @@ fn header(head: &[u8]) -> Result<Header, String> {
         (usize::from(u16::from_le_bytes([head[8], head[9]])), 10)
     } else {
         (
-            u32::from_le_bytes(head.get(8..12).ok_or("cut short")?.try_into().map_err(|_| "cut short")?) as usize,
+            u32::from_le_bytes(
+                head.get(8..12)
+                    .ok_or("cut short")?
+                    .try_into()
+                    .map_err(|_| "cut short")?,
+            ) as usize,
             12,
         )
     };
-    let text = std::str::from_utf8(head.get(start..start + len).ok_or("its header is cut short")?)
-        .map_err(|_| "its header is not text")?;
+    let text = std::str::from_utf8(
+        head.get(start..start + len)
+            .ok_or("its header is cut short")?,
+    )
+    .map_err(|_| "its header is not text")?;
     let field = |key: &str| -> Option<&str> {
         let at = text.find(&format!("'{key}'"))? + key.len() + 2;
         Some(text[at..].trim_start().strip_prefix(':')?.trim_start())
@@ -186,7 +194,10 @@ fn header(head: &[u8]) -> Result<Header, String> {
     } else {
         let q = descr.chars().next().ok_or("no type")?;
         let end = descr[1..].find(q).ok_or("no type")?;
-        vec![(String::new(), kind(&descr[1..1 + end]).ok_or("an unknown type")?)]
+        vec![(
+            String::new(),
+            kind(&descr[1..1 + end]).ok_or("an unknown type")?,
+        )]
     };
     if fields.is_empty() {
         return Err("no fields".into());
@@ -198,7 +209,11 @@ fn header(head: &[u8]) -> Result<Header, String> {
         .split(',')
         .map(str::trim)
         .filter(|s| !s.is_empty())
-        .map(|s| s.trim_end_matches('L').parse::<u64>().map_err(|_| "a shape that is not numbers"))
+        .map(|s| {
+            s.trim_end_matches('L')
+                .parse::<u64>()
+                .map_err(|_| "a shape that is not numbers")
+        })
         .collect::<Result<Vec<_>, _>>()?;
     Ok(Header {
         fields,
@@ -256,8 +271,12 @@ pub(crate) fn npz(file: &mut File, len: u64) -> Result<Flow, String> {
                 });
                 if sheets.len() < scour_flow::MOST_SHEETS - 1 {
                     let src = match src {
-                        Source::File(f, base, l) => Source::File(f, base + h.data, l.saturating_sub(h.data)),
-                        Source::Memory(m) => Source::Memory(m.get(h.data as usize..).unwrap_or_default().to_vec()),
+                        Source::File(f, base, l) => {
+                            Source::File(f, base + h.data, l.saturating_sub(h.data))
+                        }
+                        Source::Memory(m) => {
+                            Source::Memory(m.get(h.data as usize..).unwrap_or_default().to_vec())
+                        }
                     };
                     if let Ok(s) = grid(&h, &src, shown) {
                         sheets.push(s);
@@ -297,7 +316,11 @@ fn source<'a>(file: &'a mut File, len: u64, e: &Entry) -> Option<Source<'a>> {
     let elen = u64::from(u16::from_le_bytes([lhdr[28], lhdr[29]]));
     let data = e.local_offset + 30 + nlen + elen;
     match e.method {
-        0 => Some(Source::File(file, data, e.uncomp_size.min(len.saturating_sub(data)))),
+        0 => Some(Source::File(
+            file,
+            data,
+            e.uncomp_size.min(len.saturating_sub(data)),
+        )),
         8 => {
             use std::io::{Seek, SeekFrom};
             file.seek(SeekFrom::Start(data)).ok()?;
@@ -339,11 +362,19 @@ fn grid(h: &Header, src: &Source, name: String) -> Result<Sheet, String> {
     let table = h.fields.len() > 1 || !h.fields[0].0.is_empty();
     let (rows_shown, cols_shown) = (
         rows.min(ROWS as u64) as usize,
-        if table { 1 } else { cols.min(COLUMNS as u64) as usize },
+        if table {
+            1
+        } else {
+            cols.min(COLUMNS as u64) as usize
+        },
     );
     let at = |r: usize, c: usize| -> u64 {
         let (r, c) = (r as u64, c as u64);
-        if h.fortran { r + rows * c } else { r * cols + c }
+        if h.fortran {
+            r + rows * c
+        } else {
+            r * cols + c
+        }
     };
     // Rows read whole where they are contiguous; else value by value.
     let mut out = Vec::with_capacity(rows_shown);
@@ -446,7 +477,15 @@ fn value(b: &[u8], k: &Kind) -> GridCell {
         }
     };
     let (text, right) = match k.code {
-        'b' => ((if b.iter().any(|&x| x != 0) { "True" } else { "False" }).to_owned(), false),
+        'b' => (
+            (if b.iter().any(|&x| x != 0) {
+                "True"
+            } else {
+                "False"
+            })
+            .to_owned(),
+            false,
+        ),
         'i' => (int(b, true).to_string(), true),
         'u' => (int(b, false).to_string(), true),
         'f' => (float(b), true),
@@ -461,7 +500,13 @@ fn value(b: &[u8], k: &Kind) -> GridCell {
                 .as_chunks::<4>()
                 .0
                 .iter()
-                .map(|c| if k.big { u32::from_be_bytes(*c) } else { u32::from_le_bytes(*c) })
+                .map(|c| {
+                    if k.big {
+                        u32::from_be_bytes(*c)
+                    } else {
+                        u32::from_le_bytes(*c)
+                    }
+                })
                 .take_while(|&u| u != 0)
                 .filter_map(char::from_u32)
                 .collect();
@@ -469,7 +514,10 @@ fn value(b: &[u8], k: &Kind) -> GridCell {
         }
         'S' => {
             let end = b.iter().rposition(|&x| x != 0).map_or(0, |e| e + 1);
-            (b[..end].iter().map(|&c| crate::cp1252_char(c)).collect(), false)
+            (
+                b[..end].iter().map(|&c| crate::cp1252_char(c)).collect(),
+                false,
+            )
         }
         'M' | 'm' => {
             let v = int(b, true) as i64;
@@ -588,7 +636,9 @@ mod tests {
         assert_eq!(c[0], ["", "0", "1", "2"]);
         assert_eq!(c[1], ["0", "1.5", "-2", "0.1"]);
         assert_eq!(c[2], ["1", "1e-9", "3", "4"]);
-        let Block::Sheet(s) = &flow.blocks[0] else { panic!() };
+        let Block::Sheet(s) = &flow.blocks[0] else {
+            panic!()
+        };
         assert_eq!(s.name, "float64 · 2 × 3");
         // The same values laid out as Fortran does: by columns.
         let data: Vec<u8> = [1.5f64, 1e-9, -2.0, 3.0, 0.1, 4.0]
@@ -627,7 +677,10 @@ mod tests {
         assert_eq!(value(&[0xff], &kind("|i1").unwrap()).text, "-1");
         assert_eq!(value(&[0xff], &kind("|u1").unwrap()).text, "255");
         assert_eq!(value(&[0, 0, 1, 0], &kind(">i4").unwrap()).text, "256");
-        assert_eq!(value(&19_844i64.to_le_bytes(), &kind("<M8[D]").unwrap()).text, "2024-05-01");
+        assert_eq!(
+            value(&19_844i64.to_le_bytes(), &kind("<M8[D]").unwrap()).text,
+            "2024-05-01"
+        );
         assert_eq!(value(&[1], &kind("|b1").unwrap()).text, "True");
         assert_eq!(kind("|O").map(|k| (k.code, k.size)), Some(('O', 8)));
         assert!(header(b"not numpy").is_err());
