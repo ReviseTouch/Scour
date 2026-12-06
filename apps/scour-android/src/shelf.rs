@@ -72,6 +72,10 @@ fn adopt(env: &mut Env, context: &JObject) -> jni::errors::Result<()> {
     Ok(())
 }
 
+/// The top, nothing typed: files, and nothing hidden — a `.nomedia`, a
+/// thumbnail cache — as a folder's listing leaves them out.
+const NEWEST: &str = "file: !/.";
+
 /// The query as Scour reads it, the types asked for put in front, and the
 /// paths it finds; the newest files when nothing is typed. Lines are the
 /// separator, so a name with one in it is not offered.
@@ -84,9 +88,9 @@ fn found(query: &str, types: &str) -> Option<Vec<String>> {
     let filter = crate::pick::filter(&types, scour_device::extension_of);
     let typed = query.trim();
     let query = match (filter, typed.is_empty()) {
-        (Some(f), true) => format!("file: {f}"),
+        (Some(f), true) => format!("{NEWEST} {f}"),
         (Some(f), false) => format!("{f} {typed}"),
-        (None, true) => "file:".to_owned(),
+        (None, true) => NEWEST.to_owned(),
         (None, false) => typed.to_owned(),
     };
     let until = Instant::now() + PATIENCE;

@@ -997,12 +997,12 @@ when something was typed besides the type's capsule.
 **A place in Files: `Shelf`.** For the `OPEN_DOCUMENT` callers, who are
 shown no apps, Scour is also a document provider: a root in Files' drawer,
 "Scour", beside the phone's storage and Drive. Its top is the newest files,
-two hundred, of the types asked where Files says them; a folder found opens
-as the disk lists it. Files' search box on that root is a Scour query —
-`ext:pdf size:>1mb`, `kind:image dm:7d` — and its chips are put into the
-same words: a type as the capsule above, a size `size:>N`, a date
-`dm:>YYYY-MM-DD`. Beneath each name, the folder it is in. A picture is its
-own thumbnail.
+two hundred, nothing hidden, of the types asked where Files says them; a
+folder found opens as the disk lists it. Files' search box on that root is
+a Scour query — `ext:pdf size:>1mb`, `kind:image dm:7d` — and its chips
+are put into the same words: a type as the capsule above, a size
+`size:>N`, a date `dm:>YYYY-MM-DD`. Beneath each name, the folder it is
+in. A picture is its own thumbnail.
 
 - **Who may ask.** Only the system's chooser (`MANAGE_DOCUMENTS`); the app
   that asked is given the files chosen, by Files. Read only, and only what
@@ -1020,10 +1020,13 @@ own thumbnail.
 - **What Files draws, not Scour:** no capsules, no preview of ours, its own
   sort over the rows given.
 
-Tried on the Redmi (Android 13, AOSP, Pixel Files), by `OPEN_DOCUMENT` for
-`application/pdf` from the shell: "Scour (dev)" with its icon on Files' first
-page, under "Browse files in other apps"; opened, its top; its search,
-`Download`, found the folder, from the launcher's service in the other
-process. There the storage was not yet granted, so the index held 39
-folders and no file: the top was rightly empty, and a file opened through
-it is still to be tried on a phone that has granted it.
+**Tried**, files of the test's own:
+
+| where | what happened |
+|---|---|
+| the Redmi (Android 13, AOSP), `OPEN_DOCUMENT` for `application/pdf` from the shell | "Scour (dev)" with its icon on Files' first page, under "Browse files in other apps"; opened, its top empty — the storage not granted there, so the index held 39 folders and no file; its search, `Download`, found the folder, from the launcher's service in the other process |
+| the owner's phone (Android 16, HyperOS), the same | there too; opened, the newest files, the test's own first; `scour-secici ext:pdf` typed in Files' search: the three PDFs. Files does not say the types asked for to the top: it greys what does not match |
+| the same, Chrome's `.txt,.docx` input | Files, its drawer: "Scour (dev)" one row with two doors — the name opens the place, the arrow beside it the app, as Drive's do. The place, `scour-secici ext:txt`, the one file tapped: uploaded, 47 bytes, `text/plain`, the same SHA-256, Chrome reading it through `content://….shelf/document/…` |
+
+The top leaves out what is hidden (`!/.`): a `.nomedia` was among the
+newest.
