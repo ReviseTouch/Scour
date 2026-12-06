@@ -50,12 +50,32 @@ if [[ ${1:-} != --manifest-only ]]; then
     for abi in $abis; do targets+=(-t "$abi"); done
     flag=--release
     [[ $profile == dev ]] && flag=
+    # Slint's core with apps/scour-android/slint-touch-cancel.diff laid over
+    # it, for the phone alone: a copy beside the build, made again only when
+    # the diff or the version changes, so the build after it is not a full
+    # one. The patch rewrites Cargo.lock's entry; the file is put back.
+    fix=$root/apps/scour-android/slint-touch-cancel.diff
+    core=$(cd "$root" && cargo metadata --format-version 1 --filter-platform aarch64-linux-android |
+        python3 -c 'import json,sys; print(next(p["manifest_path"] for p in json.load(sys.stdin)["packages"] if p["name"] == "i-slint-core").rsplit("/", 1)[0])')
+    patched=$out/slint/i-slint-core
+    stamp="$(sha256sum < "$fix") $core"
+    if [[ $(cat "$out/slint/stamp" 2>/dev/null) != "$stamp" ]]; then
+        rm -rf "$out/slint"
+        mkdir -p "$out/slint"
+        cp -r "$core" "$patched"
+        chmod -R u+w "$patched"
+        patch -s -p1 -d "$patched" < "$fix"
+        echo "$stamp" > "$out/slint/stamp"
+    fi
+    cp "$root/Cargo.lock" "$out/slint/Cargo.lock"
+    trap 'cp "$out/slint/Cargo.lock" "$root/Cargo.lock"' EXIT
+    slint=(--config "patch.crates-io.i-slint-core.path=\"$patched\"")
     # Linked against the oldest Android it runs on, so no newer symbol slips in.
-    (cd "$root" && cargo ndk "${targets[@]}" -P $min -o "$stage/lib" build -p scour-android --lib $flag)
+    (cd "$root" && cargo ndk "${targets[@]}" -P $min -o "$stage/lib" build -p scour-android --lib $flag "${slint[@]}")
     # The document reader, a program the service starts for PDF, legacy
     # Office and e-mail. Android runs only what it put out of lib/<abi>, and
     # puts out only what is named lib*.so.
-    (cd "$root" && cargo ndk "${targets[@]}" -P $min build -p scour-extractor --bin scour-extractor $flag)
+    (cd "$root" && cargo ndk "${targets[@]}" -P $min build -p scour-extractor --bin scour-extractor $flag "${slint[@]}")
     strip=$(ls -d "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin | head -1)/llvm-strip
     built=release
     [[ $profile == dev ]] && built=debug

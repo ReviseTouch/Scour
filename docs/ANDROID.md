@@ -133,6 +133,13 @@ What the new versions ask of the app:
   Java helper registers one (`onBackInvoked`); §9's step 0 checks that it reaches
   the window and that Back closes in order — the sheet, then selection, then
   the query, then the app.
+- **A back gesture is a touch first.** The finger put down at the screen's
+  edge reaches the app, and the system cancels it once it reads the swipe.
+  Slint 1.19.1 ended a cancelled touch with a release, which tapped whatever
+  was under the finger: the folder's ⋮ (its menu opened as the folder went
+  up), a row. Slint fixed it after 1.19.1 (slint-ui/slint #14881);
+  `scripts/android-apk` lays that change, `apps/scour-android/slint-touch-cancel.diff`,
+  over the phone's build until a Slint that has it.
 - **Large screens (target 37).** On a screen 600 dp or wider the app can no
   longer refuse resizing, orientation or aspect ratio: tablets, foldables and
   landscape get the window too. The phone layout widened is enough for a
