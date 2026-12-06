@@ -22,6 +22,9 @@ const PATIENCE: i32 = 3000;
 /// `Intent.FLAG_GRANT_READ_URI_PERMISSION`: the app a file is handed to may
 /// read it through the address, and only that.
 const GRANT_READ: i32 = 0x0000_0001;
+/// `Intent.FLAG_ACTIVITY_NEW_TASK`: what is started from the application
+/// rather than an activity goes in a task of its own (`start`).
+const NEW_TASK: i32 = 0x1000_0000;
 
 /// The app's own files folder, which nothing else can read.
 pub fn home() -> PathBuf {
@@ -1126,7 +1129,17 @@ fn file_path(env: &mut Env, file: &JObject) -> Result<PathBuf> {
     Ok(PathBuf::from(text(env, &path)?))
 }
 
+/// Starts `intent` from the application, which `ndk_context` holds rather
+/// than the activity: so in a task of its own. Stock Android throws without
+/// `FLAG_ACTIVITY_NEW_TASK` (HyperOS lets it pass), and `on_context` clears
+/// the throw unseen — on a Redmi's AOSP the All files button did nothing.
 fn start(env: &mut Env, ctx: &JObject, intent: &JObject) -> Result<()> {
+    env.call_method(
+        intent,
+        jni_str!("addFlags"),
+        jni_sig!("(I)Landroid/content/Intent;"),
+        &[JValue::Int(NEW_TASK)],
+    )?;
     env.call_method(
         ctx,
         jni_str!("startActivity"),
