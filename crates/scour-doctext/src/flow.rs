@@ -40,6 +40,15 @@ pub fn flow(bytes: &[u8], extension: &str) -> Result<Flow, String> {
         "stl" | "obj" | "ply" | "off" | "3mf" | "gltf" | "3ds" => {
             return crate::model::flow(bytes, like);
         }
+        "plist" => return crate::plist::flow(bytes),
+        "crt" => return crate::cert::flow(bytes),
+        "lnk" => return crate::lnk::flow(bytes),
+        "torrent" => return crate::torrent::flow(bytes),
+        "mid" => return crate::midi::flow(bytes),
+        "gpx" | "kml" | "kmz" | "geojson" | "shp" => return crate::geo::flow(bytes, like),
+        "ics" => return crate::calendar::calendar(bytes),
+        "vcf" => return crate::calendar::contacts(bytes),
+        "mobi" => return crate::mobi::flow(bytes),
         "rst" => return crate::rst::flow(bytes),
         "adoc" => return crate::adoc::flow(bytes),
         "org" => return crate::org::flow(bytes),

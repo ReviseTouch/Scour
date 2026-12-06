@@ -281,11 +281,7 @@ fn run(
                 mtime: entry.meta.mtime,
             };
             let made = if scour_extract::lists(&native) {
-                crate::drawn::drawn(key, || {
-                    std::fs::File::open(&native)
-                        .map_err(|e| e.to_string())
-                        .and_then(scour_extract::listing)
-                })
+                crate::drawn::drawn(key, || scour_extract::listing_of(&native))
             } else {
                 let Some(documents) = crate::documents::shared() else {
                     return Err(scour_core::Error::unsupported(

@@ -87,6 +87,25 @@ const DRAWN: &[&str] = &[
 const MODELS: &[&str] = &["3ds", "3mf", "glb", "gltf", "obj", "off", "ply", "stl"];
 const MODELS_TEXT: &[&str] = &["gltf", "off"];
 
+/// Since 2026-12-06, the structured files drawn as a flow: property lists,
+/// certificates, shortcuts, torrents, MIDI, maps, calendars and contacts,
+/// Kindle books, NumPy arrays, mailboxes and disk images.
+#[rustfmt::skip]
+const STRUCTURED: &[&str] = &[
+    "plist", "webloc",
+    "crt", "cer", "crl", "csr", "der", "p12", "p7b", "p7c", "p7s", "pem", "pfx",
+    "lnk", "torrent", "mid", "midi", "kar", "rmi",
+    "gpx", "tcx", "kml", "kmz", "geojson", "shp", "ics", "ical", "vcf", "vcard",
+    "mobi", "azw", "azw3", "prc", "npy", "npz", "mbox",
+    "img", "qcow", "qcow2", "vdi", "vhd", "vhdx", "vmdk",
+];
+/// Of `STRUCTURED`, those whose bytes hold no words to search.
+#[rustfmt::skip]
+const STRUCTURED_BINARY: &[&str] = &[
+    "der", "p12", "pfx", "lnk", "mid", "midi", "kar", "rmi", "shp", "mobi", "azw", "azw3", "prc",
+    "npy", "npz", "img", "qcow", "qcow2", "vdi", "vhd", "vhdx", "vmdk",
+];
+
 /// Of `DRAWN`, those that are text: read for their words like any.
 const DRAWN_TEXT: &[&str] = &["xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds"];
 
@@ -204,6 +223,7 @@ fn the_same_documents_are_made_into_pages_and_flow() {
                 &["dbk", "docbook", "fb2", "nxml", "opml"],
                 &["tex", "latex", "ltx", "bib"],
                 MODELS,
+                STRUCTURED,
             ]
             .concat()
         )
@@ -257,7 +277,7 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
             &[
                 "udf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip", "jar", "whl"
             ],
-            ZIPPED
+            &[ZIPPED, &["kmz"]].concat()
         )
     );
     assert_eq!(
@@ -274,6 +294,7 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
                     .copied()
                     .filter(|e| !MODELS_TEXT.contains(e))
                     .collect(),
+                STRUCTURED_BINARY.to_vec(),
             ]
             .concat(),
             &[

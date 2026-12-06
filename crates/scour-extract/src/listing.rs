@@ -19,7 +19,11 @@ const MOST_UNPACKED: u64 = 256 << 20;
 /// `tar` readers (`scour_formats`).
 pub fn lists(path: &Path) -> bool {
     scour_formats::of_path(path).is_some_and(|f| {
-        f.flows && matches!(f.like, "zip" | "tar" | "rar" | "7z" | "sqlite" | "dbf")
+        f.flows
+            && matches!(
+                f.like,
+                "zip" | "tar" | "rar" | "7z" | "sqlite" | "dbf" | "npy" | "npz" | "mbox" | "img"
+            )
     }) && scour_formats::gzipped(path).is_none()
 }
 
@@ -46,6 +50,21 @@ pub fn gunzip(packed: &[u8], most: u64) -> Result<Vec<u8>, String> {
         return Err("too large to draw unpacked".into());
     }
     Ok(out)
+}
+
+/// What the file at `path` holds, by what its name says it is: an array, a
+/// mailbox or a disk image read by its own reader, anything else listed as
+/// an archive by its bytes.
+pub fn listing_of(path: &Path) -> Result<Flow, String> {
+    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    let len = file.metadata().map_err(|e| e.to_string())?.len();
+    match scour_formats::of_path(path).map(|f| f.like) {
+        Some("npy") => crate::array::npy(&file, len),
+        Some("npz") => crate::array::npz(&mut file, len),
+        Some("mbox") => crate::mailbox::mbox(file),
+        Some("img") => crate::disk::disk(&file, len),
+        _ => listing(file),
+    }
 }
 
 /// The listing of the archive opened as `file`.
@@ -78,37 +97,71 @@ pub fn listing(mut file: File) -> Result<Flow, String> {
             tar(reader, &mut rows)?
         }
     };
-    let mut all = vec![GridRow {
-        cells: ["Name", "Size", "Modified"]
-            .into_iter()
+    let name_width = width_of(&rows, 0, 12, 60);
+    Ok(Flow {
+        blocks: vec![Block::Sheet(sheet(
+            String::new(),
+            &["Name", "Size", "Modified"],
+            vec![name_width, 7.0, 10.0],
+            rows,
+            cut,
+        ))],
+        cut: false,
+    }
+    .bounded())
+}
+
+/// A sheet whose first row names its columns and stays in view: what a
+/// listing draws, and any reader that lists.
+pub fn sheet(
+    name: String,
+    heads: &[&str],
+    widths: Vec<f32>,
+    rows: Vec<GridRow>,
+    cut: bool,
+) -> Sheet {
+    let mut all = Vec::with_capacity(rows.len() + 1);
+    all.push(GridRow {
+        cells: heads
+            .iter()
             .map(|t| GridCell {
-                text: t.to_owned(),
+                text: (*t).to_owned(),
                 bold: true,
                 shade: Some([0xf6, 0xf8, 0xfa]),
                 ..GridCell::default()
             })
             .collect(),
-    }];
+    });
     all.extend(rows);
-    let name_width = all
-        .iter()
-        .map(|r| r.cells[0].text.chars().count())
-        .max()
-        .unwrap_or(10)
-        .clamp(12, 60) as f32
-        * 0.55
-        + 1.0;
-    Ok(Flow {
-        blocks: vec![Block::Sheet(Sheet {
-            name: String::new(),
-            widths: vec![name_width, 7.0, 10.0],
-            rows: all,
-            frozen: true,
-            cut,
-        })],
-        cut: false,
+    Sheet {
+        name,
+        widths,
+        rows: all,
+        frozen: true,
+        cut,
     }
-    .bounded())
+}
+
+/// A column's width in ems, by the longest text in it, held between `least`
+/// and `most` characters.
+pub fn width_of(rows: &[GridRow], column: usize, least: usize, most: usize) -> f32 {
+    rows.iter()
+        .filter_map(|r| r.cells.get(column))
+        .map(|c| c.text.chars().count())
+        .max()
+        .unwrap_or(least)
+        .clamp(least, most) as f32
+        * 0.55
+        + 1.0
+}
+
+/// A cell that says `text`, aligned to the right when `right`.
+pub fn cell(text: impl Into<String>, right: bool) -> GridCell {
+    GridCell {
+        text: text.into(),
+        align: right.then_some(Align::Right),
+        ..GridCell::default()
+    }
 }
 
 /// One entry as a row: a folder's name bold, a file's size beside it.
@@ -476,7 +529,7 @@ fn pax_path(data: &[u8]) -> Option<String> {
 }
 
 /// Seconds since 1970, as `2026-11-28 13:04` in UTC.
-fn unix_time(secs: i64) -> String {
+pub fn unix_time(secs: i64) -> String {
     if secs <= 0 {
         return String::new();
     }
@@ -499,7 +552,36 @@ fn unix_time(secs: i64) -> String {
     )
 }
 
-fn bytes(n: u64) -> String {
+/// A count with its thousands marked: `12,345`.
+pub(crate) fn grouped(n: u64) -> String {
+    let s = n.to_string();
+    let mut out = String::new();
+    for (i, c) in s.chars().enumerate() {
+        if i > 0 && (s.len() - i).is_multiple_of(3) {
+            out.push(',');
+        }
+        out.push(c);
+    }
+    out
+}
+
+/// `dst.len()` bytes of `file` from `offset`, its cursor left alone.
+pub(crate) fn read_at(file: &File, offset: u64, dst: &mut [u8]) -> bool {
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::FileExt as _;
+        file.read_exact_at(dst, offset).is_ok()
+    }
+    #[cfg(not(unix))]
+    {
+        use std::io::{Seek, SeekFrom};
+        let mut file = file;
+        file.seek(SeekFrom::Start(offset)).is_ok() && file.read_exact(dst).is_ok()
+    }
+}
+
+/// A size as a person reads it: `512 B`, `14 KB`, `3.2 MB`, `1.4 GB`.
+pub fn bytes(n: u64) -> String {
     match n {
         n if n >= 1 << 30 => format!("{:.1} GB", n as f64 / f64::from(1u32 << 30)),
         n if n >= 1 << 20 => format!("{:.1} MB", n as f64 / f64::from(1u32 << 20)),

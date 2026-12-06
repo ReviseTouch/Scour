@@ -3,11 +3,14 @@
 //! document's text part by part — one reader for everything that searches
 //! or shows what is inside a file.
 
+mod array;
 mod codepage;
 mod dbase;
+mod disk;
 mod document;
 mod inflate;
 mod listing;
+mod mailbox;
 mod normal;
 mod rtf;
 mod sqlite;
@@ -20,7 +23,9 @@ pub use codepage::*;
 pub use dbase::{dbase, dbase_words, is_dbase};
 pub use document::*;
 pub use inflate::*;
-pub use listing::{gunzip, listing, lists};
+pub use listing::{
+    bytes as size, cell, gunzip, listing, listing_of, lists, sheet, unix_time as utc, width_of,
+};
 pub use normal::*;
 pub use rtf::*;
 pub use sqlite::{database, words as database_words, words_of_file as database_words_of_file};
