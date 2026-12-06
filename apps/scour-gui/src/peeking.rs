@@ -737,6 +737,15 @@ pub(super) fn show_peek(
     // is what was chosen.
     w.set_peek_can_flow(look.flow);
     w.set_peek_opens(look.opens);
+    // A sound or a film its row did not call one: its kind in the index is
+    // older than this build's names, or only its bytes say so.
+    if !look.media.is_empty() && w.get_peek_media().is_empty() {
+        media::offer(w, cat, path, &look.media);
+        // Its picture and its word are what it plays as, not the index's kind
+        // (`peek_facts` does the same when the facts come after).
+        w.set_peek_ktoken(look.media.as_str().into());
+        w.set_peek_sum_kind(kind_word(cat, &look.media).into());
+    }
     if look.flow && !w.get_peek_office_text() {
         ask_flow(link, path);
     }
@@ -832,9 +841,16 @@ pub(super) fn peek_facts(w: &MainWindow, cat: &Catalogue, entry: &scour_core::En
     } else {
         String::new()
     };
+    // A file its preview found plays is called what it plays as (`show_peek`).
+    let media = w.get_peek_media();
+    let kind = if media.is_empty() {
+        t(cat, entry.kind().msgid()).to_string()
+    } else {
+        kind_word(cat, &media)
+    };
     let facts = scour_ui::preview::Facts {
         folder: scour_ui::path::folder(&entry.path),
-        kind: &t(cat, entry.kind().msgid()),
+        kind: &kind,
         is_dir: entry.is_dir,
         size: m.size.max(0) as u64,
         items: &items,

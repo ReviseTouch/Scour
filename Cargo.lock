@@ -5847,6 +5847,7 @@ dependencies = [
  "scour-query",
  "scour-settings",
  "scour-source-fs",
+ "scour-tags",
  "scour-textcache",
  "scour-thumbs",
  "scour-update",

@@ -1,7 +1,10 @@
 //! Which reader a file's first bytes call for, and the file under them.
 
 use crate::info::{Found, Info, Kind};
-use crate::{flac, id3, mkv, mp4, mpeg, ogg, wav};
+use crate::{
+    ac3, aiff, amr, ape, asf, au, avi, caf, dsd, dv, flac, flv, id3, mkv, mp4, mpeg, ogg, ps, rm, ts, voc,
+    w64, wav,
+};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::Path;
@@ -49,39 +52,79 @@ pub fn read(path: &Path) -> io::Result<Info> {
 pub fn read_from<R: Read + Seek>(r: R, len: u64) -> io::Result<Info> {
     let mut src = Src { r, len };
     let mut found = Found::default();
-    let head = src.at(0, 12)?;
-    match head.as_slice() {
-        [b'I', b'D', b'3', ..] => {
-            let end = id3::v2(&mut src, 0, &mut found)?;
-            after_tag(&mut src, end, &mut found)?;
-        }
-        [b'f', b'L', b'a', b'C', ..] => flac::read(&mut src, 0, &mut found)?,
-        [b'O', b'g', b'g', b'S', ..] => ogg::read(&mut src, &mut found)?,
-        [0x1A, 0x45, 0xDF, 0xA3, ..] => mkv::read(&mut src, &mut found)?,
-        [b'R', b'I', b'F', b'F', _, _, _, _, b'W', b'A', b'V', b'E'] => {
-            wav::read(&mut src, &mut found)?
-        }
-        [_, _, _, _, k @ ..] if is_mp4(k) => mp4::read(&mut src, &mut found)?,
-        _ if mpeg::Frame::parse(&head).is_some() || is_adts(&head) => {
-            after_tag(&mut src, 0, &mut found)?
-        }
-        _ => {}
+    let head = src.at(0, crate::sniff::HEAD)?;
+    let is = |i: usize, mark: &[u8]| head.get(i..i + mark.len()) == Some(mark);
+    let f = &mut found;
+    if is(0, b"ID3") {
+        let end = id3::v2(&mut src, 0, f)?;
+        after_tag(&mut src, end, f)?;
+    } else if is(0, b"fLaC") {
+        flac::read(&mut src, 0, f)?;
+    } else if is(0, b"OggS") {
+        ogg::read(&mut src, f)?;
+    } else if is(0, &[0x1A, 0x45, 0xDF, 0xA3]) {
+        mkv::read(&mut src, f)?;
+    } else if (is(0, b"RIFF") || is(0, b"RF64")) && is(8, b"WAVE") {
+        wav::read(&mut src, f)?;
+    } else if is(0, b"RIFF") && is(8, b"AVI ") {
+        avi::read(&mut src, f)?;
+    } else if is(0, b"FORM") && (is(8, b"AIFF") || is(8, b"AIFC")) {
+        aiff::read(&mut src, f)?;
+    } else if is(0, &w64::RIFF) {
+        w64::read(&mut src, f)?;
+    } else if is(0, &asf::HEADER) {
+        asf::read(&mut src, f)?;
+    } else if is(0, b"FLV\x01") {
+        flv::read(&mut src, f)?;
+    } else if is(0, b"#!AMR") {
+        amr::read(&mut src, f)?;
+    } else if is(0, b".snd") {
+        au::read(&mut src, f)?;
+    } else if is(0, b"caff") {
+        caf::read(&mut src, f)?;
+    } else if is(0, b"DSD ") {
+        dsd::dsf(&mut src, f)?;
+    } else if is(0, b"FRM8") && is(12, b"DSD ") {
+        dsd::dff(&mut src, f)?;
+    } else if is(0, b".RMF") || is(0, b".ra\xFD") {
+        rm::read(&mut src, f)?;
+    } else if is(0, b"Creative Voice File\x1A") {
+        voc::read(&mut src, f)?;
+    } else if ape::starts(&head) {
+        ape::read(&mut src, 0, f)?;
+    } else if head.get(4..).is_some_and(is_mp4) {
+        mp4::read(&mut src, f)?;
+    } else if crate::sniff::transport(&head).is_some() {
+        ts::read(&mut src, f)?;
+    } else if is(0, &[0, 0, 1, 0xBA]) || is(0, &[0, 0, 1, 0xB3]) {
+        ps::read(&mut src, f)?;
+    } else if is(0, &dv::HEADER) {
+        dv::read(&mut src, f)?;
+    } else if is(0, &[0x0B, 0x77]) {
+        ac3::read(&mut src, f)?;
+    } else if mpeg::Frame::parse(&head).is_some() || is_adts(&head) {
+        after_tag(&mut src, 0, f)?;
     }
     Ok(found.finish())
 }
 
-/// What follows an ID3 tag, or starts a file without one: FLAC, or an MPEG or
-/// AAC stream with perhaps a version 1 tag at its end.
+/// What follows an ID3 tag, or starts a file without one: FLAC, a format
+/// [`ape`] reads, or an MPEG or AAC stream with perhaps an APE tag and a
+/// version 1 tag at its end.
 fn after_tag<R: Read + Seek>(src: &mut Src<R>, at: u64, found: &mut Found) -> io::Result<()> {
     let next = src.at(at, 4)?;
     if next == b"fLaC" {
         return flac::read(src, at, found);
+    }
+    if ape::starts(&next) {
+        return ape::read(src, at, found);
     }
     let v1 = id3::has_v1(src)?;
     let end = if v1 { src.len - 128 } else { src.len };
     if !mpeg::read(src, at, end, found)? && is_adts(&next) {
         found.stream(Kind::Audio, "AAC");
     }
+    ape::tag(src, found)?;
     if v1 {
         id3::v1(src, found)?;
     }

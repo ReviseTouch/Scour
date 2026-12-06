@@ -58,7 +58,7 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
     Ok(())
 }
 
-fn info_list(b: &[u8], found: &mut Found) {
+pub(crate) fn info_list(b: &[u8], found: &mut Found) {
     let mut pos = 0;
     while let (Some(id), Some(len)) = (b.get(pos..pos + 4), le32(b, pos + 4)) {
         let len = len as usize;
@@ -81,7 +81,8 @@ fn info_list(b: &[u8], found: &mut Found) {
     }
 }
 
-fn codec(format: Option<u16>) -> &'static str {
+/// A wave format's code, as WAV and AVI write it.
+pub(crate) fn codec(format: Option<u16>) -> &'static str {
     match format {
         Some(1 | 3 | 0xFFFE) => "PCM",
         Some(2 | 0x11) => "ADPCM",
@@ -89,6 +90,10 @@ fn codec(format: Option<u16>) -> &'static str {
         Some(7) => "µ-law",
         Some(0x50) => "MP2",
         Some(0x55) => "MP3",
+        Some(0xFF | 0x1610) => "AAC",
+        Some(0x160 | 0x161) => "WMA",
+        Some(0x2000) => "AC-3",
+        Some(0x2001) => "DTS",
         _ => "WAV",
     }
 }

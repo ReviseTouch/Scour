@@ -72,6 +72,12 @@ pub struct Look {
     /// Asked for with `Request::Flow` and `archive`. Set by the service.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub opens: bool,
+    /// It plays: `audio` or `video`, by its name as this build reads names —
+    /// an index may hold an older kind — or, where nothing else is shown of
+    /// it, by its first bytes: `.ts` is TypeScript more often than a
+    /// broadcast. Empty otherwise. Set by the service.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub media: String,
 }
 
 /// [`look_at`], and when it is text, the stretch around a place in it rather

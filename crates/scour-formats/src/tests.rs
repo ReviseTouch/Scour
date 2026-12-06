@@ -118,6 +118,27 @@ const APP_ZIPS: &[&str] = &[
     "nupkg", "vsix", "war", "xapk", "xpi",
 ];
 
+/// Since 2026-12-06, sound and film under every name the window plays by the
+/// system's player: no words in their bytes. Those a desktop draws a frame of
+/// are `FILM_THUMBS`; those a browser plays, the drawn list's last six.
+#[rustfmt::skip]
+const MEDIA: &[&str] = &[
+    "3ga", "aif", "aifc", "aiff", "amr", "ape", "au", "awb", "ac3", "caf", "dff", "dsf", "mka",
+    "mp2", "mpa", "mpc", "ra", "spx", "tta", "voc", "w64", "wma", "wv", "weba", "m4b", "m4r",
+    "f4v", "qt", "mk3d", "mpeg", "mpg",
+];
+#[rustfmt::skip]
+const FILM_THUMBS: &[(&str, &str)] = &[
+    ("3gp", "video/3gpp"), ("3g2", "video/3gpp2"), ("asf", "video/x-ms-asf"),
+    ("divx", "video/x-msvideo"), ("dv", "video/dv"), ("flv", "video/x-flv"),
+    ("m1v", "video/mpeg"), ("m2t", "video/mp2t"), ("m2ts", "video/mp2t"), ("m2v", "video/mpeg"),
+    ("mpe", "video/mpeg"), ("mxf", "application/mxf"), ("nut", "video/x-nut"),
+    ("ogm", "video/x-ogm+ogg"), ("rm", "application/vnd.rn-realmedia"),
+    ("rmvb", "application/vnd.rn-realmedia-vbr"), ("vob", "video/mpeg"),
+    ("wmv", "video/x-ms-wmv"), ("wtv", "video/x-ms-wtv"),
+    ("f4v", "video/mp4"), ("qt", "video/quicktime"), ("mk3d", "video/x-matroska"),
+];
+
 /// Of `DRAWN`, those that are text: read for their words like any.
 const DRAWN_TEXT: &[&str] = &["xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds"];
 
@@ -185,6 +206,13 @@ fn the_preview_draws_what_it_drew() {
         ("ogv", "video/ogg"),
         ("mov", "video/quicktime"),
         ("mkv", "video/x-matroska"),
+        // Added 2026-12-06: the same containers under other names.
+        ("weba", "audio/webm"),
+        ("m4b", "audio/mp4"),
+        ("m4r", "audio/mp4"),
+        ("f4v", "video/mp4"),
+        ("qt", "video/quicktime"),
+        ("mk3d", "video/x-matroska"),
     ];
     for (ext, mime) in whole {
         let f = of(ext).unwrap();
@@ -310,6 +338,8 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
                     .collect(),
                 STRUCTURED_BINARY.to_vec(),
                 ARCHIVES.iter().copied().filter(|e| *e != "iso").collect(),
+                MEDIA.to_vec(),
+                FILM_THUMBS.iter().map(|(e, _)| *e).collect(),
             ]
             .concat(),
             &[
@@ -376,7 +406,10 @@ fn thumbnails_and_the_windows_own_pictures_are_the_same() {
     for (ext, mime) in core {
         assert_eq!(of(ext).unwrap().mime, Some(mime), "{ext}");
     }
-    let exts: Vec<&str> = core.iter().map(|(e, _)| *e).collect();
+    for (ext, mime) in FILM_THUMBS {
+        assert_eq!(of(ext).unwrap().mime, Some(*mime), "{ext}");
+    }
+    let exts: Vec<&str> = core.iter().chain(FILM_THUMBS).map(|(e, _)| *e).collect();
     assert_eq!(rows(|f| f.thumb), set(&exts));
     // scour-gui `peeking::has_direct_image_ext`; and since 2026-11-28 the
     // pictures `image` decodes with its features turned on there, and

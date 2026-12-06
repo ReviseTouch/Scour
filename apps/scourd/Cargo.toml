@@ -44,6 +44,8 @@ scour-source-fs     = { workspace = true }
 scour-extract       = { workspace = true }
 # What is drawn as it flows, and what is listed: the format table.
 scour-formats       = { workspace = true }
+# Whether a file plays where its name does not say: its first bytes.
+scour-tags          = { workspace = true }
 scour-textcache     = { workspace = true }
 scour-update        = { workspace = true }
 parking_lot         = { workspace = true }

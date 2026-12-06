@@ -257,6 +257,9 @@ fn run(
             // A name others use for binaries, `libc.so.6`, is drawn only
             // when its bytes are text.
             look.opens = !entry.is_dir && scour_extract::opens(&native);
+            if !entry.is_dir {
+                look.media = plays(&native, &look).to_owned();
+            }
             look.flow = format.is_some_and(|f| {
                 !(f.converts && scour_preview::office::can_convert())
                     && (!f.text_only || look.shape == "text")
@@ -474,6 +477,22 @@ fn run(
 /// How much of a legacy Office document's words a preview shows: what
 /// `scour-preview` shows of a newer one's.
 const PREVIEW_WORDS: usize = 128 * 1024;
+
+/// Whether a file plays, and as what: see [`scour_preview::Look::media`].
+fn plays(native: &std::path::Path, look: &scour_preview::Look) -> &'static str {
+    use scour_core::types::Kind;
+    let name = native.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    match scour_core::types::kind_of(false, name, 0) {
+        Kind::Audio => "audio",
+        Kind::Video => "video",
+        _ if look.shape == "none" && look.head.is_empty() => match scour_tags::sniff(native) {
+            Some(scour_tags::Kind::Audio) => "audio",
+            Some(scour_tags::Kind::Video) => "video",
+            _ => "",
+        },
+        _ => "",
+    }
+}
 
 #[cfg(test)]
 mod tests {
