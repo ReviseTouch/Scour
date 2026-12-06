@@ -177,8 +177,22 @@ struct Lined {
     find: Option<(usize, usize)>,
 }
 
-fn acts_for(is_dir: bool) -> &'static [(&'static str, &'static str, &'static str); 5] {
-    if is_dir { &DIR_ACTS } else { &FILE_ACTS }
+/// A picker's preview has one button, the file chosen (or a folder searched
+/// in): what else could be done with it is not what was asked.
+const PICK_ACTS: [(&str, &str, &str); 1] = [("pick", "Choose", "M5 12.5l4.5 4.5L19 7.5")];
+const PICK_DIR_ACTS: [(&str, &str, &str); 1] = [(
+    "pick",
+    "Search here",
+    "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
+)];
+
+fn acts_for(is_dir: bool, picking: bool) -> &'static [(&'static str, &'static str, &'static str)] {
+    match (picking, is_dir) {
+        (true, false) => &PICK_ACTS,
+        (true, true) => &PICK_DIR_ACTS,
+        (false, true) => &DIR_ACTS,
+        (false, false) => &FILE_ACTS,
+    }
 }
 
 /// Shows the file at `at` among those found, and starts reading it.
@@ -200,7 +214,7 @@ pub(crate) fn open(w: &Phone, at: usize) {
             &s.words,
             &names,
         );
-        let acts = acts_for(hit.is_dir);
+        let acts = acts_for(hit.is_dir, s.pick.is_some());
         let p = w.global::<Peek>();
         p.set_acts(model(
             acts.iter()

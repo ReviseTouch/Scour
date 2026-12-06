@@ -8,7 +8,7 @@
 //! stretch. `ThumbnailUtils` was the first way and is why photos came out
 //! soft: for a JPEG it hands back the 160-pixel picture EXIF carries.
 
-use super::{ACTIVITY, on_context, pdf_renderer, pixels, text};
+use super::{activity, on_context, pdf_renderer, pixels, text};
 use crate::{PageFind, Picture, Played, Stored, Taken};
 use jni::errors::Result;
 use jni::objects::{JByteBuffer, JObject, JObjectArray, JString};
@@ -561,12 +561,9 @@ fn items<'l>(env: &mut Env<'l>, list: &JObject) -> Result<Vec<JObject<'l>>> {
 /// The activity turned on its side for a film, or as the phone is held.
 pub fn set_landscape(on: bool) {
     // The glue's context is the application, which has no orientation.
-    let Some(activity) = ACTIVITY.get().map(|f| f()) else {
+    let Some(activity) = activity() else {
         return;
     };
-    if activity.is_null() {
-        return;
-    }
     let r = on_context(|env, _| {
         // SAFETY: the glue's global reference to the activity, alive while
         // it is; a `JObject` does not delete it.

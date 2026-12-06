@@ -23,6 +23,20 @@ pub use pixels::{
     Planes, Stored, iso6709, orientation_of_turn, rgba_of_yuv, sample_for, taken_said,
 };
 
+/// Another app asking for a file: a browser's upload, a mail's attachment.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// `ACTION_OPEN_DOCUMENT`: the asking app may keep the file.
+    pub document: bool,
+    /// The media types it takes, as it named them: `image/*`,
+    /// `application/pdf`; none, or `*/*`, for any.
+    pub types: Vec<String>,
+    /// More than one may be given.
+    pub many: bool,
+    /// The asking app's name, as the phone shows it; empty when not known.
+    pub from: String,
+}
+
 /// Where a player sends a film's frames, from the decoder's thread.
 pub type Frames = Box<dyn FnMut(Picture) + Send>;
 

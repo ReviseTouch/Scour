@@ -183,6 +183,42 @@ pub fn share(paths: &[PathBuf]) -> io::Result<()> {
 /// Nothing to tell: a desktop has no gallery to agree.
 pub fn scanned(_: &[PathBuf]) {}
 
+/// A desktop is never asked for a file by another app; `SCOUR_PHONE_PICK`
+/// stands in for one, to see the picker: its types, `;` between them, and
+/// ` many` after them when more than one may be given — `image/* many`.
+pub fn asked() -> Option<crate::Asked> {
+    let asked = std::env::var("SCOUR_PHONE_PICK").ok()?;
+    let (types, many) = match asked.strip_suffix(" many") {
+        Some(t) => (t, true),
+        None => (asked.as_str(), false),
+    };
+    Some(crate::Asked {
+        document: false,
+        types: types
+            .split(';')
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        many,
+        from: "Chrome".into(),
+    })
+}
+
+/// What a phone would give, said instead.
+pub fn give(paths: &[PathBuf], _document: bool) -> io::Result<()> {
+    println!("scour-phone: given {paths:?}");
+    Ok(())
+}
+
+pub fn give_nothing() {
+    println!("scour-phone: given nothing");
+}
+
+/// No table of media types on a desktop: the picker's own suffices.
+pub fn extension_of(_mime: &str) -> Option<String> {
+    None
+}
+
 pub fn open(url: &str) -> io::Result<()> {
     Command::new("xdg-open")
         .arg(url)

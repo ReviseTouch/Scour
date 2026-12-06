@@ -4543,3 +4543,26 @@ msgstr "{m} dakika {s} saniyelik sayaç kur"
 
 msgid "Set a {h} hr {m} min {s} sec timer"
 msgstr "{h} saat {m} dakika {s} saniyelik sayaç kur"
+
+# The phone as another app's file picker (apps/scour-android/src/pick.rs).
+
+msgid "Choose a file"
+msgstr "Dosya seçin"
+
+msgid "Choose files"
+msgstr "Dosyaları seçin"
+
+msgid "Choose a file for {app}"
+msgstr "{app} için dosya seçin"
+
+msgid "Choose files for {app}"
+msgstr "{app} için dosyaları seçin"
+
+msgid "Choose"
+msgstr "Seç"
+
+msgid "1 file chosen"
+msgstr "1 dosya seçildi"
+
+msgid "{n} files chosen"
+msgstr "{n} dosya seçildi"

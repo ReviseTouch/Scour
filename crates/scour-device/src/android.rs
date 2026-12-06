@@ -14,6 +14,8 @@ mod system;
 pub use system::*;
 mod media;
 pub use media::*;
+mod pick;
+pub use pick::*;
 
 /// Milliseconds a suggestion may take to arrive before it is not wanted.
 const PATIENCE: i32 = 3000;
@@ -176,12 +178,9 @@ pub fn charging() -> bool {
 /// keyboard only when the kind of field changes. Android hands the restart
 /// to the view's own thread.
 pub fn restart_input() {
-    let Some(activity) = ACTIVITY.get().map(|f| f()) else {
+    let Some(activity) = activity() else {
         return;
     };
-    if activity.is_null() {
-        return;
-    }
     let r = on_context(|env, ctx| {
         // SAFETY: the glue's global reference to the activity, alive while
         // it is; a `JObject` does not delete it.
@@ -220,13 +219,25 @@ pub fn restart_input() {
 }
 
 /// Where the activity is found: the glue's context is the application,
-/// which has no focused view. Set once by the app's door.
-static ACTIVITY: std::sync::OnceLock<Box<dyn Fn() -> *mut std::ffi::c_void + Send + Sync>> =
-    std::sync::OnceLock::new();
+/// which has no focused view. Set by the app's door each time an activity
+/// starts its thread: a process may outlive one, and the picker's may see a
+/// second begin before the first is gone.
+type Finder = Box<dyn Fn() -> *mut std::ffi::c_void + Send + Sync>;
+static ACTIVITY: std::sync::RwLock<Option<Finder>> = std::sync::RwLock::new(None);
 
 /// The app tells where its activity is (`AndroidApp::activity_as_ptr`).
 pub fn set_activity(f: impl Fn() -> *mut std::ffi::c_void + Send + Sync + 'static) {
-    let _ = ACTIVITY.set(Box::new(f));
+    *ACTIVITY.write().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(f));
+}
+
+/// The activity, while there is one.
+fn activity() -> Option<*mut std::ffi::c_void> {
+    ACTIVITY
+        .read()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .map(|f| f())
+        .filter(|p| !p.is_null())
 }
 
 /// One GET, on the calling thread: suggestions alone use it.

@@ -918,3 +918,86 @@ A sum, a timer or a number is not a question for the web: the row that would
 search for it is not drawn, so a number typed is not sent with the
 suggestions either.
 
+
+---
+
+## 12. Scour as another app's file picker
+
+An app that asks for a file — a browser's `<input type=file>`, a messenger's
+"attach" — can be answered by Scour: the capsules and the query language
+find it, a tap hands it back.
+
+**How it is reached.** Measured on the owner's phone (Android 16, HyperOS 3,
+Chrome 158), from a page with eight file inputs:
+
+| the input | what Chrome starts | where Scour is |
+|---|---|---|
+| no `accept`, `.pdf` with `multiple`, `.txt,.docx`, `audio/*`, `image/*,.pdf` | the system chooser | not in it. The chooser shows the camera or the recorder where they may and "Photos and videos", the photo picker's `GET_CONTENT`, and nothing else, though sixteen activities answer `GET_CONTENT */*` here; with neither it starts the photo picker without a sheet. For a type that is not a picture the photo picker passes the request on to Files (DocumentsUI), whose drawer, "Open from", lists every app that answers `GET_CONTENT`: Scour (dev) is there, by its name among X-plore, Drive, the gallery, iScanner |
+| `image/*`, `video/*`, `image/png` with `multiple` | the photo picker, by name, no chooser | not offered; whether the photo picker's browse leads to Files' drawer was not tried |
+| an app's own `GET_CONTENT`, no chooser | Files: system, priority 100 | in its drawer, as above |
+| `OPEN_DOCUMENT` | Files, by the same priority | nowhere: Files' drawer lists only roots — document providers — for it, no apps |
+
+So a pick is the drawer's ≡, Scour, the file. The order of the drawer is
+the apps' names: X-plore calls its picker "Dosya seç", "choose file", and
+is first.
+
+**What answers.** `Pick`, a `NativeActivity` of its own in a process of its
+own (`android:process=":pick"`), with the launcher's library. Slint's event
+loop proxy is one per process and the latest window takes it: a picker
+beside a running launcher in one process would leave the launcher's window
+deaf to its answers. Its own process also ends with the pick
+(`Process.killProcess` once it finishes), which lets go of the index if the
+picker was the one serving it; the launcher, finding no service on the
+socket at its next tick, serves again. An older picker still open is
+finished when a new one starts. Its filters: `GET_CONTENT` and
+`OPEN_DOCUMENT` (`OPENABLE`, `*/*`), and `PICK` for pictures, video and
+sound and their `vnd.android.cursor.dir` types.
+
+**What is asked.** The action; `EXTRA_MIME_TYPES`, else the intent's type;
+`EXTRA_ALLOW_MULTIPLE`; who asked, by `getCallingPackage` — through Files'
+forward (`FLAG_ACTIVITY_FORWARD_RESULT`) still the browser — and its label.
+The types become a capsule before the cursor, which its × takes away: the
+type is a suggestion, and what is chosen is given whatever it is.
+
+| asked | capsule |
+|---|---|
+| `image/*`, `video/*`, `audio/*`, their cursor types | `kind:image`, `kind:video`, `kind:audio` |
+| a type: `application/pdf` | `ext:pdf` — a table of thirty-odd types (`pick.rs`), then Android's `MimeTypeMap` |
+| several: `image/*`, `application/pdf` | `kind:image\|ext:pdf` |
+| `*/*`, `application/octet-stream`, a type no table knows, `x/*` but the three | none |
+
+**What goes back.** `content://<package>.files/storage/emulated/0/…`, served
+by `Given`, a `ContentProvider` of ours: not exported, a grant for each
+address, read only, a regular file whose real path lies under `/storage/`
+and nothing else; a query answers its name, size, type and date. One file in
+`setData`, several in a `ClipData`; `FLAG_GRANT_READ_URI_PERMISSION`, and the
+persistable flag for `OPEN_DOCUMENT`. Never `file://`.
+
+**The face.** A bar over the list: × (cancel), "Choose files for Chrome",
+and where several may be chosen a "Choose" button, dim until one is. One
+file asked: a tap gives it. Several: every file row has a box at its end
+that a tap ticks, and the bar counts, "3 files chosen". A folder tapped is
+searched in. A long press previews, and the preview's action is "Choose".
+Back closes the keyboard first, then gives nothing (`RESULT_CANCELED`). No
+apps, no web rows, no address book, no welcome; the search is remembered only
+when something was typed besides the type's capsule.
+
+**Tried** on the phone, files of the test's own in `Download/`:
+
+| the input | what happened |
+|---|---|
+| `.txt,.docx` | the capsule "TXT, DOCX" already placed, 53 found in 2.4 ms; `scour-secici` typed, the one `.txt` tapped: uploaded, 47 bytes, `text/plain`, the same SHA-256 |
+| `.pdf`, `multiple` | "PDF" placed; three ticked, "Choose": three uploaded, 600 bytes each, `application/pdf`, the same SHA-256 |
+| `.pdf`, `multiple`, with the boxes | three empty boxes; two ticked, the bar "2 files chosen", "Choose": those two uploaded |
+| Back | the keyboard down, then Chrome with nothing chosen; the picker's process gone |
+| × | Chrome with nothing chosen, the process gone |
+
+**A document provider: not built.** What it would give: a root in Files'
+drawer like Termux's, so the `OPEN_DOCUMENT` callers find Scour too; Files'
+own search box answered from the index (`querySearchDocuments`); grants
+that persist. What it costs: a provider with document IDs and five queries
+(roots, children, one document, search, open) each crossing to the service,
+and Files drawing the list — no capsules, no query language past its words,
+no preview of ours — beside the storage root that already shows every
+folder. So the activity now; a provider when an app that matters asks only
+by `OPEN_DOCUMENT`.

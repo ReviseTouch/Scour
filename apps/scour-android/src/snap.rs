@@ -7,7 +7,9 @@
 //! folder `SCOUR_PHONE_FILES` names (`bin` for the bin), the rows
 //! `SCOUR_PHONE_CHOOSE` lists (`0,2`) chosen, and with `SCOUR_PHONE_SPLIT`
 //! two panes; `SCOUR_PHONE_MENU` opens the folder's menu.
-//! `SCOUR_PHONE_PAGE=3` opens the "+" page.
+//! `SCOUR_PHONE_PAGE=3` opens the "+" page. With `SCOUR_PHONE_PICK` (see
+//! `scour_device::asked`) it is another app's picker, and there
+//! `SCOUR_PHONE_CHOOSE` ticks the found rows it lists.
 
 use crate::Phone;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
@@ -50,7 +52,7 @@ pub(crate) fn shoot(path: &str) -> Result<(), PlatformError> {
         });
     let (w, h) = ((390.0 * scale) as u32, (844.0 * scale) as u32);
     phone.window().set_size(PhysicalSize::new(w, h));
-    crate::setup(&phone, false);
+    crate::setup(&phone, false, scour_device::asked());
     // The files asked for here, with no event loop to bring an answer back;
     // the service started in this process waited for, its first walk too.
     if let Ok(q) = std::env::var("SCOUR_PHONE_QUERY") {
@@ -76,6 +78,15 @@ pub(crate) fn shoot(path: &str) -> Result<(), PlatformError> {
             s.took_us = took_us;
         });
         crate::show(&phone);
+        if crate::pick::picking() {
+            for i in std::env::var("SCOUR_PHONE_CHOOSE")
+                .unwrap_or_default()
+                .split(',')
+                .filter_map(|i| i.trim().parse().ok())
+            {
+                crate::pick::tapped(&phone, i);
+            }
+        }
     }
     match std::env::var("SCOUR_PHONE_PAGE").as_deref() {
         Ok("1") => phone.invoke_menu(),

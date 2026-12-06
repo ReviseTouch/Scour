@@ -1,8 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!-- The phone's app: Slint's NativeActivity around libscour_android.so, the
-     Rust library holding the window and the service. No Java yet; the classes
-     docs/ANDROID.md §6 lists come with the Gradle project. Built by
-     scripts/android-apk. The application id is provisional until chosen. -->
+     Rust library holding the window and the service. Two small Java classes
+     beside it for the file picker (docs/ANDROID.md §12); the rest of §6's
+     come with the Gradle project. Built by scripts/android-apk. The
+     application id is provisional until chosen. -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.revisetouch.scour"
     android:versionCode="1"
@@ -34,7 +35,7 @@
          as lib/<abi>/libscour_extractor.so, and a program runs from a file. -->
     <application
         android:label="Scour"
-        android:hasCode="false"
+        android:hasCode="true"
         android:extractNativeLibs="true"
         android:allowBackup="false">
         <activity
@@ -57,5 +58,47 @@
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
         </activity>
+        <!-- Another app asks for a file — a browser's upload, a mail's
+             attachment — and Scour is one of the choices: the same window,
+             searching, in a process of its own and in the asking app's task.
+             A tap gives the file back; Back gives nothing. -->
+        <activity
+            android:name="io.github.revisetouch.scour.Pick"
+            android:process=":pick"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density|uiMode|locale|layoutDirection">
+            <meta-data android:name="android.app.lib_name" android:value="scour_android" />
+            <intent-filter>
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.OPEN_DOCUMENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Media alone: the same action picks a contact or a number. -->
+            <intent-filter>
+                <action android:name="android.intent.action.PICK" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="vnd.android.cursor.dir/image" />
+                <data android:mimeType="vnd.android.cursor.dir/video" />
+                <data android:mimeType="vnd.android.cursor.dir/audio" />
+            </intent-filter>
+        </activity>
+        <!-- The files a pick gives, by an address of Scour's own: not
+             exported, so only the app given one may read it, that one. -->
+        <provider
+            android:name="io.github.revisetouch.scour.Given"
+            android:authorities="io.github.revisetouch.scour.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
     </application>
 </manifest>

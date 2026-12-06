@@ -2,7 +2,7 @@
 //! numbers, addresses and companies, and the accounts that hold them. The
 //! permission is asked by the system's own window, on the person's tap.
 
-use super::{ACTIVITY, intent_with_uri, on_context, start, strings, text};
+use super::{activity, intent_with_uri, on_context, start, strings, text};
 use crate::{Account, Authenticator, Contact, NumberKind};
 use jni::errors::Result;
 use jni::objects::{JObject, JObjectArray, JThrowable};
@@ -383,11 +383,7 @@ fn kind_of(env: &mut Env, thrown: &JThrowable) -> Option<String> {
 /// Runs `f` with the activity, which asks for permissions and starts other
 /// apps; the context the glue holds is the application, which cannot.
 pub(super) fn on_activity<T>(f: impl FnOnce(&mut Env, &JObject) -> Result<T>) -> io::Result<T> {
-    let activity = ACTIVITY
-        .get()
-        .map(|f| f())
-        .filter(|p| !p.is_null())
-        .ok_or(io::ErrorKind::NotConnected)?;
+    let activity = activity().ok_or(io::ErrorKind::NotConnected)?;
     on_context(|env, _| {
         // SAFETY: the glue's global reference to the activity, alive while
         // it is; a `JObject` does not delete it.

@@ -231,6 +231,9 @@ export component FileItem inherits Holdable {
     in property <FileRow> file;
     // A tap on the icon previews rather than opens: the search's rows.
     in property <bool> peekable;
+    // A picker that takes more than one: a box at the row's end, ticked
+    // while the file is chosen. A folder has none, a tap searching in it.
+    in property <bool> checkable;
     callback peeked(int);
     // Owner, 5 December: lower, half as many again on a screen. Two lines
     // still, the name and where, how big, when.
@@ -297,6 +300,26 @@ export component FileItem inherits Holdable {
             }
             if root.file.hit != "": Snippet {
                 file: root.file;
+            }
+        }
+        if root.checkable: VerticalLayout {
+            alignment: center;
+            Rectangle {
+                width: 22px;
+                height: 22px;
+                border-radius: 5px;
+                background: root.file.chosen ? Theme.ink : transparent;
+                border-width: root.file.chosen || root.file.dir ? 0 : 1.5px;
+                border-color: Theme.ink-3;
+                if root.file.chosen: Glyph {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 18px;
+                    height: 18px;
+                    ink: Theme.panel;
+                    stroke-width: 2.2px;
+                    commands: "M5 12.5l4.5 4.5L19 7.5";
+                }
             }
         }
     }

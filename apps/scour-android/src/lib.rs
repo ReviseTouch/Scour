@@ -38,6 +38,7 @@ mod own;
 mod past;
 mod peek;
 mod people;
+mod pick;
 mod service;
 mod settings;
 #[cfg(not(target_os = "android"))]
@@ -210,6 +211,8 @@ struct State {
     chips: Vec<String>,
     /// The address book, when it is searched.
     book: book::Book,
+    /// Another app's request for a file, while Scour is its picker.
+    pick: Option<pick::Picking>,
 }
 
 /// The reading of a `content:` query, as the status line says it.
@@ -266,7 +269,14 @@ pub fn run() -> Result<(), slint::PlatformError> {
     }
     service::start();
     let window = Phone::new()?;
-    setup(&window, true);
+    let asked = scour_device::asked();
+    let picking = asked.is_some();
+    setup(&window, true, asked);
+    // The picker's query is its own, not the empty one the status tick
+    // asks for: asked here, and again by the tick until the service answers.
+    if picking {
+        ask_files(&window);
+    }
     // Under the first screen the keyboard would cover its button; and it
     // stays down when the setting says so.
     if !window.get_welcome() && with(|s| s.settings.keyboard).unwrap_or(true) {
@@ -277,10 +287,11 @@ pub fn run() -> Result<(), slint::PlatformError> {
 
 /// Everything but running: the palette, the words, the state, the wiring, and
 /// the applications read — on a thread of their own when `threaded`.
-fn setup(window: &Phone, threaded: bool) {
+fn setup(window: &Phone, threaded: bool, asked: Option<scour_device::Asked>) {
     theme::fill(window);
     let home = scour_device::home();
-    let contacts = scour_device::contacts_allowed();
+    // A picker reads no address book: it gives files.
+    let contacts = scour_device::contacts_allowed() && asked.is_none();
     let mut settings = Settings::load(&home);
     if book::seen(&mut settings, contacts) {
         settings.save(&home);
@@ -325,6 +336,7 @@ fn setup(window: &Phone, threaded: bool) {
         backed: None,
         chips: Vec::new(),
         book: book::Book::new(contacts),
+        pick: None,
     };
     STATE.with(|s| *s.borrow_mut() = Some(state));
     if let Some(rows) = with(|s| s.rows_found.clone()) {
@@ -337,12 +349,18 @@ fn setup(window: &Phone, threaded: bool) {
     wire_welcome(window);
     book::wire(window);
     book::fill(window);
-    if threaded {
-        book::load(window);
-    } else {
-        with(book::load_now);
+    // A picker has nothing of the launcher's: no applications, no people,
+    // no first screen over the files — the status line says when access is
+    // missing.
+    let picking = asked.is_some();
+    if !picking {
+        if threaded {
+            book::load(window);
+        } else {
+            with(book::load_now);
+        }
     }
-    if with(|s| !s.access || !s.settings.welcomed) == Some(true) {
+    if !picking && with(|s| !s.access || !s.settings.welcomed) == Some(true) {
         open_welcome(window);
     }
     if threaded {
@@ -356,7 +374,9 @@ fn setup(window: &Phone, threaded: bool) {
         with(|s| s.ticking = Some(timer));
         tick(window);
     }
-    if threaded {
+    if picking {
+        // No applications to list.
+    } else if threaded {
         list(window);
     } else {
         let (installed, roles) = apps::listed();
@@ -368,13 +388,18 @@ fn setup(window: &Phone, threaded: bool) {
             s.listed = Some(Instant::now());
         });
     }
+    if let Some(asked) = asked {
+        pick::begin(window, asked);
+    }
     if let Ok(q) = std::env::var("SCOUR_PHONE_QUERY") {
         let (name, row) = field::split(&q);
         with(|s| s.query = field::merged(&field::tidy(&name), row.as_ref()).0);
     }
     if threaded {
         past::load(window);
-        kept::ahead(with(|s| s.settings.ahead).unwrap_or(true));
+        if !picking {
+            kept::ahead(with(|s| s.settings.ahead).unwrap_or(true));
+        }
     }
     draw_field(window);
     show(window);
@@ -973,6 +998,10 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_file(move |i| {
         let Some(w) = weak.upgrade() else { return };
+        if pick::picking() {
+            pick::tapped(&w, i as usize);
+            return;
+        }
         past::remember(&w);
         let at = i as usize;
         let Some(Some((hit, peeks))) =
@@ -998,7 +1027,25 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_file_held(move |i| {
         if let Some(w) = weak.upgrade() {
-            menu_sheet(&w, i as usize);
+            // A picker's long press looks before choosing: no menu of what
+            // else a file could have done to it.
+            if pick::picking() {
+                peek::open(&w, i as usize);
+            } else {
+                menu_sheet(&w, i as usize);
+            }
+        }
+    });
+    let weak = w.as_weak();
+    w.on_pick_cancel(move || {
+        if weak.upgrade().is_some() {
+            pick::cancel();
+        }
+    });
+    let weak = w.as_weak();
+    w.on_pick_give(move || {
+        if let Some(w) = weak.upgrade() {
+            pick::give(&w);
         }
     });
     let weak = w.as_weak();
@@ -1057,6 +1104,10 @@ fn wire(w: &Phone) {
         } else if w.get_page() != 0 {
             w.set_page(0);
             w.invoke_focus_query();
+        } else if pick::picking() {
+            // Back out of a picker gives nothing: the query is not cleared
+            // first, as the launcher's is.
+            pick::cancel();
         } else if with(|s| !s.query.is_empty()) == Some(true) {
             // The files found for it go too, as when the query is typed away.
             set_query(&w, String::new());
@@ -1786,6 +1837,9 @@ fn wire_files(w: &Phone) {
 /// Reads the applications on a thread of its own: drawing a hundred icons the
 /// first time takes the phone a moment.
 fn list(w: &Phone) {
+    if pick::picking() {
+        return;
+    }
     with(|s| s.listed = Some(Instant::now()));
     let weak = w.as_weak();
     std::thread::spawn(move || {
@@ -1807,7 +1861,8 @@ fn show(w: &Phone) {
     let Some((only, cells, heads, lines, wanted, (above, everyone, people_only, named))) =
         with(|s| {
             let people = book::rows(s);
-            let (only, apps) = if people.2 {
+            let picking = s.pick.is_some();
+            let (only, apps) = if people.2 || picking {
                 (false, Vec::new())
             } else {
                 s.apps.pick(
@@ -1830,7 +1885,7 @@ fn show(w: &Phone) {
                 .collect();
             // Every application a tap away from the empty query, the strip's
             // last place whether anything was started from here or not.
-            if !only && !people.2 && s.query.trim().is_empty() {
+            if !only && !people.2 && !picking && s.query.trim().is_empty() {
                 cells.push(Apps::all_cell(s.words.get("All apps")));
             }
             let suggested = if s.suggested.0 == s.query.trim() {
@@ -1839,7 +1894,7 @@ fn show(w: &Phone) {
                 Vec::new()
             };
             let found = apps.len() + usize::try_from(s.total).unwrap_or(usize::MAX) + people.3;
-            s.rows = if people.2 {
+            s.rows = if people.2 || picking {
                 Vec::new()
             } else {
                 web::rows(&s.query, found, &s.settings, &suggested, &s.words)
@@ -1864,6 +1919,7 @@ fn show(w: &Phone) {
                     .iter()
                     .map(|h| {
                         let mut row = found::row(h, &s.words, &volumes, now);
+                        row.chosen = pick::chosen(s, h);
                         if let Some(img) = s.thumbs.get(&h.path) {
                             row.thumb = img;
                             row.thumbed = true;
@@ -2209,6 +2265,9 @@ fn tick(w: &Phone) {
     let weak = w.as_weak();
     std::thread::spawn(move || {
         let status = found::status();
+        if status.is_none() {
+            service::again();
+        }
         let access = scour_device::all_files();
         let readable = scour_device::contacts_allowed();
         let _ = weak.upgrade_in_event_loop(move |w| {
@@ -2259,7 +2318,8 @@ fn tick(w: &Phone) {
             }
             // The newest files change as the index fills: asked again on
             // the empty query's screen, left alone under a typed one.
-            let empty = with(|s| s.query.trim().is_empty()) == Some(true);
+            // A query asked before the service answered is asked again.
+            let empty = with(|s| s.query.trim().is_empty() || !s.answered) == Some(true);
             if (given || moved) && empty && w.get_page() == 0 {
                 ask_files(&w);
             } else {
@@ -2370,6 +2430,9 @@ fn wire_peek(w: &Phone) {
 
 /// A found file's menu: the desktop's table, what a phone can do of it.
 fn menu_sheet(w: &Phone, at: usize) {
+    if pick::picking() {
+        return;
+    }
     let sheet = with(|s| {
         let hit = s.hits.get(at)?.clone();
         let name = Path::new(&hit.path)
@@ -2414,6 +2477,7 @@ fn menu_act(w: &Phone, at: usize, hit: &Hit, id: &str) {
             && scour_archive::format_of(&path).ok().flatten().is_some()
     };
     match id {
+        "pick" => pick::tapped(w, at),
         "open" if hit.is_dir || archive() => explorer(w, &path),
         "open" => {
             let _ = scour_device::open_file(&path);

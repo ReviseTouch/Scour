@@ -529,6 +529,18 @@ export component Phone inherits Window {
     in property <string> contacts-note;
     in property <bool> contacts-warn;
     in property <[Choice]> contacts;
+    // Scour as another app's file picker: the bar at the top, and with it
+    // the files and the menu buttons go, a picker being for picking.
+    in property <bool> picking;
+    in property <string> pick-title;
+    // The button that gives what is chosen, where more than one may be;
+    // empty where one tap gives one file.
+    in property <string> pick-give-label;
+    in property <bool> pick-ready;
+    // More than one may be chosen: each found file has a box to tick.
+    in property <bool> pick-many;
+    callback pick-cancel();
+    callback pick-give();
 
     // The field's text typed; a capsule tapped, its × pressed; Backspace
     // with the field empty.
@@ -675,6 +687,65 @@ export component Phone inherits Window {
                 height: root.top;
                 background: Theme.panel;
             }
+            // Another app asked for a file: who asked, × to give nothing, and
+            // where more than one may be given, the button that gives them.
+            if root.picking: Rectangle {
+                height: 52px;
+                background: Theme.panel;
+                Rectangle {
+                    y: parent.height - Theme.hair;
+                    height: Theme.hair;
+                    background: Theme.line-soft;
+                }
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 10px;
+                    spacing: 4px;
+                    IconButton {
+                        y: 4px;
+                        commands: "M6 6l12 12M18 6L6 18";
+                        clicked => {
+                            root.pick-cancel();
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.pick-title;
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.ink;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if root.pick-give-label != "": VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: give-text.preferred-width + 32px;
+                            height: 38px;
+                            border-radius: 8px;
+                            background: give.pressed && root.pick-ready ? Theme.hover : root.pick-ready ? Theme.panel-2 : transparent;
+                            border-width: root.pick-ready ? Theme.hair : 0;
+                            border-color: Theme.line;
+                            give := TouchArea {
+                                enabled: root.pick-ready;
+                                clicked => {
+                                    root.pick-give();
+                                }
+                            }
+                            give-text := Text {
+                                width: parent.width;
+                                height: parent.height;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                text: root.pick-give-label;
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: root.pick-ready ? Theme.ink : Theme.ink-3;
+                            }
+                        }
+                    }
+                }
+            }
             // The rows, anchored to what is below them.
             Rectangle {
                 vertical-stretch: 1;
@@ -720,6 +791,7 @@ export component Phone inherits Window {
                             file: f;
                             index: i;
                             peekable: true;
+                            checkable: root.pick-many;
                             tapped(n) => {
                                 root.file(n);
                             }
@@ -950,7 +1022,7 @@ export component Phone inherits Window {
                             vertical-alignment: center;
                         }
                     }
-                    IconButton {
+                    if !root.picking: IconButton {
                         width: 40px;
                         height: 32px;
                         border-radius: 8px;
@@ -959,7 +1031,7 @@ export component Phone inherits Window {
                             root.files();
                         }
                     }
-                    IconButton {
+                    if !root.picking: IconButton {
                         width: 40px;
                         height: 32px;
                         border-radius: 8px;

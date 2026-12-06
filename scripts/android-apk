@@ -99,17 +99,32 @@ if [[ ${1:-} != --manifest-only ]]; then
     done
 fi
 
+# The Java the manifest names — the picker's activity and the provider of the
+# files it gives — compiled against the platform and turned into the APK's
+# classes.dex. Java 8 bytecode, as Slint's own helper is built.
+java=$root/apps/scour-android/android/java
+mkdir -p "$stage/classes" "$stage/dex"
+javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -bootclasspath "$platform" \
+    -d "$stage/classes" $(find "$java" -name '*.java')
+classes=$(find "$stage/classes" -name '*.class')
+test -n "$classes"
+"$tools/d8" --release --min-api $min --lib "$platform" --output "$stage/dex" $classes
+test -f "$stage/dex/classes.dex"
+
 linked=$manifest
 if [[ $channel == dev ]]; then
     linked=$stage/AndroidManifest.xml
+    # The provider's authority is unique on a phone: the dev build's is its own.
     sed -e 's/package="io.github.revisetouch.scour"/package="io.github.revisetouch.scour.dev"/' \
+        -e 's/android:authorities="io.github.revisetouch.scour.files"/android:authorities="io.github.revisetouch.scour.dev.files"/' \
         -e 's/android:label="Scour"/android:label="Scour (dev)"/' "$manifest" > "$linked"
-    grep -q 'scour.dev"' "$linked" && grep -q 'Scour (dev)' "$linked"
+    grep -q 'scour.dev"' "$linked" && grep -q 'Scour (dev)' "$linked" && grep -q 'scour.dev.files"' "$linked"
 fi
 "$tools/aapt2" link -o "$out/base.apk" --manifest "$linked" -I "$platform" \
     --min-sdk-version $min --target-sdk-version $target
 
 cp "$out/base.apk" "$out/unaligned.apk"
+(cd "$stage/dex" && zip -q "$out/unaligned.apk" classes.dex)
 if compgen -G "$stage/lib/*/libscour_android.so" >/dev/null; then
     # Stored, not deflated: the library is mapped from the APK in place.
     (cd "$stage" && zip -q -0 -r "$out/unaligned.apk" lib)
