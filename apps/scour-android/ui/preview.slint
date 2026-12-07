@@ -1025,13 +1025,17 @@ export component PreviewPage inherits Rectangle {
                     at <=> facts-view.content-y;
                 }
             }
-            // A film: its frame, the player under it, its lines.
+            // A film: its frame, the player under it, its lines, in the
+            // middle of the body. A tall film is as tall as they leave: held
+            // to 62% of the body, it stood at the top over a third of the
+            // screen left empty (7 December).
             if Peek.shape == 5 && !Peek.full: VerticalLayout {
                 width: parent.width;
                 height: parent.height;
-                alignment: start;
+                alignment: center;
                 Rectangle {
-                    height: min(body.height * 0.62, root.width * Peek.film-share);
+                    height: max(0px, min(root.width * Peek.film-share,
+                        body.height - film-bar.height - film-said.preferred-height));
                     background: #000000;
                     Image {
                         width: parent.width;
@@ -1047,10 +1051,12 @@ export component PreviewPage inherits Rectangle {
                         }
                     }
                 }
-                PlayerBar {
+                film-bar := PlayerBar {
                     film: true;
                 }
-                Said { }
+                film-said := Said {
+                    padding-bottom: 14px;
+                }
             }
             if Peek.shape == 5 && Peek.full: Rectangle {
                 width: parent.width;

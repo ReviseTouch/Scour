@@ -620,7 +620,10 @@ Chosen without asking, for the owner to change (5 December 2026):
     wider than tall). The first picture is a frame the system's reader
     decodes at 1280 px, not the list's. A film that plays two and a half
     seconds without a frame says so, with the system's player a press away.
-    It pauses when the app is not the one in front.
+    It pauses when the app is not the one in front. The frame, the bar and
+    the lines stand in the middle of the body; a film taller than wide is
+    as tall as the bar and the lines leave (held to 62% of the body, it
+    stood at the top with a third of the screen empty under it).
   - **A sound** plays with the same player: its cover, its tags, the bar.
   - **Text** (and what the service reads as text: docx, md, srt, eml) opens
     on the first find, every line with one marked, the one stepped to edged.
