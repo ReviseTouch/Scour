@@ -91,6 +91,8 @@ const KEYBOARD: Duration = Duration::from_millis(60);
 const CHIPS: usize = 4;
 /// The service is asked how far the index is this often.
 const TICK: Duration = Duration::from_secs(2);
+/// How long the first tick asks again for a service still starting.
+const STARTING: Duration = Duration::from_secs(3);
 /// The empty query's files: the newest, none hidden.
 const HOME: &str = "file: !path:/.";
 /// What a found file's menu offers on a phone, out of the desktop's table:
@@ -2351,8 +2353,19 @@ fn took_said(t: &Words, took: Duration) -> String {
 /// meantime — then the index is walked again, as it could not be before.
 fn tick(w: &Phone) {
     let weak = w.as_weak();
+    // Never answered yet: the service is still starting. The first tick
+    // came before it listened, and the newest files waited for the next one,
+    // two seconds of an empty list (7 December); it is asked again soon.
+    static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let starting = with(|s| s.status.is_none()).unwrap_or(false)
+        && !ONCE.swap(true, std::sync::atomic::Ordering::Relaxed);
     std::thread::spawn(move || {
-        let status = found::status();
+        let mut status = found::status();
+        let since = Instant::now();
+        while status.is_none() && starting && since.elapsed() < STARTING {
+            std::thread::sleep(Duration::from_millis(50));
+            status = found::status();
+        }
         if status.is_none() {
             service::again();
         }

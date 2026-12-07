@@ -140,6 +140,15 @@ What the new versions ask of the app:
   up), a row. Slint fixed it after 1.19.1 (slint-ui/slint #14881);
   `scripts/android-apk` lays that change, `apps/scour-android/slint-touch-cancel.diff`,
   over the phone's build until a Slint that has it.
+- **The keyboard's first frame.** As the keyboard starts to open, Android
+  gives the decor's insets listener where the animation will end before the
+  animation's first frame. Slint 1.19.1 sent both on: the window was drawn
+  once with the keyboard's whole height, the content a keyboard's height up
+  for a frame, then from nothing as the keyboard rose (7 December).
+  `apps/scour-android/slint-ime-animation.diff`, laid over the Android
+  backend by the same script, sends the keyboard as the animation last drew
+  it while one runs. Measured after it, by screen recording, the content
+  moves one way only, opening and closing.
 - **Large screens (target 37).** On a screen 600 dp or wider the app can no
   longer refuse resizing, orientation or aspect ratio: tablets, foldables and
   landscape get the window too. The phone layout widened is enough for a
