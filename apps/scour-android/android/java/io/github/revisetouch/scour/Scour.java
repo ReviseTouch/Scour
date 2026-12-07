@@ -1,9 +1,16 @@
 package io.github.revisetouch.scour;
 
 import android.app.NativeActivity;
+import android.content.pm.ActivityInfo;
+import android.content.res.Configuration;
+import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.SurfaceHolder;
+import java.io.BufferedReader;
+import java.io.File;
+import java.io.FileReader;
+import java.io.IOException;
 import java.util.ArrayList;
 
 /**
@@ -16,10 +23,18 @@ import java.util.ArrayList;
  * activity not to return from a redraw until it has drawn; the report for
  * a new surface is therefore held until the library says its first frame
  * is drawn ({@link #drawn}), or until {@link #PATIENCE_MS} has passed.
+ *
+ * <p>The window turns sideways as the {@code turn=} setting says, read here
+ * from the settings file before the window is made, so it never starts on
+ * its side to be turned back: {@code screen}, the default, on a large screen
+ * only (a tablet, a foldable opened), a phone kept upright; {@code never};
+ * {@code always}. A film shown full screen turns it whatever the setting.
  */
 public class Scour extends NativeActivity {
     /** The longest the start screen is kept for a library that never says. */
     private static final long PATIENCE_MS = 1500;
+    /** Android's own line between a phone and a large screen. */
+    private static final int LARGE_DP = 600;
 
     private final Handler main = new Handler(Looper.getMainLooper());
     private final ArrayList<Runnable> held = new ArrayList<>();
@@ -31,6 +46,86 @@ public class Scour extends NativeActivity {
     };
     /** A surface is new and nothing has been drawn on it yet. */
     private boolean holding;
+    /** The {@code turn=} setting. */
+    private String turning = "screen";
+    /** A film is on the whole screen. */
+    private boolean film;
+
+    @Override
+    protected void onCreate(Bundle saved) {
+        turning = setting("turn", "screen");
+        super.onCreate(saved);
+        turn();
+    }
+
+    /** A foldable opened or closed is a screen of another size. */
+    @Override
+    public void onConfigurationChanged(Configuration config) {
+        super.onConfigurationChanged(config);
+        turn();
+    }
+
+    /** From the library: the setting chosen. */
+    public void turning(final String how) {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                turning = how;
+                turn();
+            }
+        });
+    }
+
+    /** From the library: a film on the whole screen, or no longer. */
+    public void film(final boolean on) {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                film = on;
+                turn();
+            }
+        });
+    }
+
+    private void turn() {
+        int to;
+        if (film) {
+            to = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE;
+        } else if (sideways()) {
+            to = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED;
+        } else {
+            to = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT;
+        }
+        if (getRequestedOrientation() != to) {
+            setRequestedOrientation(to);
+        }
+    }
+
+    private boolean sideways() {
+        if (turning.equals("always")) {
+            return true;
+        }
+        if (turning.equals("never")) {
+            return false;
+        }
+        return getResources().getConfiguration().smallestScreenWidthDp >= LARGE_DP;
+    }
+
+    /** A {@code key=value} line of the library's settings file. */
+    private String setting(String key, String otherwise) {
+        File file = new File(getFilesDir(), "phone.conf");
+        String prefix = key + "=";
+        try (BufferedReader r = new BufferedReader(new FileReader(file))) {
+            for (String line = r.readLine(); line != null; line = r.readLine()) {
+                if (line.startsWith(prefix)) {
+                    return line.substring(prefix.length()).trim();
+                }
+            }
+        } catch (IOException e) {
+            // No file yet: the default.
+        }
+        return otherwise;
+    }
 
     @Override
     public void surfaceCreated(SurfaceHolder holder) {

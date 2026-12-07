@@ -52,7 +52,8 @@ if [[ ${1:-} != --manifest-only ]]; then
     [[ $profile == dev ]] && flag=
     # Slint's crates with a diff of ours laid over them, for the phone alone:
     # the core with apps/scour-android/slint-touch-cancel.diff, the Android
-    # backend with slint-ime-animation.diff. Each a copy beside the build,
+    # backend with slint-ime-animation.diff, the Skia renderer with
+    # slint-gpu-cache.diff. Each a copy beside the build,
     # made again only when its diff or the version changes, so the build
     # after it is not a full one. The patches rewrite Cargo.lock's entries;
     # the file is put back.
@@ -79,6 +80,7 @@ if [[ ${1:-} != --manifest-only ]]; then
     }
     lay_over i-slint-core slint-touch-cancel.diff
     lay_over i-slint-backend-android-activity slint-ime-animation.diff
+    lay_over i-slint-renderer-skia slint-gpu-cache.diff
     # Linked against the oldest Android it runs on, so no newer symbol slips in.
     (cd "$root" && cargo ndk "${targets[@]}" -P $min -o "$stage/lib" build -p scour-android --lib $flag "${slint[@]}")
     # The document reader, a program the service starts for PDF, legacy

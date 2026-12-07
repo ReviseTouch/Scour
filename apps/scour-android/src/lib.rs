@@ -510,6 +510,7 @@ fn let_go() {
     std::thread::spawn(|| {
         scourd::keep_texts();
         scourd::let_go_of_texts();
+        scour_device::collect();
     });
 }
 
@@ -561,6 +562,11 @@ fn label(w: &Phone) {
         w.set_engine_label(t.get("Search engine").into());
         w.set_suggest_label(t.get("Suggestions while typing").into());
         w.set_tap_label(t.get("Tapping a found file").into());
+        w.set_turn_label(t.get("Turning sideways").into());
+        w.set_turn_note(
+            t.get("Large screens: a tablet or an opened foldable turns, a phone stays upright.")
+                .into(),
+        );
         w.set_launch_title(t.get("Applications").into());
         w.set_launch_lead(
             t.get("What the strip shows, and the apps hidden or kept out of it; an app's own, from a long press on it.")
@@ -647,6 +653,16 @@ fn settings_page(w: &Phone) {
                 on: !s.settings.peek_on_tap,
             },
         ]));
+        w.set_turn(model(
+            settings::TURNS
+                .iter()
+                .zip(["Large screens", "Never", "Always"])
+                .map(|(id, label)| Choice {
+                    label: t.get(label).into(),
+                    on: s.settings.turn == *id,
+                })
+                .collect(),
+        ));
         w.set_remember(model(vec![
             Choice {
                 label: t.get("On").into(),
@@ -1262,6 +1278,19 @@ fn wire(w: &Phone) {
             s.settings.peek_on_tap = i == 0;
             s.settings.save(&s.home);
         });
+        settings_page(&w);
+    });
+    let weak = w.as_weak();
+    w.on_pick_turn(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        let Some(how) = settings::TURNS.get(usize::try_from(i).unwrap_or(0)) else {
+            return;
+        };
+        with(|s| {
+            s.settings.turn = (*how).to_owned();
+            s.settings.save(&s.home);
+        });
+        scour_device::set_turning(how);
         settings_page(&w);
     });
     let weak = w.as_weak();
@@ -2980,6 +3009,7 @@ fn carry_read(w: &Phone) {
                 s.suggested = (String::new(), Vec::new());
                 s.settings.save(&s.home);
                 s.apps.own.save(&s.home);
+                scour_device::set_turning(&s.settings.turn);
                 ("Read: the choices here are the file's.", true)
             }
         };

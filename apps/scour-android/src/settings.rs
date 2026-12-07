@@ -57,10 +57,17 @@ pub(crate) struct Settings {
     pub open_alone: bool,
     /// The keyboard is up when Scour opens, the field ready to type in.
     pub keyboard: bool,
+    /// When the window turns sideways with the phone: `screen`, on a large
+    /// screen only (a tablet, a foldable opened), a phone kept upright;
+    /// `never`; `always`. `Scour.java` reads it itself, before the window.
+    pub turn: String,
 }
 
 /// The history's modes, as the setting offers them.
 pub(crate) const APP_HISTORIES: [&str; 4] = ["both", "recent", "frequent", "frozen"];
+
+/// When the window turns, as the setting offers them.
+pub(crate) const TURNS: [&str; 3] = ["screen", "never", "always"];
 
 /// The orders the status line's word goes through, a tap each.
 pub(crate) const SORTS: [&str; 3] = ["modified", "name", "size"];
@@ -86,6 +93,7 @@ impl Default for Settings {
             app_history: APP_HISTORIES[0].to_owned(),
             open_alone: false,
             keyboard: true,
+            turn: TURNS[0].to_owned(),
         }
     }
 }
@@ -122,6 +130,7 @@ impl Settings {
                 }
                 "open-alone" => s.open_alone = value.trim() == "on",
                 "keyboard" => s.keyboard = value.trim() != "off",
+                "turn" if TURNS.contains(&value.trim()) => s.turn = value.trim().to_owned(),
                 _ => {}
             }
         }
@@ -139,7 +148,7 @@ impl Settings {
     /// As `save` writes them, a `key=value` a line.
     pub fn text(&self) -> String {
         format!(
-            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nengine-url={}\n",
+            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nturn={}\nengine-url={}\n",
             self.engine,
             if self.suggest { "on" } else { "off" },
             if self.welcomed { "yes" } else { "no" },
@@ -154,6 +163,7 @@ impl Settings {
             self.app_history,
             if self.open_alone { "on" } else { "off" },
             if self.keyboard { "on" } else { "off" },
+            self.turn,
             self.engine_url,
         )
     }

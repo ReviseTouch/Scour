@@ -109,6 +109,12 @@ pub fn pdf_finds(_path: &Path, _words: &[String], _most: u32) -> Vec<crate::Page
 /// A window on a desktop is not turned.
 pub fn set_landscape(_on: bool) {}
 
+/// Nor turns with the desk.
+pub fn set_turning(_how: &str) {}
+
+/// A desktop has no Java to collect.
+pub fn collect() {}
+
 /// A desktop's window is always the one asked about.
 pub fn in_front() -> bool {
     true

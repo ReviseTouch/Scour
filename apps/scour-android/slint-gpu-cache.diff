@@ -1,0 +1,49 @@
+Slint 1.19.1's Skia renderer never sets the GPU cache's limit, and nothing
+purges it: Skia keeps what no frame draws with any more, up to its default
+of 256 MB, and on a phone that is RAM. After the applications list, ~20 MB
+of textures stayed (7 December). A photo's preview is a texture the screen's
+size, 12.6 MB on a 1220 x 2712 POCO; with this, Skia's cache goes from 18.1
+back to 5.5 MB five seconds after the preview closes. What no frame drew
+with for five seconds is let go after each frame, and what nothing draws
+with is kept to 24 MB. scripts/android-apk lays it over the phone's build
+only.
+
+--- a/opengl_surface.rs	2026-12-07 10:20:24.123816270 +0300
++++ b/opengl_surface.rs	2026-12-07 10:39:46.420402947 +0300
+@@ -145,11 +145,15 @@
+             pre_present_callback();
+         }
+ 
+-        self.glutin_surface.swap_buffers(current_context).map(|_| DrawOutcome::Success).map_err(
+-            |glutin_error| {
++        let presented = self
++            .glutin_surface
++            .swap_buffers(current_context)
++            .map(|_| DrawOutcome::Success)
++            .map_err(|glutin_error| {
+                 format!("Skia OpenGL Renderer: Error swapping buffers: {glutin_error}").into()
+-            },
+-        )
++            });
++        gr_context.perform_deferred_cleanup(UNUSED_FOR, None);
++        presented
+     }
+ 
+     fn resize_event(&self, size: PhysicalWindowSize) -> Result<(), PlatformError> {
+@@ -294,6 +298,7 @@
+             skia_safe::gpu::direct_contexts::make_gl(gl_interface, Some(&options)).ok_or_else(|| {
+                 "Skia Renderer: Internal Error: Could not create Skia Direct Context from GL interface".to_string()
+             })?;
++        gr_context.set_resource_cache_limit(CACHE_LIMIT);
+ 
+         let width: i32 = size.width.try_into().map_err(|e| {
+                 format!("Attempting to create window surface with width that doesn't fit into non-zero i32: {e}")
+@@ -562,3 +567,8 @@
+             || extensions.contains("GL_IMG_multisampled_render_to_texture"));
+     !renders_to_texture
+ }
++
++/// Textures and surfaces no frame has drawn with for this long are let go.
++const UNUSED_FOR: core::time::Duration = core::time::Duration::from_secs(5);
++/// What Skia keeps of what no frame draws with, at most; 256 MB unset.
++const CACHE_LIMIT: usize = 24 << 20;

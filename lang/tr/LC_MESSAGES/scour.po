@@ -4460,6 +4460,15 @@ msgstr "Yazdıkça tek bir uygulama kalır ve başka sonuç yoksa kendiliğinden
 msgid "Keyboard up at start"
 msgstr "Açılışta klavye açık"
 
+msgid "Turning sideways"
+msgstr "Yana çevirince"
+
+msgid "Large screens: a tablet or an opened foldable turns, a phone stays upright."
+msgstr "Büyük ekranda: tablet ya da açılmış katlanabilir yana döner, telefon dik kalır."
+
+msgid "Large screens"
+msgstr "Büyük ekranda"
+
 msgid "What the strip shows, and the apps hidden or kept out of it; an app's own, from a long press on it."
 msgstr "Şeridin gösterdikleri, gizlenen ya da geçmişe katılmayan uygulamalar; bir uygulamanın kendi ayarları, üstüne uzun basınca."
 

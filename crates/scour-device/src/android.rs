@@ -248,6 +248,22 @@ pub fn drawn() {
     });
 }
 
+/// Java's garbage collected now, the bitmaps it alone frees with it.
+pub fn collect() {
+    let _ = on_context(|env, _| {
+        let runtime = env
+            .call_static_method(
+                jni_str!("java/lang/Runtime"),
+                jni_str!("getRuntime"),
+                jni_sig!("()Ljava/lang/Runtime;"),
+                &[],
+            )?
+            .l()?;
+        env.call_method(&runtime, jni_str!("gc"), jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+}
+
 /// The activity, while there is one.
 fn activity() -> Option<*mut std::ffi::c_void> {
     ACTIVITY

@@ -149,10 +149,36 @@ What the new versions ask of the app:
   backend by the same script, sends the keyboard as the animation last drew
   it while one runs. Measured after it, by screen recording, the content
   moves one way only, opening and closing.
+- **Skia's GPU cache.** Slint 1.19.1 never sets its limit and nothing
+  purges it, so Skia keeps what no frame draws with up to its default,
+  256 MB, and on a phone that is RAM: a photo's preview is a texture the
+  screen's size, 12.6 MB on the POCO. `apps/scour-android/slint-gpu-cache.diff`
+  lets go of what no frame drew with for five seconds and keeps the rest to
+  24 MB: the cache goes from 18.1 back to 5.5 MB five seconds after a
+  preview closes (7 December). Tried and dropped the same day: a window
+  without a depth and stencil buffer (glutin asks 24 + 8 bits by default).
+  The screens drew the same, pixel for pixel, but the POCO's driver never
+  allocated the buffer Skia did not use, so nothing was saved.
+- **Java's garbage, collected by hand.** The system's thumbnail and decoders
+  leave bitmaps behind, a screen's size after a preview, ~10 MB after a
+  screen of new photo thumbnails; a Java heap of 4 MB would not collect for
+  a long while. The app asks for a collection when new thumbnails are made,
+  when a preview closes and when it goes to the background
+  (`scour_device::collect`): Java's bitmaps 17.6 MB -> 5.0 MB.
 - **Large screens (target 37).** On a screen 600 dp or wider the app can no
   longer refuse resizing, orientation or aspect ratio: tablets, foldables and
   landscape get the window too. The phone layout widened is enough for a
   first version.
+- **Turning sideways** (setting, §8 row 17). A phone stays upright: the
+  owner (7 December) wants no sideways phone, but a tablet or an opened
+  foldable may turn. `Scour.java` decides it: `smallestScreenWidthDp` of 600
+  and more is a large screen, read again when the configuration changes, so
+  a foldable opened turns and closed stands up. It reads `turn=` from
+  `phone.conf` itself, before the window, so the window never starts on its
+  side to be turned back; the settings page tells it a change
+  (`scour_device::set_turning`). A wide film on the whole screen turns it
+  whatever the setting (`set_landscape`, now the activity's `film`), and
+  back to the setting after.
 - Android 17 also gates the local network behind `ACCESS_LOCAL_NETWORK` and
   turns on certificate transparency by default; Scour uses neither the LAN
   nor a private certificate (the update check is HTTPS to GitHub).
@@ -400,6 +426,7 @@ stored.
 | 12 | Kept current (Index) | while open and while charging | always, with a lasting notification (`specialUse`, §3) | 4A |
 | 15 | Search contacts (Contacts) | off: the address book is not read | on: people beside the files; Android asks first (§10) | — |
 | 16 | The order `app:` lists in (Applications) | by name, A to Z in the reader's alphabet | the newest installed first | — |
+| 17 | Turning sideways (List) | on a large screen only (600 dp and wider: a tablet, a foldable opened); a phone stays upright | never; always | — |
 | — | Theme, language (Appearance) | the phone's | light, dark; Turkish, English | 4C |
 
 Decided, and not settings:

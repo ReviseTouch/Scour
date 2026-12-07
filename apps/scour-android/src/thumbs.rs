@@ -124,6 +124,12 @@ fn tell_kept() {
     if read + made > 0 {
         eprintln!("scour: pictures: {read} read back from the store, {made} made");
     }
+    // The system's thumbnails leave bitmaps of their own behind, 10 MB
+    // after a screen of photos, that a Java heap of 4 MB would not collect
+    // for a long while.
+    if made > 0 {
+        scour_device::collect();
+    }
 }
 
 #[cfg(not(target_os = "android"))]

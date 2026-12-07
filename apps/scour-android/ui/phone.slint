@@ -489,6 +489,10 @@ export component Phone inherits Window {
     // The settings' rows for a row's tap, and the first screen again.
     in property <string> tap-label;
     in property <[Choice]> tap;
+    // When the window turns sideways with the phone.
+    in property <string> turn-label;
+    in property <string> turn-note;
+    in property <[Choice]> turn;
     in property <string> intro-label;
     in property <string> carry-label;
     in property <string> carry-note;
@@ -592,6 +596,7 @@ export component Phone inherits Window {
     // The icon of a found file: its preview.
     callback file-peek(int);
     callback pick-tap(int);
+    callback pick-turn(int);
     callback pick-remember(int);
     callback pick-ahead(int);
     callback pick-launch(int, int);
@@ -1593,6 +1598,37 @@ export component Phone inherits Window {
                                 choices: root.tap;
                                 picked(i) => {
                                     root.pick-tap(i);
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        height: 16px;
+                    }
+                    Rectangle {
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: Theme.line;
+                        background: Theme.panel;
+                        height: turns.preferred-height;
+                        turns := VerticalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+                            Text {
+                                text: root.turn-label;
+                                font-size: 15px;
+                                color: Theme.ink;
+                            }
+                            Text {
+                                text: root.turn-note;
+                                font-size: 12.5px;
+                                color: Theme.ink-3;
+                                wrap: word-wrap;
+                            }
+                            Segment {
+                                choices: root.turn;
+                                picked(i) => {
+                                    root.pick-turn(i);
                                 }
                             }
                         }

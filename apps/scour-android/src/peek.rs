@@ -357,6 +357,9 @@ pub(crate) fn close(w: &Phone) {
     p.set_lines(model(Vec::new()));
     w.set_page(0);
     w.invoke_focus_keys();
+    // What the system's decoders left of the preview, a screen's size, goes
+    // with Java's next collection; there is little else to start one.
+    std::thread::spawn(scour_device::collect);
 }
 
 /// The player stopped and let go, the screen upright again.

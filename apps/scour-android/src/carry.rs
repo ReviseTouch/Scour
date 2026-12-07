@@ -67,6 +67,7 @@ mod tests {
             app_history: "frequent".into(),
             open_alone: true,
             keyboard: false,
+            turn: "always".into(),
             sort: "size".into(),
             suggest: true,
             contacts: true,
@@ -90,9 +91,10 @@ mod tests {
                 s.app_history.as_str(),
                 s.open_alone,
                 s.keyboard,
-                s.sort.as_str()
+                s.sort.as_str(),
+                s.turn.as_str()
             ),
-            ("frequent", true, false, "size")
+            ("frequent", true, false, "size", "always")
         );
         // Consents and what the system answered stay this phone's.
         assert!(!s.suggest && !s.contacts && !s.welcomed && !s.contacts_granted);
