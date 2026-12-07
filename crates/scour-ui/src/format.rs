@@ -88,8 +88,8 @@ pub fn badge_of(name: &str) -> String {
 /// Seconds in a day, which several of these count in.
 pub const DAY: i64 = 86_400;
 
-/// `YYYY-MM-DD HH:MM` in the person's zone, from `localtime_r`, which knows
-/// daylight saving at *that* instant. Off Unix there is no such call: UTC.
+/// `YYYY-MM-DD HH:MM` in the person's zone, as the system knows it at *that*
+/// instant: `localtime_r` on Unix, the year's zone rules on Windows.
 pub fn stamp(secs: i64) -> String {
     stamp_at(secs, local_offset(secs))
 }
@@ -124,7 +124,15 @@ pub fn local_offset(secs: i64) -> i64 {
     tm.tm_gmtoff as i64
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub fn local_offset(secs: i64) -> i64 {
+    windows_zone::offset(secs).unwrap_or(0)
+}
+
+#[cfg(windows)]
+mod windows_zone;
+
+#[cfg(not(any(unix, windows)))]
 pub fn local_offset(_secs: i64) -> i64 {
     0
 }

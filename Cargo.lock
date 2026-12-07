@@ -5767,6 +5767,7 @@ name = "scour-ui"
 version = "0.2.0-alpha.14"
 dependencies = [
  "libc",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
