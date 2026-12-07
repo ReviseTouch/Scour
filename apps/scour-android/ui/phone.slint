@@ -28,6 +28,8 @@ export struct AppCell {
     iconed: bool,
     // The tile that lists every application: drawn as four squares.
     all: bool,
+    // The notifications it has waiting, empty for none.
+    badge: string,
 }
 
 export struct AppRow {
@@ -238,6 +240,32 @@ component Tile inherits Rectangle {
                     color: Theme.ink-2;
                     horizontal-alignment: center;
                     vertical-alignment: center;
+                }
+                // The notifications waiting, over the icon's corner, ringed
+                // in the ground so it stands off any icon.
+                if root.cell.badge != "": Rectangle {
+                    x: parent.width - self.width + 5px;
+                    y: -3px;
+                    height: 20px;
+                    width: max(20px, count.preferred-width + 10px);
+                    border-radius: 10px;
+                    background: Theme.ground;
+                    Rectangle {
+                        x: 2px;
+                        y: 2px;
+                        width: parent.width - 4px;
+                        height: parent.height - 4px;
+                        border-radius: self.height / 2;
+                        background: Theme.danger;
+                        count := Text {
+                            text: root.cell.badge;
+                            font-size: 10.5px;
+                            font-weight: 600;
+                            color: #ffffff;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
                 }
             }
         }
@@ -469,6 +497,10 @@ export component Phone inherits Window {
     in property <string> web-lead;
     in property <string> engine-label;
     in property <[Choice]> engines;
+    // The engine chosen, named on the closed card.
+    in property <string> engine-chosen;
+    // The engines listed under the card's head, after a tap on it.
+    property <bool> engines-open;
     in property <string> suggest-label;
     in property <string> suggest-note;
     in property <[Choice]> suggest;
@@ -1517,14 +1549,50 @@ export component Phone inherits Window {
                         height: card.preferred-height;
                         card := VerticalLayout {
                             padding: 2px;
-                            VerticalLayout {
-                                padding: 12px;
-                                spacing: 8px;
-                                Text {
-                                    text: root.engine-label;
-                                    font-size: 15px;
-                                    color: Theme.ink;
+                            // The head: the setting and the engine chosen; a
+                            // tap lists the others under it, a pick closes it.
+                            Rectangle {
+                                height: 52px;
+                                border-radius: 7px;
+                                background: head.pressed ? Theme.hover : transparent;
+                                head := TouchArea {
+                                    clicked => {
+                                        root.engines-open = !root.engines-open;
+                                    }
                                 }
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 10px;
+                                    spacing: 8px;
+                                    Text {
+                                        text: root.engine-label;
+                                        font-size: 15px;
+                                        color: Theme.ink;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 0;
+                                    }
+                                    Text {
+                                        text: root.engine-chosen;
+                                        font-size: 14px;
+                                        color: Theme.ink-2;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Glyph {
+                                            commands: root.engines-open ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6";
+                                        }
+                                    }
+                                }
+                            }
+                            if root.engines-open: VerticalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                padding-bottom: 12px;
+                                spacing: 8px;
                                 for e[i] in root.engines: Rectangle {
                                     height: 44px;
                                     border-radius: 7px;
@@ -1533,6 +1601,7 @@ export component Phone inherits Window {
                                     background: e.on ? Theme.panel-2 : pick.pressed ? Theme.hover : transparent;
                                     pick := TouchArea {
                                         clicked => {
+                                            root.engines-open = false;
                                             root.pick-engine(i);
                                         }
                                     }

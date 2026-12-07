@@ -4469,6 +4469,15 @@ msgstr "Büyük ekranda: tablet ya da açılmış katlanabilir yana döner, tele
 msgid "Large screens"
 msgstr "Büyük ekranda"
 
+msgid "Notifications counted on icons"
+msgstr "Simgede bildirim sayısı"
+
+msgid "Only how many is read, never what a notification says."
+msgstr "Yalnız kaç tane olduğu okunur; bildirimin ne dediği okunmaz."
+
+msgid "Android has to allow it first: On opens that page."
+msgstr "Önce Android izin vermeli: Açık'a dokununca o sayfa açılır."
+
 msgid "What the strip shows, and the apps hidden or kept out of it; an app's own, from a long press on it."
 msgstr "Şeridin gösterdikleri, gizlenen ya da geçmişe katılmayan uygulamalar; bir uygulamanın kendi ayarları, üstüne uzun basınca."
 

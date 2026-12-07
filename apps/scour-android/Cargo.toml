@@ -42,6 +42,9 @@ scourd          = { path = "../scourd" }
 # The window's pin and the desktop's features, so a workspace build gives the
 # desktop window the same Slint it had.
 slint = { version = "=1.19.1", default-features = false, features = ["compat-1-2", "std"] }
+# An application's icon read here, not by Slint, which keeps what it loads
+# for the life of the process (`apps.rs`): the decoder Slint's own uses.
+png = "=0.18.1"
 
 # Slint's own Android backend, which draws with Skia and nothing else.
 [target.'cfg(target_os = "android")'.dependencies]

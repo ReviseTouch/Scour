@@ -1,11 +1,15 @@
 package io.github.revisetouch.scour;
 
 import android.app.NativeActivity;
+import android.content.ActivityNotFoundException;
+import android.content.ComponentName;
+import android.content.Intent;
 import android.content.pm.ActivityInfo;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Settings;
 import android.view.SurfaceHolder;
 import java.io.BufferedReader;
 import java.io.File;
@@ -29,6 +33,10 @@ import java.util.ArrayList;
  * its side to be turned back: {@code screen}, the default, on a large screen
  * only (a tablet, a foldable opened), a phone kept upright; {@code never};
  * {@code always}. A film shown full screen turns it whatever the setting.
+ *
+ * <p>While it is in sight, and the {@code badges=} setting is on, the
+ * notifications' listener is bound and counts ({@link Bell}); the library is
+ * told each time the counts change ({@link #ring}).
  */
 public class Scour extends NativeActivity {
     /** The longest the start screen is kept for a library that never says. */
@@ -50,12 +58,106 @@ public class Scour extends NativeActivity {
     private String turning = "screen";
     /** A film is on the whole screen. */
     private boolean film;
+    /** Between {@code onStart} and {@code onStop}. */
+    private boolean started;
+    /** The launcher's window is in sight and wants the notifications counted. */
+    static volatile boolean counting;
+    /** The library has bound {@link #rung} and listens. */
+    private static volatile boolean heard;
+
+    /** The library's, bound when its window starts: the counts changed. */
+    private static native void rung();
 
     @Override
     protected void onCreate(Bundle saved) {
         turning = setting("turn", "screen");
         super.onCreate(saved);
         turn();
+    }
+
+    @Override
+    protected void onStart() {
+        super.onStart();
+        started = true;
+        count();
+    }
+
+    @Override
+    protected void onStop() {
+        started = false;
+        count();
+        super.onStop();
+    }
+
+    /** The listener bound while the window shows, and the setting is on. The
+     *  picker, in a process of its own, lists no applications. */
+    private void count() {
+        boolean on = started && getClass() == Scour.class && setting("badges", "on").equals("on");
+        counting = on;
+        if (on) {
+            Bell.wake(this);
+        } else {
+            Bell.sleep();
+        }
+    }
+
+    /** The counts changed: the library told, once it listens. */
+    static void ring() {
+        if (!heard) {
+            return;
+        }
+        try {
+            rung();
+        } catch (UnsatisfiedLinkError e) {
+            heard = false;
+        }
+    }
+
+    /** From the library: {@link #rung} is bound. */
+    public void hear() {
+        heard = true;
+    }
+
+    /** From the library: each application's count, {@code package\tcount} a line. */
+    public String bells() {
+        return Bell.counts();
+    }
+
+    /** From the library: whether the listener is allowed. */
+    public boolean bellsAllowed() {
+        return Bell.allowed(this);
+    }
+
+    /** From the library: the setting turned on or off. */
+    public void bellsWanted() {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                count();
+            }
+        });
+    }
+
+    /** From the library: the system's page where the listener is allowed,
+     *  Scour's own line of it where the system has one. */
+    public void askBells() {
+        main.post(new Runnable() {
+            @Override
+            public void run() {
+                Intent own = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_DETAIL_SETTINGS)
+                        .putExtra(Settings.EXTRA_NOTIFICATION_LISTENER_COMPONENT_NAME,
+                                new ComponentName(Scour.this, Bell.class).flattenToString());
+                try {
+                    startActivity(own);
+                } catch (ActivityNotFoundException e) {
+                    try {
+                        startActivity(new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS));
+                    } catch (ActivityNotFoundException none) {
+                        // No such page on this phone.
+                    }
+                }
+            }
+        });
     }
 
     /** A foldable opened or closed is a screen of another size. */

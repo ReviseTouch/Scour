@@ -44,6 +44,28 @@ pub fn media_volume(root: &std::path::Path) -> Option<String> {
     }
 }
 
+/// The notifications' counts as the listener writes them, `package\tcount`
+/// a line; a line that is not one is skipped, as is a count of none.
+pub fn bells_from(text: &str) -> std::collections::HashMap<String, u32> {
+    text.lines()
+        .filter_map(|line| {
+            let (package, count) = line.split_once('\t')?;
+            let count = count.trim().parse().ok().filter(|&n: &u32| n > 0)?;
+            Some((package.trim().to_owned(), count))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod bells_tests {
+    #[test]
+    fn counts_are_read_by_package_and_what_is_not_one_is_skipped() {
+        let read = super::bells_from("com.whatsapp\t3\norg.telegram\t0\nbroken\nmail\tmany\n");
+        assert_eq!(read.len(), 1);
+        assert_eq!(read.get("com.whatsapp"), Some(&3));
+    }
+}
+
 #[cfg(test)]
 mod volume_tests {
     use super::media_volume;

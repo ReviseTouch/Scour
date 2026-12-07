@@ -113,6 +113,19 @@
                 <data android:mimeType="vnd.android.cursor.dir/audio" />
             </intent-filter>
         </activity>
+        <!-- How many notifications each application has waiting, the number
+             on its icon: Android tells it to a listener the person allows
+             in the system's settings. Bound only while the window shows
+             (Bell.java); only the system may bind it. -->
+        <service
+            android:name="io.github.revisetouch.scour.Bell"
+            android:label="Scour"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
         <!-- The files a pick gives, by an address of Scour's own: not
              exported, so only the app given one may read it, that one. -->
         <provider

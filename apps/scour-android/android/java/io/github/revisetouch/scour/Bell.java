@@ -1,0 +1,163 @@
+package io.github.revisetouch.scour;
+
+import android.app.Notification;
+import android.app.NotificationManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.service.notification.NotificationListenerService;
+import android.service.notification.StatusBarNotification;
+import java.util.Map;
+import java.util.TreeMap;
+
+/**
+ * How many notifications each application has waiting: the number on its
+ * icon (docs/ANDROID.md §2). Android tells it to a listener the person allows
+ * in the system's settings, and to nothing else.
+ *
+ * <p>Bound only while Scour's window is in sight: a listener the system keeps
+ * bound keeps its process alive, and with it the library's memory, for as
+ * long as the phone is on. The window asks for it when it shows
+ * ({@link #wake}) and lets it go when it hides ({@link #sleep}); a listener
+ * the system binds on its own, at a start or when it is allowed, lets itself
+ * go if no window is there to show what it counts.
+ *
+ * <p>Only the application and how many: no notification's words are read.
+ * What a launcher leaves out is left out here too — a group's summary, what
+ * runs on (music, navigation, a download), and what the application's own
+ * settings keep off its icon.
+ */
+public final class Bell extends NotificationListenerService {
+    private static volatile Bell live;
+    /** {@code package\tcount} a line; empty while unbound. */
+    private static volatile String counts = "";
+
+    @Override
+    public void onListenerConnected() {
+        live = this;
+        if (!Scour.counting) {
+            sleep();
+            return;
+        }
+        count();
+    }
+
+    /** Let go of: what was counted is no longer known. A window that came
+     *  back while it was being let go of asks for it again. */
+    @Override
+    public void onListenerDisconnected() {
+        gone();
+        if (Scour.counting) {
+            wake(this);
+        }
+    }
+
+    @Override
+    public void onDestroy() {
+        gone();
+        super.onDestroy();
+    }
+
+    private void gone() {
+        if (live == this) {
+            live = null;
+        }
+        if (!counts.isEmpty()) {
+            counts = "";
+            Scour.ring();
+        }
+    }
+
+    @Override
+    public void onNotificationPosted(StatusBarNotification sbn, RankingMap ranking) {
+        count();
+    }
+
+    @Override
+    public void onNotificationRemoved(StatusBarNotification sbn, RankingMap ranking) {
+        count();
+    }
+
+    @Override
+    public void onNotificationRankingUpdate(RankingMap ranking) {
+        count();
+    }
+
+    private void count() {
+        StatusBarNotification[] all;
+        RankingMap ranking;
+        try {
+            all = getActiveNotifications();
+            ranking = getCurrentRanking();
+        } catch (RuntimeException e) {
+            // Asked while being unbound.
+            return;
+        }
+        Map<String, Integer> by = new TreeMap<>();
+        Ranking r = new Ranking();
+        for (StatusBarNotification sbn : all == null ? new StatusBarNotification[0] : all) {
+            Notification n = sbn.getNotification();
+            int left = Notification.FLAG_GROUP_SUMMARY
+                    | Notification.FLAG_ONGOING_EVENT
+                    | Notification.FLAG_FOREGROUND_SERVICE;
+            if ((n.flags & left) != 0) {
+                continue;
+            }
+            if (ranking != null && ranking.getRanking(sbn.getKey(), r) && !r.canShowBadge()) {
+                continue;
+            }
+            Integer had = by.get(sbn.getPackageName());
+            by.put(sbn.getPackageName(), (had == null ? 0 : had) + Math.max(1, n.number));
+        }
+        StringBuilder text = new StringBuilder();
+        for (Map.Entry<String, Integer> e : by.entrySet()) {
+            text.append(e.getKey()).append('\t').append(e.getValue()).append('\n');
+        }
+        String now = text.toString();
+        if (!now.equals(counts)) {
+            counts = now;
+            Scour.ring();
+        }
+    }
+
+    /** What is counted, for the library. */
+    static String counts() {
+        return counts;
+    }
+
+    /** Whether the person has allowed the listener in the system's settings. */
+    static boolean allowed(Context context) {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        return manager != null
+                && manager.isNotificationListenerAccessGranted(new ComponentName(context, Bell.class));
+    }
+
+    /** The window shows: the listener bound again, when it is allowed. */
+    static void wake(Context context) {
+        Bell bell = live;
+        if (bell != null) {
+            bell.count();
+            return;
+        }
+        if (!allowed(context)) {
+            return;
+        }
+        try {
+            requestRebind(new ComponentName(context, Bell.class));
+        } catch (RuntimeException e) {
+            // Not allowed after all.
+        }
+    }
+
+    /** The window hides, or the setting is off: the listener let go of. */
+    static void sleep() {
+        Bell bell = live;
+        if (bell == null) {
+            return;
+        }
+        try {
+            bell.requestUnbind();
+        } catch (RuntimeException e) {
+            // Already going.
+        }
+    }
+}

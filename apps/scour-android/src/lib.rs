@@ -201,6 +201,8 @@ struct State {
     status: Option<scour_core::Status>,
     /// All files may be read.
     access: bool,
+    /// The notifications' listener is allowed, as last asked.
+    belled: bool,
     /// The found file shown whole.
     peek: Option<peek::Peeked>,
     /// The status line's clock.
@@ -387,6 +389,7 @@ fn setup(window: &Phone, threaded: bool, asked: Option<scour_device::Asked>) {
         thumbs: thumbs::Thumbs::default(),
         status: None,
         access: scour_device::all_files(),
+        belled: false,
         peek: None,
         ticking: None,
         held: None,
@@ -432,6 +435,15 @@ fn setup(window: &Phone, threaded: bool, asked: Option<scour_device::Asked>) {
         });
         with(|s| s.ticking = Some(timer));
         tick(window);
+    }
+    if !picking {
+        if threaded {
+            let weak = window.as_weak();
+            scour_device::on_bells(move || {
+                let _ = weak.upgrade_in_event_loop(|w| ring(&w));
+            });
+        }
+        with(|s| s.apps.bells = scour_device::bells());
     }
     if picking {
         // No applications to list.
@@ -622,6 +634,13 @@ fn settings_page(w: &Phone) {
                 .into(),
             on: own.is_some(),
         });
+        w.set_engine_chosen(
+            engines
+                .iter()
+                .find(|c| c.on)
+                .map(|c| c.label.clone())
+                .unwrap_or_default(),
+        );
         w.set_engines(model(engines));
         w.set_suggest(model(vec![
             Choice {
@@ -745,6 +764,16 @@ fn settings_page(w: &Phone) {
                 label: t.get("Keyboard up at start").into(),
                 note: SharedString::default(),
                 choices: model(on_off(s.settings.keyboard)),
+            },
+            Setting {
+                label: t.get("Notifications counted on icons").into(),
+                note: if s.belled {
+                    t.get("Only how many is read, never what a notification says.")
+                } else {
+                    t.get("Android has to allow it first: On opens that page.")
+                }
+                .into(),
+                choices: model(on_off(s.settings.badges && s.belled)),
             },
         ]));
         let named = |ids: &[String]| -> Vec<SharedString> {
@@ -1325,10 +1354,18 @@ fn wire(w: &Phone) {
                     }
                 }
                 1 => s.settings.open_alone = i == 0,
-                _ => s.settings.keyboard = i == 0,
+                2 => s.settings.keyboard = i == 0,
+                _ => s.settings.badges = i == 0,
             }
             s.settings.save(&s.home);
+            // On, and not yet allowed: the system's page that allows it.
+            if row == 3 && i == 0 && !s.belled {
+                let _ = scour_device::ask_bells();
+            }
         });
+        if row == 3 {
+            scour_device::want_bells();
+        }
         settings_page(&w);
         show(&w);
     });
@@ -2380,6 +2417,38 @@ fn took_said(t: &Words, took: Duration) -> String {
 
 /// Every `TICK`: how far the index is, and whether access was given in the
 /// meantime — then the index is walked again, as it could not be before.
+/// The notifications' counts changed: read again, and the numbers on the
+/// icons in sight put right where they differ, nothing else drawn again.
+fn ring(w: &Phone) {
+    let Some(badges) = with(|s| {
+        s.apps.bells = scour_device::bells();
+        s.shown.iter().map(|a| s.apps.badge(a)).collect::<Vec<_>>()
+    }) else {
+        return;
+    };
+    let put = |cells: &ModelRc<AppCell>| {
+        for k in 0..cells.row_count() {
+            let Some(mut c) = cells.row_data(k) else {
+                continue;
+            };
+            let Some(b) = usize::try_from(c.at).ok().and_then(|at| badges.get(at)) else {
+                continue;
+            };
+            if !c.all && c.badge != *b {
+                c.badge = b.clone();
+                cells.set_row_data(k, c);
+            }
+        }
+    };
+    put(&w.get_strip());
+    let grid = w.get_grid();
+    for r in 0..grid.row_count() {
+        if let Some(row) = grid.row_data(r) {
+            put(&row.cells);
+        }
+    }
+}
+
 fn tick(w: &Phone) {
     let weak = w.as_weak();
     // Never answered yet: the service is still starting. The first tick
@@ -2400,8 +2469,13 @@ fn tick(w: &Phone) {
         }
         let access = scour_device::all_files();
         let readable = scour_device::contacts_allowed();
+        let belled = scour_device::bells_allowed();
         let _ = weak.upgrade_in_event_loop(move |w| {
             book::ticked(&w, readable);
+            let turned = with(|s| std::mem::replace(&mut s.belled, belled) != belled);
+            if turned == Some(true) && w.get_page() == 1 {
+                settings_page(&w);
+            }
             let Some((given, moved)) = with(|s| {
                 let given = access && !s.access;
                 s.access = access;

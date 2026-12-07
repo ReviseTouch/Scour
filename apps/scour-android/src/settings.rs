@@ -61,6 +61,10 @@ pub(crate) struct Settings {
     /// screen only (a tablet, a foldable opened), a phone kept upright;
     /// `never`; `always`. `Scour.java` reads it itself, before the window.
     pub turn: String,
+    /// The notifications waiting counted on each application's icon. On, but
+    /// nothing is counted until the person allows the listener in the
+    /// system's settings; `Scour.java` reads it itself.
+    pub badges: bool,
 }
 
 /// The history's modes, as the setting offers them.
@@ -94,6 +98,7 @@ impl Default for Settings {
             open_alone: false,
             keyboard: true,
             turn: TURNS[0].to_owned(),
+            badges: true,
         }
     }
 }
@@ -131,6 +136,7 @@ impl Settings {
                 "open-alone" => s.open_alone = value.trim() == "on",
                 "keyboard" => s.keyboard = value.trim() != "off",
                 "turn" if TURNS.contains(&value.trim()) => s.turn = value.trim().to_owned(),
+                "badges" => s.badges = value.trim() != "off",
                 _ => {}
             }
         }
@@ -148,7 +154,7 @@ impl Settings {
     /// As `save` writes them, a `key=value` a line.
     pub fn text(&self) -> String {
         format!(
-            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nturn={}\nengine-url={}\n",
+            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nturn={}\nbadges={}\nengine-url={}\n",
             self.engine,
             if self.suggest { "on" } else { "off" },
             if self.welcomed { "yes" } else { "no" },
@@ -164,6 +170,7 @@ impl Settings {
             if self.open_alone { "on" } else { "off" },
             if self.keyboard { "on" } else { "off" },
             self.turn,
+            if self.badges { "on" } else { "off" },
             self.engine_url,
         )
     }

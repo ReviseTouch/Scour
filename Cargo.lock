@@ -5308,6 +5308,7 @@ dependencies = [
  "jni 0.22.4",
  "libc",
  "ndk-context",
+ "png",
  "scour-apps",
  "scour-archive",
  "scour-client",

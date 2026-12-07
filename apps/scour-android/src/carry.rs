@@ -68,6 +68,7 @@ mod tests {
             open_alone: true,
             keyboard: false,
             turn: "always".into(),
+            badges: false,
             sort: "size".into(),
             suggest: true,
             contacts: true,
@@ -92,9 +93,10 @@ mod tests {
                 s.open_alone,
                 s.keyboard,
                 s.sort.as_str(),
-                s.turn.as_str()
+                s.turn.as_str(),
+                s.badges
             ),
-            ("frequent", true, false, "size", "always")
+            ("frequent", true, false, "size", "always", false)
         );
         // Consents and what the system answered stay this phone's.
         assert!(!s.suggest && !s.contacts && !s.welcomed && !s.contacts_granted);

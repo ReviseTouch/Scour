@@ -115,6 +115,30 @@ pub fn set_turning(_how: &str) {}
 /// A desktop has no Java to collect.
 pub fn collect() {}
 
+/// The counts a desktop look shows: `bells.tsv` in the stand-in home, an
+/// application's id and its count a line. No file, not allowed.
+fn bells_file() -> PathBuf {
+    home().join("bells.tsv")
+}
+
+/// Nothing is told on a desktop: the file is read at each look.
+pub fn on_bells(_f: impl Fn() + Send + Sync + 'static) {}
+
+pub fn bells() -> std::collections::HashMap<String, u32> {
+    crate::bells_from(&std::fs::read_to_string(bells_file()).unwrap_or_default())
+}
+
+pub fn bells_allowed() -> bool {
+    bells_file().is_file()
+}
+
+pub fn want_bells() {}
+
+pub fn ask_bells() -> io::Result<()> {
+    eprintln!("scour-phone: asked to allow the notifications' counts");
+    Ok(())
+}
+
 /// A desktop's window is always the one asked about.
 pub fn in_front() -> bool {
     true

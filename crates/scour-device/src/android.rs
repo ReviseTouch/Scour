@@ -16,6 +16,8 @@ mod media;
 pub use media::*;
 mod pick;
 pub use pick::*;
+mod bells;
+pub use bells::*;
 
 /// Milliseconds a suggestion may take to arrive before it is not wanted.
 const PATIENCE: i32 = 3000;

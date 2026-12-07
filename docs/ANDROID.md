@@ -179,6 +179,28 @@ What the new versions ask of the app:
   (`scour_device::set_turning`). A wide film on the whole screen turns it
   whatever the setting (`set_landscape`, now the activity's `film`), and
   back to the setting after.
+- **Notifications counted on icons** (setting, §8 row 18). The number of
+  notifications an application has waiting, on its icon, as launchers show
+  it (owner, 7 December). Android tells it only to a notification listener
+  the person allows in the system's settings: `Bell.java`, which counts and
+  reads no notification's words — a group's summary, what runs on (music,
+  navigation, a download) and what the application keeps off its icon are
+  left out; `Notification.number` counts, else one. A listener the system
+  keeps bound keeps its process alive, and the library's memory with it,
+  for as long as the phone is on; so it is bound only while the window
+  shows (`requestRebind` on start, `requestUnbind` on stop) and lets itself
+  go if the system binds it with no window there. Each change reaches the
+  library through `Scour.rung`, a native method bound when the window
+  starts (`scour_device::on_bells`); the numbers in sight change in place.
+  The picker, a process of its own, lists no applications and counts none.
+- **Icons read by Scour, not by Slint.** `Image::load_from_path` keeps each
+  picture it loads in Slint's own cache for the life of the process, and
+  the texture drawn from it; after the whole list was left, 6.9 MB of icons
+  stayed there (heapprofd, 7 December). `apps.rs` reads the PNG itself with
+  the decoder Slint uses, so what the list lets go of is gone: 12 MB less
+  after the list was opened three times (PSS 106.7 against 118.8; malloc
+  6.5, GL 5), and no slower — 26–41 ms for the 152 icons either way, as
+  Slint's cache, smaller than the list, kept none for the next opening.
 - Android 17 also gates the local network behind `ACCESS_LOCAL_NETWORK` and
   turns on certificate transparency by default; Scour uses neither the LAN
   nor a private certificate (the update check is HTTPS to GitHub).
@@ -427,6 +449,7 @@ stored.
 | 15 | Search contacts (Contacts) | off: the address book is not read | on: people beside the files; Android asks first (§10) | — |
 | 16 | The order `app:` lists in (Applications) | by name, A to Z in the reader's alphabet | the newest installed first | — |
 | 17 | Turning sideways (List) | on a large screen only (600 dp and wider: a tablet, a foldable opened); a phone stays upright | never; always | — |
+| 18 | Notifications counted on icons (Applications) | on, once Android allows the listener; nothing counted before | off: the listener is let go of | — |
 | — | Theme, language (Appearance) | the phone's | light, dark; Turkish, English | 4C |
 
 Decided, and not settings:
