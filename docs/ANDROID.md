@@ -618,7 +618,12 @@ Chosen without asking, for the owner to change (5 December 2026):
     controls are Slint's: play/pause, the bar dragged, where and how long,
     the sound off, the whole screen (turned on its side when the film is
     wider than tall). The first picture is a frame the system's reader
-    decodes at 1280 px, not the list's. A film that plays two and a half
+    decodes at 1280 px, not the list's: a second in, or at a tenth and then
+    a quarter of the film when that one is dark — fewer than eight in a
+    sample of one pixel in sixty-four lit past near black — as a feature
+    opens on black. It stands until the film is played or moved; the
+    player's own first frame, decoded at the start, was drawn over it and
+    a 4K feature showed a black box (7 December). A film that plays two and a half
     seconds without a frame says so, with the system's player a press away.
     It pauses when the app is not the one in front. The frame, the bar and
     the lines stand in the middle of the body; a film taller than wide is

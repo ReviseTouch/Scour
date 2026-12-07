@@ -138,6 +138,10 @@ pub(crate) struct Peeked {
     /// A film's size as it is seen, turned.
     film: Option<(u32, u32)>,
     started: Option<Instant>,
+    /// The still stands until the film is played or moved: the player's
+    /// first frame, at the start, is a feature's black, and drawn over the
+    /// still it hid it (7 December).
+    held: bool,
 }
 
 /// The file being shown: a later one drops what an earlier one still reads.
@@ -299,6 +303,7 @@ pub(crate) fn open(w: &Phone, at: usize) {
             player: None,
             film: None,
             started: None,
+            held: false,
         });
         Some((hit, terms))
     }) else {
@@ -553,11 +558,7 @@ fn read(hit: &Hit, terms: &[String], t: &Words, screen: (u32, u32)) -> Read {
         }
         "video" => {
             let played = scour_device::played(path);
-            let at = played
-                .as_ref()
-                .map_or(0, |p| if p.millis > 3000 { 1000 } else { 0 });
-            let still = scour_device::frame_at(path, at, FILM_EDGE)
-                .or_else(|| scour_device::picture_of(path, Media::Video, FILM_EDGE));
+            let still = film_still(path, played.as_ref().map_or(0, |p| p.millis));
             let info = scour_tags::read(path).ok();
             let size = played
                 .as_ref()
@@ -629,6 +630,41 @@ fn read(hit: &Hit, terms: &[String], t: &Words, screen: (u32, u32)) -> Read {
         }
         _ => Read::Nothing(t.get(scour_ui::preview::CANNOT)),
     }
+}
+
+/// The picture a film's preview stands on: a second in, or further in when
+/// that one is dark. A film opens on black, and a feature's frame a second
+/// in showed nothing in its black box (7 December). The system's thumbnail
+/// where no frame is read.
+fn film_still(path: &Path, millis: u64) -> Option<Picture> {
+    let at: &[u64] = if millis > 3000 {
+        &[1000, millis / 10, millis / 4]
+    } else {
+        &[0]
+    };
+    let mut first = None;
+    for &at in at {
+        let Some(frame) = scour_device::frame_at(path, at, FILM_EDGE) else {
+            continue;
+        };
+        if !dark(&frame) {
+            return Some(frame);
+        }
+        first.get_or_insert(frame);
+    }
+    first.or_else(|| scour_device::picture_of(path, Media::Video, FILM_EDGE))
+}
+
+/// Next to nothing is lit: of one pixel in sixty-four, fewer than eight are
+/// more than near black — a speck of noise is not a picture, a title on
+/// black is.
+fn dark(p: &Picture) -> bool {
+    p.rgba
+        .chunks_exact(4)
+        .step_by(64)
+        .filter(|px| px[0].max(px[1]).max(px[2]) >= 40)
+        .nth(7)
+        .is_none()
 }
 
 /// A photo decoded for the screen: every power-of-two pixel the screen
@@ -1158,6 +1194,7 @@ fn show(w: &Phone, read: Read, turn: u64) {
             if let Some((fw, fh)) = size {
                 p.set_film_share(fh as f32 / fw.max(1) as f32);
             }
+            let held = still.is_some();
             if let Some(still) = still {
                 p.set_picture(thumbs::image(&still));
             }
@@ -1169,6 +1206,7 @@ fn show(w: &Phone, read: Read, turn: u64) {
                 let peek = s.peek.as_mut()?;
                 peek.shown = Shown::Film;
                 peek.film = size;
+                peek.held = held;
                 Some(PathBuf::from(&peek.hit.path))
             })
             .flatten();
@@ -1716,8 +1754,10 @@ fn start_player(w: &Phone, path: PathBuf, film: bool, turn: u64) {
                     let slot = Arc::clone(&slot);
                     let _ = weak.upgrade_in_event_loop(move |w| {
                         let pic = slot.lock().ok().and_then(|mut s| s.take());
+                        let held = with(|s| s.peek.as_ref().is_some_and(|p| p.held));
                         if let Some(pic) = pic
                             && TURN.load(Ordering::SeqCst) == turn
+                            && held != Some(true)
                         {
                             w.global::<Peek>().set_picture(thumbs::image(&pic));
                         }
@@ -1837,6 +1877,7 @@ pub(crate) fn play(w: &Phone) {
                 player.seek(0);
             }
             player.play();
+            peek.held = false;
             peek.started.get_or_insert_with(Instant::now);
             Some(true)
         }
@@ -1848,7 +1889,9 @@ pub(crate) fn play(w: &Phone) {
 
 pub(crate) fn seek(w: &Phone, share: f32) {
     let to = with(|s| {
-        let player = s.peek.as_ref()?.player.as_ref()?;
+        let peek = s.peek.as_mut()?;
+        peek.held = false;
+        let player = peek.player.as_ref()?;
         let to = (player.length() as f32 * share.clamp(0.0, 1.0)) as u64;
         player.seek(to);
         Some(to)
@@ -1983,6 +2026,28 @@ mod tests {
         // The earliest of two words is the one marked.
         let at = first_find(line, &["tablo".to_owned(), "yıl".to_owned()]).expect("found");
         assert_eq!(&line[at.0..at.1], "yıl");
+    }
+
+    #[test]
+    fn a_black_frame_is_dark_and_a_title_on_black_is_not() {
+        let (w, h) = (320u32, 180u32);
+        let mut rgba = [16u8, 16, 16, 255].repeat((w * h) as usize);
+        // A speck of noise.
+        rgba[4 * 1024..4 * 1024 + 3].copy_from_slice(&[255, 255, 255]);
+        let mut p = Picture {
+            width: w,
+            height: h,
+            rgba,
+        };
+        assert!(dark(&p));
+        // A line of white letters across the middle, three rows high.
+        for y in 88..91 {
+            for x in 60..260 {
+                let i = 4 * (y * w + x) as usize;
+                p.rgba[i..i + 3].copy_from_slice(&[230, 230, 230]);
+            }
+        }
+        assert!(!dark(&p));
     }
 
     #[test]
