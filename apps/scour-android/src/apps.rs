@@ -460,6 +460,14 @@ impl Apps {
             .clone()
     }
 
+    /// The icons of `shown` kept, every other let go of: the hundred and
+    /// fifty of a phone's whole list held 12 MiB after it was left, with
+    /// four on the screen (heapprofd, 7 December).
+    pub fn keep_icons_of(&mut self, shown: &[App]) {
+        self.icons
+            .retain(|path, _| shown.iter().any(|a| a.icon == *path));
+    }
+
     /// The icon of the installed app `package` is: what an account it adds
     /// is drawn with.
     pub fn icon_of(&mut self, package: &str) -> Option<slint::Image> {

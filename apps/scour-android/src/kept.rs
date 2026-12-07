@@ -113,7 +113,12 @@ pub(crate) fn forget(w: &Phone) {
 
 /// What was read written out now, on a thread: Android stops an app
 /// without warning, and the service writes on its own only every few
-/// minutes.
+/// minutes. The blocks the reading opened are let go of with it: the next
+/// search opens them again in a few milliseconds, and they held 14 MiB of
+/// the phone's memory meanwhile (heapprofd, 7 December).
 pub(crate) fn write() {
-    std::thread::spawn(scourd::keep_texts);
+    std::thread::spawn(|| {
+        scourd::keep_texts();
+        scourd::let_go_of_texts();
+    });
 }

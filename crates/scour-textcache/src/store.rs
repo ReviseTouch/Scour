@@ -552,6 +552,12 @@ impl Store {
         self.shared.persist()
     }
 
+    /// The blocks kept opened for the next document in one of them, let go
+    /// of: a reader still in one keeps it until it is done.
+    pub fn let_go(&self) {
+        self.shared.hot.lock().clear();
+    }
+
     pub fn stats(&self) -> Stats {
         let inner = self.shared.inner.lock();
         let mut stats = Stats {
@@ -1089,6 +1095,33 @@ mod tests {
         for (i, want) in ["bir", "iki", "üç"].into_iter().enumerate() {
             assert_eq!(store.get(&key(i), 0), Some(Kept::Words(want.into())));
         }
+    }
+
+    #[test]
+    fn a_block_let_go_of_is_read_again_and_reads_the_same() {
+        let dir = tempfile::tempdir().unwrap();
+        let text = |i: usize| format!("{i:03} ") + &"Asliye Hukuk Mahkemesi ".repeat(13_000);
+        {
+            let store = Store::open(dir.path(), 0).unwrap();
+            for i in 0..3 {
+                store.put(&key(i), &Kept::Words(text(i))).unwrap();
+            }
+            store.flush().unwrap();
+        }
+        let store = Store::open(dir.path(), 0).unwrap();
+        let reads = || {
+            store
+                .shared
+                .reads
+                .load(std::sync::atomic::Ordering::Relaxed)
+        };
+        assert_eq!(store.get(&key(0), 0), Some(Kept::Words(text(0))));
+        assert_eq!(store.get(&key(1), 0), Some(Kept::Words(text(1))));
+        assert_eq!(reads(), 1, "kept opened for the next document in it");
+        store.let_go();
+        assert!(store.shared.hot.lock().is_empty());
+        assert_eq!(store.get(&key(1), 0), Some(Kept::Words(text(1))));
+        assert_eq!(reads(), 2, "opened again once let go of");
     }
 
     #[test]

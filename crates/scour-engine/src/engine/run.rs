@@ -67,6 +67,9 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
     );
     for (i, src) in shared.sources.iter().enumerate() {
         pulses.be_patient(i, src.patience());
+        if let Some(reading) = shared.lasting.seed(i) {
+            pulses.seed(i, reading);
+        }
     }
 
     loop {
@@ -445,6 +448,11 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
                 Ok(()) => {
                     published = false;
                     shared.status.write().unwritten = 0;
+                    // Nothing staged behind what was written: every walk that
+                    // ended is on disk, and so may be what it began at.
+                    if !dirty {
+                        shared.lasting.index_written();
+                    }
                 }
                 // Counted with the failed commits, so the faces say it: this is
                 // the write a full disk refuses, and the one above rarely is.
@@ -524,6 +532,7 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             if shared.index.maintain(Maintenance::Idle).is_ok() {
                 published = false;
                 last_persist = Instant::now();
+                shared.lasting.index_written();
             }
             // And while nobody is waiting, work out what the folders weigh: 90 ms of
             // prefix sums otherwise paid by the first list a window shows.
@@ -534,7 +543,9 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             break;
         }
     }
-    let _ = shared.index.commit();
+    if shared.index.commit().is_ok() && !dirty {
+        shared.lasting.index_written();
+    }
     shared.pending.store(0, Ordering::Relaxed);
 }
 

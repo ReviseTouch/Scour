@@ -695,6 +695,59 @@ mod tests {
         }
     }
 
+    /// Keeps what it reads, and says by which name each was read.
+    #[derive(Default)]
+    struct Keeps {
+        read: std::sync::Mutex<Vec<String>>,
+        kept: std::sync::Mutex<std::collections::HashSet<std::path::PathBuf>>,
+    }
+
+    impl Texts for Keeps {
+        fn kept(&self, doc: &Doc<'_>) -> Option<DocText> {
+            self.kept
+                .lock()
+                .unwrap()
+                .contains(doc.path)
+                .then_some(DocText::Broken)
+        }
+        fn read(&self, doc: &Doc<'_>, _: &[u8]) -> DocText {
+            self.read.lock().unwrap().push(doc.extension.to_owned());
+            self.kept.lock().unwrap().insert(doc.path.to_path_buf());
+            DocText::Broken
+        }
+    }
+
+    /// A document known by its first bytes and not by its name — WhatsApp's
+    /// `DOC-20261128-WA0000.`, a `.doc` renamed `.docx` — is read by the
+    /// name of what it is, and once: before, every search read it again.
+    #[test]
+    fn a_document_by_its_bytes_is_read_as_what_it_is_and_once() {
+        let dir = tempfile::tempdir().unwrap();
+        let sent = dir.path().join("DOC-20261128-WA0000.");
+        let renamed = dir.path().join("evrak.docx");
+        std::fs::write(&sent, b"%PDF-1.4 not really").unwrap();
+        std::fs::write(&renamed, b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1 not really").unwrap();
+        let ground = Ground::of([(dir.path().to_path_buf(), Some("nvme".into()), Medium::Solid)]);
+        let pattern = Pattern::new(&crate::Needle::Text("needle".into()), false).unwrap();
+        let texts = Arc::new(Keeps::default());
+        let scanner = Scanner::new(pattern, Options::default(), ground)
+            .reading_documents(Some(texts.clone() as Arc<dyn Texts>));
+        let files = [File::at(sent), File::at(renamed)];
+        for _ in 0..2 {
+            let got = scanner.scan(&files, &Budget::unlimited());
+            assert_eq!(
+                got,
+                [
+                    Outcome::Skipped(Skip::Broken),
+                    Outcome::Skipped(Skip::Broken)
+                ]
+            );
+        }
+        let mut read = texts.read.lock().unwrap().clone();
+        read.sort();
+        assert_eq!(read, ["doc", "pdf"], "each read once, as what it is");
+    }
+
     #[test]
     fn kept_texts_are_asked_for_a_group_at_a_time_in_their_place() {
         let dir = tempfile::tempdir().unwrap();

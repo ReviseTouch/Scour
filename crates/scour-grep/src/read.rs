@@ -223,6 +223,28 @@ impl Reader {
     }
 }
 
+/// The reader a document handed over by its first bytes needs, by the name
+/// the extractor knows it by: its own extension when that names one; a PDF
+/// whatever it is called; an OLE2 file under a newer Office name — a `.doc`
+/// renamed `.docx` — the older one's. Otherwise the extension, which fails.
+fn reader_for<'a>(head: &[u8], extension: &'a str) -> &'a str {
+    if handed_over(extension) {
+        return extension;
+    }
+    if head.starts_with(b"%PDF-") {
+        return "pdf";
+    }
+    if head.starts_with(b"\xD0\xCF\x11\xE0\xA1\xB1\x1A\xE1") {
+        return match extension {
+            "docx" | "docm" | "dotx" | "dotm" => "doc",
+            "xlsx" | "xlsm" | "xltx" | "xltm" => "xls",
+            "pptx" | "pptm" | "ppsx" | "potx" => "ppt",
+            _ => extension,
+        };
+    }
+    extension
+}
+
 impl Reader {
     /// A document handed over: read whole, given to `texts`, its words searched.
     #[allow(clippy::too_many_arguments)]
@@ -238,10 +260,6 @@ impl Reader {
         pattern: &Pattern,
         opts: &Options,
     ) -> (Outcome, u64) {
-        let (whole, extra) = match self.rest_of(&mut *file, file_len, filled, eof) {
-            Ok(pair) => pair,
-            Err(kind) => return (Outcome::Unreadable(kind), 0),
-        };
         let mtime = file
             .metadata()
             .ok()
@@ -252,7 +270,20 @@ impl Reader {
             path,
             size: file_len,
             mtime,
-            extension,
+            extension: reader_for(&self.buf[..filled], extension),
+        };
+        // A name that is not a document's was not looked for in the kept
+        // text before the file was opened: here, before it is read whole.
+        // WhatsApp's sent documents, `DOC-20261128-WA0000.`, were read
+        // again by every search (22 of 506 on a phone, 7 December).
+        if !handed_over(extension)
+            && let Some(kept) = texts.kept(&doc)
+        {
+            return (outcome_of(kept, pattern, opts), 0);
+        }
+        let (whole, extra) = match self.rest_of(&mut *file, file_len, filled, eof) {
+            Ok(pair) => pair,
+            Err(kind) => return (Outcome::Unreadable(kind), 0),
         };
         (outcome_of(texts.read(&doc, &whole), pattern, opts), extra)
     }

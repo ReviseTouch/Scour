@@ -454,6 +454,27 @@ pub fn volumes() -> Vec<Volume> {
     .unwrap_or_default()
 }
 
+/// What MediaStore has counted of the changes on the volume `root` is the
+/// top of: `MediaStore.getGeneration`, Android 11's. It moves when a file there
+/// is made, renamed or deleted — not when one is written in place — and it is
+/// kept across restarts, so a walk is needed when it has moved and not
+/// otherwise. `None` for a path that is no volume's top.
+pub fn media_generation(root: &Path) -> Option<u64> {
+    let volume = crate::media_volume(root)?;
+    on_context(|env, ctx| {
+        let name = env.new_string(&volume)?;
+        env.call_static_method(
+            jni_str!("android/provider/MediaStore"),
+            jni_str!("getGeneration"),
+            jni_sig!("(Landroid/content/Context;Ljava/lang/String;)J"),
+            &[JValue::Object(ctx), JValue::Object(&name)],
+        )?
+        .j()
+    })
+    .ok()
+    .and_then(|g| u64::try_from(g).ok())
+}
+
 /// Whether the person turned on All files access for the app.
 pub fn all_files() -> bool {
     on_context(|env, _| {

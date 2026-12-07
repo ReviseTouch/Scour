@@ -74,6 +74,9 @@ pub struct EngineOptions {
     /// the same index continues its count, or a client that saw the old one's
     /// number could wait on the new one until that number comes round again.
     pub first_revision: u64,
+    /// Where the readings of pulses that last are kept, beside the index
+    /// they vouch for. See [`scour_core::Source::pulse_lasts`].
+    pub lasting_file: Option<std::path::PathBuf>,
 }
 
 impl Default for EngineOptions {
@@ -102,6 +105,7 @@ impl Default for EngineOptions {
             await_hold: Duration::from_millis(1_000),
             persist_every: Duration::from_secs(30),
             first_revision: 0,
+            lasting_file: None,
         }
     }
 }

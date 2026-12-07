@@ -28,6 +28,11 @@ pub fn bin_home() -> PathBuf {
 }
 
 /// Where the app's own programs are: beside this one.
+/// No system count of a volume's changes off a phone.
+pub fn media_generation(_root: &Path) -> Option<u64> {
+    None
+}
+
 pub fn programs() -> PathBuf {
     std::env::current_exe()
         .ok()

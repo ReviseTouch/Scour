@@ -100,6 +100,11 @@ export global Peek {
     in property <int> shape;
     // A picture; a film's frame; a sound's cover.
     in property <image> picture;
+    // A photo's height for its width, as stored and turned upright; 0 when
+    // not known. The list's small picture is shown at it until the sharp
+    // one comes: the system's small one can be cut otherwise (a book shot
+    // at 1.23 for 1.33), and the photo grew under the finger as it came.
+    in property <float> picture-aspect;
     // A stretch of the picture drawn as sharp as the zoom asks, and where it
     // is on it, as shares.
     in property <image> sharp;
@@ -408,10 +413,12 @@ component Zoomer inherits Rectangle {
     in property <float> sr;
     in property <float> sb;
     in-out property <float> zoom: 1;
+    // The picture's height for its width when known apart from `base`.
+    in property <float> hint;
     callback looked(float, float, float, float, float);
     callback tapped();
     clip: true;
-    property <float> aspect: root.base.width > 0 ? root.base.height / root.base.width : 1;
+    property <float> aspect: root.hint > 0 ? root.hint : root.base.width > 0 ? root.base.height / root.base.width : 1;
     property <length> fw: root.base.width > 0 ? min(root.width, root.height / root.aspect) : 0px;
     property <length> fh: root.fw * root.aspect;
     property <length> iw: root.fw * root.zoom;
@@ -434,6 +441,15 @@ component Zoomer inherits Rectangle {
     }
     init => {
         root.put(0px, 0px);
+    }
+    // Its own size too: a picture as wide as the screen keeps its size
+    // when the keyboard goes down under it, and stayed where it had been
+    // put, off the middle of the taller view.
+    changed width => {
+        root.put(root.px, root.py);
+    }
+    changed height => {
+        root.put(root.px, root.py);
     }
     changed fw => {
         root.put(root.px, root.py);
@@ -954,6 +970,7 @@ export component PreviewPage inherits Rectangle {
                 width: parent.width;
                 height: parent.height;
                 base: Peek.picture;
+                hint: Peek.picture-aspect;
                 sharp: Peek.sharp;
                 sl: Peek.sharp-l;
                 st: Peek.sharp-t;
@@ -1230,6 +1247,9 @@ export component PreviewPage inherits Rectangle {
                             self.told();
                         }
                         changed content-y => {
+                            self.told();
+                        }
+                        changed width => {
                             self.told();
                         }
                         changed height => {

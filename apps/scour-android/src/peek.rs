@@ -258,6 +258,13 @@ pub(crate) fn open(w: &Phone, at: usize) {
         if let Some(small) = s.thumbs.get(&hit.path) {
             match hit.kind {
                 scour_core::Kind::Image => {
+                    // Its header alone, a few milliseconds: the small one
+                    // drawn at the photo's own shape, so nothing moves when
+                    // the sharp one takes its place.
+                    if let Some(stored) = scour_device::stored(Path::new(&hit.path)) {
+                        let (w, h) = stored.upright();
+                        p.set_picture_aspect(h as f32 / w.max(1) as f32);
+                    }
                     p.set_picture(small);
                     p.set_shape(1);
                 }
@@ -466,6 +473,7 @@ fn fill_head(
     p.set_made("".into());
     p.set_lines(model(Vec::new()));
     p.set_picture(Image::default());
+    p.set_picture_aspect(0.0);
     p.set_pages_said("".into());
     p.set_page_now(0);
     p.set_finds_said("".into());

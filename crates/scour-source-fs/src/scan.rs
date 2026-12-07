@@ -288,6 +288,17 @@ impl Source for FsSource {
         any.then_some(folded)
     }
 
+    /// Every root counted by the system's lasting count, and nothing folded in
+    /// beside it: a folded subvolume's number starts again at a remount.
+    fn pulse_lasts(&self) -> bool {
+        !self.probes.is_empty()
+            && self
+                .probes
+                .iter()
+                .all(|p| matches!(p, crate::pulse::Probe::Lasting))
+            && self.nested.is_empty()
+    }
+
     fn caps(&self) -> Caps {
         // **Not `CONTENT`.** `open` refuses unconditionally, and `scour sources` prints this.
         let mut c = Caps::empty();

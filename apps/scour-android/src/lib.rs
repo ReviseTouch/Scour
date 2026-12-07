@@ -271,6 +271,8 @@ pub fn run() -> Result<(), slint::PlatformError> {
     }
     service::start();
     let window = Phone::new()?;
+    #[cfg(target_os = "android")]
+    first_frame(&window);
     let asked = scour_device::asked();
     let picking = asked.is_some();
     setup(&window, true, asked);
@@ -285,6 +287,47 @@ pub fn run() -> Result<(), slint::PlatformError> {
         window.invoke_focus_query();
     }
     window.run()
+}
+
+/// When Rust was first entered: the activity's glue calls `android_main`.
+#[cfg(target_os = "android")]
+static ENTERED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// When the first frame was drawn, in the log: from the process's start,
+/// what a person waits from the tap with the system's own start counted,
+/// and from Rust's entry, what is Scour's.
+#[cfg(target_os = "android")]
+fn first_frame(window: &Phone) {
+    let mut drawn = false;
+    let set = window.window().set_rendering_notifier(move |state, _| {
+        if drawn || !matches!(state, slint::RenderingState::AfterRendering) {
+            return;
+        }
+        drawn = true;
+        let entered = ENTERED.get().map_or(0, |t| t.elapsed().as_millis());
+        let started = since_start_ms().map_or("?".to_owned(), |ms| ms.to_string());
+        eprintln!(
+            "scour: the first frame drawn {started} ms after the process started, \
+             {entered} ms after Rust was entered"
+        );
+    });
+    if let Err(e) = set {
+        eprintln!("scour: the first frame will not be timed: {e}");
+    }
+}
+
+/// Milliseconds since this process was forked: its start, in the kernel's
+/// ticks of a hundredth of a second (`USER_HZ`), against the time since boot.
+#[cfg(target_os = "android")]
+fn since_start_ms() -> Option<u64> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    // After the name, which may hold spaces: the state is field 3, the
+    // start field 22.
+    let rest = &stat[stat.rfind(')')? + 2..];
+    let ticks: u64 = rest.split(' ').nth(19)?.parse().ok()?;
+    let uptime = std::fs::read_to_string("/proc/uptime").ok()?;
+    let up: f64 = uptime.split(' ').next()?.parse().ok()?;
+    Some(((up * 1000.0) as u64).saturating_sub(ticks * 10))
 }
 
 /// Everything but running: the palette, the words, the state, the wiring, and
@@ -411,10 +454,17 @@ fn setup(window: &Phone, threaded: bool, asked: Option<scour_device::Asked>) {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
+    let _ = ENTERED.set(std::time::Instant::now());
     to_logcat();
     let activity = app.clone();
     scour_device::set_activity(move || activity.activity_as_ptr());
-    if let Err(e) = slint::android::init(app) {
+    let out_of_sight = |event: &slint::android::android_activity::PollEvent<'_>| {
+        use slint::android::android_activity::{MainEvent, PollEvent};
+        if let PollEvent::Main(MainEvent::Stop | MainEvent::LowMemory) = event {
+            let _ = slint::invoke_from_event_loop(let_go);
+        }
+    };
+    if let Err(e) = slint::android::init_with_event_listener(app, out_of_sight) {
         eprintln!("scour: the window could not start: {e}");
         return;
     }
@@ -426,6 +476,21 @@ fn android_main(app: slint::android::AndroidApp) {
     if let Err(e) = run() {
         eprintln!("scour: {e}");
     }
+}
+
+/// Out of sight, or the system short of memory: what is kept only to be
+/// quick again is let go of — pictures, icons, documents' text read out of
+/// its blocks. What the screen holds stays.
+#[cfg(target_os = "android")]
+fn let_go() {
+    with(|s| {
+        s.thumbs.let_go();
+        s.apps.keep_icons_of(&[]);
+    });
+    std::thread::spawn(|| {
+        scourd::keep_texts();
+        scourd::let_go_of_texts();
+    });
 }
 
 /// What Scour writes to stdout and stderr, a panic's message too, sent to
@@ -1885,6 +1950,9 @@ fn show(w: &Phone) {
                 .enumerate()
                 .map(|(i, a)| s.apps.cell(i, a))
                 .collect();
+            if !only {
+                s.apps.keep_icons_of(&apps);
+            }
             // Every application a tap away from the empty query, the strip's
             // last place whether anything was started from here or not.
             if !only && !people.2 && !picking && s.query.trim().is_empty() {

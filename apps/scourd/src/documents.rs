@@ -213,6 +213,13 @@ impl Documents {
         )
     }
 
+    /// The blocks opened for the searches before, let go of.
+    pub fn let_go(&self) {
+        if let Some(k) = self.keep.read().as_ref() {
+            k.store.let_go();
+        }
+    }
+
     /// Forget every kept text.
     pub fn forget(&self) -> std::io::Result<()> {
         match self.keep.read().as_ref() {
@@ -281,6 +288,8 @@ impl Documents {
     fn tidy(&self) {
         if let Some(k) = self.keep.read().as_ref() {
             let _ = k.store.flush();
+            // Five minutes on, the searches that opened them are over.
+            k.store.let_go();
             match k.store.compact() {
                 Ok(true) => {
                     scour_core::note!("scourd: documents' text written again without the dead")

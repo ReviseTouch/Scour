@@ -8,11 +8,13 @@ mod sources;
 pub use reading::*;
 pub use search::*;
 
+mod lasting;
 mod options;
 mod prepare;
 mod run;
 mod sink;
 mod walks;
+use lasting::Lasting;
 pub use options::*;
 use prepare::*;
 pub use run::*;
@@ -98,6 +100,8 @@ struct Shared {
     texts: RwLock<Option<Arc<dyn scour_grep::Texts>>>,
     /// The largest file read for its words, in bytes. See [`Engine::read_files_up_to`].
     largest_read: AtomicU64,
+    /// The readings of pulses that last, and the walks a start need not make.
+    lasting: Lasting,
     /// The same for a database. See [`Engine::read_databases_up_to`].
     largest_database: AtomicU64,
 }
@@ -211,6 +215,7 @@ impl Engine {
         let await_hold = opts.await_hold;
         let reading = opts.reading;
         let first_revision = opts.first_revision;
+        let lasting = Lasting::new(opts.lasting_file.clone(), &sources, &*index);
         let shared = Arc::new(Shared {
             status: RwLock::new(Status {
                 sources: sources.len() as u32,
@@ -245,6 +250,7 @@ impl Engine {
             enter: RwLock::new(None),
             texts: RwLock::new(None),
             largest_read: AtomicU64::new(crate::LARGEST_READ),
+            lasting,
             largest_database: AtomicU64::new(crate::LARGEST_DATABASE),
             read_as: AtomicU8::new(reading.bits()),
             similar: Mutex::new(None),

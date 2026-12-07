@@ -231,6 +231,14 @@ pub fn name_extractor(path: std::path::PathBuf) {
     documents::name_extractor(path);
 }
 
+/// The count a system keeps of the changes on a volume, across restarts —
+/// Android's MediaStore generation: a root it answers for is walked when it
+/// moves, and not at a start it has not moved since the last walk. Called
+/// before [`serve_here`].
+pub fn lasting_pulse(count: fn(&std::path::Path) -> Option<u64>) {
+    scour_source_fs::lasting_from(count);
+}
+
 /// Documents are read ahead (`Settings::texts_ahead`) only while `may`
 /// says so, beside the machine's load: a phone's app says "only on the
 /// charger". Called before [`serve_here`].
@@ -251,6 +259,14 @@ pub fn texts_taken() -> (u64, u64) {
 pub fn keep_texts() {
     if let Some(documents) = documents::shared() {
         documents.flush();
+    }
+}
+
+/// The documents' text opened out of its blocks for the searches before,
+/// let go of: a phone's app, once a reading has ended or it is out of sight.
+pub fn let_go_of_texts() {
+    if let Some(documents) = documents::shared() {
+        documents.let_go();
     }
 }
 

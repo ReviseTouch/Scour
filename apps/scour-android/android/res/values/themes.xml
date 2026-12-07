@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- The theme an app without one is given, and from the tap to the
+         first frame the window's own ground with nothing on it: the icon
+         the system drew there, gone the moment Scour drew, looked like a
+         jump (7 December). -->
+    <style name="Scour" parent="@android:style/Theme.DeviceDefault.Light.DarkActionBar">
+        <item name="android:windowBackground">@color/window_ground</item>
+        <item name="android:windowSplashScreenBackground">@color/window_ground</item>
+        <item name="android:windowSplashScreenAnimatedIcon">@drawable/nothing</item>
+    </style>
+</resources>

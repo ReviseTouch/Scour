@@ -215,6 +215,15 @@ named, never weighed as zero — the rule `coverage` already keeps.
   and treated the same way: a hint, followed by the reconciliation pass every
   source already gets. Which non-media files MediaProvider records (folders
   holding `.nomedia`, files written by root, SD cards) is to be measured.
+  As built (7 December): the generation is the walk's pulse
+  (`scour_device::media_generation`, `Source::pulse_lasts`). Measured on a
+  POCO with `content call --method get_generation`: it survives a restart and
+  moves on a create (+1), a rename (+2) and a delete (+3), not on a write
+  appended to a file in place. A start whose generation reads what the last
+  kept walk began at does not walk (`walked-pulses` beside the index); after
+  that a moved generation walks, and the safety walk every half hour catches
+  the appends it does not count. Before, the storage was walked whole at
+  every start and once a minute, to find nothing new 59 times in 60.
 - **Not SAF.** The Storage Access Framework asks a content provider over
   binder for every folder, cannot be granted the root of internal storage or
   `Download` since Android 11, and is for "this one folder", not for an index.
@@ -674,7 +683,7 @@ Chosen without asking, for the owner to change (5 December 2026):
   (`Settings::history`, `Change::remember`, at most 100). A query is
   remembered when a file it found is opened or previewed, or Enter is
   pressed, never as it is typed. With the field empty and focused, the
-  last five stand nearest the thumb, under the newest files, "Recent
+  last three, in rows 34 px tall, stand nearest the thumb, under the newest files, "Recent
   searches · Clear history" over them, each drawn as the field draws it:
   the words read inside as amber capsules, filters as capsules, plain
   words — a path among them — as they are; no raw `content:`. A quoted

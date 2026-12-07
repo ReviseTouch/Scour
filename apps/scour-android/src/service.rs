@@ -38,8 +38,13 @@ pub(crate) fn start() {
     // the APK carries as a library: the only kind Android lets an app run.
     #[cfg(target_os = "android")]
     scourd::name_extractor(scour_device::programs().join("libscour_extractor.so"));
+    // Nothing a phone allows watches its storage, and it was walked whole at
+    // each start and once a minute after: MediaStore's count of its changes
+    // says when to (docs/ANDROID.md §3).
+    #[cfg(target_os = "android")]
+    scourd::lasting_pulse(scour_device::media_generation);
     // Reading ahead costs the battery what a search inside would: on a phone
-    // only on its charger (docs/ANDROID.md §8).
+    // only on its charger (docs/ANDROID.md §3).
     #[cfg(target_os = "android")]
     scourd::read_ahead_only_when(scour_device::charging);
     let socket = crate::found::socket();
@@ -100,7 +105,8 @@ fn settings(home: &Path, volumes: &[scour_device::Volume]) -> String {
                     .collect::<String>()
             )
         };
-        // Nothing watches a phone's storage yet: it is walked again each start.
+        // Nothing watches a phone's storage: it is walked when MediaStore's
+        // count of its changes moves, and at a start only if it moved since.
         out.push_str(&format!(
             "\n[[source]]\nname = \"{name}\"\nroots = [{}]\nwatch = false\n",
             quoted(&v.path)

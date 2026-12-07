@@ -23,6 +23,51 @@ pub use pixels::{
     Planes, Stored, iso6709, orientation_of_turn, rgba_of_yuv, sample_for, taken_said,
 };
 
+/// MediaStore's name for the volume `root` is the top of: the phone's own
+/// storage, `/storage/emulated/<user>`, is `external_primary`; a card,
+/// `/storage/<id>`, its id in lower case. `None` for anything else.
+pub fn media_volume(root: &std::path::Path) -> Option<String> {
+    let parts: Vec<&str> = root
+        .to_str()?
+        .trim_end_matches('/')
+        .strip_prefix("/storage/")?
+        .split('/')
+        .collect();
+    match parts.as_slice() {
+        ["emulated", user] if !user.is_empty() && user.bytes().all(|b| b.is_ascii_digit()) => {
+            Some("external_primary".to_owned())
+        }
+        [id] if id.contains('-') && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') => {
+            Some(id.to_ascii_lowercase())
+        }
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+mod volume_tests {
+    use super::media_volume;
+    use std::path::Path;
+
+    #[test]
+    fn a_volume_is_named_as_mediastore_names_it() {
+        let name = |p: &str| media_volume(Path::new(p));
+        assert_eq!(
+            name("/storage/emulated/0").as_deref(),
+            Some("external_primary")
+        );
+        assert_eq!(
+            name("/storage/emulated/10/").as_deref(),
+            Some("external_primary")
+        );
+        assert_eq!(name("/storage/1A2B-3C4D").as_deref(), Some("1a2b-3c4d"));
+        // Under a volume, or beside one, is no volume's top.
+        assert_eq!(name("/storage/emulated/0/DCIM"), None);
+        assert_eq!(name("/storage/self"), None);
+        assert_eq!(name("/home/hasan"), None);
+    }
+}
+
 /// Another app asking for a file: a browser's upload, a mail's attachment.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Asked {

@@ -95,8 +95,18 @@ impl Engine {
                     .map(|(i, _)| *i)
                     .collect()
             };
+            // Nor one whose lasting pulse reads what its last kept walk began at.
+            let unchanged: Vec<usize> = (0..self.shared.sources.len())
+                .filter(|&i| !cold && self.shared.lasting.unchanged(i))
+                .collect();
+            for &i in &unchanged {
+                scour_core::note!(
+                    "scourd: {} has not changed since its last walk; not walked",
+                    self.shared.sources[i].describe().name
+                );
+            }
             let all: Vec<usize> = (0..self.shared.sources.len())
-                .filter(|i| !caught_up.contains(i))
+                .filter(|i| !caught_up.contains(i) && !unchanged.contains(i))
                 .collect();
             self.queue_all(all)?;
         }

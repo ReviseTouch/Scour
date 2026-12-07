@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <color name="icon_ground">#29292e</color>
+    <!-- The window's own ground, scour_ui's LIGHT panel: what the phone
+         shows from the tap to the first frame. -->
+    <color name="window_ground">#ffffff</color>
 </resources>

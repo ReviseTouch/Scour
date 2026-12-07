@@ -122,6 +122,12 @@ pub(super) fn scan(
     };
     let began = Instant::now();
     let read_before = disk_read_bytes();
+    // Before the walk: a change while it runs is after what it vouches for.
+    let lasting_before = if subtree.is_none() {
+        shared.lasting.before(source, &*src)
+    } else {
+        None
+    };
     // A generation the index could not open cannot reconcile: its rows would carry
     // the previous one, and the sweep would judge them by it.
     let generation = match shared.index.begin_generation() {
@@ -260,6 +266,9 @@ pub(super) fn scan(
             began.elapsed().as_secs_f64()
         );
         pulses.scanned(source, began.elapsed());
+        if trustworthy && ended {
+            shared.lasting.walked(source, lasting_before);
+        }
         let problem = match report.as_ref() {
             Err(e) => e.to_string(),
             Ok(_) if !could_look => "could not be read".to_owned(),
@@ -374,6 +383,12 @@ fn scan_lanes(
         subtree: None,
         ..(*shared.scan()).clone()
     };
+    // Before the walks: a change while they run is after what they vouch for.
+    let lasting_before: std::collections::HashMap<usize, Option<u64>> = lanes
+        .iter()
+        .flatten()
+        .map(|&i| (i, shared.lasting.before(i, &*shared.sources[i])))
+        .collect();
     let walks: Vec<LaneWalk> = std::thread::scope(|scope| {
         let handles: Vec<_> = lanes
             .iter()
@@ -495,6 +510,11 @@ fn scan_lanes(
             scour_core::note!("scourd: a scan of {} failed: {e}", src.describe().name);
         }
         pulses.scanned(w.source, w.took);
+        if trustworthy && ended {
+            shared
+                .lasting
+                .walked(w.source, lasting_before.get(&w.source).copied().flatten());
+        }
         let problem = match w.report.as_ref() {
             Err(e) => e.to_string(),
             Ok(_) if !could_look => "could not be read".to_owned(),

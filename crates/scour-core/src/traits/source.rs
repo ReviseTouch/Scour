@@ -91,6 +91,14 @@ pub trait Source: Send + Sync + Debug {
         None
     }
 
+    /// The pulse is a count the system keeps across restarts — Android's
+    /// MediaStore generation — rather than one a reboot or a remount starts
+    /// again. Only then does a reading match the one a walk began at days
+    /// ago because nothing changed, and only then may a start skip the walk.
+    fn pulse_lasts(&self) -> bool {
+        false
+    }
+
     /// The least time between two walks a moving pulse may ask for, when
     /// nothing watches this source. Long for one whose pulse never rests and
     /// which holds little anybody is waiting to find: the system's own files.

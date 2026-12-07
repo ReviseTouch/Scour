@@ -14,8 +14,9 @@ use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The edge of a row's picture, in pixels: 44 logical pixels at three to one.
 const EDGE: u32 = 144;
-/// Pictures kept; past this many the oldest go.
-const KEEP: usize = 400;
+/// Pictures kept; past this many the oldest go. 81 KiB each: 400 could
+/// hold 32 MiB of a phone's memory for rows long scrolled past.
+const KEEP: usize = 96;
 /// Asked and not made yet; past this many the oldest asks go.
 const WAITING: usize = 80;
 
@@ -105,6 +106,13 @@ impl Thumbs {
                 self.made.remove(&g);
             }
         }
+    }
+
+    /// Every picture let go of but what the rows on the screen hold: the
+    /// app is out of sight. What could not be pictured stays known.
+    pub fn let_go(&mut self) {
+        self.made.retain(|_, i| i.size().width == 0);
+        self.order.clear();
     }
 
     /// A file that could not be pictured: not asked again until the app
