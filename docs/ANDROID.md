@@ -192,7 +192,14 @@ What the new versions ask of the app:
   keeps bound keeps its process alive, and the library's memory with it,
   for as long as the phone is on; so it is bound only while the window
   shows (`requestRebind` on start, `requestUnbind` on stop) and lets itself
-  go if the system binds it with no window there. Each change reaches the
+  go if the system binds it with no window there. `requestRebind` only
+  undoes `requestUnbind`: HyperOS refuses to bind a listener whose
+  application it may not start (`AutoStartManagerService: Reject service`,
+  at the phone's start, after a force stop or an update), and that one is
+  neither bound nor let go of, so the call did nothing and the numbers
+  never came back. If no listener is bound a second after the window
+  shows, the component is switched off and on, and the system binds it
+  again while the window is there. Each change reaches the
   library through `Scour.rung`, a native method bound when the window
   starts (`scour_device::on_bells`); the numbers in sight change in place.
   The picker, a process of its own, lists no applications and counts none.

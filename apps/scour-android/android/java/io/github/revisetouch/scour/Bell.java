@@ -5,6 +5,9 @@ import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Context;
+import android.content.pm.PackageManager;
+import android.os.Handler;
+import android.os.Looper;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import java.util.Map;
@@ -31,6 +34,10 @@ public final class Bell extends NotificationListenerService {
     private static volatile Bell live;
     /** {@code package\tcount} a line; empty while unbound. */
     private static volatile String counts = "";
+    private static final long NUDGE_AFTER_MS = 1000;
+    private static final Handler MAIN = new Handler(Looper.getMainLooper());
+    /** The application, for {@link #NUDGE}. */
+    private static volatile Context asked;
 
     @Override
     public void onListenerConnected() {
@@ -138,7 +145,15 @@ public final class Bell extends NotificationListenerService {
                 && manager.isNotificationListenerAccessGranted(new ComponentName(context, Bell.class));
     }
 
-    /** The window shows: the listener bound again, when it is allowed. */
+    /** The window shows: the listener bound again, when it is allowed.
+     *
+     *  <p>{@code requestRebind} only undoes {@link #sleep}. A listener the
+     *  system tried to bind on its own and was refused is neither bound nor
+     *  let go of, and for it the call does nothing: HyperOS refuses an
+     *  application it may not start, at the phone's start and after a force
+     *  stop (7 December), and the numbers never came back. So if none is
+     *  bound a second later, the component is switched off and on, and the
+     *  system binds it again — the window is there now, and it is let. */
     static void wake(Context context) {
         Bell bell = live;
         if (bell != null) {
@@ -152,8 +167,33 @@ public final class Bell extends NotificationListenerService {
             requestRebind(new ComponentName(context, Bell.class));
         } catch (RuntimeException e) {
             // Not allowed after all.
+            return;
         }
+        asked = context.getApplicationContext();
+        MAIN.removeCallbacks(NUDGE);
+        MAIN.postDelayed(NUDGE, NUDGE_AFTER_MS);
     }
+
+    /** No listener came after {@link #wake}: see there. */
+    private static final Runnable NUDGE = new Runnable() {
+        @Override
+        public void run() {
+            Context context = asked;
+            if (live != null || !Scour.counting || context == null || !allowed(context)) {
+                return;
+            }
+            ComponentName me = new ComponentName(context, Bell.class);
+            PackageManager packages = context.getPackageManager();
+            try {
+                packages.setComponentEnabledSetting(me,
+                        PackageManager.COMPONENT_ENABLED_STATE_DISABLED, PackageManager.DONT_KILL_APP);
+                packages.setComponentEnabledSetting(me,
+                        PackageManager.COMPONENT_ENABLED_STATE_DEFAULT, PackageManager.DONT_KILL_APP);
+            } catch (RuntimeException e) {
+                // Left as it is: no numbers.
+            }
+        }
+    };
 
     /** The window hides, or the setting is off: the listener let go of. */
     static void sleep() {
