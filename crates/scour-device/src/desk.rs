@@ -139,6 +139,15 @@ pub fn ask_bells() -> io::Result<()> {
     Ok(())
 }
 
+/// The missed calls the phone app's notifications count: `missed.txt` in
+/// the stand-in home, a number.
+pub fn missed_waiting() -> u32 {
+    std::fs::read_to_string(home().join("missed.txt"))
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0)
+}
+
 /// A desktop's window is always the one asked about.
 pub fn in_front() -> bool {
     true
@@ -373,6 +382,57 @@ pub fn contacts() -> io::Result<Vec<crate::Contact>> {
             }
         })
         .collect())
+}
+
+/// The call log a desktop look shows: `calls.tsv` in the stand-in home, a
+/// call a line — number, name, minutes ago, kind (3 missed), `1` when not
+/// yet seen. No file, no permission.
+fn call_log() -> PathBuf {
+    home().join("calls.tsv")
+}
+
+pub fn calls_allowed() -> bool {
+    call_log().is_file()
+}
+
+pub fn ask_calls() -> io::Result<()> {
+    eprintln!("scour-phone: asked to read the call log");
+    Ok(())
+}
+
+pub fn may_ask_calls_again() -> bool {
+    true
+}
+
+pub fn calls(since: i64) -> io::Result<Vec<crate::Call>> {
+    let text = std::fs::read_to_string(call_log())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    Ok(text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| {
+            let mut f = l.split('\t');
+            let number = f.next().unwrap_or("").trim().to_owned();
+            let name = f.next().unwrap_or("").trim().to_owned();
+            let ago: i64 = f.next().and_then(|m| m.trim().parse().ok()).unwrap_or(0);
+            crate::Call {
+                shown: !number.is_empty(),
+                number,
+                name,
+                at: now - ago * 60_000,
+                kind: f.next().and_then(|k| k.trim().parse().ok()).unwrap_or(3),
+                new: f.next().is_some_and(|n| n.trim() == "1"),
+            }
+        })
+        .filter(|c| c.at >= since)
+        .collect())
+}
+
+pub fn open_calls() -> io::Result<()> {
+    eprintln!("scour-phone: the call log");
+    Ok(())
 }
 
 pub fn authenticators() -> Vec<crate::Authenticator> {

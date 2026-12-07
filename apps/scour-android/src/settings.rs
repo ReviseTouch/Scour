@@ -65,7 +65,19 @@ pub(crate) struct Settings {
     /// nothing is counted until the person allows the listener in the
     /// system's settings; `Scour.java` reads it itself.
     pub badges: bool,
+    /// The missed calls on the empty query's screen (§10): `who`, from the
+    /// call log, a permission of its own the system asks on this choice;
+    /// `count`, from the phone app's notification, which the listener
+    /// above counts with no other; `off`.
+    pub missed: String,
+    /// As `contacts_refused` and `contacts_granted`, for the call log: a
+    /// grant seen after none chooses `who` (`calls::seen`).
+    pub calls_refused: bool,
+    pub calls_granted: bool,
 }
+
+/// The missed calls' answers, as the setting offers them.
+pub(crate) const MISSED: [&str; 3] = ["who", "count", "off"];
 
 /// The history's modes, as the setting offers them.
 pub(crate) const APP_HISTORIES: [&str; 4] = ["both", "recent", "frequent", "frozen"];
@@ -99,6 +111,9 @@ impl Default for Settings {
             keyboard: true,
             turn: TURNS[0].to_owned(),
             badges: true,
+            missed: MISSED[1].to_owned(),
+            calls_refused: false,
+            calls_granted: false,
         }
     }
 }
@@ -137,6 +152,9 @@ impl Settings {
                 "keyboard" => s.keyboard = value.trim() != "off",
                 "turn" if TURNS.contains(&value.trim()) => s.turn = value.trim().to_owned(),
                 "badges" => s.badges = value.trim() != "off",
+                "missed" if MISSED.contains(&value.trim()) => s.missed = value.trim().to_owned(),
+                "calls-refused" => s.calls_refused = value.trim() == "yes",
+                "calls-granted" => s.calls_granted = value.trim() == "yes",
                 _ => {}
             }
         }
@@ -154,7 +172,7 @@ impl Settings {
     /// As `save` writes them, a `key=value` a line.
     pub fn text(&self) -> String {
         format!(
-            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nturn={}\nbadges={}\nengine-url={}\n",
+            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nturn={}\nbadges={}\nmissed={}\ncalls-refused={}\ncalls-granted={}\nengine-url={}\n",
             self.engine,
             if self.suggest { "on" } else { "off" },
             if self.welcomed { "yes" } else { "no" },
@@ -171,6 +189,9 @@ impl Settings {
             if self.keyboard { "on" } else { "off" },
             self.turn,
             if self.badges { "on" } else { "off" },
+            self.missed,
+            if self.calls_refused { "yes" } else { "no" },
+            if self.calls_granted { "yes" } else { "no" },
             self.engine_url,
         )
     }

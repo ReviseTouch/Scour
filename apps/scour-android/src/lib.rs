@@ -28,6 +28,7 @@ mod add;
 mod answers;
 mod apps;
 mod book;
+mod calls;
 mod capsules;
 mod carry;
 mod field;
@@ -217,6 +218,8 @@ struct State {
     chips: Vec<String>,
     /// The address book, when it is searched.
     book: book::Book,
+    /// The missed calls, counted or read.
+    calls: calls::Calls,
     /// Another app's request for a file, while Scour is its picker.
     pick: Option<pick::Picking>,
 }
@@ -353,8 +356,10 @@ fn setup(window: &Phone, threaded: bool, asked: Option<scour_device::Asked>) {
     let home = scour_device::home();
     // A picker reads no address book: it gives files.
     let contacts = scour_device::contacts_allowed() && asked.is_none();
+    let logged = scour_device::calls_allowed() && asked.is_none();
     let mut settings = Settings::load(&home);
-    if book::seen(&mut settings, contacts) {
+    let book_seen = book::seen(&mut settings, contacts);
+    if calls::seen(&mut settings, logged) || book_seen {
         settings.save(&home);
     }
     let state = State {
@@ -398,6 +403,7 @@ fn setup(window: &Phone, threaded: bool, asked: Option<scour_device::Asked>) {
         backed: None,
         chips: Vec::new(),
         book: book::Book::new(contacts),
+        calls: calls::Calls::new(logged),
         pick: None,
     };
     STATE.with(|s| *s.borrow_mut() = Some(state));
@@ -418,8 +424,10 @@ fn setup(window: &Phone, threaded: bool, asked: Option<scour_device::Asked>) {
     if !picking {
         if threaded {
             book::load(window);
+            calls::load(window);
         } else {
             with(book::load_now);
+            with(calls::load_now);
         }
     }
     if !picking && with(|s| !s.access || !s.settings.welcomed) == Some(true) {
@@ -443,7 +451,10 @@ fn setup(window: &Phone, threaded: bool, asked: Option<scour_device::Asked>) {
                 let _ = weak.upgrade_in_event_loop(|w| ring(&w));
             });
         }
-        with(|s| s.apps.bells = scour_device::bells());
+        with(|s| {
+            s.apps.bells = scour_device::bells();
+            s.calls.counted = scour_device::missed_waiting();
+        });
     }
     if picking {
         // No applications to list.
@@ -774,6 +785,20 @@ fn settings_page(w: &Phone) {
                 }
                 .into(),
                 choices: model(on_off(s.settings.badges && s.belled)),
+            },
+            Setting {
+                label: t.get("Missed calls").into(),
+                note: calls::said(s).into(),
+                choices: model(
+                    settings::MISSED
+                        .iter()
+                        .zip(["Who called", "How many", "Off"])
+                        .map(|(id, label)| Choice {
+                            label: t.get(label).into(),
+                            on: s.settings.missed == *id,
+                        })
+                        .collect(),
+                ),
             },
         ]));
         let named = |ids: &[String]| -> Vec<SharedString> {
@@ -1345,6 +1370,11 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_pick_launch(move |row, i| {
         let Some(w) = weak.upgrade() else { return };
+        if row == 4 {
+            calls::chose(&w, usize::try_from(i).unwrap_or(0));
+            settings_page(&w);
+            return;
+        }
         with(|s| {
             let i = usize::try_from(i).unwrap_or(0);
             match row {
@@ -1470,6 +1500,19 @@ fn wire(w: &Phone) {
     w.on_person_held(move |at| {
         if let Some(w) = weak.upgrade() {
             book::held(&w, at as usize);
+        }
+    });
+    w.on_missed_tapped(|at| calls::tap(at as usize));
+    let weak = w.as_weak();
+    w.on_missed_card(move |at| {
+        if let Some(w) = weak.upgrade() {
+            calls::card(&w, at as usize);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_missed_held(move |at| {
+        if let Some(w) = weak.upgrade() {
+            calls::held(&w, at as usize);
         }
     });
     let weak = w.as_weak();
@@ -2062,6 +2105,9 @@ fn show(w: &Phone) {
             if book::quiet(s) {
                 s.rows.retain(|r| !r.does.outward());
             }
+            if let Some(r) = calls::line(s) {
+                s.rows.push(r);
+            }
             // The web's rows with the files, the answers after them: the
             // two lists draw them in this order, a tap's index across both.
             s.rows.sort_by_key(web::Row::answers);
@@ -2106,6 +2152,11 @@ fn show(w: &Phone) {
         return;
     };
     let _ = named;
+    let missed = with(calls::rows).unwrap_or_default();
+    w.set_missed(model(missed));
+    if let Some(t) = with(|s| s.words.get("Missed calls")) {
+        w.set_missed_title(t.into());
+    }
     let nobody = above.is_empty() && everyone.is_empty();
     w.set_people(model(above));
     w.set_people_all(model(everyone));
@@ -2420,6 +2471,7 @@ fn took_said(t: &Words, took: Duration) -> String {
 /// The notifications' counts changed: read again, and the numbers on the
 /// icons in sight put right where they differ, nothing else drawn again.
 fn ring(w: &Phone) {
+    calls::rang(w);
     let Some(badges) = with(|s| {
         s.apps.bells = scour_device::bells();
         s.shown.iter().map(|a| s.apps.badge(a)).collect::<Vec<_>>()
@@ -2469,9 +2521,12 @@ fn tick(w: &Phone) {
         }
         let access = scour_device::all_files();
         let readable = scour_device::contacts_allowed();
+        let logged = scour_device::calls_allowed();
+        let front = scour_device::in_front();
         let belled = scour_device::bells_allowed();
         let _ = weak.upgrade_in_event_loop(move |w| {
             book::ticked(&w, readable);
+            calls::ticked(&w, logged, front);
             let turned = with(|s| std::mem::replace(&mut s.belled, belled) != belled);
             if turned == Some(true) && w.get_page() == 1 {
                 settings_page(&w);
@@ -3162,6 +3217,7 @@ fn line(w: &Phone, i: usize) {
         Does::Open(url) => scour_device::open(&url),
         Does::Timer(seconds) => scour_device::set_timer(seconds),
         Does::Dial(number) => scour_device::dial(&number),
+        Does::Calls => scour_device::open_calls(),
         // A page this phone does not have opens the settings' first.
         Does::Settings(action) => scour_device::open_settings(action)
             .or_else(|_| scour_device::open_settings("android.settings.SETTINGS")),

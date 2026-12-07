@@ -4584,3 +4584,51 @@ msgstr "1 dosya seçildi"
 
 msgid "{n} files chosen"
 msgstr "{n} dosya seçildi"
+
+msgid "Missed calls"
+msgstr "Cevapsız çağrılar"
+
+msgid "Missed"
+msgstr "Cevapsız"
+
+msgid "{n} times"
+msgstr "{n} kez"
+
+msgid "1 missed call"
+msgstr "1 cevapsız çağrı"
+
+msgid "{n} missed calls"
+msgstr "{n} cevapsız çağrı"
+
+msgid "See them in the phone app"
+msgstr "Telefon uygulamasında gör"
+
+msgid "Private number"
+msgstr "Gizli numara"
+
+msgid "Open the call log"
+msgstr "Arama kaydını aç"
+
+msgid "Who called"
+msgstr "Kim aradı"
+
+msgid "How many"
+msgstr "Kaç tane"
+
+msgid "Who called, how often and when, from the call log, until seen or called back. Read only; nothing leaves the phone."
+msgstr "Kim aradı, kaç kez ve ne zaman: arama kaydından, görülene ya da geri aranana kadar. Yalnız okunur; telefondan hiçbir şey çıkmaz."
+
+msgid "Not allowed yet. Tapping Who called asks."
+msgstr "Henüz izin verilmedi. Kim aradı'ya dokununca sorulur."
+
+msgid "Not allowed. Tapping Who called asks once more."
+msgstr "İzin verilmedi. Kim aradı'ya dokununca bir kez daha sorulur."
+
+msgid "Not allowed. The app's page in the phone's settings gives it: Permissions, Call logs."
+msgstr "İzin verilmedi. Telefon ayarlarında uygulamanın sayfasından verilir: İzinler, Arama kayıtları."
+
+msgid "How many, from the phone app's notification; who is not read."
+msgstr "Kaç tane olduğu, telefon uygulamasının bildiriminden; kimin aradığı okunmaz."
+
+msgid "Needs the notifications counted on icons, above."
+msgstr "Yukarıdaki simgede bildirim sayısı açık olmalı."

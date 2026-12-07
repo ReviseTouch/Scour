@@ -83,6 +83,16 @@ pub fn bells() -> HashMap<String, u32> {
     crate::bells_from(&text)
 }
 
+/// How many calls the phone app's notifications say were missed and are
+/// still waiting; none while the listener is not bound.
+pub fn missed_waiting() -> u32 {
+    on_activity(|env, activity| {
+        env.call_method(activity, jni_str!("missed"), jni_sig!("()I"), &[])?
+            .i()
+    })
+    .map_or(0, |n| u32::try_from(n).unwrap_or(0))
+}
+
 /// Whether the person has allowed the listener in the system's settings.
 pub fn bells_allowed() -> bool {
     on_activity(|env, activity| {

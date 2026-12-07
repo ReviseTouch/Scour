@@ -25,8 +25,25 @@ const ASKED: i32 = 7;
 
 /// Whether the person let the app read contacts.
 pub fn contacts_allowed() -> bool {
+    permitted(READ)
+}
+
+/// The system's window asking to read contacts. Once refused for good it
+/// answers at once without showing: [`may_ask_contacts_again`] says so.
+pub fn ask_contacts() -> io::Result<()> {
+    request(READ)
+}
+
+/// True after one refusal, false before any and after the second, when
+/// only the app's page in the settings can give it.
+pub fn may_ask_contacts_again() -> bool {
+    may_ask_again(READ)
+}
+
+/// Whether the app holds `permission`.
+pub(super) fn permitted(permission: &str) -> bool {
     on_context(|env, ctx| {
-        let p = env.new_string(READ)?;
+        let p = env.new_string(permission)?;
         Ok(env
             .call_method(
                 ctx,
@@ -40,11 +57,10 @@ pub fn contacts_allowed() -> bool {
     .unwrap_or(false)
 }
 
-/// The system's window asking to read contacts. Once refused for good it
-/// answers at once without showing: [`may_ask_contacts_again`] says so.
-pub fn ask_contacts() -> io::Result<()> {
+/// The system's window asking for `permission`.
+pub(super) fn request(permission: &str) -> io::Result<()> {
     on_activity(|env, activity| {
-        let wanted = strings(env, [READ.to_owned()])?;
+        let wanted = strings(env, [permission.to_owned()])?;
         env.call_method(
             activity,
             jni_str!("requestPermissions"),
@@ -55,11 +71,10 @@ pub fn ask_contacts() -> io::Result<()> {
     })
 }
 
-/// True after one refusal, false before any and after the second, when
-/// only the app's page in the settings can give it.
-pub fn may_ask_contacts_again() -> bool {
+/// Whether the system would show its window for `permission` again.
+pub(super) fn may_ask_again(permission: &str) -> bool {
     on_activity(|env, activity| {
-        let p = env.new_string(READ)?;
+        let p = env.new_string(permission)?;
         env.call_method(
             activity,
             jni_str!("shouldShowRequestPermissionRationale"),
@@ -392,7 +407,7 @@ pub(super) fn on_activity<T>(f: impl FnOnce(&mut Env, &JObject) -> Result<T>) ->
     })
 }
 
-fn query<'l>(
+pub(super) fn query<'l>(
     env: &mut Env<'l>,
     resolver: &JObject,
     address: &str,
@@ -434,7 +449,7 @@ fn query<'l>(
 
 /// Every row of `cursor` to `each`, each in a frame of its own so a long
 /// book does not fill the table of local references; closed after.
-fn rows(
+pub(super) fn rows(
     env: &mut Env,
     cursor: &JObject,
     mut each: impl FnMut(&mut Env, &JObject) -> Result<()>,
@@ -464,7 +479,7 @@ fn rows(
     out
 }
 
-fn string(env: &mut Env, cursor: &JObject, column: i32) -> Result<String> {
+pub(super) fn string(env: &mut Env, cursor: &JObject, column: i32) -> Result<String> {
     let s = env
         .call_method(
             cursor,
@@ -479,7 +494,7 @@ fn string(env: &mut Env, cursor: &JObject, column: i32) -> Result<String> {
     text(env, &s)
 }
 
-fn long(env: &mut Env, cursor: &JObject, column: i32) -> Result<i64> {
+pub(super) fn long(env: &mut Env, cursor: &JObject, column: i32) -> Result<i64> {
     env.call_method(
         cursor,
         jni_str!("getLong"),

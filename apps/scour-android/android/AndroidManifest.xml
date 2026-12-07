@@ -15,6 +15,9 @@
     <!-- The address book, read and never written, when the person turns on
          searching it; Android asks first. -->
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- The call log, read and never written, when the person chooses to see
+         who called; Android asks first. -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
     <!-- Suggestions while typing, which a setting turns on; off by default. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- A timer typed into the query, `5m`, handed to the clock app; granted

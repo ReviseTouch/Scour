@@ -21,6 +21,8 @@ pub(crate) enum Does {
     Dial(String),
     /// A page of the settings, by its action.
     Settings(&'static str),
+    /// The phone app's list of calls, from the missed calls' count.
+    Calls,
 }
 
 impl Does {
@@ -28,7 +30,9 @@ impl Does {
     pub(crate) fn outward(&self) -> bool {
         match self {
             Does::Search(_) | Does::Open(_) => true,
-            Does::Copy(_) | Does::Timer(_) | Does::Dial(_) | Does::Settings(_) => false,
+            Does::Copy(_) | Does::Timer(_) | Does::Dial(_) | Does::Settings(_) | Does::Calls => {
+                false
+            }
         }
     }
 }

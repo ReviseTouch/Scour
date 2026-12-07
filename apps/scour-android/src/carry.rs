@@ -52,6 +52,13 @@ pub(crate) fn read(text: &str, here: &Settings) -> Option<(Settings, Own)> {
     s.contacts = here.contacts;
     s.contacts_refused = here.contacts_refused;
     s.contacts_granted = here.contacts_granted;
+    // Who called is read from the call log: a file chooses it for no phone
+    // that has not; less than that it may choose.
+    if s.missed == "who" && here.missed != "who" {
+        s.missed.clone_from(&here.missed);
+    }
+    s.calls_refused = here.calls_refused;
+    s.calls_granted = here.calls_granted;
     Some((s, Own::parse(&apps)))
 }
 
@@ -73,9 +80,11 @@ mod tests {
             suggest: true,
             contacts: true,
             welcomed: true,
+            missed: "who".into(),
             ..Settings::default()
         };
         there.contacts_granted = true;
+        there.calls_granted = true;
         let mut own = Own::default();
         Own::flip(&mut own.pinned, "a/.A");
         Own::flip(&mut own.hidden, "b/.B");
@@ -100,6 +109,13 @@ mod tests {
         );
         // Consents and what the system answered stay this phone's.
         assert!(!s.suggest && !s.contacts && !s.welcomed && !s.contacts_granted);
+        assert_eq!((s.missed.as_str(), s.calls_granted), ("count", false));
+        let off = Settings {
+            missed: "off".into(),
+            ..Settings::default()
+        };
+        let (s, _) = read(&written(&off, &Own::default()), &here).unwrap();
+        assert_eq!(s.missed, "off");
 
         // Anything else is not taken for one.
         assert!(read("engine=custom\nsuggest=on\n", &here).is_none());

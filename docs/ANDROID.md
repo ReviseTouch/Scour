@@ -202,6 +202,9 @@ What the new versions ask of the app:
   again while the window is there. Each change reaches the
   library through `Scour.rung`, a native method bound when the window
   starts (`scour_device::on_bells`); the numbers in sight change in place.
+  The phone app's missed calls are counted apart, by the category the
+  system gives their notification (`missed_call`), whatever its channel
+  says of icons: a summary's number or its calls', the larger (§10).
   The picker, a process of its own, lists no applications and counts none.
 - **Icons read by Scour, not by Slint.** `Image::load_from_path` keeps each
   picture it loads in Slint's own cache for the life of the process, and
@@ -460,6 +463,7 @@ stored.
 | 16 | The order `app:` lists in (Applications) | by name, A to Z in the reader's alphabet | the newest installed first | — |
 | 17 | Turning sideways (List) | on a large screen only (600 dp and wider: a tablet, a foldable opened); a phone stays upright | never; always | — |
 | 18 | Notifications counted on icons (Applications) | on, once Android allows the listener; nothing counted before | off: the listener is let go of | — |
+| 19 | Missed calls (Applications) | how many, from the phone app's notification, with the listener of 18 | who called, from the call log, a permission Android asks on that choice (§10); off | — |
 | — | Theme, language (Appearance) | the phone's | light, dark; Turkish, English | 4C |
 
 Decided, and not settings:
@@ -978,6 +982,43 @@ one exhaustive match, so a new kind must say which it is before it builds.
 holds the rule, `the_web_is_reached_only_past_the_guard` that the app's one
 fetch stands behind it. Found on the emulator: the first rule, a person
 only when every word named them, sent `hava sule` to the engine.
+
+**Missed calls** (owner, 7 December: "how do we show missed calls; a good
+idea, fitted in well"). Who called stands where people do, while nothing
+is typed: a heading, "Missed calls", then at most three callers, the
+newest first, each as their row in the book when they are in it — badges,
+card and all — with "Missed · 2 times · 12 min ago" in red where the
+second place is; one not in the book by the name the phone app kept, else
+the number, else "Private number". A tap dials the number that called
+(the call is the person's to make); the circle opens their card, or for
+one not in the book what can be done; held, Call, Message, WhatsApp, Open
+the call log, Copy the number. Typed, a person who called carries the same
+red line in the people's block, whatever the words found.
+
+Two layers, setting 19:
+- **How many**, the default: no permission beyond the listener of §2,
+  which counts the phone app's notifications in the category
+  `missed_call` and reads none of their words. A line where the answers
+  stand, "4 missed calls · See them in the phone app", a tap opening its
+  list (`ACTION_VIEW` of `vnd.android.cursor.dir/calls`, else the
+  dialler). Gone with the notification: seen, called back, cleared.
+- **Who called**: the call log (`READ_CALL_LOG`), asked as contacts are —
+  the system's window on the choice, its second refusal sending to the
+  app's page, a grant seen choosing it (`calls::seen`), a settings file
+  never choosing it. The last week of calls is read (`scour_device::calls`,
+  `date>=?`, six columns) at start, when the listener's count moves, when
+  the window is back in front, and every 15 s while it is in front. A
+  missed call waits while the phone app has not marked it seen (`NEW`)
+  and no call was answered or made with that number since; a caller's are
+  one, by the number's last ten digits (`+90 532 …` is `0532 …`). The log
+  names how many calls and callers, never who. With callers shown the
+  count's line is not; with none read while the notification still
+  counts, it is.
+
+Google Play gives `READ_CALL_LOG` only to an app that is the phone's
+default dialler: a Play build keeps the first layer. Read only, held by a
+test as the book is (`the_call_log_is_only_read`); the manifest asks to
+read it and not to write it.
 
 **Tried** on the emulator (Android 16) with five people in six accounts —
 two Google, WhatsApp, Telegram, the phone, SIM1 — two of them joined from

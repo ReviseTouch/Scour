@@ -195,6 +195,25 @@ pub struct Contact {
     pub primary: Option<usize>,
 }
 
+/// A call in the phone's call log, read only: what the missed calls still
+/// waiting are told from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Call {
+    /// As the log keeps it; empty when the caller gave none.
+    pub number: String,
+    /// The name the phone app kept with the call (`CACHED_NAME`), if any.
+    pub name: String,
+    /// When, in milliseconds since 1970.
+    pub at: i64,
+    /// `Calls.TYPE`: 1 answered, 2 made, 3 missed, 5 turned down, 6
+    /// blocked, 7 answered elsewhere.
+    pub kind: u32,
+    /// Not yet seen in the phone app (`Calls.NEW`).
+    pub new: bool,
+    /// The caller let their number be shown (`PRESENTATION_ALLOWED`).
+    pub shown: bool,
+}
+
 /// What a number is, as the address book writes it: `Phone.TYPE` (1 home,
 /// 2 mobile, 3 work, 7 other, 12 main, 17 work mobile…; 0 a label of its
 /// own) and that label.

@@ -29,11 +29,17 @@ import java.util.TreeMap;
  * What a launcher leaves out is left out here too — a group's summary, what
  * runs on (music, navigation, a download), and what the application's own
  * channel keeps off its icon.
+ *
+ * <p>The phone app's missed calls are counted apart, by the category the
+ * system gives their notification ({@code missed_call}), whatever its
+ * channel says of icons: how many, never who (§2).
  */
 public final class Bell extends NotificationListenerService {
     private static volatile Bell live;
     /** {@code package\tcount} a line; empty while unbound. */
     private static volatile String counts = "";
+    /** How many calls the phone app's notifications say were missed. */
+    private static volatile int missed;
     private static final long NUDGE_AFTER_MS = 1000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     /** The application, for {@link #NUDGE}. */
@@ -69,8 +75,9 @@ public final class Bell extends NotificationListenerService {
         if (live == this) {
             live = null;
         }
-        if (!counts.isEmpty()) {
+        if (!counts.isEmpty() || missed != 0) {
             counts = "";
+            missed = 0;
             Scour.ring();
         }
     }
@@ -102,8 +109,20 @@ public final class Bell extends NotificationListenerService {
         }
         Map<String, Integer> by = new TreeMap<>();
         Ranking r = new Ranking();
+        // A phone app that groups its missed calls posts one per call and a
+        // summary that counts them; one that does not, a single one whose
+        // number counts them. Either way, the larger of the two.
+        int calls = 0;
+        int summed = 0;
         for (StatusBarNotification sbn : all == null ? new StatusBarNotification[0] : all) {
             Notification n = sbn.getNotification();
+            if (Notification.CATEGORY_MISSED_CALL.equals(n.category)) {
+                if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
+                    summed = Math.max(summed, n.number);
+                } else {
+                    calls += Math.max(1, n.number);
+                }
+            }
             int left = Notification.FLAG_GROUP_SUMMARY
                     | Notification.FLAG_ONGOING_EVENT
                     | Notification.FLAG_FOREGROUND_SERVICE;
@@ -127,8 +146,10 @@ public final class Bell extends NotificationListenerService {
             text.append(e.getKey()).append('\t').append(e.getValue()).append('\n');
         }
         String now = text.toString();
-        if (!now.equals(counts)) {
+        int waiting = Math.max(calls, summed);
+        if (!now.equals(counts) || waiting != missed) {
             counts = now;
+            missed = waiting;
             Scour.ring();
         }
     }
@@ -136,6 +157,11 @@ public final class Bell extends NotificationListenerService {
     /** What is counted, for the library. */
     static String counts() {
         return counts;
+    }
+
+    /** The missed calls waiting, for the library. */
+    static int missed() {
+        return missed;
     }
 
     /** Whether the person has allowed the listener in the system's settings. */

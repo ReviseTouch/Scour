@@ -123,6 +123,12 @@ public class Scour extends NativeActivity {
         return Bell.counts();
     }
 
+    /** From the library: how many missed calls the phone app's
+     *  notifications say are waiting; none while the listener is not bound. */
+    public int missed() {
+        return Bell.missed();
+    }
+
     /** From the library: whether the listener is allowed. */
     public boolean bellsAllowed() {
         return Bell.allowed(this);
