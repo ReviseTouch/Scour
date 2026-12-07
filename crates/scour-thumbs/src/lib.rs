@@ -3,8 +3,11 @@
 //! Nothing is decoded here — every picture is made by a program the machine
 //! declared, in the freedesktop location, so other viewers share it. That
 //! standard is a Unix one; elsewhere [`make::can_make`] simply answers false.
+//! Where the system keeps no pictures to share — Android — [`kept`] is
+//! Scour's own store of the ones it made.
 
 pub mod cache;
+pub mod kept;
 pub mod known;
 mod macos;
 pub mod make;

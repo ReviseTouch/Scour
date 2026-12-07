@@ -16,6 +16,8 @@ use linux as os;
 
 #[cfg(target_os = "android")]
 mod android;
+#[cfg(any(target_os = "android", test))]
+mod names;
 #[cfg(target_os = "android")]
 use android as os;
 

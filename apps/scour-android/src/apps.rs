@@ -131,7 +131,13 @@ const LOOSE: u32 = 5;
 /// The applications as the system lists them, and the role words each
 /// answers to.
 pub(crate) fn listed() -> (Vec<App>, HashMap<String, Vec<&'static str>>) {
+    let started = std::time::Instant::now();
     let installed = scour_apps::installed();
+    eprintln!(
+        "scour: {} applications listed in {} ms",
+        installed.len(),
+        started.elapsed().as_millis()
+    );
     let answered: Vec<(&'static [&'static str], Vec<String>)> = ROLES
         .iter()
         .map(|r| (r.words, answering(r.action, r.data, r.category)))

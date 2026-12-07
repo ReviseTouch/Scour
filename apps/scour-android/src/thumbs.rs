@@ -3,6 +3,11 @@
 //! readers (`scour_device::picture_of`, `pdf_page`) on one thread, one at a
 //! time, the latest asked first, and kept for the next query that finds the
 //! same file. A row shows its kind's icon until its picture comes.
+//!
+//! What was made is also kept on disk, in the app's cache, as small WebPs
+//! (`scour_thumbs::kept`): the next start reads it back rather than asking
+//! the system to make it again. A file changed is made again; past
+//! [`KEPT_CAP`] the pictures read least lately go.
 
 use scour_core::{Hit, Kind};
 use scour_device::{Media, Picture};
@@ -19,6 +24,10 @@ const EDGE: u32 = 144;
 const KEEP: usize = 96;
 /// Asked and not made yet; past this many the oldest asks go.
 const WAITING: usize = 80;
+/// The room the pictures kept on disk may take: about ten thousand of them,
+/// four or five kilobytes each.
+#[cfg(target_os = "android")]
+const KEPT_CAP: u64 = 48 << 20;
 
 /// What a file's picture is made from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -58,6 +67,72 @@ pub(crate) fn make(path: &Path, from: From, edge: u32) -> Option<Picture> {
             p
         }),
     }
+}
+
+/// The store on disk, opened at its first use.
+#[cfg(target_os = "android")]
+fn kept() -> &'static scour_thumbs::kept::Kept {
+    static KEPT: std::sync::OnceLock<scour_thumbs::kept::Kept> = std::sync::OnceLock::new();
+    KEPT.get_or_init(|| {
+        scour_thumbs::kept::Kept::new(scour_device::cache().join("thumbs"), KEPT_CAP)
+    })
+}
+
+/// The picture kept of `path` as the file is now; else made, and kept.
+#[cfg(target_os = "android")]
+fn kept_or_made(path: &Path, from: From) -> Option<Picture> {
+    use scour_thumbs::kept::Found;
+    let Ok(meta) = std::fs::metadata(path) else {
+        return make(path, from, EDGE);
+    };
+    let size = meta.len();
+    let modified = meta.modified().unwrap_or(std::time::SystemTime::UNIX_EPOCH);
+    match kept().get(path, size, modified) {
+        Found::Picture(bytes) => {
+            if let Some(p) = scour_device::unwebp(&bytes) {
+                READ_BACK.fetch_add(1, Ordering::Relaxed);
+                return Some(p);
+            }
+        }
+        Found::Failed => return None,
+        Found::Missing => {}
+    }
+    MADE.fetch_add(1, Ordering::Relaxed);
+    let picture = make(path, from, EDGE);
+    match &picture {
+        Some(p) => {
+            if let Some(bytes) = scour_device::webp(p) {
+                kept().put(path, size, modified, &bytes);
+            }
+        }
+        None => kept().failed(path, size, modified),
+    }
+    picture
+}
+
+/// Pictures read back from the store, and made, since the queue last ran
+/// dry: in the log, so what the store saves can be seen.
+#[cfg(target_os = "android")]
+static READ_BACK: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+#[cfg(target_os = "android")]
+static MADE: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+#[cfg(target_os = "android")]
+fn tell_kept() {
+    let read = READ_BACK.swap(0, Ordering::Relaxed);
+    let made = MADE.swap(0, Ordering::Relaxed);
+    if read + made > 0 {
+        eprintln!("scour: pictures: {read} read back from the store, {made} made");
+    }
+}
+
+#[cfg(not(target_os = "android"))]
+fn tell_kept() {}
+
+/// Off the phone nothing is kept: the snapshots make what they show.
+#[cfg(not(target_os = "android"))]
+fn kept_or_made(path: &Path, from: From) -> Option<Picture> {
+    make(path, from, EDGE)
 }
 
 /// A picture as the window draws it.
@@ -150,6 +225,7 @@ pub(crate) fn ask(
         loop {
             let next = QUEUE.lock().ok().and_then(|mut q| q.pop());
             let Some((path, from)) = next else {
+                tell_kept();
                 RUNNING.store(false, Ordering::SeqCst);
                 // Asked between the last pop and the store: go on.
                 if QUEUE.lock().is_ok_and(|q| !q.is_empty())
@@ -159,7 +235,7 @@ pub(crate) fn ask(
                 }
                 return;
             };
-            let picture = make(&path, from, EDGE);
+            let picture = kept_or_made(&path, from);
             done(path, picture);
         }
     });

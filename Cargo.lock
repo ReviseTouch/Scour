@@ -5321,6 +5321,7 @@ dependencies = [
  "scour-query",
  "scour-settings",
  "scour-tags",
+ "scour-thumbs",
  "scour-ui",
  "scour-websearch",
  "scourd",

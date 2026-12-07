@@ -33,6 +33,16 @@ pub fn media_generation(_root: &Path) -> Option<u64> {
     None
 }
 
+/// A desktop keeps its pictures in its own shared cache.
+pub fn webp(_picture: &crate::Picture) -> Option<Vec<u8>> {
+    None
+}
+
+/// A desktop keeps its pictures in its own shared cache.
+pub fn unwebp(_bytes: &[u8]) -> Option<crate::Picture> {
+    None
+}
+
 pub fn programs() -> PathBuf {
     std::env::current_exe()
         .ok()
@@ -241,6 +251,9 @@ pub fn web_search(_words: &str, fallback: &str) -> io::Result<()> {
 
 /// A desktop's keyboard has no word in progress to start over.
 pub fn restart_input() {}
+
+/// A desktop window has no start screen to keep.
+pub fn drawn() {}
 
 /// A desktop has no activity to tell of.
 pub fn set_activity(_: impl Fn() -> *mut std::ffi::c_void + Send + Sync + 'static) {}

@@ -46,12 +46,24 @@
         android:hardwareAccelerated="false"
         android:theme="@style/Scour"
         android:allowBackup="false">
+        <!-- A NativeActivity that keeps the system's start screen until its
+             first frame is drawn (Scour.java). -->
         <activity
-            android:name="android.app.NativeActivity"
-            android:exported="true"
+            android:name="io.github.revisetouch.scour.Scour"
+            android:exported="false"
             android:launchMode="singleTask"
             android:windowSoftInputMode="adjustResize"
             android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density|uiMode|locale|layoutDirection">
+            <meta-data android:name="android.app.lib_name" android:value="scour_android" />
+        </activity>
+        <!-- Started by the name the activity had before it was a class of
+             ours, so the shortcuts on home screens still open it. The
+             library's name is given here too: NativeActivity reads it from
+             the component it was started by. -->
+        <activity-alias
+            android:name="android.app.NativeActivity"
+            android:targetActivity="io.github.revisetouch.scour.Scour"
+            android:exported="true">
             <meta-data android:name="android.app.lib_name" android:value="scour_android" />
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -65,7 +77,7 @@
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
-        </activity>
+        </activity-alias>
         <!-- Another app asks for a file — a browser's upload, a mail's
              attachment — and Scour is one of the choices: the same window,
              searching, in a process of its own and in the asking app's task.

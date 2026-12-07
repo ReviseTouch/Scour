@@ -233,6 +233,21 @@ pub fn set_activity(f: impl Fn() -> *mut std::ffi::c_void + Send + Sync + 'stati
     *ACTIVITY.write().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(f));
 }
 
+/// The window's new surface has its first frame: the activity lets the
+/// system take its start screen away now, not before (`Scour.java`).
+pub fn drawn() {
+    let Some(activity) = activity() else {
+        return;
+    };
+    let _ = on_context(|env, _| {
+        // SAFETY: the glue's global reference to the activity, alive while
+        // it is; a `JObject` does not delete it.
+        let activity = unsafe { JObject::from_raw(env, activity.cast()) };
+        env.call_method(&activity, jni_str!("drawn"), jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+}
+
 /// The activity, while there is one.
 fn activity() -> Option<*mut std::ffi::c_void> {
     ACTIVITY
@@ -623,6 +638,106 @@ pub fn picture_of(path: &Path, media: crate::Media, edge: u32) -> Option<crate::
                 method,
                 jni_sig!("(Ljava/io/File;Landroid/util/Size;Landroid/os/CancellationSignal;)Landroid/graphics/Bitmap;"),
                 &[JValue::Object(&file), JValue::Object(&size), JValue::Object(&none)],
+            )?
+            .l()?;
+        pixels(env, &bitmap)
+    })
+    .ok()
+    .flatten()
+}
+
+/// A picture as the system's own lossy WebP, a few kilobytes: for keeping
+/// what was made, not for drawing.
+pub fn webp(picture: &crate::Picture) -> Option<Vec<u8>> {
+    let n = (picture.width as usize) * (picture.height as usize);
+    if n == 0 || picture.rgba.len() < n * 4 {
+        return None;
+    }
+    let argb: Vec<i32> = picture
+        .rgba
+        .chunks_exact(4)
+        .map(|p| {
+            (u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]))
+                as i32
+        })
+        .collect();
+    on_context(|env, _| {
+        let ints = env.new_int_array(n)?;
+        ints.set_region(env, 0, &argb)?;
+        let config = env
+            .get_static_field(
+                jni_str!("android/graphics/Bitmap$Config"),
+                jni_str!("ARGB_8888"),
+                jni_sig!("Landroid/graphics/Bitmap$Config;"),
+            )?
+            .l()?;
+        let bitmap = env
+            .call_static_method(
+                jni_str!("android/graphics/Bitmap"),
+                jni_str!("createBitmap"),
+                jni_sig!("([IIILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;"),
+                &[
+                    JValue::Object(&ints),
+                    JValue::Int(picture.width as i32),
+                    JValue::Int(picture.height as i32),
+                    JValue::Object(&config),
+                ],
+            )?
+            .l()?;
+        let format = env
+            .get_static_field(
+                jni_str!("android/graphics/Bitmap$CompressFormat"),
+                jni_str!("WEBP_LOSSY"),
+                jni_sig!("Landroid/graphics/Bitmap$CompressFormat;"),
+            )?
+            .l()?;
+        let stream = env.new_object(
+            jni_str!("java/io/ByteArrayOutputStream"),
+            jni_sig!("()V"),
+            &[],
+        )?;
+        let done = env
+            .call_method(
+                &bitmap,
+                jni_str!("compress"),
+                jni_sig!("(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z"),
+                &[
+                    JValue::Object(&format),
+                    JValue::Int(80),
+                    JValue::Object(&stream),
+                ],
+            )?
+            .z()?;
+        env.call_method(&bitmap, jni_str!("recycle"), jni_sig!("()V"), &[])?;
+        if !done {
+            return Ok(None);
+        }
+        let array = env
+            .call_method(&stream, jni_str!("toByteArray"), jni_sig!("()[B"), &[])?
+            .l()?;
+        let array = env.cast_local::<jni::objects::JByteArray>(array)?;
+        let mut bytes = vec![0i8; array.len(env)?];
+        array.get_region(env, 0, &mut bytes)?;
+        Ok(Some(bytes.into_iter().map(|b| b as u8).collect()))
+    })
+    .ok()
+    .flatten()
+}
+
+/// A picture kept by [`webp`], read back.
+pub fn unwebp(bytes: &[u8]) -> Option<crate::Picture> {
+    on_context(|env, _| {
+        let array = env.byte_array_from_slice(bytes)?;
+        let bitmap = env
+            .call_static_method(
+                jni_str!("android/graphics/BitmapFactory"),
+                jni_str!("decodeByteArray"),
+                jni_sig!("([BII)Landroid/graphics/Bitmap;"),
+                &[
+                    JValue::Object(&array),
+                    JValue::Int(0),
+                    JValue::Int(bytes.len() as i32),
+                ],
             )?
             .l()?;
         pixels(env, &bitmap)

@@ -72,7 +72,7 @@ One APK, one process, two halves joined by the socket they already speak:
 |---|---|
 | backend | `backend-android-activity-06` (android-activity 0.6), Slint's own; the window's pin, `=1.19.1`, has it |
 | entry | the crate is a `cdylib`; `#[unsafe(no_mangle)] fn android_main(app: slint::android::AndroidApp)` calls `slint::android::init(app)` |
-| activity | `android.app.NativeActivity` or a subclass; no Gradle needed for that |
+| activity | `android.app.NativeActivity` or a subclass; no Gradle needed for that. As built (7 December): `Scour.java`, a subclass that holds the report of a new surface's first redraw until the library has drawn on it (`scour_device::drawn`, at most 1.5 s). Without it the system took its start screen away while the surface was empty, and HyperOS's launcher icon, grown to the window, showed for ~260 ms. The manifest keeps `android.app.NativeActivity` as an alias, so home-screen shortcuts made before still open it; NativeActivity reads `android.app.lib_name` from the component it was started by, so the alias carries it too |
 | lowest Android | Slint's floor is API 26; **Scour's is 30 (Android 11), aimed at 37** — next part |
 | renderer | **Skia only**. The Android backend depends on `i-slint-renderer-skia` and creates `SkiaRenderer` itself; the software renderer the desktop chose is not offered there |
 | build | `cargo-apk`, `cargo-apk2`, xbuild (from git; the crates.io 0.2.0 is stale), or `cargo-ndk` inside a Gradle project — the last one, since the defaults need Java classes (§6). The Skia build wants clang on the host; Slint's prebuilt Skia needs NDK r30 or newer, else `FORCE_SKIA_BUILD=1`: with r28.2 the APK built and the activity died at `dlopen`, `_ZNSt6__ndk113__hash_memoryEPKvm` missing from that libc++. The library is linked against the floor (API 30). This machine has the SDK (platforms up to 37), NDK r27, r28.2 and r30, `cargo-ndk`, `adb`, an emulator and the Android Rust targets |
@@ -262,7 +262,7 @@ through the host's JNI door (§1).
 |---|---|
 | `installed()` | `PackageManager.queryIntentActivities(Intent(MAIN).addCategory(LAUNCHER), 0)`, or `LauncherApps.getActivityList(null, user)` for each profile (work profile apps badged) |
 | `App.id` | `package/activity`, the component name: stable, and what `Runs` counts by |
-| `App.name` | `ResolveInfo.loadLabel(pm)`, in the phone's language |
+| `App.name` | `ResolveInfo.loadLabel(pm)`, in the phone's language. As built (7 December): kept in the cache's `app-names` with the APK it was read from (`ApplicationInfo.sourceDir`, new at every update) and the language and system build it was read in. A start reads again only what was installed or updated since: 155 applications in 27–53 ms, not 529, and no APK's resources opened. An updated application's icon is drawn again |
 | `App.generic` | `ApplicationInfo.getCategoryTitle(ctx, category)` (API 26): "Productivity", "Audio"… Many apps declare none: their side line is left blank by default, "Application" by setting (§8, 6). The desktop's `scour_ui::apps::about` keeps its rule; the blank is the phone face's |
 | `App.also` | the package name; the label in English where cheap |
 | `App.icon` | `loadIcon` / `getBadgedIcon` → `Drawable` drawn into a `Bitmap` → RGBA bytes → `slint::SharedPixelBuffer`. Not a path: `App.icon` gains a pixels arm, or the face asks by id |
@@ -350,7 +350,7 @@ against Android's libc was not tried.
 | `scour-config` | yes | wrong at run time: no home, so the index would go in `.` (§1) |
 | `scour-volumes`, `scour-places` | yes | answer nothing, or the desktop's folder names: Android needs `StorageManager` and `Environment.DIRECTORY_*` |
 | `scour-apps` | yes | wrong at run time: Android matches its `unix, not macos` arm and reads desktop entries that are not there — an empty list. Needs `android.rs` (§4) |
-| `scour-trash`, `scour-openers`, `scour-thumbs` | yes | freedesktop's trash, desktop entries, the XDG thumbnail cache: none exists there; MediaStore instead (§5) |
+| `scour-trash`, `scour-openers`, `scour-thumbs` | yes | freedesktop's trash, desktop entries, the XDG thumbnail cache: none exists there; MediaStore instead (§5). `scour_thumbs::kept` is the exception, as built 7 December: the rows' pictures are kept in the app's cache as WebPs (`scour_device::webp`), by path, size and change time, 48 MiB at most, those read least lately going first; one that could not be made is not tried again for a day. A start reads them back rather than making them again (27 of 27 on the test phone) |
 | `scour-preview` | yes | as it is; PDF pages through `PdfRenderer` |
 | `scour-update` | yes | runs `curl`, which Android does not have: off, or the store updates |
 | `scour-launch` | yes | unused: the service is a thread |

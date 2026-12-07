@@ -293,14 +293,26 @@ pub fn run() -> Result<(), slint::PlatformError> {
 #[cfg(target_os = "android")]
 static ENTERED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
 
-/// When the first frame was drawn, in the log: from the process's start,
-/// what a person waits from the tap with the system's own start counted,
-/// and from Rust's entry, what is Scour's.
+/// A surface the system gave has had no frame yet: the activity keeps the
+/// start screen over it until told (`scour_device::drawn`, `Scour.java`).
+#[cfg(target_os = "android")]
+static OWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The activity told of each new surface's first frame; and when the very
+/// first was drawn, in the log: from the process's start, what a person
+/// waits from the tap with the system's own start counted, and from Rust's
+/// entry, what is Scour's.
 #[cfg(target_os = "android")]
 fn first_frame(window: &Phone) {
     let mut drawn = false;
     let set = window.window().set_rendering_notifier(move |state, _| {
-        if drawn || !matches!(state, slint::RenderingState::AfterRendering) {
+        if !matches!(state, slint::RenderingState::AfterRendering) {
+            return;
+        }
+        if OWED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            scour_device::drawn();
+        }
+        if drawn {
             return;
         }
         drawn = true;
@@ -460,8 +472,14 @@ fn android_main(app: slint::android::AndroidApp) {
     scour_device::set_activity(move || activity.activity_as_ptr());
     let out_of_sight = |event: &slint::android::android_activity::PollEvent<'_>| {
         use slint::android::android_activity::{MainEvent, PollEvent};
-        if let PollEvent::Main(MainEvent::Stop | MainEvent::LowMemory) = event {
-            let _ = slint::invoke_from_event_loop(let_go);
+        match event {
+            PollEvent::Main(MainEvent::Stop | MainEvent::LowMemory) => {
+                let _ = slint::invoke_from_event_loop(let_go);
+            }
+            PollEvent::Main(MainEvent::InitWindow { .. }) => {
+                OWED.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            _ => {}
         }
     };
     if let Err(e) = slint::android::init_with_event_listener(app, out_of_sight) {

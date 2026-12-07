@@ -34,6 +34,7 @@ scour-proto     = { workspace = true }
 scour-query     = { workspace = true }
 scour-settings  = { workspace = true }
 scour-tags      = { workspace = true }
+scour-thumbs    = { workspace = true }
 scour-ui        = { workspace = true }
 scour-websearch = { workspace = true }
 # The service, run on threads of this process: one APK, one process.

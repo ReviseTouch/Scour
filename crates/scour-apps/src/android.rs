@@ -2,6 +2,7 @@
 //! component. The JVM and the context come from `ndk-context`, which the
 //! activity's glue fills; the manifest's `<queries>` makes the list visible.
 
+use crate::names::{Named, read_names, write_names};
 use crate::{Action, App, From, Start};
 use jni::errors::{Error, Result};
 use jni::objects::{JObject, JString};
@@ -461,6 +462,9 @@ fn list(env: &mut Env, ctx: &JObject) -> Result<Vec<App>> {
         .l()?;
     let own = package_of(env, ctx)?;
     let icons = icon_dir(env, ctx)?;
+    let names_file = icons.with_file_name("app-names");
+    let stamp = names_stamp(env)?;
+    let had = read_names(&names_file, &stamp);
     let intent = launcher_intent(env)?;
     let found = env
         .call_method(
@@ -474,15 +478,60 @@ fn list(env: &mut Env, ctx: &JObject) -> Result<Vec<App>> {
         .call_method(&found, jni_str!("size"), jni_sig!("()I"), &[])?
         .i()?;
     let mut apps = Vec::with_capacity(n.max(0) as usize);
+    let mut names = HashMap::with_capacity(n.max(0) as usize);
     for i in 0..n {
-        let app = env.with_local_frame(24, |env| one(env, ctx, &pm, &found, i, &icons))?;
+        let (app, source) =
+            env.with_local_frame(24, |env| one(env, ctx, &pm, &found, i, &icons, &had))?;
+        names.insert(
+            app.id.clone(),
+            Named {
+                source,
+                name: app.name.clone(),
+                generic: app.generic.clone(),
+            },
+        );
         if app.path.as_os_str() != own.as_str() {
             apps.push(app);
         }
     }
+    if names != had {
+        write_names(&names_file, &stamp, &names);
+    }
     Ok(apps)
 }
 
+/// What the names were read in: the language and the system's build. A
+/// list read in another is read again whole.
+fn names_stamp(env: &mut Env) -> Result<String> {
+    let locale = env
+        .call_static_method(
+            jni_str!("java/util/Locale"),
+            jni_str!("getDefault"),
+            jni_sig!("()Ljava/util/Locale;"),
+            &[],
+        )?
+        .l()?;
+    let tag = env
+        .call_method(
+            &locale,
+            jni_str!("toLanguageTag"),
+            jni_sig!("()Ljava/lang/String;"),
+            &[],
+        )?
+        .l()?;
+    let tag = text(env, &tag)?;
+    let build = env
+        .get_static_field(
+            jni_str!("android/os/Build"),
+            jni_str!("FINGERPRINT"),
+            jni_sig!("Ljava/lang/String;"),
+        )?
+        .l()?;
+    let build = text(env, &build)?;
+    Ok(format!("{tag} {build}"))
+}
+
+/// One application of the list, and the APK it is read from.
 fn one(
     env: &mut Env,
     ctx: &JObject,
@@ -490,7 +539,8 @@ fn one(
     found: &JObject,
     i: i32,
     icons: &Path,
-) -> Result<App> {
+    had: &HashMap<String, Named>,
+) -> Result<(App, String)> {
     let info = env
         .call_method(
             found,
@@ -499,15 +549,6 @@ fn one(
             &[JValue::Int(i)],
         )?
         .l()?;
-    let label = env
-        .call_method(
-            &info,
-            jni_str!("loadLabel"),
-            jni_sig!("(Landroid/content/pm/PackageManager;)Ljava/lang/CharSequence;"),
-            &[JValue::Object(pm)],
-        )?
-        .l()?;
-    let name = text(env, &label)?;
     let activity = env
         .get_field(
             &info,
@@ -517,10 +558,47 @@ fn one(
         .l()?;
     let package = string_field(env, &activity, jni_str!("packageName"))?;
     let class = string_field(env, &activity, jni_str!("name"))?;
-    let generic = category(env, ctx, &activity)?;
     let id = format!("{package}/{class}");
-    let icon = icon(env, pm, &info, &icons.join(file_name(&id))).unwrap_or_default();
-    Ok(App {
+    let app_info = env
+        .get_field(
+            &activity,
+            jni_str!("applicationInfo"),
+            jni_sig!("Landroid/content/pm/ApplicationInfo;"),
+        )?
+        .l()?;
+    let source = env
+        .get_field(
+            &app_info,
+            jni_str!("sourceDir"),
+            jni_sig!("Ljava/lang/String;"),
+        )?
+        .l()?;
+    let source = if source.is_null() {
+        String::new()
+    } else {
+        text(env, &source)?
+    };
+    let icon_file = icons.join(file_name(&id));
+    let (name, generic) = match had.get(&id) {
+        Some(n) if n.source == source && !source.is_empty() => (n.name.clone(), n.generic.clone()),
+        was => {
+            // Updated since: its icon may be new as well.
+            if was.is_some() {
+                let _ = std::fs::remove_file(&icon_file);
+            }
+            let label = env
+                .call_method(
+                    &info,
+                    jni_str!("loadLabel"),
+                    jni_sig!("(Landroid/content/pm/PackageManager;)Ljava/lang/CharSequence;"),
+                    &[JValue::Object(pm)],
+                )?
+                .l()?;
+            (text(env, &label)?, category(env, ctx, &activity)?)
+        }
+    };
+    let icon = icon(env, pm, &info, &icon_file).unwrap_or_default();
+    let app = App {
         also: vec![package.clone()],
         name,
         generic,
@@ -530,7 +608,8 @@ fn one(
         actions: Vec::new(),
         start: Start::Packaged(id.clone()),
         id,
-    })
+    };
+    Ok((app, source))
 }
 
 /// Android's own word for what it is, "Productivity"; empty when the

@@ -1,13 +1,12 @@
 package io.github.revisetouch.scour;
 
-import android.app.NativeActivity;
 import android.os.Bundle;
 import android.os.Process;
 import java.lang.ref.WeakReference;
 
 /**
- * Scour as another app's file picker: the same window and library as the
- * launcher's activity, in a process of its own ({@code :pick}), opened in the
+ * Scour as another app's file picker: the same window, library and held
+ * start screen as the launcher's activity ({@link Scour}), in a process of its own ({@code :pick}), opened in the
  * asking app's task. The Rust side reads the request from the intent and sets
  * the result (docs/ANDROID.md §12).
  *
@@ -16,7 +15,7 @@ import java.lang.ref.WeakReference;
  * process ends with the pick, so the next one starts clean and an index the
  * picker opened is let go for the app.
  */
-public final class Pick extends NativeActivity {
+public final class Pick extends Scour {
     /** The pick on screen; an older one is cancelled when another begins. */
     private static WeakReference<Pick> live = new WeakReference<>(null);
 
