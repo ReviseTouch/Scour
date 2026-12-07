@@ -184,8 +184,11 @@ What the new versions ask of the app:
   it (owner, 7 December). Android tells it only to a notification listener
   the person allows in the system's settings: `Bell.java`, which counts and
   reads no notification's words — a group's summary, what runs on (music,
-  navigation, a download) and what the application keeps off its icon are
-  left out; `Notification.number` counts, else one. A listener the system
+  navigation, a download) and what the application's channel keeps off its
+  icon are left out; `Notification.number` counts, else one. The channel's
+  own choice, not the ranking's `canShowBadge`, which also carries the
+  system's switch for its own launcher's dots: off on HyperOS, and with it
+  every notification was left out. A listener the system
   keeps bound keeps its process alive, and the library's memory with it,
   for as long as the phone is on; so it is bound only while the window
   shows (`requestRebind` on start, `requestUnbind` on stop) and lets itself

@@ -1,6 +1,7 @@
 package io.github.revisetouch.scour;
 
 import android.app.Notification;
+import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.content.ComponentName;
 import android.content.Context;
@@ -24,7 +25,7 @@ import java.util.TreeMap;
  * <p>Only the application and how many: no notification's words are read.
  * What a launcher leaves out is left out here too — a group's summary, what
  * runs on (music, navigation, a download), and what the application's own
- * settings keep off its icon.
+ * channel keeps off its icon.
  */
 public final class Bell extends NotificationListenerService {
     private static volatile Bell live;
@@ -102,7 +103,13 @@ public final class Bell extends NotificationListenerService {
             if ((n.flags & left) != 0) {
                 continue;
             }
-            if (ranking != null && ranking.getRanking(sbn.getKey(), r) && !r.canShowBadge()) {
+            // The channel's own choice, not the ranking's: that one also
+            // carries the system's switch for its own launcher's dots, off
+            // on HyperOS, where it left out everything (7 December). Scour's
+            // own setting stands for that switch.
+            NotificationChannel channel = ranking != null && ranking.getRanking(sbn.getKey(), r)
+                    ? r.getChannel() : null;
+            if (channel != null && !channel.canShowBadge()) {
                 continue;
             }
             Integer had = by.get(sbn.getPackageName());
