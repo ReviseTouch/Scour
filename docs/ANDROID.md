@@ -546,11 +546,19 @@ Chosen without asking, for the owner to change (5 December 2026):
   - **A sound** plays with the same player: its cover, its tags, the bar.
   - **Text** (and what the service reads as text: docx, md, srt, eml) opens
     on the first find, every line with one marked, the one stepped to edged.
+    A pinch makes the letters larger or smaller (0.8–3×, kept from file to
+    file), a double-tap 1.6× and back, the line under the fingers kept under
+    them.
   - **A PDF** is laid out whole (to 150 pages) from the pages' sizes; pages
     are drawn as they come near and let go when far. A pill says the page in
-    sight, a rail of small pages under it jumps to one and marks those with
-    a find. A double-tap opens a page alone to be zoomed, sharp at any zoom
-    (`PdfRenderer` with a matrix, the stretch in sight). A `content:`
+    sight, a rail of small pages under it jumps to one, follows the page in
+    sight and marks those with a find. A pinch (1–5×) or a double-tap (2.5×
+    where tapped, and back) zooms the pages where they are: pages, margins
+    and gaps grow alike, so the spot under the fingers stays under them, and
+    the list scrolls both ways. A quarter second after the view stops, the
+    stretch of each page in sight is drawn again at the screen's pixels
+    (`PdfRenderer` with a matrix) and laid over the page; back at the
+    screen's width those are let go. A `content:`
     search's words are found by the renderer itself
     (`PdfRenderer.Page.searchText`, Android 15): it opens on the first, each
     boxed on its page, the one stepped to edged — what the desktop's
@@ -563,10 +571,17 @@ Chosen without asking, for the owner to change (5 December 2026):
     size, dates).
   - **The bar at the bottom**: Open, Open with, Share, Show in folder,
     Delete, and `⋯` the whole menu (a folder: Open, Search here, Copy path,
-    Show in folder, Delete). A swipe sideways is the next or previous file
-    found; down, on a picture, a film or a sound, back to the list. Back
-    goes out one layer at a time: the whole screen, the facts, a zoomed
-    page, the preview.
+    Show in folder, Delete). On what stands still — a picture, a film, a
+    sound, facts that fit — a swipe sideways is the next or previous file
+    found, down back to the list. What scrolls — text, pages, a long list
+    of facts — takes no swipes: Slint's `SwipeGestureHandler` claims a move
+    whose sideways part is half its downward one, and it sits over the
+    scrolling, so a thumb's slant while reading, or the rail scrolled
+    sideways, opened another file. There the `‹ ›` at the top go from file
+    to file, and the rail is laid outside the swipe's reach. Anything long
+    has a bar at its right edge, always drawn: its thumb is its share of the
+    whole, and dragged it goes anywhere in the file at once. Back goes out
+    one layer at a time: the whole screen, the facts, the preview.
 - **A long press** opens the desktop's menu (`scour_ui::menu`), what a phone
   can do of it: Open, Open with…, Open its folder, Search this folder, Search
   the same kind, Copy the path, Copy the name, Send to…, Details, Rename…,

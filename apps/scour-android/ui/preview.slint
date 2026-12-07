@@ -1,10 +1,12 @@
 // A found file, the whole screen: what it is and where at the top, what is
 // in it in the middle, what can be done with it at the bottom. A picture is
-// pinched, double-tapped and dragged; a film and a sound play here; a
-// content search's finds are stepped through with their count on top; the
-// facts are in a panel over it. A swipe sideways is the next or the
-// previous file found, up the facts, down back to the list. Rust fills the
-// `Peek` global and answers its callbacks.
+// pinched, double-tapped and dragged, and so are a document's pages; a
+// film and a sound play here; a content search's finds are stepped through
+// with their count on top; the facts are in a panel over it. Over what
+// stands still a swipe sideways is the next or the previous file found, up
+// the facts, down back to the list; what scrolls only scrolls, and a long
+// one shows where it is in a bar that is dragged. Rust fills the `Peek`
+// global and answers its callbacks.
 
 import { Theme } from "../../scour-gui/ui/theme.slint";
 import { Glyph, IconButton } from "parts.slint";
@@ -55,11 +57,18 @@ export struct Mark {
     now: bool,
 }
 
-// A document's page: drawn or not yet, its height for its width, its finds.
+// A document's page: drawn or not yet, its height for its width, its finds,
+// and once zoomed the stretch of it in sight drawn again as sharp as the
+// screen, as shares of it.
 export struct PageShown {
     picture: image,
     share: float,
     marks: [Mark],
+    sharp: image,
+    sl: float,
+    st: float,
+    sr: float,
+    sb: float,
 }
 
 // A page's small picture on the rail, and whether a find is on it.
@@ -89,7 +98,7 @@ export global Peek {
     // 0 being read, 1 a picture, 2 text, 3 a document's pages, 4 nothing to
     // show but the facts, 5 a film, 6 a sound.
     in property <int> shape;
-    // A picture; a film's frame; a sound's cover; a page opened to zoom.
+    // A picture; a film's frame; a sound's cover.
     in property <image> picture;
     // A stretch of the picture drawn as sharp as the zoom asks, and where it
     // is on it, as shares.
@@ -112,8 +121,9 @@ export global Peek {
     // The page in sight, from zero, and the pages said.
     in property <int> page-now;
     in property <string> pages-said;
-    // A page opened over the others to be zoomed, or none.
-    in property <int> page-zoom: -1;
+    // How much wider than the screen the pages are drawn: pinched,
+    // double-tapped, one again for each file.
+    in-out property <float> pages-zoom: 1;
     in property <[Fact]> facts;
     // What the file's own kind says: a photo's camera, a film's codec.
     in property <[Fact]> more;
@@ -131,6 +141,7 @@ export global Peek {
     in property <string> finds-said;
     in property <int> aim: -1;
     in property <float> aim-share;
+    in property <float> aim-left;
     in property <int> aim-turn;
     in property <bool> aim-top;
     // The player.
@@ -152,10 +163,10 @@ export global Peek {
     callback menu();
     callback looked(float, float, float, float, float);
     callback find(int);
-    callback scrolled(length, length, length);
+    // The pages scrolled: left, top, the view's width and height, a page's
+    // width, and the margin and gap between pages.
+    callback scrolled(length, length, length, length, length, length);
     callback go-page(int);
-    callback page-zoom-open(int);
-    callback page-zoom-close();
     callback play();
     callback seek(float);
     callback mute();
@@ -200,13 +211,14 @@ component FactList inherits VerticalLayout {
 component MarkedLine inherits Rectangle {
     in property <TextLine> line;
     in property <bool> now;
-    height: 20px;
+    in property <float> size: 1;
+    height: 20px * root.size;
     clip: true;
     HorizontalLayout {
         alignment: start;
         Text {
             text: root.line.pre;
-            font-size: 13.5px;
+            font-size: 13.5px * root.size;
             color: Theme.ink;
             vertical-alignment: center;
         }
@@ -219,7 +231,7 @@ component MarkedLine inherits Rectangle {
             HorizontalLayout {
                 Text {
                     text: root.line.hit;
-                    font-size: 13.5px;
+                    font-size: 13.5px * root.size;
                     color: Theme.mark-ink;
                     vertical-alignment: center;
                 }
@@ -228,7 +240,7 @@ component MarkedLine inherits Rectangle {
         Text {
             horizontal-stretch: 1;
             text: root.line.post;
-            font-size: 13.5px;
+            font-size: 13.5px * root.size;
             color: Theme.ink;
             vertical-alignment: center;
             overflow: elide;
@@ -242,6 +254,8 @@ component TextRow inherits HorizontalLayout {
     in property <TextLine> line;
     in property <bool> now;
     in property <int> want: -1;
+    // How large, one the usual.
+    in property <float> size: 1;
     callback aim(length);
     changed want => {
         if root.want >= 0 {
@@ -257,22 +271,23 @@ component TextRow inherits HorizontalLayout {
     padding-right: 12px;
     spacing: 8px;
     Text {
-        width: 34px;
+        width: 34px * root.size;
         text: root.line.no;
-        font-size: 11px;
+        font-size: 11px * root.size;
         color: Theme.ink-3;
         horizontal-alignment: right;
         vertical-alignment: TextVerticalAlignment.top;
     }
     if root.line.hit == "": Text {
         text: root.line.text;
-        font-size: 13.5px;
+        font-size: 13.5px * root.size;
         color: Theme.ink;
         wrap: word-wrap;
     }
     if root.line.hit != "": MarkedLine {
         line: root.line;
         now: root.now;
+        size: root.size;
     }
 }
 
@@ -281,7 +296,8 @@ component PageSheet inherits Rectangle {
     in property <PageShown> page;
     in property <int> want: -1;
     callback aim(length);
-    callback zoom();
+    // Two taps on it, and where on it.
+    callback doubled(length, length);
     changed want => {
         if root.want >= 0 {
             root.aim(root.y);
@@ -301,6 +317,14 @@ component PageSheet inherits Rectangle {
         source: root.page.picture;
         image-fit: fill;
     }
+    if root.page.sharp.width > 0: Image {
+        x: root.page.sl * root.width;
+        y: root.page.st * root.height;
+        width: (root.page.sr - root.page.sl) * root.width;
+        height: (root.page.sb - root.page.st) * root.height;
+        source: root.page.sharp;
+        image-fit: fill;
+    }
     for m in root.page.marks: Rectangle {
         x: m.l * root.width - 1px;
         y: m.t * root.height - 1px;
@@ -315,8 +339,60 @@ component PageSheet inherits Rectangle {
     TouchArea {
         clicked => {
             if Taps.second(self.mouse-x, self.mouse-y) {
-                root.zoom();
+                root.doubled(self.mouse-x, self.mouse-y);
             }
+        }
+    }
+}
+
+// Where a long view is, always drawn at its right edge: a thin track and a
+// thumb its share of the whole long. The thumb is dragged to go anywhere in
+// the file at once; the rest of the edge is the view's own.
+component ScrollMark inherits Rectangle {
+    // The view's height, the whole's, and how far it is scrolled (zero or
+    // less, as a Flickable has it).
+    in property <length> view;
+    in property <length> whole;
+    in-out property <length> at;
+    property <bool> long: root.whole > root.view + 1px;
+    property <length> track: root.height - 8px;
+    property <length> thumb: min(root.track, max(40px, root.track * root.view / max(1px, root.whole)));
+    property <length> room: max(1px, root.track - root.thumb);
+    property <length> span: max(1px, root.whole - root.view);
+    property <length> top: 4px + root.room * max(0, min(1, -root.at / root.span));
+    property <bool> held: grip.pressed;
+    width: 28px;
+    visible: root.long;
+    Rectangle {
+        x: parent.width - 7px;
+        y: 4px;
+        width: 3px;
+        height: root.track;
+        border-radius: 1.5px;
+        background: Theme.line;
+    }
+    Rectangle {
+        x: parent.width - (root.held ? 9px : 8px);
+        y: root.top;
+        width: root.held ? 7px : 5px;
+        height: root.thumb;
+        border-radius: self.width / 2;
+        background: root.held ? Theme.ink-2 : Theme.ink-3;
+    }
+    // The finger's place in the window: the grip moves under it.
+    grip := TouchArea {
+        y: root.top - 8px;
+        height: root.thumb + 16px;
+        property <length> from;
+        property <length> start;
+        pointer-event(e) => {
+            if e.kind == PointerEventKind.down {
+                self.from = self.absolute-position.y + self.mouse-y;
+                self.start = root.top;
+            }
+        }
+        moved => {
+            root.at = -root.span * max(0, min(1, (self.start + self.absolute-position.y + self.mouse-y - self.from - 4px) / root.room));
         }
     }
 }
@@ -645,9 +721,13 @@ component ActIcon inherits Rectangle {
 export component PreviewPage inherits Rectangle {
     in property <length> top;
     in property <length> bottom;
-    // Pictures, films and sounds take vertical swipes; text and pages
-    // scroll with them.
-    property <bool> still: Peek.shape == 1 || Peek.shape == 4 || Peek.shape == 5 || Peek.shape == 6 || Peek.shape == 0;
+    // Pictures, films and sounds take swipes; text, pages and facts or a
+    // sound's lines longer than the screen scroll with them instead: a
+    // sideways slip while scrolling went to another file.
+    property <bool> tall;
+    property <bool> still: Peek.shape == 1 || Peek.shape == 5 || Peek.shape == 0 || ((Peek.shape == 4 || Peek.shape == 6) && !root.tall);
+    // How large text is drawn: pinched, kept from file to file.
+    property <float> text-size: 1;
     property <bool> chrome: !Peek.full;
     property <bool> controls: true;
     background: Peek.full ? #000000 : Theme.ground;
@@ -842,10 +922,11 @@ export component PreviewPage inherits Rectangle {
         }
         body := SwipeGestureHandler {
             vertical-stretch: 1;
-            handle-swipe-left: Peek.has-next && Peek.zoom <= 1.01 && !Peek.full && Peek.page-zoom < 0;
-            handle-swipe-right: Peek.has-prev && Peek.zoom <= 1.01 && !Peek.full && Peek.page-zoom < 0;
-            handle-swipe-up: root.still && Peek.zoom <= 1.01 && !Peek.full;
-            handle-swipe-down: root.still && Peek.zoom <= 1.01 && !Peek.full;
+            enabled: root.still && Peek.zoom <= 1.01 && !Peek.full;
+            handle-swipe-left: Peek.has-next;
+            handle-swipe-right: Peek.has-prev;
+            handle-swipe-up: true;
+            handle-swipe-down: true;
             swiped => {
                 if abs(self.current-position.x - self.pressed-position.x) > abs(self.current-position.y - self.pressed-position.y) {
                     if self.current-position.x < self.pressed-position.x - self.width / 5 {
@@ -884,29 +965,47 @@ export component PreviewPage inherits Rectangle {
                 }
             }
             // Nothing to show: the facts are the view.
-            if Peek.shape == 4: Flickable {
+            if Peek.shape == 4: Rectangle {
                 width: parent.width;
                 height: parent.height;
-                content-width: self.width;
-                content-height: max(self.height, nothing.preferred-height);
-                nothing := VerticalLayout {
-                    alignment: start;
-                    if Peek.note != "": VerticalLayout {
-                        padding: 16px;
-                        Text {
-                            text: Peek.note;
-                            font-size: 13.5px;
-                            color: Theme.ink-2;
-                            wrap: word-wrap;
-                            horizontal-alignment: center;
+                facts-view := Flickable {
+                    content-width: self.width;
+                    content-height: max(self.height, nothing.preferred-height);
+                    changed content-height => {
+                        root.tall = self.content-height > self.height + 1px;
+                    }
+                    changed height => {
+                        root.tall = self.content-height > self.height + 1px;
+                    }
+                    init => {
+                        root.tall = self.content-height > self.height + 1px;
+                    }
+                    nothing := VerticalLayout {
+                        alignment: start;
+                        if Peek.note != "": VerticalLayout {
+                            padding: 16px;
+                            Text {
+                                text: Peek.note;
+                                font-size: 13.5px;
+                                color: Theme.ink-2;
+                                wrap: word-wrap;
+                                horizontal-alignment: center;
+                            }
+                        }
+                        FactList {
+                            facts: Peek.more;
+                        }
+                        FactList {
+                            facts: Peek.facts;
                         }
                     }
-                    FactList {
-                        facts: Peek.more;
-                    }
-                    FactList {
-                        facts: Peek.facts;
-                    }
+                }
+                ScrollMark {
+                    x: parent.width - self.width;
+                    height: parent.height;
+                    view: facts-view.height;
+                    whole: facts-view.content-height;
+                    at <=> facts-view.content-y;
                 }
             }
             // A film: its frame, the player under it, its lines.
@@ -962,126 +1061,234 @@ export component PreviewPage inherits Rectangle {
                 }
             }
             // A sound: its cover, the player, its lines.
-            if Peek.shape == 6: Flickable {
+            if Peek.shape == 6: Rectangle {
                 width: parent.width;
                 height: parent.height;
-                content-width: self.width;
-                content-height: max(self.height, sound.preferred-height);
-                sound := VerticalLayout {
-                    alignment: start;
-                    padding-top: 16px;
-                    spacing: 8px;
-                    HorizontalLayout {
-                        alignment: center;
-                        Rectangle {
-                            width: min(root.width * 0.72, body.height * 0.5);
-                            height: self.width;
-                            border-radius: 9px;
-                            clip: true;
-                            background: Theme.panel-2;
-                            if Peek.picture.width > 0: Image {
-                                width: parent.width;
-                                height: parent.height;
-                                source: Peek.picture;
-                                image-fit: cover;
-                            }
-                            if Peek.picture.width == 0: Glyph {
-                                x: (parent.width - self.width) / 2;
-                                y: (parent.height - self.height) / 2;
-                                width: 56px;
-                                height: 56px;
-                                stroke-width: 1.2px;
-                                commands: "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
+                sound-view := Flickable {
+                    content-width: self.width;
+                    content-height: max(self.height, sound.preferred-height);
+                    changed content-height => {
+                        root.tall = self.content-height > self.height + 1px;
+                    }
+                    changed height => {
+                        root.tall = self.content-height > self.height + 1px;
+                    }
+                    init => {
+                        root.tall = self.content-height > self.height + 1px;
+                    }
+                    sound := VerticalLayout {
+                        alignment: start;
+                        padding-top: 16px;
+                        spacing: 8px;
+                        HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                width: min(root.width * 0.72, body.height * 0.5);
+                                height: self.width;
+                                border-radius: 9px;
+                                clip: true;
+                                background: Theme.panel-2;
+                                if Peek.picture.width > 0: Image {
+                                    width: parent.width;
+                                    height: parent.height;
+                                    source: Peek.picture;
+                                    image-fit: cover;
+                                }
+                                if Peek.picture.width == 0: Glyph {
+                                    x: (parent.width - self.width) / 2;
+                                    y: (parent.height - self.height) / 2;
+                                    width: 56px;
+                                    height: 56px;
+                                    stroke-width: 1.2px;
+                                    commands: "M9 18V5l12-2v13M9 18a3 3 0 1 1-6 0 3 3 0 0 1 6 0zM21 16a3 3 0 1 1-6 0 3 3 0 0 1 6 0z";
+                                }
                             }
                         }
-                    }
-                    Said { }
-                    PlayerBar {
-                        film: false;
+                        Said { }
+                        PlayerBar {
+                            film: false;
+                        }
                     }
                 }
+                ScrollMark {
+                    x: parent.width - self.width;
+                    height: parent.height;
+                    view: sound-view.height;
+                    whole: sound-view.content-height;
+                    at <=> sound-view.content-y;
+                }
             }
-            // Text: its lines, each find marked, the one stepped to in sight.
-            if Peek.shape == 2: text-view := Flickable {
+            // Text: its lines, each find marked, the one stepped to in sight;
+            // pinched or double-tapped, its letters grow and the line under
+            // the fingers stays.
+            if Peek.shape == 2: Rectangle {
                 width: parent.width;
                 height: parent.height;
-                content-width: self.width;
-                content-height: max(self.height, read.preferred-height);
-                read := VerticalLayout {
-                    alignment: start;
-                    padding-top: 10px;
-                    padding-bottom: 10px;
-                    for l[i] in Peek.lines: TextRow {
-                        line: l;
-                        now: i == Peek.aim;
-                        want: i == Peek.aim ? Peek.aim-turn : -1;
-                        aim(y) => {
-                            text-view.content-y = max(text-view.height - text-view.content-height, min(0px, text-view.height / 3 - y));
+                ScaleRotateGestureHandler {
+                    property <float> s0: 1;
+                    property <length> y0;
+                    started => {
+                        self.s0 = root.text-size;
+                        self.y0 = text-view.content-y;
+                    }
+                    updated => {
+                        root.text-size = max(0.8, min(3, self.s0 * self.scale));
+                        text-view.content-y = max(
+                            text-view.height - text-view.content-height,
+                            min(0px, self.center.y - (self.center.y - self.y0) * root.text-size / self.s0));
+                    }
+                    text-view := Flickable {
+                        content-width: self.width;
+                        content-height: max(self.height, read.preferred-height);
+                        // Two taps: larger letters there, or back.
+                        TouchArea {
+                            height: max(text-view.height, read.preferred-height);
+                            clicked => {
+                                if Taps.second(self.mouse-x, self.mouse-y) {
+                                    let was = root.text-size;
+                                    let y0 = text-view.content-y;
+                                    let cy = self.mouse-y + y0;
+                                    root.text-size = was > 1.01 ? 1 : 1.6;
+                                    text-view.content-y = max(
+                                        text-view.height - text-view.content-height,
+                                        min(0px, cy - (cy - y0) * root.text-size / was));
+                                }
+                            }
+                        }
+                        read := VerticalLayout {
+                            alignment: start;
+                            padding-top: 10px;
+                            padding-bottom: 10px;
+                            for l[i] in Peek.lines: TextRow {
+                                line: l;
+                                now: i == Peek.aim;
+                                want: i == Peek.aim ? Peek.aim-turn : -1;
+                                size: root.text-size;
+                                aim(y) => {
+                                    text-view.content-y = max(text-view.height - text-view.content-height, min(0px, text-view.height / 3 - y));
+                                }
+                            }
+                            if Peek.note != "": VerticalLayout {
+                                padding: 12px;
+                                Text {
+                                    text: Peek.note;
+                                    font-size: 12.5px;
+                                    color: Theme.ink-3;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
+                            }
                         }
                     }
-                    if Peek.note != "": VerticalLayout {
-                        padding: 12px;
-                        Text {
-                            text: Peek.note;
-                            font-size: 12.5px;
-                            color: Theme.ink-3;
-                            horizontal-alignment: center;
-                            wrap: word-wrap;
-                        }
-                    }
+                }
+                ScrollMark {
+                    x: parent.width - self.width;
+                    height: parent.height;
+                    view: text-view.height;
+                    whole: text-view.content-height;
+                    at <=> text-view.content-y;
                 }
             }
             // A document's pages, drawn as they come into sight, its finds
-            // boxed; the page said in a pill, every page on the rail.
-            if Peek.shape == 3 && Peek.page-zoom < 0: Rectangle {
+            // boxed; the page said in a pill. Pinched or double-tapped,
+            // everything on it grows alike — pages, margins, gaps — so the
+            // spot under the fingers stays under them, and it scrolls both
+            // ways.
+            if Peek.shape == 3: pages := Rectangle {
                 width: parent.width;
                 height: parent.height;
-                property <length> rail-h: Peek.rail.length > 1 ? 72px : 0px;
-                pages-view := Flickable {
-                    width: parent.width;
-                    height: parent.height - parent.rail-h;
-                    content-width: self.width;
-                    content-height: max(self.height, sheets.preferred-height);
-                    changed content-y => {
-                        Peek.scrolled(-self.content-y, self.height, root.width - 16px);
+                // A page's width, and the margin and gap, at the zoom.
+                property <length> gap: 8px * Peek.pages-zoom;
+                property <length> pw: (self.width - 16px) * Peek.pages-zoom;
+                // To zoom `z` from `z0`, the view's point `cx`, `cy` kept
+                // still; `x0`, `y0` where it was scrolled at `z0`.
+                function zoom-about(z0: float, x0: length, y0: length, z: float, cx: length, cy: length) {
+                    Peek.pages-zoom = z;
+                    pages-view.content-x = max(pages-view.width - pages-view.content-width, min(0px, cx - (cx - x0) * z / z0));
+                    pages-view.content-y = max(pages-view.height - pages-view.content-height, min(0px, cy - (cy - y0) * z / z0));
+                }
+                ScaleRotateGestureHandler {
+                    property <float> z0: 1;
+                    property <length> x0;
+                    property <length> y0;
+                    started => {
+                        self.z0 = Peek.pages-zoom;
+                        self.x0 = pages-view.content-x;
+                        self.y0 = pages-view.content-y;
                     }
-                    changed height => {
-                        Peek.scrolled(-self.content-y, self.height, root.width - 16px);
+                    updated => {
+                        pages.zoom-about(self.z0, self.x0, self.y0, max(1, min(5, self.z0 * self.scale)), self.center.x, self.center.y);
                     }
-                    init => {
-                        Peek.scrolled(-self.content-y, self.height, root.width - 16px);
-                    }
-                    sheets := VerticalLayout {
-                        alignment: start;
-                        padding: 8px;
-                        spacing: 8px;
-                        for p[i] in Peek.pages: PageSheet {
-                            height: (root.width - 16px) * p.share;
-                            page: p;
-                            want: i == Peek.aim ? Peek.aim-turn : -1;
-                            aim(y) => {
-                                pages-view.content-y = max(
-                                    pages-view.height - pages-view.content-height,
-                                    min(0px, Peek.aim-top ? 8px - y : pages-view.height / 3 - y - self.height * Peek.aim-share));
-                            }
-                            zoom => {
-                                Peek.page-zoom-open(i);
-                            }
+                    pages-view := Flickable {
+                        content-width: max(self.width, pages.pw + 2 * pages.gap);
+                        content-height: max(self.height, sheets.preferred-height);
+                        property <float> zoom: Peek.pages-zoom;
+                        function told() {
+                            Peek.scrolled(-self.content-x, -self.content-y, self.width, self.height, pages.pw, pages.gap);
                         }
-                        VerticalLayout {
-                            padding: 8px;
-                            Text {
-                                text: Peek.pages-said;
-                                font-size: 12.5px;
-                                color: Theme.ink-3;
-                                horizontal-alignment: center;
-                                wrap: word-wrap;
+                        changed content-x => {
+                            self.told();
+                        }
+                        changed content-y => {
+                            self.told();
+                        }
+                        changed height => {
+                            self.told();
+                        }
+                        changed zoom => {
+                            self.told();
+                        }
+                        init => {
+                            self.told();
+                        }
+                        sheets := VerticalLayout {
+                            alignment: start;
+                            padding: pages.gap;
+                            spacing: pages.gap;
+                            for p[i] in Peek.pages: PageSheet {
+                                height: pages.pw * p.share;
+                                page: p;
+                                want: i == Peek.aim ? Peek.aim-turn : -1;
+                                aim(y) => {
+                                    pages-view.content-y = max(
+                                        pages-view.height - pages-view.content-height,
+                                        min(0px, Peek.aim-top ? pages.gap - y : pages-view.height / 3 - y - self.height * Peek.aim-share));
+                                    pages-view.content-x = max(
+                                        pages-view.width - pages-view.content-width,
+                                        min(0px, pages-view.width / 4 - pages.gap - pages.pw * Peek.aim-left));
+                                }
+                                doubled(x, y) => {
+                                    pages.zoom-about(
+                                        Peek.pages-zoom,
+                                        pages-view.content-x,
+                                        pages-view.content-y,
+                                        Peek.pages-zoom > 1.01 ? 1 : 2.5,
+                                        self.x + x + pages-view.content-x,
+                                        self.y + y + pages-view.content-y);
+                                }
+                            }
+                            VerticalLayout {
+                                padding: 8px;
+                                Text {
+                                    text: Peek.pages-said;
+                                    font-size: 12.5px;
+                                    color: Theme.ink-3;
+                                    horizontal-alignment: center;
+                                    wrap: word-wrap;
+                                }
                             }
                         }
                     }
                 }
+                ScrollMark {
+                    x: parent.width - self.width;
+                    height: parent.height;
+                    view: pages-view.height;
+                    whole: pages-view.content-height;
+                    at <=> pages-view.content-y;
+                }
                 if Peek.pages.length > 1: Rectangle {
-                    x: parent.width - self.width - 12px;
+                    x: parent.width - self.width - 28px;
                     y: 10px;
                     height: 26px;
                     width: said.preferred-width + 20px;
@@ -1098,88 +1305,61 @@ export component PreviewPage inherits Rectangle {
                         vertical-alignment: center;
                     }
                 }
-                if Peek.rail.length > 1: Rectangle {
-                    y: parent.height - parent.rail-h;
-                    height: parent.rail-h;
-                    background: Theme.panel;
-                    Rectangle {
-                        height: Theme.hair;
-                        y: 0;
-                        background: Theme.line;
-                    }
-                    Flickable {
-                        y: 6px;
-                        height: parent.height - 12px;
-                        content-height: self.height;
-                        content-width: max(self.width, Peek.rail.length * 44px + 12px);
-                        HorizontalLayout {
-                            padding-left: 6px;
-                            padding-right: 6px;
-                            spacing: 4px;
-                            alignment: start;
-                            for r[i] in Peek.rail: Rectangle {
-                                width: 40px;
-                                Rectangle {
-                                    y: 0;
-                                    height: parent.height - 6px;
-                                    background: #ffffff;
-                                    border-width: i == Peek.page-now ? 2px : Theme.hair;
-                                    border-color: i == Peek.page-now ? Theme.focus : Theme.line;
-                                    Image {
-                                        x: 1px;
-                                        y: 1px;
-                                        width: parent.width - 2px;
-                                        height: parent.height - 2px;
-                                        source: r.picture;
-                                        image-fit: contain;
-                                    }
-                                }
-                                if r.found: Rectangle {
-                                    y: parent.height - 3px;
-                                    x: 8px;
-                                    width: parent.width - 16px;
-                                    height: 3px;
-                                    border-radius: 1.5px;
-                                    background: Theme.mark;
-                                }
-                                TouchArea {
-                                    clicked => {
-                                        Peek.go-page(i);
-                                    }
-                                }
+            }
+        }
+        // Every page small, out of the swipe's reach: it scrolls sideways on
+        // its own, and keeps the page in sight in sight.
+        if root.chrome && Peek.shape == 3 && Peek.rail.length > 1: Rectangle {
+            height: 72px;
+            background: Theme.panel;
+            Rectangle {
+                height: Theme.hair;
+                y: 0;
+                background: Theme.line;
+            }
+            rail-view := Flickable {
+                y: 6px;
+                height: parent.height - 12px;
+                content-height: self.height;
+                content-width: max(self.width, Peek.rail.length * 44px + 12px);
+                property <int> now: Peek.page-now;
+                changed now => {
+                    self.content-x = max(self.width - self.content-width, min(0px, self.width / 2 - 26px - self.now * 44px));
+                }
+                HorizontalLayout {
+                    padding-left: 6px;
+                    padding-right: 6px;
+                    spacing: 4px;
+                    alignment: start;
+                    for r[i] in Peek.rail: Rectangle {
+                        width: 40px;
+                        Rectangle {
+                            y: 0;
+                            height: parent.height - 6px;
+                            background: #ffffff;
+                            border-width: i == Peek.page-now ? 2px : Theme.hair;
+                            border-color: i == Peek.page-now ? Theme.focus : Theme.line;
+                            Image {
+                                x: 1px;
+                                y: 1px;
+                                width: parent.width - 2px;
+                                height: parent.height - 2px;
+                                source: r.picture;
+                                image-fit: contain;
                             }
                         }
-                    }
-                }
-            }
-            // A page opened over the others, to be zoomed.
-            if Peek.shape == 3 && Peek.page-zoom >= 0: Rectangle {
-                width: parent.width;
-                height: parent.height;
-                background: Theme.panel-2;
-                Zoomer {
-                    base: Peek.picture;
-                    sharp: Peek.sharp;
-                    sl: Peek.sharp-l;
-                    st: Peek.sharp-t;
-                    sr: Peek.sharp-r;
-                    sb: Peek.sharp-b;
-                    zoom <=> Peek.zoom;
-                    looked(z, l, t, r, b) => {
-                        Peek.looked(z, l, t, r, b);
-                    }
-                }
-                Rectangle {
-                    x: parent.width - self.width - 8px;
-                    y: 8px;
-                    width: 44px;
-                    height: 44px;
-                    border-radius: 22px;
-                    background: Theme.panel;
-                    IconButton {
-                        commands: "M6 6l12 12M18 6L6 18";
-                        clicked => {
-                            Peek.page-zoom-close();
+                        if r.found: Rectangle {
+                            y: parent.height - 3px;
+                            x: 8px;
+                            width: parent.width - 16px;
+                            height: 3px;
+                            border-radius: 1.5px;
+                            background: Theme.mark;
+                        }
+                        TouchArea {
+                            clicked => {
+                                Peek.go-page(i);
+                            }
                         }
                     }
                 }
@@ -1270,7 +1450,7 @@ export component PreviewPage inherits Rectangle {
                     color: Theme.ink;
                 }
             }
-            Flickable {
+            info-view := Flickable {
                 y: 44px;
                 height: parent.height - 44px - root.bottom;
                 content-width: self.width;
@@ -1289,6 +1469,14 @@ export component PreviewPage inherits Rectangle {
                         facts: Peek.facts;
                     }
                 }
+            }
+            ScrollMark {
+                x: parent.width - self.width;
+                y: info-view.y;
+                height: info-view.height;
+                view: info-view.height;
+                whole: info-view.content-height;
+                at <=> info-view.content-y;
             }
         }
     }
