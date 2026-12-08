@@ -139,6 +139,15 @@ pub fn ask_bells() -> io::Result<()> {
     Ok(())
 }
 
+/// The messages the messaging app's notifications count: `texted.txt` in
+/// the stand-in home, a number.
+pub fn texts_waiting() -> u32 {
+    std::fs::read_to_string(home().join("texted.txt"))
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0)
+}
+
 /// The missed calls the phone app's notifications count: `missed.txt` in
 /// the stand-in home, a number.
 pub fn missed_waiting() -> u32 {
@@ -432,6 +441,52 @@ pub fn calls(since: i64) -> io::Result<Vec<crate::Call>> {
 
 pub fn open_calls() -> io::Result<()> {
     eprintln!("scour-phone: the call log");
+    Ok(())
+}
+
+/// The messages not yet read a desktop look shows: `texts.tsv` in the
+/// stand-in home, a message a line — sender, minutes ago. No file, no
+/// permission.
+fn inbox() -> PathBuf {
+    home().join("texts.tsv")
+}
+
+pub fn texts_allowed() -> bool {
+    inbox().is_file()
+}
+
+pub fn ask_texts() -> io::Result<()> {
+    eprintln!("scour-phone: asked to read the messages' senders");
+    Ok(())
+}
+
+pub fn may_ask_texts_again() -> bool {
+    true
+}
+
+pub fn unread_texts(since: i64) -> io::Result<Vec<crate::Text>> {
+    let text = std::fs::read_to_string(inbox())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    Ok(text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| {
+            let mut f = l.split('\t');
+            let from = f.next().unwrap_or("").trim().to_owned();
+            let ago: i64 = f.next().and_then(|m| m.trim().parse().ok()).unwrap_or(0);
+            crate::Text {
+                from,
+                at: now - ago * 60_000,
+            }
+        })
+        .filter(|t| t.at >= since)
+        .collect())
+}
+
+pub fn open_texts() -> io::Result<()> {
+    eprintln!("scour-phone: the messaging app");
     Ok(())
 }
 

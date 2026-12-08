@@ -93,6 +93,16 @@ pub fn missed_waiting() -> u32 {
     .map_or(0, |n| u32::try_from(n).unwrap_or(0))
 }
 
+/// How many messages the messaging app's notifications say wait to be
+/// read; none while the listener is not bound.
+pub fn texts_waiting() -> u32 {
+    on_activity(|env, activity| {
+        env.call_method(activity, jni_str!("texts"), jni_sig!("()I"), &[])?
+            .i()
+    })
+    .map_or(0, |n| u32::try_from(n).unwrap_or(0))
+}
+
 /// Whether the person has allowed the listener in the system's settings.
 pub fn bells_allowed() -> bool {
     on_activity(|env, activity| {

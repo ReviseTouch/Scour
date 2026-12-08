@@ -68,6 +68,8 @@ pub(crate) enum Act {
     Copy(String),
     /// The phone app's list of calls.
     Calls,
+    /// The messaging app.
+    Texts,
 }
 
 impl Act {
@@ -80,6 +82,7 @@ impl Act {
             Act::Open(..) => "the contacts app",
             Act::Copy(_) => "a copy",
             Act::Calls => "the call log",
+            Act::Texts => "the messages",
         }
     }
 }
@@ -108,21 +111,27 @@ pub(crate) fn rows(s: &mut State) -> (Vec<PersonRow>, Vec<PersonRow>, bool, usiz
         Ask::Above(w) | Ask::Only { words: w, .. } => w.clone(),
         Ask::No => Vec::new(),
     };
-    let rows: Vec<PersonRow> = picked
+    let mut rows: Vec<PersonRow> = picked
         .iter()
         .enumerate()
         .map(|(at, &i)| {
             let c = &s.book.people.all[i];
             let mut r = row(&s.book.people, &mut s.apps, &s.words, at, c, &words);
             // Someone who called and was not called back says so, whatever
-            // the words found.
+            // the words found; else one whose message waits.
             if let Some(m) = crate::calls::of(&s.calls, c) {
                 r.detail = crate::calls::note(m, now, &s.words).into();
+                r.warn = true;
+            } else if let Some(u) = crate::texts::of(&s.texts, c) {
+                r.detail = crate::texts::note(u, now, &s.words).into();
                 r.warn = true;
             }
             r
         })
         .collect();
+    // The best lowest, under the thumb, as the files are; a row keeps its
+    // place in `shown` by its own `at`.
+    rows.reverse();
     s.book.shown = picked;
     if only {
         (Vec::new(), rows, true, total)
@@ -752,6 +761,7 @@ pub(crate) fn run(act: &Act) {
         Act::Open(id, lookup) => scour_device::open_contact(*id, lookup),
         Act::Copy(text) => scour_device::copy(text),
         Act::Calls => scour_device::open_calls(),
+        Act::Texts => scour_device::open_texts(),
     };
     if let Err(e) = r {
         // The kind alone: the number or the address is not the log's.

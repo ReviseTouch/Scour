@@ -214,6 +214,17 @@ pub struct Call {
     pub shown: bool,
 }
 
+/// A message received and not yet read, as the phone keeps it: who sent it
+/// and when — never its words. What the messages waiting are told from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Text {
+    /// The sender's address: a number, or a name a sender gives itself
+    /// (a bank's, an operator's).
+    pub from: String,
+    /// When, in milliseconds since 1970.
+    pub at: i64,
+}
+
 /// What a number is, as the address book writes it: `Phone.TYPE` (1 home,
 /// 2 mobile, 3 work, 7 other, 12 main, 17 work mobile…; 0 a label of its
 /// own) and that label.

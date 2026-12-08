@@ -204,7 +204,10 @@ What the new versions ask of the app:
   starts (`scour_device::on_bells`); the numbers in sight change in place.
   The phone app's missed calls are counted apart, by the category the
   system gives their notification (`missed_call`), whatever its channel
-  says of icons: a summary's number or its calls', the larger (§10).
+  says of icons: a summary's number or its calls', the larger (§10). So
+  are the messages the messaging app the person chose says wait
+  (`Telephony.Sms.getDefaultSmsPackage`), its own notices — a progress, a
+  service, a promotion — left out.
   The picker, a process of its own, lists no applications and counts none.
 - **Icons read by Scour, not by Slint.** `Image::load_from_path` keeps each
   picture it loads in Slint's own cache for the life of the process, and
@@ -464,6 +467,7 @@ stored.
 | 17 | Turning sideways (List) | on a large screen only (600 dp and wider: a tablet, a foldable opened); a phone stays upright | never; always | — |
 | 18 | Notifications counted on icons (Applications) | on, once Android allows the listener; nothing counted before | off: the listener is let go of | — |
 | 19 | Missed calls (Applications) | how many, from the phone app's notification, with the listener of 18 | who called, from the call log, a permission Android asks on that choice (§10); off | — |
+| 20 | Unread messages (Applications) | how many, from the messaging app's notification, with the listener of 18 | who wrote, from the phone's messages — sender and time, never the words — a permission Android asks on that choice (§10); off | — |
 | — | Theme, language (Appearance) | the phone's | light, dark; Turkish, English | 4C |
 
 Decided, and not settings:
@@ -522,6 +526,11 @@ Chosen without asking, for the owner to change (5 December 2026):
     it, the files above them under "Files found", the status line its name
     and the files' count alone. A settings word only begun searches as any
     word, its pages offered at the bottom all the same.
+  - **The best lowest, everywhere** (owner, 8 December: "rehberde en iyi
+    eşleşme en alta gelsin, genel olarak aramada hep öyle olsun"): the
+    files, the people a query names and `contact:`'s list, the callers
+    waiting and the settings pages each put their best row nearest the
+    query, under the thumb, the rest above it.
   - The answers are a list of their own under the people (`answers`), the
     web's rows and suggestions staying with the files; a tap's index runs
     across both. A number written with dashes is dialled, not taken away.
@@ -986,7 +995,7 @@ only when every word named them, sent `hava sule` to the engine.
 **Missed calls** (owner, 7 December: "how do we show missed calls; a good
 idea, fitted in well"). Who called stands where people do, while nothing
 is typed: a heading, "Missed calls", then at most three callers, the
-newest first, each as their row in the book when they are in it — badges,
+newest lowest, each as their row in the book when they are in it — badges,
 card and all — with "Missed · 2 times · 12 min ago" in red where the
 second place is; one not in the book by the name the phone app kept, else
 the number, else "Private number". A tap dials the number that called
@@ -1015,8 +1024,26 @@ Two layers, setting 19:
   count's line is not; with none read while the notification still
   counts, it is.
 
-Google Play gives `READ_CALL_LOG` only to an app that is the phone's
-default dialler: a Play build keeps the first layer. Read only, held by a
+**Unread messages** (owner, 8 December: "arama bildirimi gibi sms
+bildirimi de alabilsek iyiydi"), the same two layers, setting 20, its block
+above the callers' under "Unread messages": a sender a row, "2 unread
+messages · 5 min ago" in red, the newest lowest. **How many** counts the
+notifications of the messaging app the person chose, a line opening it
+(`Intent.makeMainSelectorActivity` of `CATEGORY_APP_MESSAGING`). **Who
+wrote** reads the inbox (`READ_SMS`, `content://sms/inbox`, `read=0 AND
+date>=?`, the last week) for two columns, `address` and `date`: never a
+message's words, held by a test (`the_messages_words_are_never_read`). A
+sender is a number's last ten digits, or a name a sender gives itself (a
+bank's) as written; a tap opens the conversation with a number
+(`smsto:`), the messaging app for a name. Read in the messaging app, a
+message is no longer waiting. A person in the book whose message waits
+carries the note when typed, unless a missed call of theirs says more.
+Only the platform's messages: WhatsApp's and Telegram's are their own
+(owner, 7 December: "telefon ne destekliyorsa o olsun").
+
+Google Play gives `READ_CALL_LOG` and `READ_SMS` only to an app that is
+the phone's default dialler or messaging app: a Play build keeps the
+first layer of each. Read only, held by a
 test as the book is (`the_call_log_is_only_read`); the manifest asks to
 read it and not to write it.
 

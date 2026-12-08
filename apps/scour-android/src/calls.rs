@@ -19,12 +19,12 @@ use std::time::{Duration, Instant};
 
 /// How far back the log is read: a call missed a week ago and never seen
 /// is no longer waiting.
-const WEEK_MS: i64 = 7 * 24 * 3600 * 1000;
+pub(crate) const WEEK_MS: i64 = 7 * 24 * 3600 * 1000;
 /// The log read again this often while the window is in front: without
 /// Java there is no observer.
-const AGAIN: Duration = Duration::from_secs(15);
+pub(crate) const AGAIN: Duration = Duration::from_secs(15);
 /// The rows at most, as the people's block.
-const ROWS: usize = 3;
+pub(crate) const ROWS: usize = 3;
 
 #[derive(Default)]
 pub(crate) struct Calls {
@@ -127,7 +127,7 @@ pub(crate) fn waiting(calls: &[Call]) -> Vec<Missed> {
 }
 
 /// The person in the book a number is theirs.
-fn person(all: &[Contact], number: &str) -> Option<usize> {
+pub(crate) fn person(all: &[Contact], number: &str) -> Option<usize> {
     let k = key_of(number);
     if k.is_empty() {
         return None;
@@ -159,7 +159,7 @@ fn who(s: &State) -> bool {
     s.settings.missed == MISSED[0] && s.calls.allowed
 }
 
-/// The block's rows, while nothing is typed: who called, the newest first,
+/// The block's rows, while nothing is typed: who called, the newest lowest,
 /// each as their row in the book when they are in it.
 pub(crate) fn rows(s: &mut State) -> Vec<PersonRow> {
     s.calls.shown.clear();
@@ -213,6 +213,8 @@ pub(crate) fn rows(s: &mut State) -> Vec<PersonRow> {
         out.push(r);
         s.calls.shown.push((i, p));
     }
+    // The newest lowest, under the thumb.
+    out.reverse();
     out
 }
 

@@ -18,6 +18,9 @@
     <!-- The call log, read and never written, when the person chooses to see
          who called; Android asks first. -->
     <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <!-- Who sent the messages not yet read, and when — never their words —
+         when the person chooses to see who wrote; Android asks first. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
     <!-- Suggestions while typing, which a setting turns on; off by default. -->
     <uses-permission android:name="android.permission.INTERNET" />
     <!-- A timer typed into the query, `5m`, handed to the clock app; granted

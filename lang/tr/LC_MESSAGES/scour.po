@@ -4632,3 +4632,69 @@ msgstr "Kaç tane olduğu, telefon uygulamasının bildiriminden; kimin aradığ
 
 msgid "Needs the notifications counted on icons, above."
 msgstr "Yukarıdaki simgede bildirim sayısı açık olmalı."
+
+msgid "Unread messages"
+msgstr "Okunmamış mesajlar"
+
+msgid "Unread message"
+msgstr "Okunmamış mesaj"
+
+msgid "{n} unread messages"
+msgstr "{n} okunmamış mesaj"
+
+msgid "1 unread message"
+msgstr "1 okunmamış mesaj"
+
+msgid "See them in the messaging app"
+msgstr "Mesajlar uygulamasında gör"
+
+msgid "Open the messages"
+msgstr "Mesajları aç"
+
+msgid "Who wrote"
+msgstr "Kim yazdı"
+
+msgid "Who wrote, how often and when, until read in the messaging app. Never the messages' words; nothing leaves the phone."
+msgstr "Kim yazdı, kaç mesaj ve ne zaman: mesajlar uygulamasında okunana kadar. Mesajların içeriği hiç okunmaz; telefondan hiçbir şey çıkmaz."
+
+msgid "Not allowed yet. Tapping Who wrote asks."
+msgstr "Henüz izin verilmedi. Kim yazdı'ya dokununca sorulur."
+
+msgid "Not allowed. Tapping Who wrote asks once more."
+msgstr "İzin verilmedi. Kim yazdı'ya dokununca bir kez daha sorulur."
+
+msgid "Not allowed. The app's page in the phone's settings gives it: Permissions, SMS."
+msgstr "İzin verilmedi. Telefon ayarlarında uygulamanın sayfasından verilir: İzinler, SMS."
+
+msgid "How many, from the messaging app's notification; who is not read."
+msgstr "Kaç tane olduğu, mesajlar uygulamasının bildiriminden; kimin yazdığı okunmaz."
+
+msgid "Notifications"
+msgstr "Bildirimler"
+
+msgid "Hotspot"
+msgstr "Erişim noktası"
+
+msgid "Data usage"
+msgstr "Veri kullanımı"
+
+msgid "Battery saver"
+msgstr "Pil tasarrufu"
+
+msgid "Do not disturb"
+msgstr "Rahatsız etmeyin"
+
+msgid "Accounts and sync"
+msgstr "Hesaplar ve eşitleme"
+
+msgid "Cast"
+msgstr "Ekran yansıtma"
+
+msgid "Night light"
+msgstr "Gece ışığı"
+
+msgid "Dark theme"
+msgstr "Karanlık tema"
+
+msgid "Wallpaper"
+msgstr "Duvar kağıdı"

@@ -8,6 +8,7 @@ import android.content.Context;
 import android.content.pm.PackageManager;
 import android.os.Handler;
 import android.os.Looper;
+import android.provider.Telephony;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import java.util.Map;
@@ -32,7 +33,9 @@ import java.util.TreeMap;
  *
  * <p>The phone app's missed calls are counted apart, by the category the
  * system gives their notification ({@code missed_call}), whatever its
- * channel says of icons: how many, never who (§2).
+ * channel says of icons: how many, never who (§2). So are the messages the
+ * messaging app the person chose says wait, by its package: its own
+ * notices (a progress, a service, a promotion) left out.
  */
 public final class Bell extends NotificationListenerService {
     private static volatile Bell live;
@@ -40,6 +43,8 @@ public final class Bell extends NotificationListenerService {
     private static volatile String counts = "";
     /** How many calls the phone app's notifications say were missed. */
     private static volatile int missed;
+    /** How many messages the messaging app's notifications say wait. */
+    private static volatile int texts;
     private static final long NUDGE_AFTER_MS = 1000;
     private static final Handler MAIN = new Handler(Looper.getMainLooper());
     /** The application, for {@link #NUDGE}. */
@@ -75,9 +80,10 @@ public final class Bell extends NotificationListenerService {
         if (live == this) {
             live = null;
         }
-        if (!counts.isEmpty() || missed != 0) {
+        if (!counts.isEmpty() || missed != 0 || texts != 0) {
             counts = "";
             missed = 0;
+            texts = 0;
             Scour.ring();
         }
     }
@@ -114,6 +120,14 @@ public final class Bell extends NotificationListenerService {
         // number counts them. Either way, the larger of the two.
         int calls = 0;
         int summed = 0;
+        int wrote = 0;
+        int wroteSummed = 0;
+        String sms = null;
+        try {
+            sms = Telephony.Sms.getDefaultSmsPackage(this);
+        } catch (RuntimeException e) {
+            // No telephony.
+        }
         for (StatusBarNotification sbn : all == null ? new StatusBarNotification[0] : all) {
             Notification n = sbn.getNotification();
             if (Notification.CATEGORY_MISSED_CALL.equals(n.category)) {
@@ -121,6 +135,12 @@ public final class Bell extends NotificationListenerService {
                     summed = Math.max(summed, n.number);
                 } else {
                     calls += Math.max(1, n.number);
+                }
+            } else if (sbn.getPackageName().equals(sms) && message(n)) {
+                if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) {
+                    wroteSummed = Math.max(wroteSummed, n.number);
+                } else {
+                    wrote += Math.max(1, n.number);
                 }
             }
             int left = Notification.FLAG_GROUP_SUMMARY
@@ -147,11 +167,30 @@ public final class Bell extends NotificationListenerService {
         }
         String now = text.toString();
         int waiting = Math.max(calls, summed);
-        if (!now.equals(counts) || waiting != missed) {
+        int unread = Math.max(wrote, wroteSummed);
+        if (!now.equals(counts) || waiting != missed || unread != texts) {
             counts = now;
             missed = waiting;
+            texts = unread;
             Scour.ring();
         }
+    }
+
+    /** A notice of the messaging app's that is about a message: not one
+     *  that runs on, nor its own progress, service or promotion. */
+    private static boolean message(Notification n) {
+        if ((n.flags & (Notification.FLAG_ONGOING_EVENT | Notification.FLAG_FOREGROUND_SERVICE)) != 0) {
+            return false;
+        }
+        String c = n.category;
+        return c == null
+                || !(c.equals(Notification.CATEGORY_PROGRESS)
+                        || c.equals(Notification.CATEGORY_SERVICE)
+                        || c.equals(Notification.CATEGORY_STATUS)
+                        || c.equals(Notification.CATEGORY_SYSTEM)
+                        || c.equals(Notification.CATEGORY_ERROR)
+                        || c.equals(Notification.CATEGORY_RECOMMENDATION)
+                        || c.equals(Notification.CATEGORY_PROMO));
     }
 
     /** What is counted, for the library. */
@@ -162,6 +201,11 @@ public final class Bell extends NotificationListenerService {
     /** The missed calls waiting, for the library. */
     static int missed() {
         return missed;
+    }
+
+    /** The messages waiting, for the library. */
+    static int texts() {
+        return texts;
     }
 
     /** Whether the person has allowed the listener in the system's settings. */

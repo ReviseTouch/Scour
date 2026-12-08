@@ -129,6 +129,13 @@ public class Scour extends NativeActivity {
         return Bell.missed();
     }
 
+    /** From the library: how many messages the messaging app's
+     *  notifications say wait to be read; none while the listener is not
+     *  bound. */
+    public int texts() {
+        return Bell.texts();
+    }
+
     /** From the library: whether the listener is allowed. */
     public boolean bellsAllowed() {
         return Bell.allowed(this);

@@ -20,6 +20,8 @@ mod bells;
 pub use bells::*;
 mod calls;
 pub use calls::*;
+mod texts;
+pub use texts::*;
 
 /// Milliseconds a suggestion may take to arrive before it is not wanted.
 const PATIENCE: i32 = 3000;
