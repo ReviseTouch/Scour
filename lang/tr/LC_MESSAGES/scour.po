@@ -3756,3 +3756,44 @@ msgstr "yalnız ilk {n} kayıt"
 
 msgid "Nothing could be read of it."
 msgstr "İçinden hiçbir şey okunamadı."
+
+# Files that share a size (`Hit::twins`, `Request::Copies`): the `×3` beside a
+# size, and the preview's list of the others with its "Compare".
+msgid "{n} files of exactly this size — perhaps copies; the preview compares them"
+msgstr "Tam bu boyutta {n} dosya — kopya olabilir; önizleme karşılaştırır"
+
+msgid "Files that share a size"
+msgstr "Aynı boyuttaki dosyalar"
+
+msgid "A file's size says ×3 when three files in the index are exactly that size — perhaps copies; nothing is read for it. The preview compares them. From what size up."
+msgstr "İndekste tam aynı boyutta üç dosya varsa boyutun yanında ×3 yazar — kopya olabilirler; bunun için hiçbir şey okunmaz. Önizleme onları karşılaştırır. Hangi boyuttan itibaren."
+
+msgid "1 other file of this size"
+msgstr "Bu boyutta 1 dosya daha"
+
+msgid "{n} other files of this size"
+msgstr "Bu boyutta {n} dosya daha"
+
+msgid "Compare"
+msgstr "Karşılaştır"
+
+msgid "Comparing…"
+msgstr "Karşılaştırılıyor…"
+
+msgid "Compared"
+msgstr "Karşılaştırıldı"
+
+msgid "same"
+msgstr "aynı"
+
+msgid "same file (link)"
+msgstr "aynı dosya (bağ)"
+
+msgid "different"
+msgstr "farklı"
+
+msgid "not read"
+msgstr "okunmadı"
+
+msgid "and {n} more"
+msgstr "ve {n} tane daha"

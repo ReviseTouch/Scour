@@ -104,6 +104,9 @@ fn widths_for(width: u16, cols: &[&'static scour_ui::Column]) -> Vec<Constraint>
         .collect()
 }
 
+/// The size column's room for `×99+` and the space before it.
+const TWINS_SLOT: usize = 5;
+
 /// What one column says about one hit, as text. Not the name or the path: those
 /// two are drawn from several spans of their own.
 fn value_of(hit: &scour_core::Hit, id: &str, app: &App, width: u16, decimal: char) -> String {
@@ -359,6 +362,25 @@ pub(super) fn rows(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: (c
                         tail(scour_ui::path::folder(&hit.path), left),
                         Style::new().fg(theme.ink_3()),
                     )),
+                    // With the count on, the number keeps a slot after it for
+                    // `×3`, four wide, so the marks stand in a column.
+                    "size" if !app.copies_off && left > TWINS_SLOT => {
+                        let room = left - TWINS_SLOT;
+                        let said = cut(&value_of(hit, c.id, app, area.width, mark.1), room);
+                        let pad = room.saturating_sub(said.chars().count());
+                        spans.push(Span::styled(format!("{said}{}", " ".repeat(pad)), line));
+                        let note = if hit.is_dir {
+                            None
+                        } else {
+                            format::twins(hit.twins)
+                        };
+                        if let Some(note) = note {
+                            spans.push(Span::styled(
+                                format!(" {note}"),
+                                Style::new().fg(theme.ink_3()),
+                            ));
+                        }
+                    }
                     _ => spans.push(Span::styled(
                         cut(&value_of(hit, c.id, app, area.width, mark.1), left),
                         line,

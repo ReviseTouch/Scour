@@ -7,6 +7,8 @@
     if (td.textContent !== v) td.textContent = v;
   };
   const cell = (cls, get) => (td, f) => writeText(td, f, cls, get);
+  /* Whether rows say how many files share their size: `Settings::copies_off`. */
+  function twinsShown() { return !(KEPT && KEPT.copies_off); }
 
   /* `msgid`, translated at draw time. `id` keys the settings, `key` sorts. */
   const COLUMNS = [
@@ -30,16 +32,38 @@
       } },
     /* A folder's number is what the index holds under it, so it carries a `~`
      * — every folder, since nothing knows which hide nothing without a walk. */
-    { id: "size",  msgid: "Size",      key: "size",  w: 90, min: 68, near: 0, far: 0, max: 0,  num: true,
+    /* With the count on, the number keeps a slot after it for `×3`, the
+     * window's `twins-slot`, so a column of sizes stays in line. */
+    { id: "size",  msgid: "Size",      key: "size",  w: 110, min: 88, near: 0, far: 0, max: 0,  num: true,
       write: (td, f) => {
-        cell("n", (x) => (x.is_dir
-          ? (x.under ? "~" + sizeText(x.under.disk) : "")
-          : sizeText(x.size)))(td, f);
+        const num = f.is_dir
+          ? (f.under ? "~" + sizeText(f.under.disk) : "")
+          : sizeText(f.size);
+        if (!twinsShown()) {
+          cell("n", () => num)(td, f);
+        } else {
+          if (td.className !== "n tw") td.className = "n tw";
+          let a = td.firstElementChild;
+          let b = a && a.nextElementSibling;
+          if (!a || a.className !== "sz" || !b) {
+            td.textContent = "";
+            a = document.createElement("span");
+            a.className = "sz";
+            b = document.createElement("span");
+            b.className = "twn";
+            td.append(a, b);
+          }
+          const note = f.is_dir ? "" : twinsText(f.twins || 0);
+          if (a.textContent !== num) a.textContent = num;
+          if (b.textContent !== note) b.textContent = note;
+        }
         const t = f.is_dir && f.under
           ? T("indexed size · {n} files", { n: fmt(f.under.files) })
             + "\n"
             + T("what is excluded (target, node_modules…) is not counted — see the settings")
-          : "";
+          : !f.is_dir && f.twins > 1 && twinsShown()
+            ? T("{n} files of exactly this size — perhaps copies; the preview compares them", { n: fmt(f.twins) })
+            : "";
         if (td.title !== t) td.title = t;
       } },
     { id: "mtime", msgid: "Modified",  key: "modified", w: 120, min: 100, near: 0, far: 0, max: 0,

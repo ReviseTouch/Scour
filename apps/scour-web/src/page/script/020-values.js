@@ -48,7 +48,7 @@
     return (i === 0 ? v : v.toFixed(v < 10 ? 1 : 0)) + " " + u[i];
   };
   /* ---- the crate's formats ----
-     `scour_ui::format::size`, `stamp_at` and `badge_of`, so a column and an
+     `scour_ui::format::size`, `stamp_at`, `badge_of` and `twins`, so a column and an
      icon read as the window's do. `the_page_formats_as_the_crate_does` runs
      this block and compares it with the crate. */
   const SIZE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
@@ -82,6 +82,11 @@
     const ext = name.slice(dot + 1);
     const n = [...ext].length;
     return n >= 1 && n <= 5 && /^[\p{Alphabetic}\p{N}]+$/u.test(ext) ? ext.toUpperCase() : "";
+  }
+  /* A size's `×3`: other files are exactly this size. One width past 99. */
+  function twinsText(n) {
+    if (!(n > 1)) return "";
+    return n <= 99 ? "×" + n : "×99+";
   }
   /* ---- end of the crate's formats ---- */
   /* The decimal mark is the language's, as `scour_ui::decimal_mark` says. */

@@ -74,6 +74,8 @@ pub(super) fn api_search(stream: &mut TcpStream, client: &Pool, req: &http::Req,
                         // Where a `content:` query found its text, cut in three
                         // at the find: the page counts in UTF-16, not bytes.
                         "found": h.found.iter().filter(|_| text).map(found_json).collect::<Vec<_>>(),
+                        // How many files are exactly this size, when more than one.
+                        "twins": h.twins,
                     })
                 })
                 .collect();

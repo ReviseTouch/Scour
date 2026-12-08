@@ -378,6 +378,17 @@ pub(crate) fn wire(wiring: &Wiring) {
                     w.set_content_max_choice(value.clone());
                     change.content_max_mb = value.parse().ok();
                 }
+                // Off, or on from a floor: the rows say it again once the
+                // service has counted, which moves the list.
+                "copies" => {
+                    w.set_copies_choice(value.clone());
+                    let on = value != "off";
+                    w.set_twins_shown(on);
+                    change.copies_off = Some(!on);
+                    if on {
+                        change.copies_min_mb = value.parse().ok();
+                    }
+                }
                 "database-max" => {
                     w.set_database_max_choice(value.clone());
                     change.database_max_mb = value.parse().ok();
@@ -562,6 +573,26 @@ pub(crate) fn wire(wiring: &Wiring) {
         });
     }
 
+    {
+        let weak = window.as_weak();
+        let link = Rc::clone(link);
+        let cat = Rc::clone(cat);
+        window.on_peek_compare(move || {
+            let Some(w) = weak.upgrade() else { return };
+            crate::copies::compare(&w, &cat.borrow(), &link);
+        });
+    }
+    {
+        let weak = window.as_weak();
+        // A row's `×N`: its copies are listed in the preview, which follows
+        // the selection the press has just made, so it is opened if closed.
+        window.on_copies_asked(move |_| {
+            let Some(w) = weak.upgrade() else { return };
+            if !w.get_peeking() {
+                w.invoke_peek_toggled();
+            }
+        });
+    }
     {
         let link = Rc::clone(link);
         let state = Rc::clone(state);

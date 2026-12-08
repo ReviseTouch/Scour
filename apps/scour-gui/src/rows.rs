@@ -225,6 +225,8 @@ pub struct Shape<'a> {
     pub kind: &'a str,
     /// `this volume does not record reads…`, already translated.
     pub frozen_note: &'a str,
+    /// What a size's `×3` says on hover, translated, `{n}` for the count.
+    pub twins_note: &'a str,
     pub now: i64,
     pub system_icons: bool,
 }
@@ -303,11 +305,21 @@ fn cell_of(h: &Hit, id: &str, shape: &Shape, terms: &[String]) -> Cell {
         }
         // A folder's size is what the index holds under it, and the `~` says so:
         // the scan rules leave things out.
-        "size" => num(match (h.is_dir, h.under.as_ref()) {
-            (true, Some(u)) => format!("~{}", scour_ui::format::size(u.disk, decimal())),
-            (true, None) => String::new(),
-            (false, _) => scour_ui::format::size(h.meta.size.max(0) as u64, decimal()),
-        }),
+        "size" => {
+            let cell = num(match (h.is_dir, h.under.as_ref()) {
+                (true, Some(u)) => format!("~{}", scour_ui::format::size(u.disk, decimal())),
+                (true, None) => String::new(),
+                (false, _) => scour_ui::format::size(h.meta.size.max(0) as u64, decimal()),
+            });
+            match scour_ui::format::twins(h.twins) {
+                Some(note) if !h.is_dir => Cell {
+                    note: note.into(),
+                    hint: shape.twins_note.replace("{n}", &h.twins.to_string()).into(),
+                    ..cell
+                },
+                _ => cell,
+            }
+        }
         "disk" => num(if h.meta.disk > 0 {
             scour_ui::format::size(h.meta.disk as u64, decimal())
         } else {
@@ -364,6 +376,11 @@ pub fn row_of(h: &Hit, terms: &[String], shape: &Shape, fresh: bool) -> Row {
         sys_icon,
         has_sys_icon,
         runs: !h.is_dir && scour_core::runs_when_opened(h.name(), h.meta.mode),
+        twins: if h.is_dir {
+            0
+        } else {
+            h.twins.min(i32::MAX as u32) as i32
+        },
     }
 }
 
@@ -1147,6 +1164,16 @@ impl Rows {
             .at(row)
             .map(|k| (k.row.path.to_string(), k.row.is_dir, k.bytes))
             .filter(|(p, _, _)| !p.is_empty())
+    }
+
+    /// How many files share a row's size, and that size, if its page is in
+    /// hand and the count is more than one.
+    pub fn twins_at(&self, row: usize) -> Option<(u32, i64)> {
+        let pages = self.pages.borrow();
+        pages
+            .at(row)
+            .filter(|k| k.row.twins > 1)
+            .map(|k| (k.row.twins as u32, k.bytes))
     }
 
     /// Where a `content:` query found its text in a row's file, if its page

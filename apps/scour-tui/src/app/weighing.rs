@@ -45,12 +45,12 @@ impl App {
         if !self.peeking {
             return Want::Nothing;
         }
-        match self.here() {
-            Some(hit) if !hit.is_dir => Want::Peek(hit.path.clone()),
-            _ => {
+        match self.peek_here() {
+            Want::Nothing => {
                 self.peeking = false;
                 Want::Nothing
             }
+            want => want,
         }
     }
 
@@ -60,9 +60,58 @@ impl App {
             return Want::Nothing;
         }
         self.peek = None;
-        match self.here() {
-            Some(hit) if !hit.is_dir => Want::Peek(hit.path.clone()),
-            _ => Want::Nothing,
+        self.peek_here()
+    }
+
+    /// What the peek asks about the file under the cursor: the file, and the
+    /// others of its size when its row says there are some. The heading
+    /// stands from the row's count while the list comes.
+    fn peek_here(&mut self) -> Want {
+        self.copies = None;
+        let Some(hit) = self.here().filter(|h| !h.is_dir) else {
+            return Want::Nothing;
+        };
+        let path = hit.path.clone();
+        let (twins, size) = (hit.twins, hit.meta.size.max(0) as u64);
+        if self.copies_off || twins < 2 {
+            return Want::Peek(path, None);
+        }
+        self.copies = Some(Copies {
+            path: path.clone(),
+            size,
+            total: u64::from(twins - 1),
+            ..Default::default()
+        });
+        Want::Peek(path, Some(size))
+    }
+
+    /// The other files of the peeked one's size, when they are about it.
+    pub fn copies_came(&mut self, path: String, others: Vec<(String, String)>, total: u64) {
+        let Some(copies) = self.copies.as_mut().filter(|c| c.path == path) else {
+            return;
+        };
+        let mut others = others;
+        // Stable: within a verdict the paths keep the index's order.
+        others.sort_by_key(|(_, verdict)| scour_ui::copies::rank(verdict));
+        copies.others = others;
+        copies.total = total;
+        copies.comparing = false;
+        self.dirty = true;
+    }
+
+    /// The press: the same files again, each held against the peeked one.
+    pub fn compare(&mut self) -> Want {
+        let Some(copies) = self.copies.as_mut() else {
+            return Want::Nothing;
+        };
+        if copies.comparing || copies.read() || copies.total == 0 {
+            return Want::Nothing;
+        }
+        copies.comparing = true;
+        self.dirty = true;
+        Want::Compare {
+            path: copies.path.clone(),
+            size: copies.size,
         }
     }
 

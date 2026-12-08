@@ -238,6 +238,15 @@
     color: var(--ink-2);
     white-space: nowrap;
   }
+  /* A size another file shares: `×3` in a slot of one width after the number,
+     quiet, and a press away from the preview's list. The window's twins-slot. */
+  td.n.tw { overflow: hidden; text-overflow: clip; }
+  td.n.tw .sz { display: inline-block; max-width: calc(100% - 30px); overflow: hidden; text-overflow: ellipsis; vertical-align: middle; }
+  td.n.tw .twn {
+    display: inline-block; width: 24px; margin-left: 6px; text-align: left; vertical-align: middle;
+    font-size: 11px; color: var(--ink-3); cursor: pointer;
+  }
+  td.n.tw .twn:empty { cursor: default; }
   td.kind { font-size: 11.5px; color: var(--ink-2); white-space: nowrap; }
   .empty { padding: calc(var(--u) * 10) calc(var(--u) * 6) calc(var(--u) * 4); text-align: center; color: var(--ink-3); font-size: 13px; }
   .empty code { font-family: var(--mono); color: var(--ink-2); }

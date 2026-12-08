@@ -102,6 +102,10 @@ pub(super) fn search(cx: &Cx, got: Got) {
         cat,
         "this volume does not record reads (noatime) — the number shown would be left over from when the file was created",
     );
+    let twins_note = t(
+        cat,
+        "{n} files of exactly this size — perhaps copies; the preview compares them",
+    );
     let page: Vec<Row> = r
         .hits
         .iter()
@@ -116,6 +120,7 @@ pub(super) fn search(cx: &Cx, got: Got) {
                     mounts: &state.borrow().mounts,
                     kind: &t(cat, h.kind.msgid()),
                     frozen_note: &frozen_note,
+                    twins_note: &twins_note,
                     now,
                     system_icons: w.get_system_icons(),
                 },

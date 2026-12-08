@@ -188,6 +188,16 @@
       appsAgain();
       drawSettings();
     });
+    /* Off, or on from a floor in megabytes; `0` is the service's own, 1. The
+       rows say it again once the service has counted, which moves the list. */
+    seg("seg-copies", [["off", T("Off")], ["0", "1 MB"], ["10", "10 MB"], ["100", "100 MB"]],
+      k.copies_off ? "off" : String(k.copies_min_mb || 0), (v) => {
+        KEPT.copies_off = v === "off";
+        const change = { copies_off: KEPT.copies_off };
+        if (v !== "off") KEPT.copies_min_mb = change.copies_min_mb = Number(v);
+        keep(change);
+        drawSettings();
+      });
     seg("seg-typos", [["off", T("Off")], ["", T("When nothing is found")], ["always", T("Always")]],
       k.typos === "off" || k.typos === "always" ? k.typos : "", (v) => {
         KEPT.typos = v;

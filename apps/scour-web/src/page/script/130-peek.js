@@ -246,6 +246,91 @@
     keep({ preview_details: PEEK.details });
   });
 
+  /* ---- the other files of its size: listed, and read only on the press ---- */
+
+  const peekCopies = document.getElementById("peek-copies");
+  /* Lines listed; the same files first once read, the rest counted under. */
+  const COPIES_SHOWN = 8;
+  const COPY_RANK = { same: 0, ends: 1, linked: 2, unread: 3, differs: 4, unreadable: 5 };
+  const COPY_SAID = {
+    same: "same", linked: "same file (link)", ends: "same ends",
+    differs: "different", unreadable: "unreadable", unread: "not read",
+  };
+  let copiesAsk = null;
+  function copiesHead(n) {
+    return n === 1 ? T("1 other file of this size") : T("{n} other files of this size", { n: fmt(n) });
+  }
+  function peekCopiesOf(f, full) {
+    if (copiesAsk) copiesAsk.abort();
+    copiesAsk = null;
+    peekCopies.hidden = true;
+    peekCopies.textContent = "";
+    if (f.is_dir || !(f.twins > 1) || !twinsShown()) return;
+    const head = document.createElement("div");
+    head.className = "pc-head";
+    const said = document.createElement("span");
+    said.textContent = copiesHead(f.twins - 1);
+    const press = document.createElement("button");
+    press.type = "button";
+    press.textContent = T("Compare");
+    press.disabled = true;
+    head.append(said, press);
+    const list = document.createElement("div");
+    list.className = "pc-list";
+    peekCopies.append(head, list);
+    peekCopies.hidden = false;
+    const ask = (read) => {
+      const ctrl = new AbortController();
+      copiesAsk = ctrl;
+      SERVICE.copies(full, f.size, read, ctrl.signal).then((j) => {
+        if (ctrl.signal.aborted || PEEK.path !== full) return;
+        const others = [...(j.others || [])]
+          .sort((a, b) => (COPY_RANK[a.verdict] ?? 6) - (COPY_RANK[b.verdict] ?? 6));
+        const done = others.some((o) => o.verdict);
+        said.textContent = copiesHead(j.total || 0);
+        list.textContent = "";
+        for (const o of others.slice(0, COPIES_SHOWN)) {
+          const line = document.createElement("div");
+          // The name first, then the folder: a path cut at its end loses the name.
+          const cut = o.path.lastIndexOf("/");
+          const name = document.createElement("span");
+          name.className = "pc-name";
+          name.textContent = o.path.slice(cut + 1);
+          const where = document.createElement("span");
+          where.className = "pc-path";
+          where.textContent = homeForm(o.path.slice(0, Math.max(cut, 1)));
+          line.title = o.path;
+          line.append(name, where);
+          if (o.verdict && COPY_SAID[o.verdict]) {
+            const v = document.createElement("span");
+            v.className = o.verdict === "same" ? "pc-said same" : "pc-said";
+            v.textContent = T(COPY_SAID[o.verdict]);
+            line.append(v);
+          }
+          list.append(line);
+        }
+        const left = (j.total || 0) - Math.min(others.length, COPIES_SHOWN);
+        if (left > 0) {
+          const more = document.createElement("div");
+          more.className = "pc-more";
+          more.textContent = T("and {n} more", { n: fmt(left) });
+          list.append(more);
+        }
+        press.textContent = T(done ? "Compared" : "Compare");
+        press.disabled = done || !(j.total > 0);
+      }).catch(() => {
+        /* An older service, or a refusal: the heading goes with the list. */
+        if (!ctrl.signal.aborted) peekCopies.hidden = true;
+      });
+    };
+    press.addEventListener("click", () => {
+      press.disabled = true;
+      press.textContent = T("Comparing…");
+      ask(true);
+    });
+    ask(false);
+  }
+
   /* Dimensions and length are known only to a decoder, so they arrive from
    * the element rather than costing every row a decode at scan time. */
   function addFact(key, value) {
@@ -676,6 +761,7 @@
     peekCrumbs.replaceChildren(...peekCrumbsOf(f.path));
     peekActsOf(f.is_dir ? "folder" : "file", 1);
     peekInfoOf(f);
+    peekCopiesOf(f, full);
     peekFoundOf(f);
     showPeekView(false);
     clearTimeout(PEEK.timer);

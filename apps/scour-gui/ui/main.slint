@@ -11,7 +11,7 @@ export { DragTray }
 import { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow, GrepInk, GrepPill, GrepMenu } from "grep-parts.slint";
 export { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow }
 import { ListView, ScrollView } from "std-widgets.slint";
-import { Cell, HeadInfo, Found, PeekCrumb, PeekAct, PeekHeavy, PeekNew, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, FlowRow, GridRowView, GridCellView, KeyLine, AppLine } from "types.slint";
+import { Cell, HeadInfo, Found, PeekCrumb, PeekAct, PeekHeavy, PeekNew, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, FlowRow, GridRowView, GridCellView, KeyLine, AppLine, PeekCopy } from "types.slint";
 import { FlowView, SheetView, FlowSelect } from "flow.slint";
 // Re-exported for the generated Rust API.
 export { Cell, HeadInfo, Found, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, KeyLine }
@@ -513,6 +513,14 @@ export component MainWindow inherits Window {
     in-out property <bool> peek-details;
     in property <string> word-details: "Details";
     callback peek-details-toggled(bool);
+    /// The other files of the previewed one's size: a heading, those listed,
+    /// what is left out, and the press that reads them. No heading, no block.
+    in property <string> peek-copies-head;
+    in property <[PeekCopy]> peek-copies;
+    in property <string> peek-copies-more;
+    in property <string> word-compare: "Compare";
+    in property <bool> peek-copies-can-compare;
+    callback peek-compare();
     /// Nothing of it can be drawn: said, and the desktop's previewer offered.
     in property <bool> peek-cannot;
     in property <bool> peek-native;
@@ -668,6 +676,15 @@ export component MainWindow inherits Window {
     // The headings in shown order, handed in from `scour-ui` by `dress()` in
     // `main.rs`, so the header row and every row below it use one list.
     in-out property <[HeadInfo]> heads;
+    // Which shown column is the size, -1 when it is hidden: a press in its
+    // `×N` slot asks for the copies. Set with `heads`.
+    in property <int> size-col: -1;
+    // Rows say how many files share their size, and the size column keeps
+    // a slot of one width for it, so the numbers stay in line.
+    in property <bool> twins-shown: true;
+    property <length> twins-slot: 30px;
+    // A row's `×N` was pressed: its copies, in the preview.
+    callback copies-asked(int);
     /// Whether the kind's icon is drawn at the front of each row: only while
     /// the name is the first column, since the room it takes is the name's.
     out property <bool> iconed: root.heads.length > 0 && root.heads[0].id == "name";
@@ -975,6 +992,10 @@ export component MainWindow inherits Window {
     in property <string> set-apps-above;
     in property <string> set-apps-above-note;
     callback apps-above-picked(bool);
+    in property <string> set-copies;
+    in property <string> set-copies-note;
+    in property <[string]> copies-labels;
+    in-out property <string> copies-choice: "0";
     in property <string> set-field-words;
     in property <string> set-field-words-note;
     in property <[string]> field-words-labels;
@@ -4064,6 +4085,8 @@ export component MainWindow inherits Window {
                             property <int> i: slot.i;
                             property <Row> here: slot.row;
                             property <bool> path-hovered: false;
+                            // Over a size's `×N`, which a press opens.
+                            property <bool> note-hovered: false;
                             visible: slot.i >= 0;
                             x: 0px;
                             y: (i - root.slot-from) * Theme.row-height;
@@ -4112,9 +4135,12 @@ export component MainWindow inherits Window {
                             }
 
                             rowtouch := TouchArea {
-                                mouse-cursor: slot-box.path-hovered ? pointer : default;
+                                mouse-cursor: slot-box.path-hovered || slot-box.note-hovered ? pointer : default;
                                 clicked => {
                                     root.selected = i;
+                                    if (slot-box.note-hovered) {
+                                        root.copies-asked(i);
+                                    }
                                     root.focus-query();
                                     root.tip-text = root.tip-pending;
                                 }
@@ -4282,9 +4308,16 @@ export component MainWindow inherits Window {
                                     if h.id != "name": Rectangle {
                                         width: root.cw[ci];
                                         property <bool> is-path: h.id == "path";
+                                        // The size's `×N`, in a slot at the right.
+                                        property <length> slot: h.id == "size" && root.twins-shown ? root.twins-slot : 0px;
                                         property <bool> under: rowtouch.has-hover
                                             && rowtouch.mouse-x >= root.cx[ci]
                                             && rowtouch.mouse-x < root.cx[ci] + root.cw[ci];
+                                        property <bool> on-note: self.under && c.note != ""
+                                            && rowtouch.mouse-x >= root.cx[ci] + root.cw[ci] - self.slot;
+                                        changed on-note => {
+                                            slot-box.note-hovered = self.on-note;
+                                        }
                                         changed under => {
                                             if (self.is-path) {
                                                 slot-box.path-hovered = self.under;
@@ -4313,7 +4346,10 @@ export component MainWindow inherits Window {
                                                 (here.picked || i == root.selected) ? 0.16 : 0.11);
                                         }
                                         cell-txt := Text {
-                                            width: parent.width;
+                                            // Left-held: an element narrower than its
+                                            // parent is centred in it otherwise.
+                                            x: 0px;
+                                            width: parent.width - parent.slot;
                                             height: parent.height;
                                             text: c.text;
                                             // Only the folder is monospace: a path is read
@@ -4333,6 +4369,16 @@ export component MainWindow inherits Window {
                                             width: min(cell-txt.preferred-width, parent.width);
                                             height: 1px;
                                             background: Theme.q-key.with-alpha(0.75);
+                                        }
+                                        if self.slot > 0px && c.note != "": Text {
+                                            x: parent.width - parent.slot + 6px;
+                                            width: parent.slot - 6px;
+                                            height: parent.height;
+                                            text: c.note;
+                                            color: Theme.ink-3;
+                                            font-size: 11px;
+                                            vertical-alignment: center;
+                                            overflow: clip;
                                         }
                                     }
                                 }
@@ -6270,6 +6316,71 @@ export component MainWindow inherits Window {
                             }
                         }
 
+                        // The other files of its size: listed from the index,
+                        // and read only when the press asks. "Same" is drawn
+                        // heavier, not in another colour.
+                        if root.peek-copies-head != "": VerticalLayout {
+                            spacing: 2px;
+                            padding-top: 2px;
+                            HorizontalLayout {
+                                height: 22px;
+                                Text {
+                                    text: root.peek-copies-head;
+                                    color: Theme.ink-2;
+                                    font-size: 11.5px;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                    vertical-alignment: center;
+                                }
+                                Rectangle {
+                                    width: compare-said.preferred-width + 12px;
+                                    border-radius: 5px;
+                                    border-width: 1px;
+                                    border-color: comparetouch.has-hover && root.peek-copies-can-compare ? Theme.line : transparent;
+                                    compare-said := Text {
+                                        text: root.word-compare;
+                                        color: comparetouch.has-hover && root.peek-copies-can-compare ? Theme.ink : Theme.ink-3;
+                                        font-size: 11.5px;
+                                        vertical-alignment: center;
+                                    }
+                                    comparetouch := TouchArea {
+                                        enabled: root.peek-copies-can-compare;
+                                        mouse-cursor: root.peek-copies-can-compare ? pointer : default;
+                                        clicked => { root.peek-compare(); }
+                                    }
+                                }
+                            }
+                            for copy in root.peek-copies: HorizontalLayout {
+                                spacing: 8px;
+                                Text {
+                                    text: copy.name;
+                                    color: Theme.ink-2;
+                                    font-size: 11px;
+                                    overflow: elide;
+                                    max-width: self.preferred-width;
+                                    horizontal-stretch: 0;
+                                }
+                                Text {
+                                    text: copy.folder;
+                                    color: Theme.ink-3;
+                                    font-size: 11px;
+                                    overflow: elide;
+                                    horizontal-stretch: 1;
+                                }
+                                if copy.said != "": Text {
+                                    text: copy.said;
+                                    color: copy.same ? Theme.ink : Theme.ink-3;
+                                    font-size: 11px;
+                                    font-weight: copy.same ? 600 : 400;
+                                }
+                            }
+                            if root.peek-copies-more != "": Text {
+                                text: root.peek-copies-more;
+                                color: Theme.ink-3;
+                                font-size: 11px;
+                            }
+                        }
+
                         if root.peek-details: VerticalLayout {
                             spacing: 3px;
                             padding-top: 4px;
@@ -7120,6 +7231,10 @@ export component MainWindow inherits Window {
         set-apps-above-note: root.set-apps-above-note;
         apps-above: root.apps-above;
         apps-above-picked(a0) => { root.apps-above-picked(a0); }
+        set-copies: root.set-copies;
+        set-copies-note: root.set-copies-note;
+        copies-labels: root.copies-labels;
+        copies-choice: root.copies-choice;
         set-tabs: root.set-tabs;
         set-tabs-note: root.set-tabs-note;
         tabs-on: root.tabs-on;

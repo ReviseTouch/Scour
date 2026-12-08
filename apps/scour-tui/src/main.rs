@@ -105,6 +105,7 @@ fn main() -> Result<()> {
     state.folders = kept.folders.clone();
     state.accents_exact = kept.accents_exact;
     state.apps_above_off = kept.apps_above_off;
+    state.copies_off = kept.copies_off;
     state.typos = kept.typos.clone();
 
     if let Some(size) = args.once.clone() {
@@ -453,6 +454,11 @@ fn run(
                 state.peek = Some(*look);
                 state.dirty = true;
             }
+            Beat::Reply(Got::Copies {
+                path,
+                others,
+                total,
+            }) => state.copies_came(path, others, total),
             Beat::Reply(Got::Dupes { groups, waste }) => {
                 state.dupes = groups;
                 state.waste = waste;
@@ -580,6 +586,11 @@ fn settle(state: &mut App, link: &Link, waiting: &Receiver<Beat>, quiet: u64) {
             Beat::Reply(Got::Missing(missing)) => state.missing = Some(*missing),
             Beat::Reply(Got::Kinds(kinds)) => state.scope_counted(kinds),
             Beat::Reply(Got::Peek(look)) => state.peek = Some(*look),
+            Beat::Reply(Got::Copies {
+                path,
+                others,
+                total,
+            }) => state.copies_came(path, others, total),
             Beat::Reply(Got::Dupes { groups, waste }) => {
                 state.dupes = groups;
                 state.waste = waste;
@@ -758,7 +769,21 @@ fn act(want: Want, link: &Link) {
             link.later(Ask::Missing { path: path.clone() });
             link.later(Ask::Kinds { path });
         }
-        Want::Peek(path) => link.later(Ask::Preview { path }),
+        Want::Peek(path, twins) => {
+            link.later(Ask::Preview { path: path.clone() });
+            if let Some(size) = twins {
+                link.later(Ask::Copies {
+                    path,
+                    size,
+                    read: false,
+                });
+            }
+        }
+        Want::Compare { path, size } => link.later(Ask::Copies {
+            path,
+            size,
+            read: true,
+        }),
         Want::OffRules(off) => link.later(Ask::OffRules(off)),
         Want::Remember(change) => link.later(Ask::Remember(change)),
         // On the slow lane like the rest: `gsettings` is a process to start.

@@ -255,6 +255,7 @@ pub fn answered(
                 mounts: &s.mounts,
                 kind: &kind_word,
                 frozen_note: &frozen_note,
+                twins_note: "",
                 now,
                 system_icons: false,
             },

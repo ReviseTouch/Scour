@@ -92,3 +92,37 @@ fn mtime_of(client: &Pool, path: &str) -> i64 {
         _ => 0,
     }
 }
+
+/// `/api/copies?path=…&size=…[&read=1]`: the other files of one file's size,
+/// and with `read`, what each is to it. `size` is what the row showed.
+pub fn api_copies(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
+    let Some(path) = req.param("path").filter(|p| !p.is_empty()) else {
+        return http::fail(stream, "400 Bad Request", "no path");
+    };
+    let Some(size) = req.param("size").and_then(|s| s.parse::<u64>().ok()) else {
+        return http::fail(stream, "400 Bad Request", "no size");
+    };
+    let request = Request::Copies {
+        path: path.to_owned(),
+        size,
+        read: req.param("read").is_some_and(|r| r == "1"),
+    };
+    match call(client, request) {
+        Ok(Response::Copies {
+            size,
+            others,
+            total,
+            read,
+        }) => http::json(
+            stream,
+            &serde_json::json!({
+                "size": size,
+                "others": others,
+                "total": total,
+                "read": read,
+            }),
+        ),
+        Ok(_) => http::fail(stream, "502 Bad Gateway", "unexpected reply"),
+        Err(e) => http::fail(stream, "502 Bad Gateway", &e),
+    }
+}

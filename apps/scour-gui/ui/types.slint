@@ -28,6 +28,9 @@ export struct Cell {
     dim: bool,
     // Hover text, where the column has more to say than fits.
     hint: string,
+    // Said quietly after the text, in a slot of its own so the numbers stay
+    // in line: `×3` beside a size held by three files. Empty for most cells.
+    note: string,
 }
 
 /// One line of the screen of keys, from `scour_ui::shortcuts`: a heading on
@@ -214,6 +217,17 @@ export struct AppLine {
     iconed: bool,
 }
 
+/// Another file of the previewed one's size, as the preview lists it: where it
+/// is, and once read, what it is to the one previewed.
+export struct PeekCopy {
+    // The name first, then the folder: a path cut at its end loses the name.
+    name: string,
+    folder: string,
+    said: string,
+    // The same bytes, read: drawn heavier, never in another colour.
+    same: bool,
+}
+
 export struct Row {
     // One per shown column, in the order they are shown. Rebuilt only when the
     // chosen columns change; widths travel separately in `cw`.
@@ -252,6 +266,9 @@ export struct Row {
     // Opening it would start a program (`scour_core::runs_when_opened`): a
     // double-click shows it in its folder instead.
     runs: bool,
+    // How many files the index holds of exactly this size, this one among
+    // them, when that is more than one: a copy is possible. See `Hit::twins`.
+    twins: int,
 }
 
 /// A slot of the detail list and the row it is showing; `i` is -1 past the

@@ -66,6 +66,8 @@ pub fn frame(f: &mut Frame, app: &App, theme: &Theme) {
     let chosen = theme.chosen(&app.theme);
     let theme = &chosen;
     let area = f.area();
+    // Set again by the peek when it draws its button; otherwise there is none.
+    app.compare_at.set(None);
     // The settings are a screen of their own, over everything but the help.
     if app.settings {
         settings_screen(f, area, app, theme);
@@ -198,7 +200,10 @@ fn apps_lines(f: &mut Frame, area: Rect, app: &App, theme: &Theme) {
     if app.apps.shown.is_empty() {
         let none = app.say("No application or program file by this name");
         f.render_widget(
-            Paragraph::new(Line::from(Span::styled(format!("   {none}"), Style::new().fg(theme.ink_3())))),
+            Paragraph::new(Line::from(Span::styled(
+                format!("   {none}"),
+                Style::new().fg(theme.ink_3()),
+            ))),
             area,
         );
         return;
@@ -220,8 +225,18 @@ fn apps_lines(f: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             } else {
                 Style::new()
             };
-            let about = app.apps.about.get(i).map(String::as_str).unwrap_or_default();
-            let place = app.apps.places.get(i).map(String::as_str).unwrap_or_default();
+            let about = app
+                .apps
+                .about
+                .get(i)
+                .map(String::as_str)
+                .unwrap_or_default();
+            let place = app
+                .apps
+                .places
+                .get(i)
+                .map(String::as_str)
+                .unwrap_or_default();
             // The name side cut to its column, and padded out to it.
             let name: String = a.name.chars().take(split.saturating_sub(4)).collect();
             let room = split.saturating_sub(3 + name.chars().count());
@@ -238,11 +253,20 @@ fn apps_lines(f: &mut Frame, area: Rect, app: &App, theme: &Theme) {
             let pad = split.saturating_sub(3 + name.chars().count() + about.chars().count());
             let place_room = (area.width as usize).saturating_sub(split + 2);
             Line::from(vec![
-                Span::styled(if here { " ▸ " } else { "   " }, Style::new().fg(theme.key())),
-                Span::styled(name, Style::new().fg(theme.ink()).add_modifier(Modifier::BOLD)),
+                Span::styled(
+                    if here { " ▸ " } else { "   " },
+                    Style::new().fg(theme.key()),
+                ),
+                Span::styled(
+                    name,
+                    Style::new().fg(theme.ink()).add_modifier(Modifier::BOLD),
+                ),
                 Span::styled(about, Style::new().fg(theme.ink_3())),
                 Span::raw(" ".repeat(pad + 2)),
-                Span::styled(list::tail(place, place_room), Style::new().fg(theme.ink_3())),
+                Span::styled(
+                    list::tail(place, place_room),
+                    Style::new().fg(theme.ink_3()),
+                ),
             ])
             .style(ground)
         })

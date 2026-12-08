@@ -75,6 +75,12 @@ pub enum Ask {
     Preview {
         path: String,
     },
+    /// The other files of a file's size; with `read`, each held against it.
+    Copies {
+        path: String,
+        size: u64,
+        read: bool,
+    },
     /// The query read back: which run of it is what. Sent beside every search;
     /// it costs the parser, not the index.
     Explain {
@@ -185,6 +191,13 @@ pub enum Got {
     Kinds(Vec<(String, u64)>),
     /// The head of a file, and what shape it is.
     Peek(Box<scour_preview::Look>),
+    /// The other files of the peeked file's size, as `(path, verdict)`; the
+    /// verdicts are empty until they are read.
+    Copies {
+        path: String,
+        others: Vec<(String, String)>,
+        total: u64,
+    },
     /// Duplicate groups, largest saving first, and what they come to.
     Dupes {
         groups: Vec<(u64, u64, String)>,
@@ -534,6 +547,11 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
             Ask::Lens(l) => Some(l.tag),
             _ => None,
         };
+        // The answer names no file; the question did.
+        let for_copies = match &ask {
+            Ask::Copies { path, .. } => Some(path.clone()),
+            _ => None,
+        };
         let for_place = match &ask {
             Ask::Sources { opening } => Some((*opening, String::new())),
             Ask::DiskCount { opening, id, .. } => Some((*opening, id.clone())),
@@ -578,6 +596,7 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
                 at: None,
                 line: None,
             },
+            Ask::Copies { path, size, read } => Request::Copies { path, size, read },
             // The whole scope and both groups: an age group is what lifts the
             // 200,000-row sampling cap, and a report that samples is a report
             // whose percentages are not the folder's.
@@ -815,6 +834,13 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
             }
             Ok(Response::Preview(look)) => {
                 let _ = out.send(Got::Peek(Box::new(look)));
+            }
+            Ok(Response::Copies { others, total, .. }) => {
+                let _ = out.send(Got::Copies {
+                    path: for_copies.unwrap_or_default(),
+                    others: others.into_iter().map(|o| (o.path, o.verdict)).collect(),
+                    total,
+                });
             }
             Ok(Response::Usage(usage)) => {
                 let _ = out.send(Got::Usage(Box::new(usage)));

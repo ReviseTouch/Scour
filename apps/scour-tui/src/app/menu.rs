@@ -300,7 +300,7 @@ impl App {
                 };
                 Want::Nothing
             }
-            "details" => Want::Peek(first.clone()),
+            "details" => Want::Peek(first.clone(), None),
             "drag" => self.drag_out(&rows),
             "csv" => self.write_sheet(),
 

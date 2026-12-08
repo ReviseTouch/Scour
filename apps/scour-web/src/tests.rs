@@ -483,7 +483,8 @@ fn the_page_formats_as_the_crate_does() {
         "{}\nconst sizes = {};\nconst stamps = {};\nconst names = {};\n\
          console.log(JSON.stringify(sizes.map((n) => [sizeAt(n, \".\"), sizeAt(n, \",\")])));\n\
          console.log(JSON.stringify(stamps.map(([s, o]) => stampAt(s, o))));\n\
-         console.log(JSON.stringify(names.map(badgeOf)));\n",
+         console.log(JSON.stringify(names.map(badgeOf)));\n\
+         console.log(JSON.stringify([0, 1, 2, 3, 99, 100, 4000000000].map(twinsText)));\n",
         &PAGE[from..to],
         list(sizes.iter().map(u64::to_string).collect()),
         list(stamps.iter().map(|(s, o)| format!("[{s},{o}]")).collect()),
@@ -510,7 +511,17 @@ fn the_page_formats_as_the_crate_does() {
     let mut next = || -> serde_json::Value {
         serde_json::from_str(lines.next().expect("a line of output")).expect("JSON")
     };
-    let (said_sizes, said_stamps, said_names) = (next(), next(), next());
+    let (said_sizes, said_stamps, said_names, said_twins) = (next(), next(), next(), next());
+    for (i, n) in [0u32, 1, 2, 3, 99, 100, 4_000_000_000]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(
+            said_twins[i],
+            scour_ui::format::twins(n).unwrap_or_default(),
+            "{n} files of one size"
+        );
+    }
     for (i, &n) in sizes.iter().enumerate() {
         for (j, mark) in ['.', ','].into_iter().enumerate() {
             assert_eq!(

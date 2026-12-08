@@ -173,7 +173,11 @@ pub(super) fn relayout(window: &MainWindow, table: &Table) {
 
 /// The headings, in the order they are shown; redone when either changes.
 pub(super) fn set_heads(window: &MainWindow, table: &Table, cat: &Catalogue) {
-    window.set_heads(ModelRc::new(VecModel::from(heads_of(table, cat))));
+    let heads = heads_of(table, cat);
+    // Where the size is, so a press in its `×N` slot can be told apart.
+    let size = heads.iter().position(|h| h.id == "size");
+    window.set_size_col(size.map_or(-1, |i| i as i32));
+    window.set_heads(ModelRc::new(VecModel::from(heads)));
 }
 
 /// The same, without a window — which is what makes the wiring testable.
