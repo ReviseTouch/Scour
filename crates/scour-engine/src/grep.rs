@@ -282,6 +282,7 @@ mod tests {
             },
             under: None,
             found: Vec::new(),
+            twins: 0,
         }
     }
 

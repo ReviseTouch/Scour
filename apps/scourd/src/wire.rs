@@ -191,11 +191,18 @@ fn read_machine_memory() -> u64 {
 /// What the settings say of how files are read, given to the engine.
 pub fn apply_reading(engine: &scour_engine::Engine, kept: &scour_settings::Settings) {
     engine.set_reading(reading(kept));
+    engine.set_twins(twins_floor(kept));
     engine.read_files_up_to(largest_read(kept));
     engine.read_databases_up_to(match kept.database_max_mb {
         0 => scour_engine::LARGEST_DATABASE,
         mb => u64::from(mb) << 20,
     });
+}
+
+/// From what size up a row says how many files share its size, as the settings
+/// say: none when that is switched off.
+pub fn twins_floor(kept: &scour_settings::Settings) -> Option<u64> {
+    (!kept.copies_off).then(|| u64::from(kept.copies_min_mb.max(1)) << 20)
 }
 
 /// The largest file read for its words, in bytes, as the settings say.

@@ -52,6 +52,7 @@ impl Engine {
             res.similar = self.similar(query);
         }
         self.weigh_folders(&mut res);
+        self.count_twins(&mut res);
         res.took_us = started.elapsed().as_micros() as u64;
         Ok(res)
     }

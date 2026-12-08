@@ -21,6 +21,7 @@ fn hits(from: usize, n: usize) -> Vec<Hit> {
                 meta: scour_core::Meta::UNKNOWN,
                 under: None,
                 found: Vec::new(),
+                twins: 0,
             }
         })
         .collect()

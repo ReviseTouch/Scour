@@ -605,6 +605,7 @@ mod tests {
             },
             under: None,
             found: Vec::new(),
+            twins: 0,
         };
         let out = human(&Response::Search(SearchResponse {
             hits: vec![hit],

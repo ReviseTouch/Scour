@@ -5,8 +5,10 @@ mod questions;
 mod reading;
 mod search;
 mod sources;
+mod twins;
 pub use reading::*;
 pub use search::*;
+pub use twins::{COPIES_BUDGET, COPIES_LISTED, Copies};
 
 mod options;
 mod prepare;
@@ -98,6 +100,8 @@ struct Shared {
     texts: RwLock<Option<Arc<dyn scour_grep::Texts>>>,
     /// The largest file read for its words, in bytes. See [`Engine::read_files_up_to`].
     largest_read: AtomicU64,
+    /// How many files share each size. See [`Engine::set_twins`].
+    twins: Mutex<twins::Twins>,
     /// The same for a database. See [`Engine::read_databases_up_to`].
     largest_database: AtomicU64,
 }
@@ -248,6 +252,7 @@ impl Engine {
             largest_database: AtomicU64::new(crate::LARGEST_DATABASE),
             read_as: AtomicU8::new(reading.bits()),
             similar: Mutex::new(None),
+            twins: Mutex::new(twins::Twins::default()),
             prepared: RwLock::new(None),
             prepared_at: Mutex::new(Instant::now() - PREPARE_EVERY),
             prepare_floor: AtomicU64::new(PREPARE_EVERY.as_micros() as u64),

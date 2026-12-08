@@ -510,6 +510,7 @@ impl App {
                         marks: h.marks.clone(),
                     })
                     .collect(),
+                twins: 0,
             })
             .collect();
         let n = hits.len();

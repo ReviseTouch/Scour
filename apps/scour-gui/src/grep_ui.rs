@@ -244,6 +244,7 @@ pub fn answered(
             meta: gf.meta,
             under: None,
             found: Vec::new(),
+            twins: 0,
         };
         let kind_word = cat.get(gf.kind.msgid());
         let row = crate::rows::row_of(

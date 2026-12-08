@@ -4,8 +4,10 @@
 //! 141.8 GB of the possible waste. Stage three compares rather than digests: it
 //! decides what somebody deletes.
 
+mod against;
 mod find;
 mod report;
+pub use against::*;
 pub use find::*;
 pub use report::*;
 

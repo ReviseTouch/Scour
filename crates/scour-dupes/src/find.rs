@@ -157,7 +157,7 @@ where
 
 /// One number from the first and last four kilobytes, and how much was read. A
 /// file shorter than two edges is read once and whole.
-fn edges(path: &Path, size: u64) -> std::io::Result<(u64, u64)> {
+pub(super) fn edges(path: &Path, size: u64) -> std::io::Result<(u64, u64)> {
     let mut f = File::open(path)?;
     let mut h = Fnv::new();
     // The size goes into the mark, so a short read cannot collide two lengths.
@@ -216,7 +216,7 @@ fn partition(paths: &[String], size: u64, budget: u64) -> (Vec<Vec<String>>, Vec
 
 /// Which file a name is, where the platform can say: the device and the inode.
 #[cfg(unix)]
-fn identity(p: &Path) -> Option<(u64, u64)> {
+pub(super) fn identity(p: &Path) -> Option<(u64, u64)> {
     use std::os::unix::fs::MetadataExt;
     std::fs::symlink_metadata(p)
         .ok()
@@ -224,12 +224,12 @@ fn identity(p: &Path) -> Option<(u64, u64)> {
 }
 
 #[cfg(not(unix))]
-fn identity(_: &Path) -> Option<(u64, u64)> {
+pub(super) fn identity(_: &Path) -> Option<(u64, u64)> {
     None
 }
 
 /// Byte for byte, stopping at the first difference.
-fn identical(a: &Path, b: &Path) -> std::io::Result<bool> {
+pub(super) fn identical(a: &Path, b: &Path) -> std::io::Result<bool> {
     // The same path twice needs no reading.
     if a == b {
         return Ok(true);

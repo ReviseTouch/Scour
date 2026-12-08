@@ -181,6 +181,16 @@ pub struct Hit {
     /// first few places. Empty for every other query.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub found: Vec<FoundLine>,
+    /// How many files the index holds of exactly this one's size, itself among
+    /// them, when that is more than one and the size is over the floor a person
+    /// chose: a copy is possible, not proven — nothing was read. Zero otherwise,
+    /// and from a service that does not count them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub twins: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// One place a `content:` query found its text in a file.
@@ -238,6 +248,7 @@ impl From<&Entry> for Hit {
             // What is under an entry is a question about the index, and this has none.
             under: None,
             found: Vec::new(),
+            twins: 0,
         }
     }
 }
@@ -495,6 +506,7 @@ mod tests {
             meta: Meta::UNKNOWN,
             under: None,
             found: Vec::new(),
+            twins: 0,
         };
         assert_eq!(h.name(), "c.txt");
     }

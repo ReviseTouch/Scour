@@ -199,6 +199,15 @@ pub struct Settings {
     /// switched off. `app:` lists them all the same. On by default.
     #[serde(default)]
     pub apps_above_off: bool,
+    /// A file's row no longer says how many files share its exact size. On by
+    /// default: nothing is read for it, only counted.
+    #[serde(default)]
+    pub copies_off: bool,
+    /// From how many megabytes up a row says it; zero is the service's own, 1.
+    /// Below a megabyte a shared size is mostly chance: 2,703 files of exactly
+    /// 4,096 bytes, measured here, are not copies of each other.
+    #[serde(default)]
+    pub copies_min_mb: u32,
     /// Whether the duplicates panel in the report is open. Closed by default: opening
     /// the report must not also hunt duplicates over thirty thousand candidates.
     #[serde(default)]

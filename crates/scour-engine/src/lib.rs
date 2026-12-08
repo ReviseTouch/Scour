@@ -10,5 +10,8 @@ mod grep;
 mod reconcile;
 mod tree;
 
-pub use engine::{Engine, EngineOptions, Explained, Keeping, Reading, Tuning, Typos, tune};
+pub use engine::{
+    COPIES_BUDGET, COPIES_LISTED, Copies, Engine, EngineOptions, Explained, Keeping, Reading,
+    Tuning, Typos, tune,
+};
 pub use grep::{GrepAsk, Grepped, GreppedFile, LARGEST_DATABASE, LARGEST_READ};

@@ -211,6 +211,8 @@ impl<'a> Segment<'a> {
             under: None,
             // And these by the content reading, the only one that read the file.
             found: Vec::new(),
+            // And these by the engine again, which keeps the count of sizes.
+            twins: 0,
             is_dir: self.num(Field::IsDir, row) != 0,
             kind: Kind::from_u8(self.num(Field::Kind, row) as u8).unwrap_or(Kind::File),
             meta: Meta {
