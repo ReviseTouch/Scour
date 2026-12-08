@@ -50,7 +50,9 @@ pub fn calls(since: i64) -> io::Result<Vec<Call>> {
             CALLS,
             &[
                 "number",
-                "cached_name",
+                // `Calls.CACHED_NAME`, whose column is `name`: `cached_name`
+                // throws (7 December, every phone).
+                "name",
                 "date",
                 "type",
                 "new",
