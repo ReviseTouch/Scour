@@ -43,6 +43,12 @@ fn the_faces_draw_a_pattern_as_the_search_reads_it() {
         r#"x !"""#,
         r#""ab"#,
         "a;~",
+        "müteferrika!osmanlı",
+        "a;b!c",
+        "merhaba!",
+        "x !y!z",
+        r#""a!b""#,
+        r#"müteferrika;"osmanlı" !"#,
     ] {
         let (must, forbid) = match Expr::new(&Needle::Text(pattern.into()), false) {
             Ok(e) => (e.must.len(), e.forbid.is_some()),

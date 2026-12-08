@@ -22,6 +22,7 @@
     const prev = v[c - 1], next = v[c], phrase = inPhrase(v, c);
     const closes = key === '"' ? phrase : key === ")" && !phrase && openGroups(v, c) > 0;
     if (closes && next === key) return [v, c + 1];
+    if (key === '"' && !phrase && next === '"') return [v, c + 1];
     const close = PAIR_CLOSE[key];
     if (!close || phrase || !pairBegins(prev, key) || !pairEnds(next)) return null;
     return [v.slice(0, c) + key + close + v.slice(c), c + 1];
@@ -40,7 +41,13 @@
   function pairBack(v, c) {
     const open = v[c - 1], close = c > 0 ? PAIR_CLOSE[open] : undefined;
     const at = c - 1;
-    if (!close || inPhrase(v, at)) return null;
+    if (!close) return null;
+    if (inPhrase(v, at)) {
+      if (open !== '"') return null;
+      const from = v.lastIndexOf('"', at - 1);
+      if (from < 0 || !termStarts(v[from - 1])) return null;
+      return [v.slice(0, from) + v.slice(from + 1, at) + v.slice(c), at - 1];
+    }
     if (v[c] === close) return [v.slice(0, at) + v.slice(c + 1), at];
     if (open !== '"' || !termStarts(v[at - 1])) return null;
     const end = v.indexOf('"', c);

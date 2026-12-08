@@ -2910,11 +2910,14 @@ export component MainWindow inherits Window {
                                             return accept;
                                         }
                                     }
-                                    // Backspace in an empty capsule, a space (it
-                                    // stays in its capsule), a quote, Tab (out of
-                                    // the capsule, for a new one): the pattern's own.
-                                    if (!e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift
-                                        && (e.text == Key.Backspace || e.text == " " || e.text == "\"" || e.text == Key.Tab)
+                                    // Backspace and Delete in an empty capsule or at
+                                    // a quote, a space (it stays in its capsule), a
+                                    // quote, `!`, Tab (out of the capsule, for a new
+                                    // one): the pattern's own. A quote and `!` are
+                                    // shifted on many keyboards.
+                                    if (!e.modifiers.control && !e.modifiers.alt
+                                        && ((!e.modifiers.shift && (e.text == Key.Backspace || e.text == Key.Delete || e.text == " " || e.text == Key.Tab))
+                                            || e.text == "\"" || e.text == "!")
                                         && root.grep-key(e.text)) {
                                         return accept;
                                     }

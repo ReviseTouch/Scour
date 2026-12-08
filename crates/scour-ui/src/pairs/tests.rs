@@ -85,6 +85,8 @@ fn a_closer_typed_at_its_closer_steps_over() {
     assert_eq!(ty("\"‸\"", "\""), some("\"\"‸"));
     assert_eq!(ty("(a|b‸)", ")"), some("(a|b)‸"));
     assert_eq!(ty("rapor (1‸).pdf", ")"), some("rapor (1)‸.pdf"));
+    assert_eq!(ty("‸\"ab\"", "\""), some("\"‸ab\""));
+    assert_eq!(ty("x ‸\"\"", "\""), some("x \"‸\""));
     assert_eq!(ty("a‸)", ")"), None);
     assert_eq!(ty("\"(‸)\"", ")"), None);
 }
@@ -112,6 +114,10 @@ fn backspace_takes_an_empty_pair_and_a_phrases_quotes() {
     assert_eq!(back("path:\"‸\""), some("path:‸"));
     assert_eq!(back("\"‸ab c\" x"), some("‸ab c x"));
     assert_eq!(back("!\"‸ğü\""), some("!‸ğü"));
+    // Just past its closing quote: the same, a quote never goes alone.
+    assert_eq!(back("\"ab\"‸"), some("ab‸"));
+    assert_eq!(back("x \"a b\"‸ y"), some("x a b‸ y"));
+    assert_eq!(back("\"\"‸"), some("‸"));
 }
 
 /// Anywhere else Backspace takes one character, as it always did.
@@ -119,7 +125,7 @@ fn backspace_takes_an_empty_pair_and_a_phrases_quotes() {
 fn elsewhere_backspace_is_left_alone() {
     assert_eq!(back("path:\"‸My Docs\""), None);
     assert_eq!(back("rapor (‸1).pdf"), None);
-    assert_eq!(back("\"ab\"‸"), None);
+    assert_eq!(back("path:\"My Docs\"‸"), None);
     assert_eq!(back("\"a (‸)\""), None);
     assert_eq!(back("\"‸ab"), None);
     assert_eq!(back("ab‸"), None);

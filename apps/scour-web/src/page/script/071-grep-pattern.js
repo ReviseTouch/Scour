@@ -57,6 +57,20 @@
       else if (start === null) start = i;
     });
     if (start !== null) tokens.push([start, chars.length]);
+    // `a!b` is two clauses, as the search splits it: not in a token that
+    // starts with a quote, not after `;` or `|`, not a last `!` (`hello!`).
+    const split = [];
+    for (const [a, b] of tokens) {
+      let from = a, q = false;
+      if (chars[a] !== '"') {
+        for (let i = a; i < b; i++) {
+          if (chars[i] === '"') q = !q;
+          else if (chars[i] === "!" && !q && i > a && i + 1 < b && chars[i - 1] !== ";" && chars[i - 1] !== "|") { split.push([from, i]); from = i; }
+        }
+      }
+      split.push([from, b]);
+    }
+    tokens.splice(0, tokens.length, ...split);
     // Glued as the search glues them: a lone `;`/`|` joins its neighbours, a
     // lone `!` the next, a leading or trailing one the neighbour on its side.
     const groups = [];
@@ -161,8 +175,8 @@
 
   /* Backspace in a hole takes the operator that opened it: an empty capsule
      whole, an empty last alternative its `;`; just inside a phrase's opening
-     quote, both quotes go and its words stay. [text, caret], or null: an
-     ordinary backspace. */
+     quote, or just past its closing one, both quotes go and its words stay.
+     [text, caret], or null: an ordinary backspace. */
   function patternBackspace(input, caret) {
     const c = Array.from(input);
     const p = patternPieces(input);
@@ -174,10 +188,41 @@
       while (sep >= piece.start && c[sep] !== ";" && c[sep] !== "|") sep--;
       return sep < piece.start ? null : [patternCut(input, sep, caret, ""), sep];
     }
-    const a = p.flatMap((x) => x.alts).find((x) => x.phrase && x.start === caret && caret > 0 && c[caret - 1] === '"');
-    if (!a) return null;
+    const phrases = p.flatMap((x) => x.alts).filter((x) => x.phrase);
+    const a = phrases.find((x) => x.start === caret && caret > 0 && c[caret - 1] === '"');
+    if (a) return [patternUnquote(input, a), caret - 1];
+    const b = phrases.find((x) => x.end + 1 === caret && c[x.end] === '"');
+    return b ? [patternUnquote(input, b), b.end - 1] : null;
+  }
+
+  /* Delete takes a quote with its pair: before a phrase's opening quote or
+     its closing one, both go and its words stay. Null: an ordinary delete. */
+  function patternDelete(input, caret) {
+    const c = Array.from(input);
+    if (c[caret] !== '"') return null;
+    const a = patternPieces(input).flatMap((x) => x.alts).find((x) => x.phrase && (x.start === caret + 1 || x.end === caret));
+    return a ? [patternUnquote(input, a), a.start === caret + 1 ? caret : caret - 1] : null;
+  }
+
+  /* The phrase `a` without its quotes, its words kept. */
+  function patternUnquote(input, a) {
+    const c = Array.from(input);
     const close = c[a.end] === '"' ? 1 : 0;
-    return [patternCut(input, caret - 1, a.end + close, c.slice(a.start, a.end).join("")), caret - 1];
+    return patternCut(input, a.start - 1, a.end + close, c.slice(a.start, a.end).join(""));
+  }
+
+  const patternInPhrase = (c, at) => c.slice(0, at).filter((x) => x === '"').length % 2 === 1;
+
+  /* `!` at the end of a capsule opens a new "without" capsule after it; in a
+     hole it is not written; elsewhere typed. */
+  function patternBang(input, caret) {
+    const p = patternPieces(input);
+    const hole = patternHoleAt(p, caret);
+    if (hole) return p[hole[0]].alts[hole[1]].phrase ? null : [input, caret];
+    const c = Array.from(input);
+    const free = c[caret] === undefined || /\s/u.test(c[caret]);
+    const atEnd = p.some((x) => x.end === caret && !patternEmpty(x));
+    return free && atEnd && !patternInPhrase(c, caret) ? [patternCut(input, caret, caret, " !"), caret + 2] : null;
   }
 
   /* A space stays in its capsule: after a letter of a word the word becomes a
@@ -242,12 +287,23 @@
     return [text, at];
   }
 
-  /* A quote at a word's start writes both, the caret between; at a phrase's
-     closing quote it steps over it. */
+  /* A quote never stands alone: where a word may begin it writes both, the
+     caret between; in or at the edge of a word it makes it a phrase; before
+     a phrase it steps in; inside one it steps out past the closing quote,
+     writing it if the phrase is still open. */
   function patternQuote(input, caret) {
     const c = Array.from(input);
-    const inside = c.slice(0, caret).filter((x) => x === '"').length % 2 === 1;
-    if (inside) return c[caret] === '"' ? [input, caret + 1] : null;
+    caret = Math.min(caret, c.length);
+    const alts = patternPieces(input).flatMap((x) => x.alts);
+    if (patternInPhrase(c, caret)) {
+      if (c[caret] === '"') return [input, caret + 1];
+      const a = alts.find((x) => x.phrase && x.start <= caret && caret <= x.end);
+      if (!a) return null;
+      return c[a.end] === '"' ? [input, a.end + 1] : [patternCut(input, a.end, a.end, '"'), a.end + 1];
+    }
+    if (c[caret] === '"') return [input, caret + 1];
+    const w = alts.find((x) => !x.phrase && x.start !== x.end && x.start <= caret && caret <= x.end);
+    if (w) return [patternCut(input, w.start, w.end, '"' + c.slice(w.start, w.end).join("") + '"'), caret === w.end ? w.end + 2 : caret + 1];
     const start = caret === 0 || /\s/u.test(c[caret - 1]) || "!;|(~".includes(c[caret - 1]);
     const end = c[caret] === undefined || /\s/u.test(c[caret]) || c[caret] === ")";
     return start && end ? [patternCut(input, caret, caret, '""'), caret + 1] : null;
