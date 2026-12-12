@@ -421,6 +421,12 @@ fn open(path: &Path, max_size: u64) -> Result<(File, u64), Refused> {
     Ok((file, len))
 }
 
+/// Open a regular local file without blocking, following links, touching read
+/// times, or recalling offline cloud placeholders.
+pub fn open_local_file(path: &Path, max_size: u64) -> Option<(File, u64)> {
+    open(path, max_size).ok()
+}
+
 fn refused(e: std::io::Error) -> Refused {
     #[cfg(unix)]
     if e.raw_os_error() == Some(libc::ELOOP) {

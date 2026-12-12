@@ -79,7 +79,7 @@
     white-space: pre; overflow: hidden; pointer-events: none;
     color: var(--ink); font: 500 14px/34px var(--mono);
   }
-  .grep-bar input::placeholder { color: var(--ink-3); }
+  .grep-bar input::placeholder { color: var(--ink-3); opacity: .55; }
   .grep-seg { display: inline-flex; border: 1px solid var(--cap-read-ring); border-radius: 6px; overflow: hidden; flex: none; }
   .grep-seg button, .grep-flag {
     border: 0; background: none; color: var(--ink-2); font: 600 11px/1 var(--mono);
@@ -278,7 +278,7 @@
   /* Except a `|`: it joins two terms, a separator in the capsules' ink, never an error. */
   .qshadow .r-or.caret-touch { background: none; box-shadow: none; color: var(--cap-ring); }
 
-  .qfield textarea::placeholder { color: var(--ink-3); font-weight: 500; }
+  .qfield textarea::placeholder { color: var(--ink-3); font-weight: 400; opacity: .55; }
 
   /* A filter is a capsule: a header, and what it holds. 32px in a 36px line,
      so the line keeps its height. A plain word stays bare; an excluded one is

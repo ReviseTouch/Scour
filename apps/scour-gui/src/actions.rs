@@ -7,6 +7,14 @@ use slint::ComponentHandle;
 
 /// Hand a path to the desktop, spawned and forgotten.
 pub(super) fn open(path: &str) {
+    if scour_core::path::split_archive_member(path).is_some() {
+        let owned = path.to_owned();
+        std::thread::spawn(move || {
+            let local = crate::archive_extract::staged_open_path(&owned);
+            let _ = scour_openers::open(local.as_os_str());
+        });
+        return;
+    }
     let _ = scour_openers::open(scour_core::path::to_path(path).as_os_str());
 }
 

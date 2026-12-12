@@ -72,7 +72,10 @@ pub(super) fn follow(
             refresh_ready(s.page_landed_at.map(|at| at.elapsed()), s.page_cost_us),
         )
     };
-    let Some(page) = rows.next_page(first, first + visible, cost < CHEAP_PAGE_US, quiet) else {
+    let next = rows
+        .next_page(first, first + visible, cost < CHEAP_PAGE_US, quiet)
+        .or_else(|| rows.urgent_page(first, first + visible));
+    let Some(page) = next else {
         return;
     };
     trace(&format!(
@@ -418,6 +421,20 @@ pub(super) fn terms_of(query: &str) -> Vec<String> {
                     out.push(format!("~{v}"));
                 } else if matches!(fl.as_str(), "letters" | "harfler") {
                     out.push(format!("^{v}"));
+                } else if matches!(
+                    fl.as_str(),
+                    "zip"
+                        | "inzip"
+                        | "zipte"
+                        | "ziponly"
+                        | "arsivde"
+                        | "arşivde"
+                        | "withzip"
+                        | "allzip"
+                        | "arsivdahil"
+                        | "arşivdahil"
+                ) {
+                    out.push(v.to_owned());
                 }
             }
             return;

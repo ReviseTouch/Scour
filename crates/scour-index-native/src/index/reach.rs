@@ -55,20 +55,18 @@ impl Eq for Cursor {}
 
 /// Below this offset a page is walked to: the walk is a few milliseconds near
 /// the top of a result, where the reach costs a rank table to be built.
-const REACH_FROM: usize = 2_000;
+const REACH_FROM: usize = 1_000;
 
-/// Below this offset a numeric page is walked to. Gathering costs two passes
-/// over every match, and the walk's zone map skips most of a segment near the
-/// top: at 150,000 the walk was 102 ms and 81 MB, gathering 270 ms and 55 MB.
-/// Past here what the walk keeps is what costs. `SCOUR_GATHER_FROM`
-/// overrides, which is how the tests put small indexes through it.
+/// Below this offset a numeric page is walked to; past it, two-pass parallel
+/// histogram gathering avoids holding every candidate above the page.
+/// `SCOUR_GATHER_FROM` overrides for tests.
 fn numeric_from() -> usize {
     static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
     *N.get_or_init(|| {
         std::env::var("SCOUR_GATHER_FROM")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(300_000)
+            .unwrap_or(25_000)
     })
 }
 
@@ -93,19 +91,15 @@ fn reach(
     segments: &[Live],
     views: &[Segment<'_>],
     hidden: &scour_core::PrefixSet,
+    matched: Option<(&[Vec<u8>], u64)>,
     descending: bool,
     offset: usize,
     limit: usize,
     cap: usize,
     started: Instant,
 ) -> Option<SearchResponse> {
-    // **A removal not yet written hides its rows from every page**, and they
-    // are still live in their segment's bitmap. Each segment it reaches gets a
-    // bitmap of its own with them cleared, and the rank, the count and the
-    // merge all read that one. Without this one pending removal — there nearly
-    // always is one on a machine in use — sent every deep page back to the
-    // walk: 329 ms for the millionth row on an i7-3770.
-    let masks: Vec<Option<Vec<u8>>> = if hidden.is_empty() {
+    let pre_visited = matched.map_or(0, |(_, v)| v);
+    let masks: Vec<Option<Vec<u8>>> = if matched.is_some() || hidden.is_empty() {
         vec![None; views.len()]
     } else {
         segments
@@ -114,11 +108,14 @@ fn reach(
             .map(|(live, seg)| Doomed::new(seg, hidden).alive_without(seg, live.rows()))
             .collect()
     };
-    let alive: Vec<&[u8]> = masks
-        .iter()
-        .zip(views)
-        .map(|(mask, seg)| mask.as_deref().unwrap_or(seg.alive))
-        .collect();
+    let alive: Vec<&[u8]> = match matched {
+        Some((bits, _)) => bits.iter().map(Vec::as_slice).collect(),
+        None => masks
+            .iter()
+            .zip(views)
+            .map(|(mask, seg)| mask.as_deref().unwrap_or(seg.alive))
+            .collect(),
+    };
     // Live rows before any given row, per segment. Not kept: a rank one deletion
     // stale returns a page from the wrong place.
     let ranks: Vec<LiveRank> = segments
@@ -131,12 +128,13 @@ fn reach(
         .zip(&alive)
         .map(|(rank, bits)| rank.total(bits))
         .sum();
+    let total_rows: u64 = segments.iter().map(|live| live.rows() as u64).sum();
     let empty = |visited: u64| SearchResponse {
         hits: Vec::new(),
         total: (counted as u64).min(cap as u64),
         capped: counted >= cap,
         took_us: started.elapsed().as_micros() as u64,
-        fast_path: true,
+        fast_path: matched.is_none() || (total_rows > 0 && visited < total_rows),
         rows_visited: visited,
         rows_built: 0,
         misread: Vec::new(),
@@ -144,7 +142,7 @@ fn reach(
         reading: None,
     };
     if offset >= counted {
-        return Some(empty(0));
+        return Some(empty(pre_visited));
     }
 
     // How many live rows are newer than `t`. Two reads a segment: where the
@@ -177,7 +175,7 @@ fn reach(
         }
     }
     if low > high {
-        return Some(empty(0));
+        return Some(empty(pre_visited));
     }
     while low < high {
         if descending {
@@ -198,12 +196,7 @@ fn reach(
     }
     let when = if descending { high } else { low };
     let above = if descending { newer(when) } else { older(when) };
-    // Rows of that same date that still precede the page. There is no rank
-    // inside a tie, so these are stepped through — see [`TIE_STEPS`].
     let mut skip = offset.checked_sub(above)?;
-    if skip > TIE_STEPS {
-        return None;
-    }
 
     // Each segment's part of the page: the rows of one date at a time, read
     // forwards from its first row, so the path breaks a tie forwards either
@@ -232,11 +225,52 @@ fn reach(
         span.settle(views, alive[i], i, descending);
     }
 
+    let mut visited = pre_visited;
+    if skip > 0 {
+        let mut only_seg = None;
+        let mut sharing = 0usize;
+        for i in 0..views.len() {
+            if at[i].row < at[i].end && views[i].num_of(Field::Mtime, at[i].row) == when {
+                only_seg = Some(i);
+                sharing += 1;
+            }
+        }
+        if sharing == 1
+            && let Some(i) = only_seg
+        {
+            let when_end = if descending && when > i64::MIN {
+                first_at_or_below(at[i].end, when - 1, |r| views[i].num_of(Field::Mtime, r))
+            } else {
+                at[i].end
+            };
+            let base = ranks[i].upto(alive[i], at[i].row);
+            let avail = ranks[i].upto(alive[i], when_end).saturating_sub(base);
+            let take = skip.min(avail);
+            if take > 0 {
+                let (mut lo, mut hi) = (at[i].row, when_end);
+                while lo < hi {
+                    let mid = lo + (hi - lo) / 2;
+                    if ranks[i].upto(alive[i], mid) - base < take {
+                        lo = mid + 1;
+                    } else {
+                        hi = mid;
+                    }
+                }
+                at[i].row = lo;
+                at[i].settle(views, alive[i], i, descending);
+                visited += take as u64;
+                skip -= take;
+            }
+        }
+    }
+    if skip > TIE_STEPS {
+        return None;
+    }
+
     // The merge holds one row a segment, ordered as `sort_hits` orders it: by
     // date, ties broken by paths compared as if joined.
     let mut dirs: HashMap<(usize, u32), String> = HashMap::new();
     let mut hits: Vec<Hit> = Vec::with_capacity(limit.min(counted));
-    let mut visited = 0u64;
     while hits.len() < limit {
         let mut best: Option<usize> = None;
         for i in 0..views.len() {
@@ -269,8 +303,7 @@ fn reach(
     Some(SearchResponse {
         rows_built: hits.len() as u64,
         hits,
-        rows_visited: visited,
-        ..empty(0)
+        ..empty(visited)
     })
 }
 
@@ -430,6 +463,7 @@ impl NativeIndex {
                 &inner.segments,
                 &views,
                 &inner.hidden_prefixes,
+                None,
                 req.descending,
                 offset,
                 limit,
@@ -438,6 +472,81 @@ impl NativeIndex {
             )
         {
             return Ok(found);
+        }
+
+        let mut filtered_visited = 0u64;
+        let mut filtered_bits: Vec<Vec<u8>> = Vec::new();
+        if offset >= REACH_FROM && limit > 0 && !walk_only() && !req.query.groups.is_empty() {
+            let plans: Vec<Plan> = views
+                .iter()
+                .map(|seg| Plan::compile(&req.query, seg))
+                .collect::<Result<_>>()?;
+            let date_reach = req.sort == scour_core::SortKey::Modified
+                || (req.sort == scour_core::SortKey::Relevance
+                    && plans.iter().all(|p| p.score_terms().is_empty()));
+            let text_deep = matches!(
+                req.sort,
+                scour_core::SortKey::Name | scour_core::SortKey::Path | scour_core::SortKey::Ext
+            ) && views.iter().all(|seg| {
+                let r = seg.rows();
+                match req.sort {
+                    scour_core::SortKey::Name => seg.norder.is_some_and(|o| o.rows() == r),
+                    scour_core::SortKey::Path => seg.porder.is_some_and(|o| o.rows() == r),
+                    scour_core::SortKey::Ext => seg.eorder.is_some_and(|o| o.rows() == r),
+                    _ => false,
+                }
+            });
+            if date_reach || text_deep {
+                let cands: Vec<Vec<u32>> = views
+                    .iter()
+                    .zip(&plans)
+                    .map(|(seg, p)| crate::matched::Matched::candidate_blocks(seg, p))
+                    .collect();
+                let cand_rows: usize = cands.iter().map(|b| b.len() * crate::columns::BLOCK).sum();
+                let worth_it = if date_reach {
+                    cand_rows >= offset.max(8_192)
+                } else {
+                    cand_rows >= 65_536
+                };
+                if worth_it {
+                    let dooms: Vec<Doomed<'_>> = views
+                        .iter()
+                        .map(|seg| Doomed::new(seg, &inner.hidden_prefixes))
+                        .collect();
+                    for (i, seg) in views.iter().enumerate() {
+                        let doom = &dooms[i];
+                        let m = crate::matched::Matched::build(
+                            seg,
+                            &plans[i],
+                            &cands[i],
+                            !doom.is_empty(),
+                            &|row| doom.takes(seg, row, seg.dir_id(row)),
+                        );
+                        filtered_visited += m.visited;
+                        filtered_bits.push(m.bits);
+                    }
+                    if date_reach {
+                        let date_desc = if req.sort == scour_core::SortKey::Relevance {
+                            true
+                        } else {
+                            req.descending
+                        };
+                        if let Some(found) = reach(
+                            &inner.segments,
+                            &views,
+                            &inner.hidden_prefixes,
+                            Some((&filtered_bits, filtered_visited)),
+                            date_desc,
+                            offset,
+                            limit,
+                            cap,
+                            started,
+                        ) {
+                            return Ok(found);
+                        }
+                    }
+                }
+            }
         }
 
         // The same for the three stored text orders, where only the place is
@@ -449,8 +558,23 @@ impl NativeIndex {
                 req.sort,
                 scour_core::SortKey::Name | scour_core::SortKey::Path | scour_core::SortKey::Ext
             )
-            && req.query.groups.is_empty())
+            && (req.query.groups.is_empty() || !filtered_bits.is_empty()))
         .then(|| {
+            if !filtered_bits.is_empty() {
+                let hides = vec![true; views.len()];
+                let hide = |s: usize, row: usize| {
+                    filtered_bits[s].get(row / 8).copied().unwrap_or(0) & (1 << (row % 8)) == 0
+                };
+                return crate::deep::reach(
+                    &views,
+                    req.sort,
+                    req.descending,
+                    offset,
+                    limit,
+                    &hide,
+                    &hides,
+                );
+            }
             let dooms: Vec<Doomed<'_>> = views
                 .iter()
                 .map(|seg| Doomed::new(seg, &inner.hidden_prefixes))
@@ -569,7 +693,7 @@ impl NativeIndex {
             && limit > 0
             && !walk_only()
             && req.sort != scour_core::SortKey::Modified
-            && crate::search::is_numeric(req.sort)
+            && let Some(field) = crate::search::sort_field(req.sort)
         {
             let plans = views
                 .iter()
@@ -589,25 +713,31 @@ impl NativeIndex {
                         .unwrap_or(&[])
                 })
                 .collect();
-            let sort = req.sort;
-            let found = crate::deep::reach_numeric(req.descending, offset, limit, |f| {
-                for (which, seg) in views.iter().enumerate() {
-                    let doomed = &dooms[which];
-                    crate::search::walk_matches(seg, &plans[which], |row| {
-                        if !doomed.is_empty() && doomed.takes(seg, row, seg.dir_id(row)) {
-                            return true;
-                        }
-                        if let Some(v) = crate::search::numeric_key(seg, row, sort, under[which]) {
-                            f(which as u32, row as u32, v, seg.num_of(Field::Mtime, row));
-                        }
-                        true
-                    });
-                }
-            });
-            if let Some(found) = found {
+            let vetoes: Vec<Box<dyn Fn(usize) -> bool + Sync + '_>> = views
+                .iter()
+                .zip(&dooms)
+                .map(|(seg, doom)| {
+                    Box::new(move |row: usize| doom.takes(seg, row, seg.dir_id(row)))
+                        as Box<dyn Fn(usize) -> bool + Sync + '_>
+                })
+                .collect();
+            let nsegs: Vec<crate::numeric_deep::NumericSeg<'_, '_>> = views
+                .iter()
+                .enumerate()
+                .map(|(which, seg)| crate::numeric_deep::NumericSeg {
+                    seg,
+                    plan: &plans[which],
+                    folders: under[which],
+                    has_veto: !dooms[which].is_empty(),
+                    veto: &*vetoes[which],
+                })
+                .collect();
+            if let Some(found) =
+                crate::numeric_deep::reach_segments(&nsegs, field, req.descending, offset, limit)
+            {
                 counted = found.total as u64;
                 rows = inner.segments.iter().map(|live| live.rows() as u64).sum();
-                visited = rows;
+                visited = found.visited;
                 pool.extend(
                     found
                         .rows
@@ -626,7 +756,7 @@ impl NativeIndex {
         }
         if let Some(deep) = &deep {
             counted = deep.total as u64;
-            visited = deep.read;
+            visited = filtered_visited + deep.read;
             rows = inner.segments.iter().map(|live| live.rows() as u64).sum();
             pool.extend(deep.rows.iter().filter_map(|&(which, row)| {
                 let seg = views.get(which as usize)?;

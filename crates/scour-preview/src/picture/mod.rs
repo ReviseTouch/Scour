@@ -5,8 +5,8 @@
 //!
 //! Three ways in:
 //! - **decoded**: TGA, QOI, DDS, Radiance HDR and OpenEXR (tone-mapped),
-//!   the PNM family, JPEG 2000, X bitmaps and pixmaps, cursors, Apple's
-//!   icons, a DIB;
+//!   the PNM family, Farbfeld, JPEG 2000, JPEG XL, HEIC/HEIF/AVIF,
+//!   Photoshop PSD/PSB, X bitmaps and pixmaps, cursors, Apple's icons, a DIB;
 //! - **a camera's raw file**: every maker writes a JPEG of the shot beside
 //!   the sensor's data, and that is what is shown;
 //! - **the picture a program keeps of its document**: Krita's and
@@ -21,9 +21,11 @@
 //! A file is drawn only when its first bytes say it is what its name says:
 //! an `.hdr` or a `.dds` is as often a text file, and stays one.
 
+mod codecs;
 mod embedded;
 mod icons;
 mod raw;
+mod system;
 mod xbitmap;
 
 #[cfg(test)]
@@ -49,6 +51,11 @@ const MOST_SIDE: u32 = 16_384;
 enum Reader {
     Decoded(ImageFormat),
     Jpeg2000,
+    Jxl,
+    Heif,
+    Psd,
+    Svgz,
+    Cbz,
     Raw,
     Cursor,
     Animated,
@@ -67,6 +74,8 @@ enum Reader {
     Xmp,
     /// The largest PNG the file holds as it is: Affinity's.
     Scan,
+    /// The picture a drawing keeps of itself: AutoCAD's.
+    Dwg,
     /// A metafile's records, played: EMF, WMF, and either gzipped.
     Metafile,
 }
@@ -74,13 +83,21 @@ enum Reader {
 fn reader(ext: &str) -> Option<Reader> {
     use Reader::*;
     Some(match ext {
-        "tga" => Decoded(ImageFormat::Tga),
+        "tga" | "tpic" => Decoded(ImageFormat::Tga),
         "qoi" => Decoded(ImageFormat::Qoi),
         "dds" => Decoded(ImageFormat::Dds),
-        "hdr" => Decoded(ImageFormat::Hdr),
+        "hdr" | "rgbe" | "xyze" => Decoded(ImageFormat::Hdr),
         "exr" => Decoded(ImageFormat::OpenExr),
         "pbm" | "pgm" | "ppm" | "pnm" | "pam" => Decoded(ImageFormat::Pnm),
-        "jp2" | "j2k" | "j2c" | "jpf" | "jpx" => Jpeg2000,
+        "ff" => Decoded(ImageFormat::Farbfeld),
+        "rle" => Decoded(ImageFormat::Bmp),
+        "tif" | "tiff" | "geotiff" => Decoded(ImageFormat::Tiff),
+        "jp2" | "j2k" | "j2c" | "jpc" | "jpf" | "jpx" => Jpeg2000,
+        "jxl" => Jxl,
+        "heic" | "heif" | "hif" | "heics" | "heifs" | "avif" => Heif,
+        "psd" | "psb" => Psd,
+        "svgz" => Svgz,
+        "cbz" => Cbz,
         e if raw::EXTENSIONS.contains(&e) => Raw,
         "cur" => Cursor,
         "ani" => Animated,
@@ -91,7 +108,7 @@ fn reader(ext: &str) -> Option<Reader> {
         "kra" => Zip(&["mergedimage.png", "preview.png"]),
         "ora" => Zip(&["mergedimage.png", "Thumbnails/thumbnail.png"]),
         "sketch" => Zip(&["previews/preview.png"]),
-        "pages" | "numbers" => Zip(&[
+        "pages" | "numbers" | "key" | "kth" | "template" | "nmbtemplate" => Zip(&[
             "preview.jpg",
             "QuickLook/Thumbnail.jpg",
             "preview-web.jpg",
@@ -103,12 +120,23 @@ fn reader(ext: &str) -> Option<Reader> {
             "previews/thumbnail.png",
         ]),
         "procreate" => Zip(&["QuickLook/Thumbnail.png"]),
-        "odg" | "otg" => Zip(&["Thumbnails/thumbnail.png"]),
-        "blend" => Blend,
+        "odg" | "otg" | "odc" | "odf" | "odi" | "oti" | "sxd" | "std" => {
+            Zip(&["Thumbnails/thumbnail.png"])
+        }
+        "fcstd" => Zip(&["thumbnails/Thumbnail.png"]),
+        "vsdx" | "vsdm" | "vstx" | "vstm" => Zip(&[
+            "docProps/thumbnail.emf",
+            "docProps/thumbnail.wmf",
+            "docProps/thumbnail.jpeg",
+            "docProps/thumbnail.jpg",
+            "docProps/thumbnail.png",
+        ]),
+        "blend" | "blend1" => Blend,
         "eps" | "epsf" | "epsi" => Eps,
         "ai" | "ait" => Illustrator,
         "indd" | "indt" => Xmp,
         "afdesign" | "afphoto" | "afpub" | "af" => Scan,
+        "dwg" | "dwt" => Dwg,
         "emf" | "wmf" | "emz" | "wmz" => Metafile,
         _ => return None,
     })
@@ -116,13 +144,25 @@ fn reader(ext: &str) -> Option<Reader> {
 
 fn reader_of(path: &Path) -> Option<Reader> {
     let f = scour_formats::of_path(path).filter(|f| f.direct)?;
-    reader(f.ext)
+    let r = reader(f.ext)?;
+    // A drawing's own picture is a stamp of it; a plugin that draws the
+    // drawing, where somebody has one, is the better answer.
+    if r == Reader::Dwg && !crate::plugins::for_path(path).is_empty() {
+        return None;
+    }
+    Some(r)
 }
 
 /// Drawn here by its name: what the window asks for instead of decoding it,
 /// and what the bridge draws instead of sending its bytes.
 pub fn draws(path: &Path) -> bool {
     reader_of(path).is_some()
+}
+
+/// A picture a browser draws directly from its bytes (such as AVIF), so the
+/// bridge sends it whole rather than re-encoding it as PNG.
+pub fn sent_whole(path: &Path) -> bool {
+    scour_formats::of_path(path).is_some_and(|f| f.shown == scour_formats::Shown::Whole)
 }
 
 /// Drawn here by its name, and its first bytes say it is that picture: a
@@ -153,11 +193,24 @@ fn is(r: Reader, head: &[u8]) -> bool {
                 && (b'1'..=b'7').contains(&head[1])
                 && head[2].is_ascii_whitespace()
         }
+        Decoded(ImageFormat::Farbfeld) => head.starts_with(b"farbfeld"),
+        Decoded(ImageFormat::Bmp) => head.starts_with(b"BM"),
+        Decoded(ImageFormat::Tiff) => {
+            head.starts_with(b"II*\0")
+                || head.starts_with(b"MM\0*")
+                || head.starts_with(b"II+\0")
+                || head.starts_with(b"MM\0+")
+        }
         Decoded(_) => false,
         Jpeg2000 => {
             head.starts_with(&[0, 0, 0, 0x0c, b'j', b'P', b' ', b' '])
                 || head.starts_with(&[0xff, 0x4f, 0xff, 0x51])
         }
+        Jxl => codecs::is_jxl(head),
+        Heif => codecs::is_heif(head),
+        Psd => head.starts_with(b"8BPS"),
+        Svgz => head.starts_with(&[0x1f, 0x8b]),
+        Cbz => head.starts_with(b"PK\x03\x04"),
         Raw => raw::is(head),
         Cursor => head.starts_with(&[0, 0, 2, 0]),
         Animated => head.starts_with(b"RIFF") && head.get(8..12) == Some(b"ACON"),
@@ -171,27 +224,72 @@ fn is(r: Reader, head: &[u8]) -> bool {
         Illustrator => head.starts_with(b"%PDF-") || embedded::is_eps(head),
         Xmp => head.starts_with(&embedded::INDESIGN),
         Scan => head.starts_with(&[0x00, 0xff, b'K', b'A']),
+        Dwg => embedded::is_dwg(head),
         Metafile => scour_vector::is_metafile(head),
     }
 }
 
+/// Formats where a system C/SIMD or hardware decoder (WIC, ImageIO, or a
+/// Linux thumbnailer) beats pure-Rust CPU decoding when installed.
+pub fn prefers_system(path: &Path) -> bool {
+    matches!(reader_of(path), Some(Reader::Heif | Reader::Jxl))
+}
+
+/// Decodes in-memory image bytes (such as a service-rendered PNG) to RGBA.
+pub fn decode_bytes(bytes: &[u8]) -> Option<PageImage> {
+    if bytes.is_empty() {
+        return None;
+    }
+    let rgba = decode(bytes, None)?.into_rgba8();
+    Some(PageImage {
+        width: rgba.width(),
+        height: rgba.height(),
+        rgba: rgba.into_raw(),
+    })
+}
+
 /// The picture, no larger than `side` on its longer edge: smaller ones are
-/// left their size, which the face scales. None when it is not one.
+/// left their size, which the face scales. Tries the OS's native decoder
+/// first where one exists, falling back immediately to pure Rust.
 pub fn draw(path: &Path, side: u32) -> Option<PageImage> {
     let r = reader_of(path)?;
     let side = side.clamp(16, 4096);
+    if matches!(
+        r,
+        Reader::Heif
+            | Reader::Jxl
+            | Reader::Jpeg2000
+            | Reader::Psd
+            | Reader::Decoded(
+                ImageFormat::Tiff
+                    | ImageFormat::Dds
+                    | ImageFormat::Hdr
+                    | ImageFormat::OpenExr
+                    | ImageFormat::Bmp
+                    | ImageFormat::Tga
+            )
+    ) && draws_this(path)
+        && let Some(sys) = system::decode(path, side)
+    {
+        return Some(sys);
+    }
     let img = match r {
         Reader::Raw => return raw::preview(path, side).map(|i| fit(i, side)),
+        Reader::Heif => codecs::heif(path, side)?,
+        Reader::Psd => codecs::psd(path, side)?,
+        Reader::Svgz => return crate::pages::svg_fitting(path, side),
+        Reader::Cbz => embedded::first_picture(path)?,
         Reader::Metafile => {
             let drawing = scour_vector::draw(&read_whole(path)?)?;
             return crate::pages::svg_data_fitting(drawing.svg.as_bytes(), side);
         }
-        Reader::Zip(names) => embedded::member(path, names)?,
+        Reader::Zip(names) => embedded::member(path, names, side)?,
         Reader::Blend => embedded::blend(path)?,
         Reader::Eps => embedded::eps(path)?,
         Reader::Illustrator => embedded::xmp(path).or_else(|| embedded::eps(path))?,
         Reader::Xmp => embedded::xmp(path)?,
         Reader::Scan => embedded::largest_png(&read_whole(path)?)?,
+        Reader::Dwg => embedded::dwg(path)?,
         _ => {
             let bytes = read_whole(path)?;
             if !is(r, &bytes) {
@@ -199,7 +297,8 @@ pub fn draw(path: &Path, side: u32) -> Option<PageImage> {
             }
             match r {
                 Reader::Decoded(format) => tone_mapped(decode(&bytes, Some(format))?),
-                Reader::Jpeg2000 => jpeg2000(&bytes, side)?,
+                Reader::Jpeg2000 => codecs::jpeg2000(&bytes, side)?,
+                Reader::Jxl => codecs::jxl(&bytes)?,
                 Reader::Cursor => icons::cursor(&bytes)?,
                 Reader::Animated => icons::animated(&bytes)?,
                 Reader::Dib => icons::dib(&bytes)?,
@@ -277,46 +376,6 @@ fn tone_mapped(img: DynamicImage) -> DynamicImage {
         p.0[3] = p.0[3].clamp(0.0, 1.0);
     }
     DynamicImage::ImageRgba32F(px)
-}
-
-/// A JPEG 2000 picture, in a JP2 box or a bare codestream: decoded at the
-/// resolution level nearest above `side`, which the format keeps apart.
-fn jpeg2000(bytes: &[u8], side: u32) -> Option<DynamicImage> {
-    use hayro_jpeg2000::{ColorSpace, DecodeSettings, DecoderContext, Image};
-    let settings = DecodeSettings {
-        target_resolution: Some((side, side)),
-        ..DecodeSettings::default()
-    };
-    let image = Image::new(bytes, &settings).ok()?;
-    let (w, h) = (image.width(), image.height());
-    if w == 0 || h == 0 || w > MOST_SIDE || h > MOST_SIDE {
-        return None;
-    }
-    let alpha = image.has_alpha();
-    let space = image.color_space().clone();
-    let mut ctx = DecoderContext::default();
-    let data = image.decode(&mut ctx).ok()?.data_u8();
-    let colours = space.num_channels() as usize;
-    let step = colours + usize::from(alpha);
-    let count = w as usize * h as usize;
-    if step == 0 || data.len() < count * step {
-        return None;
-    }
-    let mut rgba = Vec::with_capacity(count * 4);
-    for p in data.chunks_exact(step).take(count) {
-        let a = if alpha { p[colours] } else { 255 };
-        let [r, g, b] = match (&space, colours) {
-            (ColorSpace::Gray, _) | (_, 1) => [p[0]; 3],
-            (ColorSpace::CMYK, _) | (_, 4) => {
-                let k = 255 - u16::from(p[3]);
-                let ink = |c: u8| ((255 - u16::from(c)) * k / 255) as u8;
-                [ink(p[0]), ink(p[1]), ink(p[2])]
-            }
-            _ => [p[0], p[1], p[2]],
-        };
-        rgba.extend_from_slice(&[r, g, b, a]);
-    }
-    image::RgbaImage::from_raw(w, h, rgba).map(DynamicImage::ImageRgba8)
 }
 
 /// No larger than `side` a side; smaller left as it is.

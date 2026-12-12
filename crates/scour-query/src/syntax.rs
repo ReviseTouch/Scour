@@ -50,12 +50,13 @@ indexes paths, so a path term is a scan of them.
 | `file:` | files only |
 | `folder:` | folders only |
 | `size:>1mb` | larger than a megabyte |
-| `kind:code` | one of: folder, code, doc, image, data, config, archive, exec, audio, video, font, build, file |
+| `kind:code` | one of: folder, code, doc, image, data, config, archive, package, exec, audio, video, font, build, file (also `extractable` for archive + package) |
 | `dm:7d` | modified in the last 7 days |
 | `dc:2026-01-31` | created on that day |
 | `da:>2026-01-01` | accessed after that day |
 | `content:invoice` | the file's contents hold this text; the files the rest of the query names are read, so narrow it |
 | `content:~invoice` | the contents hold this word or one a letter off, as `fuzzy:` forgives it; `content:\~x` is a tilde |
+| `zip:` | walk and search entries inside real `.zip` archives (`inzip:` alias; `withzip:` for disk + `.zip` together) |
 
 ## What the filesystem knows
 
@@ -124,7 +125,7 @@ reads the expansion back — nothing happens that cannot be seen.
 | `size:1mb..2mb` | `size:>=1mb size:<=2mb` — open at either end too: `size:1mb..` |
 | `dm:2026-01-01..2026-02-01` | the same, for dates |
 | `<a\|b> c` | grouping, as `(a\|b) c` |
-| `pic:` `audio:` `video:` `doc:` `exe:` `zip:` | `kind:image`, `kind:audio`, … |
+| `pic:` `audio:` `video:` `doc:` `exe:` `archive:` `pkg:` | `kind:image`, `kind:audio`, … |
 | `v:` `i:` `d:` `z:` `s:` `e:` | the same in two keystrokes: video, image, doc, archive, sound, exec. The window and the page write it out as the `kind:` capsule when it is left |
 | `app:` `a:` | the applications, the system's own above the files and its program files among them; words after it, with or without a space (`app:krita`), narrow both |
 | `empty:` | a file of no bytes |

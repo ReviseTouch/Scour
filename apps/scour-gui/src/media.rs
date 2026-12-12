@@ -131,7 +131,9 @@ pub(crate) fn refit(w: &MainWindow, cat: &Rc<RefCell<Rc<Catalogue>>>) -> bool {
 }
 
 fn open(w: &MainWindow, path: &str) -> Playing {
-    let player = scour_media::Player::open(&scour_core::path::to_path(path), fit(w));
+    let target = crate::archive_extract::staged_preview_path(path, "media")
+        .unwrap_or_else(|| scour_core::path::to_path(path));
+    let player = scour_media::Player::open(&target, fit(w));
     player.set_muted(w.get_peek_muted());
     Playing {
         path: path.to_owned(),

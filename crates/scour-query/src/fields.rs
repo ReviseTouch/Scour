@@ -142,6 +142,27 @@ pub const FIELDS: &[Field] = &[
         about: "the file's contents hold this text; the files are read to find out",
         example: "content:invoice",
     },
+    Field {
+        name: "zip",
+        aliases: &["arsivde", "arşivde"],
+        takes: Takes::Nothing,
+        about: "only entries inside real .zip archives",
+        example: "",
+    },
+    Field {
+        name: "inzip",
+        aliases: &["zipte", "ziponly"],
+        takes: Takes::Nothing,
+        about: "only entries inside real .zip archives",
+        example: "",
+    },
+    Field {
+        name: "withzip",
+        aliases: &["allzip", "arsivdahil", "arşivdahil"],
+        takes: Takes::Nothing,
+        about: "also search inside real .zip archives",
+        example: "",
+    },
     // ---- what a filesystem knows and nothing else does --------------------
     // `kind:` is what a file is (a document, an image); `node:` is what the
     // filesystem made it — only `node:` tells a symlink from what it points at.
@@ -313,10 +334,17 @@ pub const FIELDS: &[Field] = &[
         example: "",
     },
     Field {
-        name: "zip",
-        aliases: &["archive", "arsiv"],
+        name: "archive",
+        aliases: &["arsiv", "arşiv"],
         takes: Takes::Nothing,
         about: "archives",
+        example: "",
+    },
+    Field {
+        name: "pkg",
+        aliases: &["package", "paket"],
+        takes: Takes::Nothing,
+        about: "packages and disk images",
         example: "",
     },
 ];
@@ -397,8 +425,8 @@ pub fn short_ext(term: &str) -> Option<String> {
 /// wants them and not as [`Kind::msgid`] does, so a completion always parses.
 /// `media` still parses but is not offered.
 pub const KIND_VALUES: &[&str] = &[
-    "folder", "code", "doc", "image", "data", "config", "archive", "exec", "audio", "video",
-    "font", "build", "file",
+    "folder", "code", "doc", "image", "data", "config", "archive", "package", "exec", "audio",
+    "video", "font", "build", "file",
 ];
 
 /// Common time values, for the same reason.

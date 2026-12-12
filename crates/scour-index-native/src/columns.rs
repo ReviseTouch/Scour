@@ -70,6 +70,18 @@ pub struct ColumnWriter {
     rows: usize,
 }
 
+fn encode_block(vals: &[i64], offsets: &mut Vec<u32>, blocks: &mut Vec<u8>) {
+    let (min, bits) = varint::width_for(vals);
+    let max = vals.iter().copied().max().unwrap_or(min);
+    offsets.push(blocks.len() as u32);
+    blocks.extend_from_slice(&min.to_le_bytes());
+    // The *true* maximum, not `min + 2^bits - 1`: the width-derived
+    // bound is far too loose to reject a block on one comparison.
+    blocks.extend_from_slice(&max.to_le_bytes());
+    blocks.push(bits as u8);
+    varint::pack(blocks, vals, min, bits);
+}
+
 impl ColumnWriter {
     pub fn new() -> ColumnWriter {
         ColumnWriter {
@@ -98,16 +110,7 @@ impl ColumnWriter {
             let c = field.index();
             vals.clear();
             vals.extend(self.pending.iter().map(|r| r[c]));
-            let (min, bits) = varint::width_for(&vals);
-            let max = vals.iter().copied().max().unwrap_or(min);
-            let blocks = &mut self.blocks[c];
-            self.offsets[c].push(blocks.len() as u32);
-            blocks.extend_from_slice(&min.to_le_bytes());
-            // The *true* maximum, not `min + 2^bits - 1`: the width-derived
-            // bound is far too loose to reject a block on one comparison.
-            blocks.extend_from_slice(&max.to_le_bytes());
-            blocks.push(bits as u8);
-            varint::pack(blocks, &vals, min, bits);
+            encode_block(&vals, &mut self.offsets[c], &mut self.blocks[c]);
         }
         self.pending.clear();
     }
@@ -257,6 +260,65 @@ impl<'a> ColumnBlocks<'a> {
     }
 }
 
+/// Rewrite one column of an encoded `.cols` blob in place, keeping the other
+/// thirteen byte-for-byte intact.
+pub fn replace_column(
+    bytes: &[u8],
+    field: Field,
+    mut value: impl FnMut(usize) -> i64,
+) -> Option<Vec<u8>> {
+    let open = ColumnBlocks::open(bytes)?;
+    if !open.is_whole() {
+        return None;
+    }
+    let cols = Field::ALL.len();
+    let mut starts = [0usize; Field::ALL.len()];
+    for (c, slot) in starts.iter_mut().enumerate() {
+        let at = c * 8;
+        *slot = u64::from_le_bytes(open.offsets.get(at..at + 8)?.try_into().ok()?) as usize;
+    }
+    let end_of = |c: usize| starts.get(c + 1).copied().unwrap_or(bytes.len());
+    if (0..cols).any(|c| starts[c] > end_of(c)) {
+        return None;
+    }
+    let n_blocks = open.rows.div_ceil(BLOCK);
+    let mut offsets = Vec::with_capacity(n_blocks);
+    let mut blocks = Vec::new();
+    let mut vals = Vec::with_capacity(BLOCK);
+    for base in (0..open.rows).step_by(BLOCK) {
+        let stop = (base + BLOCK).min(open.rows);
+        vals.clear();
+        for row in base..stop {
+            vals.push(value(row));
+        }
+        encode_block(&vals, &mut offsets, &mut blocks);
+    }
+    let target = field.index();
+    let new_len = 4 + offsets.len() * 4 + blocks.len();
+    let body_len = |c: usize| if c == target { new_len } else { end_of(c) - starts[c] };
+    let header = 8 + cols * 8;
+    let mut out = Vec::with_capacity(header + (0..cols).map(body_len).sum::<usize>());
+    out.extend_from_slice(&(open.rows as u32).to_le_bytes());
+    out.extend_from_slice(&(cols as u32).to_le_bytes());
+    let mut at = header as u64;
+    for c in 0..cols {
+        out.extend_from_slice(&at.to_le_bytes());
+        at += body_len(c) as u64;
+    }
+    for c in 0..cols {
+        if c == target {
+            out.extend_from_slice(&(offsets.len() as u32).to_le_bytes());
+            for o in &offsets {
+                out.extend_from_slice(&o.to_le_bytes());
+            }
+            out.extend_from_slice(&blocks);
+        } else {
+            out.extend_from_slice(&bytes[starts[c]..end_of(c)]);
+        }
+    }
+    Some(out)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -365,5 +427,28 @@ mod tests {
         assert_eq!(Field::IsDir.index(), 11);
         assert_eq!(Field::Source.index(), 12);
         assert_eq!(Field::ALL.len(), 14);
+    }
+
+    #[test]
+    fn replacing_one_column_leaves_the_others_untouched() {
+        let mut w = ColumnWriter::new();
+        for i in 0..95i64 {
+            w.push(row(i % 7, i * 13, 1_785_000_000 - i));
+        }
+        let before = w.finish();
+        let after = replace_column(&before, Field::Kind, |r| (r % 15) as i64).expect("replace");
+        let cols = ColumnBlocks::open(&after).expect("open");
+        assert!(cols.is_whole());
+        for i in 0..95usize {
+            let want = row(i as i64 % 7, i as i64 * 13, 1_785_000_000 - i as i64);
+            for f in Field::ALL {
+                let expected = if f == Field::Kind {
+                    (i % 15) as i64
+                } else {
+                    want[f.index()]
+                };
+                assert_eq!(cols.get(f, i), Some(expected), "row {i}, {f:?}");
+            }
+        }
     }
 }

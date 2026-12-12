@@ -120,8 +120,21 @@
   const peekOpen = document.getElementById("peek-open");
   /* `opens`: the last file the bridge said opens, so the button stays put
      while the preview is drawn again after the view is put away. */
-  const ARCH = { path: null, tree: null, rows: [], ctrl: null, opens: null };
+  const ARCH = { path: null, tree: null, rows: [], ctrl: null, opens: null, savedRoot: null, savedTree: null, savedNote: "", outerRow: null };
   const ARCH_FILE = SVG('<path d="M4 2.2h4.6L12 5.6v8.2H4z"/><path d="M8.5 2.4v3.3h3.3"/>');
+  const ARCH_EYE = SVG('<path d="M1.6 8s2.3-4.2 6.4-4.2S14.4 8 14.4 8s-2.3 4.2-6.4 4.2S1.6 8 1.6 8z"/><circle cx="8" cy="8" r="2.1"/>');
+  const ZIP_CONTAINER_EXTS = new Set(["zip","apk","aab","aar","jar","war","ear","whl","vsix","nupkg","crx","xpi","ipa","cbz","kmz","odt","ods","odp","docx","xlsx","pptx","epub"]);
+  const archContainer = (p) => {
+    if (!p) return null;
+    const i = p.indexOf("!/");
+    return i > 0 ? p.slice(0, i) : p;
+  };
+  const canPreviewArchive = (p) => {
+    if (!p) return false;
+    const leaf = p.split(/[\\/]/).pop() || "";
+    const dot = leaf.lastIndexOf(".");
+    return dot > 0 && ZIP_CONTAINER_EXTS.has(leaf.slice(dot + 1).toLowerCase());
+  };
 
   /* Through the markup's own words, so a language arriving later finds it. */
   function archiveSay(on) {
@@ -136,8 +149,12 @@
   /* The preview moved to `path`, or said whether it opens: a view of another
      file is put away, and the button stands only where it leads somewhere. */
   function archiveFollow(path, opens) {
+    const root = archContainer(path);
+    if (ARCH.savedRoot !== null && ARCH.savedRoot !== root) {
+      Object.assign(ARCH, { savedRoot: null, savedTree: null, savedNote: "", outerRow: null });
+    }
     if (ARCH.path !== null && ARCH.path !== path) archiveClose(false);
-    if (opens) ARCH.opens = path;
+    if (opens || (root && ARCH.savedRoot === root)) ARCH.opens = path;
     else if (ARCH.opens !== path) ARCH.opens = null;
     peekOpen.hidden = path === null || ARCH.opens !== path;
   }
@@ -152,16 +169,33 @@
     }
   }
 
+  function archivePreviewMember(key) {
+    const root = ARCH.savedRoot || archContainer(ARCH.path);
+    if (!root || !key || !canPreviewArchive(root)) return;
+    if (ARCH.tree) ARCH.tree.cursor = key;
+    if (ARCH.ctrl) ARCH.ctrl.abort();
+    ARCH.path = null;
+    ARCH.ctrl = null;
+    archiveSay(false);
+    const slash = key.lastIndexOf("/");
+    const dir = slash > 0 ? root + "!/" + key.slice(0, slash) : root + "!";
+    const name = slash >= 0 ? key.slice(slash + 1) : key;
+    drawPeek({ path: dir, name, is_dir: false });
+  }
+
   function archiveLineHtml(r) {
     const mark = r.may_open
       ? '<span class="ft-mark" data-tmark="1">' + (r.open ? CHEV_DOWN : TREE_CHEV_RIGHT) + "</span>"
       : '<span class="ft-mark"></span>';
+    const peekBtn = (!r.folder && canPreviewArchive(ARCH.savedRoot || ARCH.path))
+      ? '<button type="button" class="ft-act" data-tpeek="1" title="' + escape_(T("Preview item")) + '" aria-label="' + escape_(T("Preview item")) + '">' + ARCH_EYE + "</button>"
+      : "";
     return '<div class="ft' + (r.cursor ? " held" : "") + '" role="treeitem" data-k="' + escape_(r.key) + '"' +
       (r.may_open ? ' aria-expanded="' + r.open + '"' : "") + ' aria-level="' + (r.depth + 1) + '"' +
       ' style="--d:' + r.depth + '" title="' + escape_(r.key) + '">' + mark +
       '<span class="ft-ico">' + (r.folder ? TREE_FOLDER : ARCH_FILE) + '</span><span class="ft-nm">' +
       escape_(r.label) + '</span><span class="ft-n">' + escape_(r.folder ? treeCount(r.files) : r.size) +
-      "</span>" + (r.when ? '<span class="ft-when">' + escape_(r.when) + "</span>" : "") + "</div>";
+      "</span>" + (r.when ? '<span class="ft-when">' + escape_(r.when) + "</span>" : "") + peekBtn + "</div>";
   }
 
   function archiveDraw(note) {
@@ -178,13 +212,25 @@
     }
   }
 
-  function archiveOpen() {
-    const path = PEEK.path;
+  function archiveOpen(focus = true) {
+    const rawPath = PEEK.path;
+    const path = archContainer(rawPath);
     if (!path) return;
+    if (ARCH.outerRow && rawPath !== path) {
+      PEEK.row = ARCH.outerRow;
+      PEEK.path = path;
+      peekName.textContent = ARCH.outerRow.name;
+      peekName.title = path;
+      peekCrumbs.replaceChildren(...peekCrumbsOf(ARCH.outerRow.path));
+      peekActsOf("file", 1);
+      peekInfoOf(ARCH.outerRow);
+    } else if (!ARCH.outerRow && PEEK.row) {
+      ARCH.outerRow = PEEK.row;
+    }
     clearTimeout(PEEK.timer);
     if (PEEK.ctrl) PEEK.ctrl.abort();
     const ctrl = new AbortController();
-    Object.assign(ARCH, { path, tree: null, rows: [], ctrl });
+    Object.assign(ARCH, { path, tree: ARCH.savedRoot === path ? ARCH.savedTree : null, rows: [], ctrl });
     archiveSay(true);
     peekBody.className = "peek-body arch";
     peekBody.innerHTML = '<div class="ptree" role="tree" tabindex="0"></div><div class="ptree-note">…</div>';
@@ -193,6 +239,11 @@
     list.addEventListener("mousedown", (e) => {
       const row = e.target.closest(".ft[data-k]");
       if (!row || e.button !== 0 || !ARCH.tree) return;
+      if (e.target.closest("[data-tpeek]")) {
+        e.preventDefault();
+        archivePreviewMember(row.dataset.k);
+        return;
+      }
       e.preventDefault();
       list.focus({ preventScroll: true });
       if (e.target.closest("[data-tmark]")) {
@@ -203,31 +254,52 @@
       }
       archiveDraw();
     });
+    list.addEventListener("dblclick", (e) => {
+      const row = e.target.closest(".ft[data-k]");
+      if (!row || !ARCH.tree) return;
+      const hit = ARCH.rows.find((r) => r.key === row.dataset.k);
+      if (hit && !hit.folder && canPreviewArchive(path)) archivePreviewMember(hit.key);
+      else if (hit && hit.may_open) { ARCH.tree.toggle(hit.key); archiveDraw(); }
+    });
     list.addEventListener("keydown", (e) => {
       const walk = { ArrowUp: "up", ArrowDown: "down", ArrowRight: "right", ArrowLeft: "left", Home: "first", End: "last" }[e.key];
       if (walk && ARCH.tree) {
         e.preventDefault();
         ARCH.tree.key(ARCH.rows, walk);
         archiveDraw();
-      } else if ((e.key === "Enter" || e.key === " ") && ARCH.tree) {
+      } else if (e.key === "Enter" && ARCH.tree && ARCH.tree.cursor !== null) {
+        e.preventDefault();
+        e.stopPropagation();
+        const hit = ARCH.rows.find((r) => r.key === ARCH.tree.cursor);
+        if (hit && !hit.folder && canPreviewArchive(path)) archivePreviewMember(hit.key);
+        else { ARCH.tree.toggle(ARCH.tree.cursor); archiveDraw(); }
+      } else if (e.key === " " && ARCH.tree) {
         e.preventDefault();
         e.stopPropagation();
         if (ARCH.tree.cursor !== null) ARCH.tree.toggle(ARCH.tree.cursor);
         archiveDraw();
-      } else if (e.key === "Escape") {
+      } else if (e.key === "Escape" && !peekOpen.hidden) {
         e.preventDefault();
         e.stopPropagation();
         archiveClose(true);
       }
     });
+    if (ARCH.tree) {
+      archiveDraw(ARCH.savedNote);
+      if (focus) list.focus({ preventScroll: true });
+      return;
+    }
     SERVICE.archive(path, ctrl.signal)
       .then((j) => {
         if (ctrl.signal.aborted || ARCH.path !== path) return;
         ARCH.tree = new ArchiveTree(j.entries || []);
         let said = T("{n} files", { n: treeCount(ARCH.tree.files()) });
         if (j.cut) said += " · " + T("only the first {n} entries", { n: treeCount((j.entries || []).length) });
+        ARCH.savedRoot = path;
+        ARCH.savedTree = ARCH.tree;
+        ARCH.savedNote = said;
         archiveDraw(said);
-        list.focus({ preventScroll: true });
+        if (focus) list.focus({ preventScroll: true });
       })
       .catch(() => {
         if (!ctrl.signal.aborted && ARCH.path === path) note.textContent = T("Nothing could be read of it.");

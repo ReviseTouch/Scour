@@ -1,0 +1,38 @@
+[package]
+name        = "scour-archive"
+description = "Archives listed, opened member by member, unpacked and made: zip, tar, 7z, rar"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# **Nothing of Scour's.** Readers already in the lock where one exists
+# (`zip` and `sevenz-rust2` with the features `scour-doctext` and
+# `scour-extract` take, so a workspace build changes neither); the rest pure
+# Rust, so the crate cross-compiles for Android without a C toolchain.
+[dependencies]
+zip          = { version = "9.7", default-features = false, features = ["deflate"] }
+tar          = { version = "0.4", default-features = false }
+flate2       = { workspace = true }
+bzip2        = "0.6"
+lzma-rust2   = { version = "=0.25.0", default-features = false, features = ["std", "xz"] }
+structured-zstd = { workspace = true }
+sevenz-rust2 = { version = "=0.25.0", default-features = false }
+# RAR is read by RARLAB's own C++ source, under its licence: free to read
+# with, not to write a RAR maker. Off unless a build asks.
+unrar        = { version = "0.5", optional = true }
+
+# The zone an MS-DOS time is read in.
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[features]
+rar = ["dep:unrar"]
+
+[dev-dependencies]
+tempfile = "3"

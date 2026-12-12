@@ -181,6 +181,9 @@ fn every_documented_example_still_works() {
             "content:~invoice",
             Match::ContentContains("~invoice".into()),
         ),
+        ("zip:", Match::InZip { only: true }),
+        ("inzip:", Match::InZip { only: true }),
+        ("withzip:", Match::InZip { only: false }),
     ];
     for (input, expected) in claims {
         assert!(SYNTAX.contains(input), "{input:?} is documented nowhere");
@@ -235,7 +238,16 @@ fn every_documented_example_still_works() {
 
     // Every kind name it lists.
     for name in [
-        "file", "folder", "code", "image", "archive", "doc", "exec", "media",
+        "file",
+        "folder",
+        "code",
+        "image",
+        "archive",
+        "package",
+        "extractable",
+        "doc",
+        "exec",
+        "media",
     ] {
         assert!(
             matches!(alts(&format!("kind:{name}"))[0].1, Match::Kind(_)),
@@ -524,4 +536,41 @@ fn operators_survive_the_spaces_around_them() {
         "`hello!` is a name, not a negation"
     );
     assert!(!ast.groups[1].alts[0].0);
+}
+
+#[test]
+fn zip_and_inzip_terms_parse_in_english_and_turkish() {
+    assert_eq!(alts("zip:"), vec![(false, Match::InZip { only: true })]);
+    assert_eq!(
+        alts("arşivde: fatura"),
+        vec![
+            (false, Match::InZip { only: true }),
+            (false, Match::NameContains("fatura".into())),
+        ]
+    );
+    assert_eq!(alts("zip:fatura"), alts("zip: fatura"));
+    assert_eq!(alts("inzip:"), vec![(false, Match::InZip { only: true })]);
+    assert_eq!(
+        alts("zipte:rapor"),
+        vec![
+            (false, Match::InZip { only: true }),
+            (false, Match::NameContains("rapor".into())),
+        ]
+    );
+    assert_eq!(
+        alts("withzip:fatura"),
+        vec![
+            (false, Match::InZip { only: false }),
+            (false, Match::NameContains("fatura".into())),
+        ]
+    );
+    assert_eq!(alts("arşivdahil:fatura"), alts("withzip: fatura"));
+    assert_eq!(
+        alts("archive:"),
+        vec![(false, Match::Kind(vec![Kind::Archive]))]
+    );
+    assert_eq!(
+        alts("paket:"),
+        vec![(false, Match::Kind(vec![Kind::Package]))]
+    );
 }

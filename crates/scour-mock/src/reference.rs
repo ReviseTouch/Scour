@@ -158,7 +158,7 @@ fn matches_one(e: &Entry, m: &Match, exact: bool, strict: bool) -> bool {
             }
         }
         // Nothing extracts content yet, so nothing can contain any.
-        Match::ContentContains(_) => false,
+        Match::ContentContains(_) | Match::InZip { .. } => false,
     }
 }
 

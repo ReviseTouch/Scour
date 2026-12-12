@@ -87,6 +87,34 @@ impl Engine {
             flush(&mut buf, &mut stopped);
             return Ok(wrote);
         }
+        if let Some(only) = ast.in_zip_mode() {
+            let roots = self.roots();
+            let res = crate::zips::search_metadata(
+                self.shared.index.as_ref(),
+                &roots,
+                &self.shared.zips,
+                &ast,
+                only,
+                SortKey::default(),
+                true,
+                Page {
+                    offset: 0,
+                    limit: u32::MAX,
+                    count_cap: u32::MAX,
+                },
+            )?;
+            for hit in &res.hits {
+                sheet.row(hit, &mut buf);
+                wrote += 1;
+                if buf.len() >= EXPORT_CHUNK && !flush(&mut buf, &mut stopped) {
+                    return Ok(wrote);
+                }
+            }
+            if !stopped {
+                flush(&mut buf, &mut stopped);
+            }
+            return Ok(wrote);
+        }
         let scanned = self.shared.index.scan(
             &scour_core::ScanRequest {
                 query: self.shared.ast(query),
@@ -113,12 +141,26 @@ impl Engine {
         self.shared.reading();
         let ast = self.shared.ast(query);
         let reads = crate::content::plan(&ast).is_some();
+        let clean = crate::content::without(ast.clone());
+        let zip_mode = clean.in_zip_mode();
         // Of the candidates, when the query reads contents: what kinds hold
         // the text is not known until every one of them is read.
         let mut res = self.shared.index.facets(&FacetRequest {
-            query: crate::content::without(ast.clone()),
-            by,
+            query: clean.without_in_zip(),
+            by: by.clone(),
         })?;
+        if let Some(only) = zip_mode {
+            let roots = self.roots();
+            crate::zips::fold_facets(
+                self.shared.index.as_ref(),
+                &roots,
+                &self.shared.zips,
+                &clean,
+                only,
+                &by,
+                &mut res,
+            )?;
+        }
         // But the total is the list's length in every face, so it is the
         // reading's: the files found, not the files there are to read.
         if reads {

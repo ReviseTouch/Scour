@@ -174,7 +174,7 @@ impl Plan {
     /// Does answering this require reading names at all? `kind:image size:>10mb`
     /// does not, and the difference is the whole inner loop: a `memchr` and
     /// twenty bytes of memory traffic a row, for tests that never look at it.
-    pub(super) fn needs_name(&self) -> bool {
+    pub(crate) fn needs_name(&self) -> bool {
         self.clauses.iter().flat_map(|c| &c.alts).any(|(_, t)| {
             matches!(
                 t,
@@ -212,6 +212,17 @@ impl Plan {
         }
         true
     }
+
+    pub(crate) fn score_terms(&self) -> Vec<Vec<u8>> {
+        self.clauses
+            .iter()
+            .filter_map(|c| match &c.alts[..] {
+                [(false, Test::NameHas(n))] if !n.folded().is_empty() => Some(n.folded().to_vec()),
+                [(false, Test::NameHasMarked(m))] => Some(m.folded.folded().to_vec()),
+                _ => None,
+            })
+            .collect()
+    }
 }
 
 /// Which blocks are worth opening at all: the trigram index says which blocks
@@ -235,7 +246,7 @@ pub(crate) fn blocks_worth_opening(seg: &Segment<'_>, plan: &Plan) -> Vec<u32> {
 /// Adjacent blocks as row ranges. Coalesced first rather than as the walk goes,
 /// so a dense set costs no more seeking than a full walk, and the backwards walk
 /// can take the same runs from the far end.
-pub(super) fn runs_of(blocks: &[u32], rows: usize) -> Vec<(usize, usize)> {
+pub(crate) fn runs_of(blocks: &[u32], rows: usize) -> Vec<(usize, usize)> {
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut i = 0usize;
     while i < blocks.len() {

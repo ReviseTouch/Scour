@@ -109,12 +109,12 @@ fn a_press_puts_a_value_in_and_bang_leaves_it_out() {
     );
     assert!(texts(&app)[2].starts_with("✓ Document"));
 
-    app.panel_at = 11;
+    app.panel_at = 12;
     key(&mut app, KeyCode::Char('!'));
     assert_eq!(app.query, "rapor kind:doc !kind:build");
     assert_eq!(slots(&mut app), [Slot::Exts]);
     let (_, lines) = app.lens_panel_lines(60);
-    assert!(lines[11].text.starts_with("✗ Build output") && lines[11].careful);
+    assert!(lines[12].text.starts_with("✗ Build output") && lines[12].careful);
 
     app.panel_at = KIND_ROWS;
     key(&mut app, KeyCode::Enter);

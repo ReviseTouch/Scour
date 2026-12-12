@@ -98,7 +98,8 @@ pub fn listing_of(path: &Path) -> Result<Flow, String> {
 pub fn opens(path: &Path) -> bool {
     let mut head = [0u8; 4];
     let zipped = File::open(path).is_ok_and(|mut f| {
-        f.read_exact(&mut head).is_ok() && matches!(&head, b"PK\x03\x04" | b"PK\x05\x06")
+        f.read_exact(&mut head).is_ok()
+            && matches!(&head, b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08" | b"Cr24")
     });
     zipped
         || format_of(path).is_some_and(|f| {
@@ -117,7 +118,8 @@ pub fn opens(path: &Path) -> bool {
 pub fn entries_of(path: &Path) -> Result<Flow, String> {
     let mut file = File::open(path).map_err(|e| e.to_string())?;
     let mut head = [0u8; 4];
-    let zipped = file.read_exact(&mut head).is_ok() && head.starts_with(b"PK");
+    let zipped = file.read_exact(&mut head).is_ok()
+        && (head.starts_with(b"PK") || &head == b"Cr24");
     use std::io::Seek;
     file.rewind().map_err(|e| e.to_string())?;
     let flow = match format_of(path).map(|f| f.like) {
@@ -161,7 +163,7 @@ fn archive(mut file: File, most: usize) -> Result<Flow, String> {
     let got = file.read(&mut head).map_err(|e| e.to_string())?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     let mut rows = Vec::new();
-    let cut = if head[..got].starts_with(b"PK") {
+    let cut = if head[..got].starts_with(b"PK") || head[..got].starts_with(b"Cr24") {
         zip(&mut file, len, &mut rows, most)?
     } else if head[..got].starts_with(b"Rar!\x1a\x07") {
         rar(&mut file, len, head.get(6) == Some(&1), &mut rows, most)?
@@ -966,6 +968,38 @@ mod tests {
         assert_eq!(rows.len(), names.len() + 1);
         assert!(rows.iter().any(|r| r[0] == "res/d0/f2499.xml"));
         assert!(entries_of(&dir.join("gone.zip")).is_err());
+    }
+
+    #[test]
+    fn empty_and_preamble_wrapped_zips_open_as_folders() {
+        let dir = std::env::temp_dir().join(format!("scour-zip-ext-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+
+        let empty = dir.join("empty.zip");
+        let mut eocd = b"PK\x05\x06".to_vec();
+        eocd.extend([0u8; 18]);
+        std::fs::write(&empty, &eocd).unwrap();
+
+        let crx = dir.join("ext.crx");
+        let mut crx_bytes = b"Cr24\x03\0\0\0\x04\0\0\0meta".to_vec();
+        crx_bytes.extend(zip_of(&[
+            "manifest.json".to_owned(),
+            "popup/index.html".to_owned(),
+        ]));
+        std::fs::write(&crx, &crx_bytes).unwrap();
+
+        assert!(opens(&empty));
+        let empty_rows = texts(&entries_of(&empty).unwrap());
+        assert_eq!(empty_rows.len(), 1, "header row only for 0 entries");
+
+        assert!(opens(&crx));
+        let crx_rows = texts(&entries_of(&crx).unwrap());
+        assert_eq!(crx_rows.len(), 3);
+        assert!(crx_rows.iter().any(|r| r[0] == "popup/index.html"));
+
+        let _ = std::fs::remove_file(&empty);
+        let _ = std::fs::remove_file(&crx);
+        let _ = std::fs::remove_dir(&dir);
     }
 
     #[test]

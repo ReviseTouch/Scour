@@ -6,9 +6,9 @@ use std::collections::HashMap;
 /// returns short — which a caller reads as the end of the list.
 pub const SPAN: usize = scour_core::PAGE_ROWS as usize;
 
-/// How many pages to keep before letting the least recently used go: 32 pages is
-/// 6,400 rows, several screens either way of wherever somebody is.
-pub const KEPT: usize = 32;
+/// How many pages to keep before letting the least recently used go: 12 pages is
+/// 2,400 rows, several dozen screens either way of wherever somebody is.
+pub const KEPT: usize = 12;
 
 /// A page that has arrived, and what the index looked like when it did.
 #[derive(Debug)]
@@ -186,6 +186,21 @@ impl<T> Pages<T> {
         }
     }
 
+    fn missing(&self, page: usize, last: usize, refresh: bool) -> bool {
+        let seen = last
+            .min(Self::start_of(page) + SPAN - 1)
+            .min(self.total - 1);
+        match self.held.get(&page) {
+            None => true,
+            Some(held) if held.rows.is_empty() => true,
+            // A new question's first page is cut to a screenful; the rows
+            // past it are in the result and not in the page.
+            Some(held) if !held.settled && seen >= Self::start_of(page) + held.rows.len() => true,
+            Some(held) if refresh && held.revision != self.revision => true,
+            Some(_) => false,
+        }
+    }
+
     /// Which page to ask for, if any. `first..=last` is what the eye can see;
     /// `speculate` allows one page either side, `refresh` a page gone stale.
     pub fn next_page(
@@ -195,33 +210,14 @@ impl<T> Pages<T> {
         speculate: bool,
         refresh: bool,
     ) -> Option<usize> {
-        if self.total == 0 {
-            return None;
-        }
-        // One request at a time, always for where the eye is now: a thrown
-        // scrollbar crosses a page per frame and would queue sixty requests.
-        if self.asked.is_some() {
+        if self.total == 0 || self.asked.is_some() {
             return None;
         }
         let end = (self.total - 1) / SPAN;
         let from = Self::page_of(first.min(self.total - 1));
         let to = Self::page_of(last.min(self.total - 1));
-        for page in from..=to {
-            // The last row of this page the eye can see, within the result.
-            let seen = last
-                .min(Self::start_of(page) + SPAN - 1)
-                .min(self.total - 1);
-            match self.held.get(&page) {
-                None => return Some(page),
-                Some(held) if held.rows.is_empty() => return Some(page),
-                // A new question's first page is cut to a screenful; the rows
-                // past it are in the result and not in the page.
-                Some(held) if !held.settled && seen >= Self::start_of(page) + held.rows.len() => {
-                    return Some(page);
-                }
-                Some(held) if refresh && held.revision != self.revision => return Some(page),
-                Some(_) => {}
-            }
+        if let Some(page) = (from..=to).find(|&p| self.missing(p, last, refresh)) {
+            return Some(page);
         }
         // Ahead, then behind, and only while a page is cheap: deep in a long
         // result a page costs the service a walk of everything above it.
@@ -230,6 +226,22 @@ impl<T> Pages<T> {
         }
         let near = [(to < end).then_some(to + 1), from.checked_sub(1)];
         near.into_iter().flatten().find(|page| !self.holds(*page))
+    }
+
+    /// For a caller whose transport coalesces queued requests: when the eye has
+    /// scrolled completely away from the page currently in flight, report the
+    /// visible missing page immediately so the lane queues the latest target.
+    pub fn urgent_page(&self, first: usize, last: usize) -> Option<usize> {
+        if self.total == 0 {
+            return None;
+        }
+        let (in_flight, _) = self.asked?;
+        let from = Self::page_of(first.min(self.total - 1));
+        let to = Self::page_of(last.min(self.total - 1));
+        if (from..=to).contains(&in_flight) {
+            return None;
+        }
+        (from..=to).find(|&p| self.missing(p, last, false))
     }
 
     /// How long the list is to draw, given a page that has just arrived. A short

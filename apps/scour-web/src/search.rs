@@ -50,7 +50,12 @@ pub(super) fn api_search(stream: &mut TcpStream, client: &Pool, req: &http::Req,
                     // `dir` and `name` spell and which cost 19-29% of a window.
                     serde_json::json!({
                         "name": h.name(),
-                        "dir": h.parent(),
+                        "dir": match scour_core::path::split_archive_member(&h.path) {
+                            Some((arch, inner)) if !inner.contains('/') => format!("{arch}!"),
+                            _ => h.parent().to_owned(),
+                        },
+                        "zip": scour_core::path::archive_location_parts(&h.path)
+                            .map(|(z, d)| [z, d]),
                         "ext": scour_core::ext_of(h.name()),
                         "size": h.meta.size,
                         "disk": h.meta.disk,

@@ -68,11 +68,11 @@ fields, never a bare string; `every_response_round_trips` guards it.
 
 | op | writes | |
 |---|---|---|
-| `search` | | `query`, `sort`, `descending`, `page{offset,limit,count_cap}` → rows, `rows_visited`, `rows_built`; a query with `content:` is answered from the files as they are read — `total` is a floor and `capped` true until every candidate is, and `revision` moves as rows arrive; a first page that found nothing may carry `similar{total,capped,query}` — what its words nearly name, and the `fuzzy:` query that shows them |
+| `search` | | `query`, `sort`, `descending`, `page{offset,limit,count_cap}` → rows, `rows_visited`, `rows_built`; a query with `content:` is answered from the files as they are read — `total` is a floor and `capped` true until every candidate is, and `revision` moves as rows arrive; normal searches never unpack `.zip` archives, while `zip:` (alias `inzip:`, `.zip` entries only; `withzip:` for disk + `.zip` together) walks real `.zip` archives (skipping packages and Office/EPUB containers, `Kind::Package` vs `Kind::Archive`, grouped under `kind:extractable`), caches their central directories in `zip-dirs.zst`, answers virtual `archive.zip!/member` rows, and with `content:` streams compressed members and nested documents through `scour-textcache`; a first page that found nothing may carry `similar{total,capped,query}` — what its words nearly name, and the `fuzzy:` query that shows them |
 | `count` | | `query`, `cap` — a floor when `capped` |
 | `facets` | | `query`, `by`: a list of `kind`/`ext{top}`/`dir{path,top}`/`age{edges}`/`size{edges}`, one walk for all of them; `size` bands are bytes, a row in the first edge it is not above, as `size:` reads it, past the last `larger`; any `age` or `size` group lifts the 200,000-row sampling cap |
 | `tree` | | `path`, `depth`, `limit` — bounded per level |
-| `stat` | | `path`, answered from the source |
+| `stat` | | `path` (or virtual `archive.zip!/member`, fenced through the outer `.zip`), answered from the source |
 | `usage` | | `path`, `top` → what a subtree weighs; hard links charged `disk / links` per name |
 | `coverage` | | `path` → what the index holds of that folder, which is what its `usage` did not weigh: `held` (inside an indexed root), else the `roots` at or below it; `scope`, the rule leaving the folder itself out; `inside`, the left-out folders found in it by name, each with its `rule` and whether an allow rule keeps it `partly`; `names`, the folder names left out at any depth. Asks the disk a `stat` a rule, which is why `usage` does not carry it |
 | `explain` | | `query`, `cursor` → the sentence, the coloured spans, completions — without running it |
@@ -82,7 +82,7 @@ fields, never a bare string; `every_response_round_trips` guards it.
 | `volumes` | | every disk `scour-volumes` finds, each with its state: `auto`, `chosen`, `configured`, `off`, `asking`, `later`, `manual`; a disk's `free` bytes are read when the answer is made, not when the disk was found |
 | `choose` | ✓ | `volume`, `index` → a yes or a lasting no; kept in the settings as `volumes_on` / `volumes_off` |
 | `postpone` | ✓ | `volume` (a disk's id) → not asked about again until the service starts again |
-| `settings` / `set-settings` | ✓ | what a person chose — columns, widths, sort, language, layout, `system_icons`, which face opens, and how words are read: `accents_exact`, `typos` (`""` offers, `always`, `off`). A change names only what it touches |
+| `settings` / `set-settings` | ✓ | what a person chose — columns, widths, sort, language, layout, `system_icons`, which face opens, reading caps (`content_max_mb`, `database_max_mb`, `zip_preview_max_mb` — default 16 MiB, above which `.zip` member preview returns `too_large` without unpacking), and how words are read: `accents_exact`, `typos` (`""` offers, `always`, `off`). A change names only what it touches |
 | `await` | | `since`, `timeout_ms` → a `Status` when the index would answer differently. One blocked thread instead of a poll; also what tells the service somebody is looking |
 | `thumbnails` | ✓ | `files`, optional `size` → starts the desktop's own thumbnailers, at most four at once — bounded here because the bound is the machine's |
 | `texts` | | → whether documents' text is kept (`on`), where (`dir`), `max_mb`, `documents`, `no_text`, `failed`, `disk`, `dead`, and `reader` — false when no `scour-extractor` is installed |

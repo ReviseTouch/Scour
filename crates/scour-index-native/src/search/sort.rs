@@ -194,43 +194,11 @@ pub(super) fn sort_value_into(
     };
 }
 
-/// What a row sorts by in a numeric order, outside a walk: the number
-/// [`sort_value_into`] makes for it, folders included. `None` for an order whose
-/// key is not a stored number.
-pub(crate) fn numeric_key(
-    seg: &Segment<'_>,
-    row: usize,
-    sort: SortKey,
-    folders: &[(u32, i64)],
-) -> Option<i64> {
-    sort_field(sort)?;
-    let mut v = SortValue::Num(0);
-    sort_value_into(
-        &mut v,
-        seg,
-        row,
-        b"",
-        sort,
-        &[],
-        folders,
-        &mut DirPaths::default(),
-    );
-    match v {
-        SortValue::Num(n) => Some(n),
-        _ => None,
-    }
-}
-
-/// Whether an order's key is a number a row stores.
-pub(crate) fn is_numeric(sort: SortKey) -> bool {
-    sort_field(sort).is_some()
-}
-
 /// The column a numeric order reads, when there is one: the keys whose value is a
 /// number a row stores, which is what lets the zone map bound a block without
 /// decoding it. `Size` is here because [`zone_order`] widens the range to cover
 /// the folder rollups.
-pub(super) fn sort_field(key: SortKey) -> Option<Field> {
+pub(crate) fn sort_field(key: SortKey) -> Option<Field> {
     Some(match key {
         SortKey::Size => Field::Size,
         SortKey::Modified => Field::Mtime,

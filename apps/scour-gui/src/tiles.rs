@@ -92,6 +92,7 @@ fn pool() -> &'static Arc<Shared> {
                                 scour_thumbs::native::picture_cached(&native, TILE_PX)
                                     .or_else(|| scour_thumbs::native::picture(&native, TILE_PX))
                                     .and_then(pixels::from_picture)
+                                    .or_else(|| pixels::load_direct_image(&native, TILE_PX))
                             }
                         };
                         let outcome = match buf {

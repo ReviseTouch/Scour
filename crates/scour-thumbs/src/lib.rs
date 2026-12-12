@@ -20,7 +20,10 @@ pub use make::{Made, Maker, Wanted, can_make};
 /// alternative is four `stat` calls per row, one per size directory. A token and
 /// not a `Kind`, so this crate depends on nothing but `serde`.
 pub fn never_for(token: &str) -> bool {
-    matches!(token, "folder" | "code" | "build" | "exec" | "archive")
+    matches!(
+        token,
+        "folder" | "code" | "build" | "exec" | "archive" | "package"
+    )
 }
 
 /// Is there a thumbnail for this file already, without reading it? Asked once per
@@ -64,7 +67,7 @@ mod tests {
     /// five are answered without touching a disk does not.
     #[test]
     fn five_kinds_are_answered_without_looking_at_anything() {
-        for token in ["folder", "code", "build", "exec", "archive"] {
+        for token in ["folder", "code", "build", "exec", "archive", "package"] {
             assert!(super::never_for(token), "{token} should never be asked");
             assert!(!super::has("/x/y", token));
             assert!(!super::may("/x/y", token));

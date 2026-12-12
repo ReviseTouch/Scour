@@ -464,11 +464,13 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             last_persist = Instant::now();
         }
 
-        // A minute after the last query, the pages it read go back to the kernel.
+        // A minute after the last heavy query, the pages it read go back to the kernel.
         if shared.read_since_release.load(Ordering::Relaxed)
             && shared.last_read.lock().elapsed() >= release_after()
         {
             shared.read_since_release.store(false, Ordering::Relaxed);
+            *shared.prepared.write() = None;
+            *shared.similar.lock() = None;
             shared.index.release_memory();
         }
 
@@ -521,13 +523,16 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             // Stop holding a write buffer: on an idle machine that is hundreds of
             // megabytes of a service left running.
             // Which writes down whatever publishing kept in memory.
+            *shared.prepared.write() = None;
+            *shared.similar.lock() = None;
             if shared.index.maintain(Maintenance::Idle).is_ok() {
                 published = false;
                 last_persist = Instant::now();
             }
-            // And while nobody is waiting, work out what the folders weigh: 90 ms of
-            // prefix sums otherwise paid by the first list a window shows.
-            let _ = shared.index.subtree_sizes(&[]);
+            if shared.watchers.load(Ordering::Relaxed) > 0 {
+                let _ = shared.index.subtree_sizes(&[]);
+                shared.read_since_release.store(true, Ordering::Relaxed);
+            }
             idle_done = true;
         }
         if shared.stop.load(Ordering::Relaxed) && jobs.is_empty() && changes.is_empty() {

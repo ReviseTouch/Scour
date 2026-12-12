@@ -58,6 +58,7 @@ serde_json     = { workspace = true }
 # processes, and the service is the only thing allowed to; this window asks it,
 # exactly as the browser page does.
 scour-thumbs   = { workspace = true }
+scour-filetype = { workspace = true }
 # For the `Preview` reply's type alone: what a file *is* is the service's
 # decision — it needs the file's first eight kilobytes — and this only draws it.
 scour-preview  = { workspace = true }
@@ -83,6 +84,8 @@ scour-name     = { workspace = true }
 scour-openers  = { workspace = true }
 scour-apps     = { workspace = true }
 scour-sendto   = { workspace = true }
+scour-archive  = { workspace = true }
+scour-extract  = { workspace = true }
 # Decodes cached PNGs and the pictures the format table marks `direct` into
 # RGBA pixel buffers off the UI thread: PNG and JPEG as i-slint-core already
 # brings them, and GIF, WebP, BMP, ICO and TIFF so those show with no
@@ -90,8 +93,6 @@ scour-sendto   = { workspace = true }
 image          = { version = "=0.25.10", default-features = false, features = [
     "png", "jpeg", "gif", "webp", "bmp", "ico", "tiff",
 ] }
-# Photoshop's PSD and PSB: their flattened picture, read as it is scaled.
-scour-psd      = { workspace = true }
 # Sound and video, played in the preview by the system's own player.
 scour-media    = { workspace = true }
 scour-tags     = { workspace = true }

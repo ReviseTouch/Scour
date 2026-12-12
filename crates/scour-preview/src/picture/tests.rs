@@ -84,12 +84,17 @@ fn stored_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
 fn the_image_crates_formats_are_drawn_and_a_text_by_their_name_is_not() {
     let dir = tempfile::tempdir().unwrap();
     let img = halves();
-    for (name, format) in [
-        ("a.tga", ImageFormat::Tga),
-        ("a.qoi", ImageFormat::Qoi),
-        ("a.ppm", ImageFormat::Pnm),
+    for (name, format, src) in [
+        ("a.tga", ImageFormat::Tga, img.clone()),
+        ("a.qoi", ImageFormat::Qoi, img.clone()),
+        ("a.ppm", ImageFormat::Pnm, img.clone()),
+        (
+            "a.ff",
+            ImageFormat::Farbfeld,
+            DynamicImage::ImageRgba16(img.to_rgba16()),
+        ),
     ] {
-        let p = file(&dir, name, &encoded(&img, format));
+        let p = file(&dir, name, &encoded(&src, format));
         assert!(draws_this(&p), "{name}");
         let got = draw(&p, 512).unwrap_or_else(|| panic!("{name}"));
         assert_eq!((got.width, got.height), (6, 4), "{name}");
@@ -103,10 +108,154 @@ fn the_image_crates_formats_are_drawn_and_a_text_by_their_name_is_not() {
         b"<?xml version=\"1.0\"?>\n<component/>\n",
     );
     let hdr = file(&dir, "scan.hdr", b"ENVI\ndescription = {x}\nsamples = 4\n");
-    for p in [&dds, &hdr] {
+    let ff = file(&dir, "plain.ff", b"not farbfeld text\n");
+    for p in [&dds, &hdr, &ff] {
         assert!(draws(p) && !draws_this(p));
         assert!(draw(p, 512).is_none());
     }
+}
+
+#[test]
+fn jpeg_xl_heif_and_photoshop_are_drawn_natively() {
+    let dir = tempfile::tempdir().unwrap();
+    // Minimal valid JXL codestream.
+    let jxl = file(
+        &dir,
+        "photo.jxl",
+        &[
+            0xff, 0x0a, 0x30, 0x54, 0x10, 0x09, 0x08, 0x06, 0x01, 0x00, 0x78, 0x00, 0x4b, 0x38,
+            0x41, 0x3c, 0xb6, 0x3a, 0x51, 0xfe, 0x00, 0x47, 0x1e, 0xa0, 0x85, 0xb8, 0x27, 0x1a,
+            0x48, 0x45, 0x84, 0x1b, 0x71, 0x4f, 0xa8, 0x3e, 0x8e, 0x30, 0x03, 0x92, 0x84, 0x01,
+        ],
+    );
+    assert!(draws_this(&jxl));
+    let got = draw(&jxl, 512).expect("jxl");
+    assert!(got.width > 0 && got.height > 0);
+    let bad_jxl = file(&dir, "not.jxl", b"plain text");
+    assert!(!draws_this(&bad_jxl));
+
+    // Minimal uncompressed 2x1 HEIF (red, blue) in `heic` and `avif` containers.
+    let heic_bytes = tiny_heif(b"mif1\0\0\0\0mif1heic");
+    let heic = file(&dir, "shot.heic", &heic_bytes);
+    assert!(draws_this(&heic));
+    assert!(!sent_whole(&heic));
+    let got = draw(&heic, 64).expect("heic");
+    assert_eq!((got.width, got.height), (2, 1));
+    assert_eq!(pixel(&got, 0, 0), [255, 0, 0, 255]);
+    assert_eq!(pixel(&got, 1, 0), [0, 0, 255, 255]);
+
+    let avif = file(&dir, "shot.avif", &tiny_heif(b"avif\0\0\0\0mif1avif"));
+    assert!(draws_this(&avif));
+    assert!(sent_whole(&avif));
+    let got = draw(&avif, 64).expect("avif");
+    assert_eq!(pixel(&got, 0, 0), [255, 0, 0, 255]);
+
+    let mp4_as_heic = file(&dir, "fake.heic", b"\0\0\0\x14ftypisom\0\0\x02\0isom");
+    assert!(!draws_this(&mp4_as_heic));
+
+    // Minimal 2x1 uncompressed 8-bit RGB PSD (red, blue).
+    let mut psd_bytes = b"8BPS\x00\x01\0\0\0\0\0\0\x00\x03".to_vec();
+    psd_bytes.extend_from_slice(&1u32.to_be_bytes());
+    psd_bytes.extend_from_slice(&2u32.to_be_bytes());
+    psd_bytes.extend_from_slice(&8u16.to_be_bytes());
+    psd_bytes.extend_from_slice(&3u16.to_be_bytes());
+    psd_bytes.extend_from_slice(&[0; 12]); // empty colour, resources, layers
+    psd_bytes.extend_from_slice(&0u16.to_be_bytes()); // raw compression
+    psd_bytes.extend_from_slice(&[255, 0, 0, 0, 0, 255]); // R, G, B planes
+    let psd = file(&dir, "art.psd", &psd_bytes);
+    assert!(draws_this(&psd));
+    let got = draw(&psd, 64).expect("psd");
+    assert_eq!((got.width, got.height), (2, 1));
+    assert_eq!(pixel(&got, 0, 0), [255, 0, 0, 255]);
+    assert_eq!(pixel(&got, 1, 0), [0, 0, 255, 255]);
+
+    // Gzipped SVG (`.svgz`), single-page TIFF, CBZ comic cover, and text `.key`/`.rle` safety.
+    let mut gz_svg = Vec::new();
+    {
+        use flate2::{Compression, write::GzEncoder};
+        let mut enc = GzEncoder::new(&mut gz_svg, Compression::fast());
+        enc.write_all(
+            br##"<svg xmlns="http://www.w3.org/2000/svg" width="8" height="4"><rect width="8" height="4" fill="#00ff00"/></svg>"##,
+        )
+        .unwrap();
+        enc.finish().unwrap();
+    }
+    let svgz = file(&dir, "icon.svgz", &gz_svg);
+    assert!(draws_this(&svgz));
+    let got = draw(&svgz, 64).expect("svgz");
+    assert_eq!((got.width, got.height), (64, 32));
+    assert_eq!(pixel(&got, 10, 10), [0, 255, 0, 255]);
+
+    let tif = file(&dir, "single.tif", &palette_tiff());
+    assert!(draws_this(&tif));
+    assert_eq!(draw(&tif, 64).map(|p| (p.width, p.height)), Some((2, 1)));
+
+    let png = encoded(&halves(), ImageFormat::Png);
+    let cbz = file(
+        &dir,
+        "issue1.cbz",
+        &stored_zip(&[
+            ("__MACOSX/._00.png", b"not an image"),
+            ("pages/02.png", &encoded(&DynamicImage::ImageRgb8(image::RgbImage::from_pixel(2, 2, image::Rgb([0, 255, 0]))), ImageFormat::Png)),
+            ("pages/01.png", &png),
+        ]),
+    );
+    assert!(draws_this(&cbz));
+    let got = draw(&cbz, 64).expect("cbz");
+    assert_eq!((got.width, got.height), (6, 4), "first sorted page wins");
+
+    let pem_key = file(&dir, "id_ed25519.key", b"-----BEGIN PRIVATE KEY-----\nabc\n");
+    let life_rle = file(&dir, "glider.rle", b"x = 3, y = 3\nbo$2bo$3o!\n");
+    assert!(draws(&pem_key) && !draws_this(&pem_key));
+    assert!(draws(&life_rle) && !draws_this(&life_rle));
+}
+
+/// Minimal 2x1 RGB8 uncompressed HEIF (`unci` in `idat`) with the given `ftyp` body.
+fn tiny_heif(ftyp: &[u8]) -> Vec<u8> {
+    let bx = |kind: &[u8; 4], body: &[u8]| -> Vec<u8> {
+        let mut out = ((body.len() + 8) as u32).to_be_bytes().to_vec();
+        out.extend_from_slice(kind);
+        out.extend_from_slice(body);
+        out
+    };
+    let full = |kind: &[u8; 4], ver: u8, body: &[u8]| -> Vec<u8> {
+        let mut out = (u32::from(ver) << 24).to_be_bytes().to_vec();
+        out.extend_from_slice(body);
+        bx(kind, &out)
+    };
+    // 2x1 RGB8 pixels: red then blue.
+    let pixels = [255u8, 0, 0, 0, 0, 255];
+    let mut iloc = vec![0x44, 0x00, 0, 1, 0, 1, 0, 1, 0, 0, 0, 1];
+    iloc.extend_from_slice(&0u32.to_be_bytes());
+    iloc.extend_from_slice(&(pixels.len() as u32).to_be_bytes());
+    let ispe = full(b"ispe", 0, &[0, 0, 0, 2, 0, 0, 0, 1]);
+    let cmpd = bx(b"cmpd", &[0, 0, 0, 3, 0, 4, 0, 5, 0, 6]); // R, G, B
+    let mut uncc = vec![0; 4];
+    uncc.extend_from_slice(&3u32.to_be_bytes());
+    for i in 0..3u16 {
+        uncc.extend_from_slice(&i.to_be_bytes());
+        uncc.extend_from_slice(&[7, 0, 0]);
+    }
+    uncc.extend_from_slice(&[0, 1, 0, 0]); // 4:4:4, pixel-interleaved
+    uncc.extend_from_slice(&[0; 20]); // pixel/row/tile align, 1x1 tiles
+    let mut ipco = ispe;
+    ipco.extend(cmpd);
+    ipco.extend(full(b"uncC", 0, &uncc));
+    let ipma = full(b"ipma", 0, &[0, 0, 0, 1, 0, 1, 3, 1, 2, 3]);
+    let mut hdlr = vec![0; 4];
+    hdlr.extend_from_slice(b"pict");
+    hdlr.extend_from_slice(&[0; 13]);
+    let mut iinf = vec![0, 1];
+    iinf.extend(full(b"infe", 2, &[0, 1, 0, 0, b'u', b'n', b'c', b'i', 0]));
+    let mut meta = full(b"hdlr", 0, &hdlr);
+    meta.extend(full(b"pitm", 0, &[0, 1]));
+    meta.extend(full(b"iloc", 1, &iloc));
+    meta.extend(full(b"iinf", 0, &iinf));
+    meta.extend(bx(b"iprp", &[bx(b"ipco", &ipco), ipma].concat()));
+    meta.extend(bx(b"idat", &pixels));
+    let mut out = bx(b"ftyp", ftyp);
+    out.extend(full(b"meta", 0, &meta));
+    out
 }
 
 #[test]
@@ -493,6 +642,70 @@ fn indesigns_thumbnail_is_read_from_its_xmp() {
     assert_eq!(draw(&p, 64).map(|i| (i.width, i.height)), Some((6, 4)));
 }
 
+/// A drawing with the header's pointer, the mark and the list AutoCAD
+/// writes: a header of zeros first, then one picture of `kind`.
+fn drawing(version: &[u8; 6], kind: u8, picture: &[u8]) -> Vec<u8> {
+    let at = 0x40u32;
+    let mut b = version.to_vec();
+    b.resize(13, 0);
+    b.extend_from_slice(&at.to_le_bytes());
+    b.resize(at as usize, 0);
+    b.extend_from_slice(&[
+        0x1f, 0x25, 0x6d, 0x07, 0xd4, 0x36, 0x28, 0x28, 0x9d, 0x57, 0xca, 0x3f, 0x9d, 0x44, 0x10,
+        0x2b,
+    ]);
+    let list = at + 16 + 4 + 1 + 18;
+    b.extend_from_slice(&(picture.len() as u32 + 80 + 19).to_le_bytes());
+    b.push(2);
+    b.push(1);
+    b.extend_from_slice(&list.to_le_bytes());
+    b.extend_from_slice(&80u32.to_le_bytes());
+    b.push(kind);
+    b.extend_from_slice(&(list + 80).to_le_bytes());
+    b.extend_from_slice(&(picture.len() as u32).to_le_bytes());
+    b.extend_from_slice(&[0; 80]);
+    b.extend_from_slice(picture);
+    b.extend_from_slice(b"the drawing itself, which nothing here reads");
+    b
+}
+
+#[test]
+fn a_drawing_shows_the_picture_it_keeps_of_itself() {
+    let dir = tempfile::tempdir().unwrap();
+    // Since 2013, a PNG.
+    let new = drawing(b"AC1032", 6, &encoded(&halves(), ImageFormat::Png));
+    let p = file(&dir, "plan.dwg", &new);
+    assert!(draws(&p) && draws_this(&p));
+    let img = draw(&p, 64).expect("a picture");
+    assert_eq!((img.width, img.height), (6, 4));
+    assert_eq!(pixel(&img, 0, 0), [255, 0, 0, 255]);
+    assert_eq!(pixel(&img, 5, 3), [0, 0, 255, 255]);
+
+    // Before, a bitmap without the file header a BMP starts with.
+    let bmp = encoded(
+        &DynamicImage::ImageRgb8(halves().to_rgb8()),
+        ImageFormat::Bmp,
+    );
+    let old = drawing(b"AC1015", 2, &bmp[14..]);
+    let p = file(&dir, "old.dwt", &old);
+    let img = draw(&p, 64).expect("a picture");
+    assert_eq!((img.width, img.height), (6, 4));
+    assert_eq!(pixel(&img, 5, 0), [0, 0, 255, 255]);
+
+    // A drawing saved without one, a pointer past the end, a file that only
+    // has the name: nothing, and nothing read past what is there.
+    let mut none = new.clone();
+    none[0x40] = 0;
+    assert!(draw(&file(&dir, "bare.dwg", &none), 64).is_none());
+    let mut far = new.clone();
+    far[13..17].copy_from_slice(&u32::MAX.to_le_bytes());
+    assert!(draw(&file(&dir, "far.dwg", &far), 64).is_none());
+    assert!(draw(&file(&dir, "cut.dwg", &new[..0x60]), 64).is_none());
+    let p = file(&dir, "notes.dwg", b"not a drawing at all");
+    assert!(draws(&p) && !draws_this(&p));
+    assert!(draw(&p, 64).is_none());
+}
+
 #[test]
 fn every_reader_is_a_direct_row_of_the_table() {
     for e in [
@@ -503,7 +716,10 @@ fn every_reader_is_a_direct_row_of_the_table() {
         "afpub",
         "ani",
         "arw",
+        "avif",
         "blend",
+        "blend1",
+        "cbz",
         "cdr",
         "cr2",
         "cr3",
@@ -513,12 +729,24 @@ fn every_reader_is_a_direct_row_of_the_table() {
         "dds",
         "dib",
         "dng",
+        "dwg",
+        "dwt",
+        "emf",
+        "emz",
         "eps",
         "epsf",
         "epsi",
         "erf",
         "exr",
+        "fcstd",
+        "ff",
+        "geotiff",
         "hdr",
+        "heic",
+        "heics",
+        "heif",
+        "heifs",
+        "hif",
         "icns",
         "iiq",
         "indd",
@@ -526,21 +754,30 @@ fn every_reader_is_a_direct_row_of_the_table() {
         "j2c",
         "j2k",
         "jp2",
+        "jpc",
         "jpf",
         "jpx",
+        "jxl",
         "k25",
         "kdc",
+        "key",
         "kra",
+        "kth",
         "mef",
         "mos",
         "mrw",
         "nef",
+        "nmbtemplate",
         "nrw",
         "numbers",
+        "odc",
+        "odf",
         "odg",
+        "odi",
         "ora",
         "orf",
         "otg",
+        "oti",
         "pages",
         "pam",
         "pbm",
@@ -549,19 +786,37 @@ fn every_reader_is_a_direct_row_of_the_table() {
         "pnm",
         "ppm",
         "procreate",
+        "psb",
+        "psd",
         "qoi",
         "raf",
+        "rgbe",
+        "rle",
         "rw2",
         "rwl",
         "sketch",
         "sr2",
         "srf",
         "srw",
+        "std",
+        "svgz",
+        "sxd",
+        "template",
         "tga",
+        "tif",
+        "tiff",
+        "tpic",
+        "vsdm",
+        "vsdx",
+        "vstm",
+        "vstx",
+        "wmf",
+        "wmz",
         "x3f",
         "xbm",
         "xmind",
         "xpm",
+        "xyze",
     ] {
         assert!(reader(e).is_some(), "{e}");
         assert!(scour_formats::of(e).is_some_and(|f| f.direct), "{e}");
@@ -571,20 +826,27 @@ fn every_reader_is_a_direct_row_of_the_table() {
     for f in scour_formats::FORMATS.iter().filter(|f| f.direct) {
         let native = matches!(
             f.ext,
-            "bmp"
+            "ai"
+                | "ait"
+                | "apng"
+                | "bmp"
                 | "gif"
                 | "ico"
+                | "jfi"
                 | "jfif"
+                | "jif"
+                | "jpe"
                 | "jpeg"
                 | "jpg"
+                | "mpo"
                 | "png"
-                | "psb"
-                | "psd"
                 | "svg"
-                | "tif"
-                | "tiff"
                 | "webp"
         );
-        assert_eq!(reader(f.ext).is_some(), !native, "{}", f.ext);
+        if matches!(f.ext, "ai" | "ait") {
+            assert!(reader(f.ext).is_some(), "{}", f.ext);
+        } else {
+            assert_eq!(reader(f.ext).is_some(), !native, "{}", f.ext);
+        }
     }
 }

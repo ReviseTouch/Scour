@@ -345,12 +345,12 @@ unsafe fn play(
         }
         // A file that cannot be opened says why on the bus, as an error.
         (api.set_state)(playbin, STATE_PAUSED);
-        watch(&p, rx, link);
+        watch(&p, path, rx, link);
     }
 }
 
 /// Commands in, pictures and the clock out, until the player is dropped.
-unsafe fn watch(p: &Pipeline, rx: &Receiver<Command>, link: &Link) {
+unsafe fn watch(p: &Pipeline, path: &Path, rx: &Receiver<Command>, link: &Link) {
     let api = p.api;
     let (mut playing, mut ended, mut opened) = (false, false, false);
     // A picture is owed while paused: the first one, and one after a seek.
@@ -440,14 +440,24 @@ unsafe fn watch(p: &Pipeline, rx: &Receiver<Command>, link: &Link) {
                 } else if kind == MESSAGE_ASYNC_DONE {
                     // Opened, or a seek while paused has settled: the picture
                     // it stopped on is in the sink already, or there is none.
+                    let was_open = opened;
                     opened = true;
-                    if owed && !playing {
+                    if owed {
                         if !p.sink.is_null()
                             && let Some(f) = take(api, (api.pull_preroll)(p.sink, 0))
                         {
                             link.picture(f.0, f.1, f.2);
                         }
                         owed = false;
+                    }
+                    if !was_open
+                        && !link.has_video()
+                        && crate::fallback::can_decode_video(path)
+                        && let Some(miss) = missing.take()
+                    {
+                        (api.mini_object_unref)(m);
+                        link.fail(Failure::NoCodec(miss));
+                        return;
                     }
                 }
                 (api.mini_object_unref)(m);

@@ -245,3 +245,43 @@ fn rtf_reads_as_its_words() {
         "{text:?}"
     );
 }
+
+#[test]
+fn member_preview_enforces_size_limit_and_leaves_zero_disk_garbage() {
+    use scour_extract::member::{
+        MemberError, clear_staged_members, read_member, scoped_member, stage_single_member,
+    };
+
+    let huge = vec![b'x'; 4096];
+    let bytes = archive(&[
+        ("docs/small.txt", b"merhaba", true),
+        ("docs/huge.bin", &huge, true),
+    ]);
+    let arch = on_disk("member-limit.zip", &bytes);
+    let root = arch.parent().unwrap().join("runtime-slots");
+
+    assert_eq!(
+        read_member(&arch, "docs/huge.bin", 1024),
+        Err(MemberError::TooLarge {
+            size: 4096,
+            limit: 1024,
+        })
+    );
+
+    let held_path = {
+        let scoped = scoped_member(&arch, "docs/small.txt", 1024, Some(&root)).unwrap();
+        let p = scoped.path().to_path_buf();
+        assert_eq!(std::fs::read(&p).unwrap(), b"merhaba");
+        p
+    };
+    assert!(!held_path.exists(), "ScopedMember must unlink on drop");
+
+    let s1 = stage_single_member(&arch, "docs/small.txt", 8192, Some(&root), "peek").unwrap();
+    assert!(s1.exists());
+    let s2 = stage_single_member(&arch, "docs/huge.bin", 8192, Some(&root), "peek").unwrap();
+    assert!(!s1.exists(), "rolling slot must delete previous staged file");
+    assert!(s2.exists());
+    clear_staged_members(Some(&root), Some("peek"));
+    assert!(!s2.exists(), "clear_staged_members must leave zero files");
+    let _ = std::fs::remove_dir_all(&root);
+}

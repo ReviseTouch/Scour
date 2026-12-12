@@ -7,7 +7,7 @@ use std::path::Path;
 /// in memory and drops it, and glibc keeps the freed arena in its own pools
 /// rather than returning it.
 #[cfg(all(target_os = "linux", target_env = "gnu"))]
-pub(super) fn trim_allocator() {
+pub(crate) fn trim_allocator() {
     unsafe extern "C" {
         fn malloc_trim(pad: usize) -> i32;
     }
@@ -19,7 +19,7 @@ pub(super) fn trim_allocator() {
 /// The process heap, which Rust allocates from on Windows, keeps freed blocks
 /// committed; compacting it decommits what is free.
 #[cfg(windows)]
-pub(super) fn trim_allocator() {
+pub(crate) fn trim_allocator() {
     use windows_sys::Win32::System::Memory::{GetProcessHeap, HeapCompact};
     // SAFETY: the process's own heap, which lives as long as the process.
     unsafe {
@@ -28,7 +28,7 @@ pub(super) fn trim_allocator() {
 }
 
 #[cfg(not(any(all(target_os = "linux", target_env = "gnu"), windows)))]
-pub(super) fn trim_allocator() {}
+pub(crate) fn trim_allocator() {}
 
 pub(super) fn trim_builder_allocator() {
     #[cfg(feature = "memory-trace")]

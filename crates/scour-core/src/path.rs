@@ -10,6 +10,76 @@ use std::path::{Path, PathBuf};
 /// A name legitimately holding `U+F700..=U+F7FF` collides; nothing assigns them.
 const BASE: u32 = 0xF700;
 
+/// The virtual boundary between a `.zip` file on disk and a member inside it.
+pub const ARCHIVE_SEP: &str = "!/";
+
+/// Whether `ext` (lowercase ASCII) names a ZIP-directory container whose members
+/// can be previewed virtually via `container.ext!/inner/path`.
+pub fn is_zip_container_ext(ext: &str) -> bool {
+    matches!(
+        ext,
+        "zip" | "apk" | "aab" | "aar" | "jar" | "war" | "ear" | "whl" | "vsix"
+            | "nupkg" | "crx" | "xpi" | "ipa" | "cbz" | "kmz" | "odt" | "ods"
+            | "odp" | "docx" | "xlsx" | "pptx" | "epub"
+    )
+}
+
+/// Whether `archive_path` supports direct virtual member preview (`archive!/member`).
+pub fn can_preview_archive_members(archive_path: &str) -> bool {
+    let leaf = archive_path.rsplit(['/', '\\']).next().unwrap_or(archive_path);
+    is_zip_container_ext(&crate::ext_of(leaf))
+}
+
+/// Split a virtual archive member path (`"/a/2024.zip!/dir/doc.pdf"`) into
+/// `("/a/2024.zip", "dir/doc.pdf")`. Rejects empty or traversal (`..`) members
+/// and ordinary folders whose name happens to end with `!`.
+pub fn split_archive_member(path: &str) -> Option<(&str, &str)> {
+    let mut from = 0;
+    while let Some(rel) = path[from..].find(ARCHIVE_SEP) {
+        let at = from + rel;
+        let archive = &path[..at];
+        if can_preview_archive_members(archive) {
+            let inner = &path[at + ARCHIVE_SEP.len()..];
+            if inner.is_empty()
+                || inner.starts_with('/')
+                || inner.split('/').any(|seg| seg == "..")
+            {
+                return None;
+            }
+            return Some((archive, inner));
+        }
+        from = at + ARCHIVE_SEP.len();
+    }
+    None
+}
+
+/// Join a `.zip` path on disk with a normalized `/`-separated inner path.
+pub fn join_archive_member(archive: &str, inner: &str) -> String {
+    let clean = inner.trim_matches('/');
+    format!("{archive}{ARCHIVE_SEP}{clean}")
+}
+
+/// `(zip_name, inner_dir)` for a virtual archive member; `inner_dir` is empty at the root.
+pub fn archive_location_parts(path: &str) -> Option<(&str, &str)> {
+    let (archive, inner) = split_archive_member(path)?;
+    let zip_name = archive.rsplit('/').next().unwrap_or(archive);
+    let inner_dir = match inner.rfind('/') {
+        Some(i) if i > 0 => &inner[..i],
+        _ => "",
+    };
+    Some((zip_name, inner_dir))
+}
+
+/// Display folder breadcrumb for a virtual archive member (`"2024.zip › faturalar"`).
+pub fn archive_location_display(path: &str) -> Option<String> {
+    let (zip_name, inner_dir) = archive_location_parts(path)?;
+    if inner_dir.is_empty() {
+        Some(zip_name.to_owned())
+    } else {
+        Some(format!("{zip_name} › {inner_dir}"))
+    }
+}
+
 /// A platform path as the rest of Scour sees it.
 pub fn normalise(p: &str) -> String {
     if cfg!(windows) {
@@ -169,5 +239,31 @@ mod tests {
     fn a_backslash_is_an_ordinary_character_on_unix() {
         // A legal filename character here; rewriting it would rename the file.
         assert_eq!(normalise("/home/u/odd\\name"), "/home/u/odd\\name");
+    }
+
+    #[test]
+    fn virtual_archive_member_paths_split_safely() {
+        let p = join_archive_member("/home/u/2024.ZIP", "faturalar/mart.pdf");
+        assert_eq!(p, "/home/u/2024.ZIP!/faturalar/mart.pdf");
+        assert_eq!(
+            split_archive_member(&p),
+            Some(("/home/u/2024.ZIP", "faturalar/mart.pdf"))
+        );
+        assert_eq!(
+            archive_location_display(&p).as_deref(),
+            Some("2024.ZIP › faturalar")
+        );
+        assert_eq!(
+            archive_location_display("/home/u/2024.zip!/oku.txt").as_deref(),
+            Some("2024.zip")
+        );
+        assert_eq!(split_archive_member("/home/u/hey!/notes.txt"), None);
+        assert_eq!(split_archive_member("/home/u/a.zip!/../etc/passwd"), None);
+        assert_eq!(split_archive_member("/home/u/a.zip!/"), None);
+        assert_eq!(
+            split_archive_member("/home/u/app.apk!/AndroidManifest.xml"),
+            Some(("/home/u/app.apk", "AndroidManifest.xml"))
+        );
+        assert!(!can_preview_archive_members("/home/u/archive.tar.gz"));
     }
 }

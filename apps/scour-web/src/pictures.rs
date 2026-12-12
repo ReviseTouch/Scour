@@ -19,9 +19,8 @@ pub(super) fn api_icon(stream: &mut TcpStream, client: &Pool, req: &http::Req, p
         http::cached(stream, p.kind, &p.bytes);
         return;
     }
-    // Windows Explorer / macOS Quick Look: fence through `stat` before touching disk.
+    // OS shell / Quick Look first, then built-in decoder; fenced through `stat`.
     if pictures
-        && scour_thumbs::native::available()
         && let Ok(Response::Stat(entry)) = call(
             client,
             Request::Stat {
@@ -29,7 +28,8 @@ pub(super) fn api_icon(stream: &mut TcpStream, client: &Pool, req: &http::Req, p
             },
         )
         && !entry.is_dir
-        && let Some(p) = icons::native_thumbnail(&entry.path)
+        && let Some(p) =
+            icons::native_thumbnail(&entry.path).or_else(|| icons::direct_thumbnail(&entry.path))
     {
         http::cached(stream, p.kind, &p.bytes);
         return;
@@ -91,7 +91,11 @@ pub(super) fn api_thumb(stream: &mut TcpStream, addr: &str, req: &http::Req) {
                 for p in chunk {
                     scope.spawn(|| {
                         let native = scour_core::path::to_path(p);
-                        if scour_thumbs::native::picture(&native, 256).is_some() {
+                        if scour_thumbs::native::picture(&native, 256).is_some()
+                            || scour_preview::picture::draws_this(&native)
+                            || (icons::is_video_path(p)
+                                && scour_media::first_frame(&native, 64).is_some())
+                        {
                             ready
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner())
@@ -108,12 +112,37 @@ pub(super) fn api_thumb(stream: &mut TcpStream, addr: &str, req: &http::Req) {
         );
         return;
     }
+    let asked: Vec<String> = files
+        .iter()
+        .take(scour_thumbs::Maker::BATCH)
+        .cloned()
+        .collect();
     match client.call(Request::Thumbnails { files, size: None }) {
-        Ok(Response::Thumbnails(made)) => http::json(
-            stream,
-            // `ran` is how many processes a screenful of unseen files started.
-            &serde_json::json!({ "ready": made.ready, "ran": made.ran }),
-        ),
+        Ok(Response::Thumbnails(mut made)) => {
+            for path in asked {
+                let native = scour_core::path::to_path(&path);
+                let maybe_local =
+                    scour_preview::picture::draws(&native) || icons::is_video_path(&path);
+                if !made.ready.contains(&path)
+                    && maybe_local
+                    && let Ok(Response::Stat(entry)) = client.call(Request::Stat { path })
+                    && !entry.is_dir
+                {
+                    let fenced = scour_core::path::to_path(&entry.path);
+                    let ok = scour_preview::picture::draws_this(&fenced)
+                        || (entry.kind() == scour_core::Kind::Video
+                            && scour_media::first_frame(&fenced, 64).is_some());
+                    if ok {
+                        made.ready.push(entry.path);
+                    }
+                }
+            }
+            http::json(
+                stream,
+                // `ran` is how many processes a screenful of unseen files started.
+                &serde_json::json!({ "ready": made.ready, "ran": made.ran }),
+            );
+        }
         Ok(_) => http::fail(stream, "502 Bad Gateway", "unexpected reply"),
         Err(e) => http::fail(stream, "502 Bad Gateway", &e.to_string()),
     }

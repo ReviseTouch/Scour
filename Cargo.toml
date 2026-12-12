@@ -14,6 +14,7 @@ members = [
     "crates/scour-i18n",
     "crates/scour-preview",
     "crates/scour-flow",
+    "crates/scour-filetype",
     "crates/scour-formats",
     "crates/scour-psd",
     "crates/scour-media",
@@ -23,10 +24,12 @@ members = [
     "crates/scour-xps",
     "crates/scour-update",
     "crates/scour-dupes",
+    "crates/scour-archive",
     "crates/scour-grep",
     "crates/scour-extract",
     "crates/scour-doctext",
     "crates/scour-textcache",
+    "crates/scour-zipcache",
     "crates/scour-trash",
     "crates/scour-clip",
     "crates/scour-drag",
@@ -91,6 +94,7 @@ scour-config        = { path = "crates/scour-config" }
 scour-i18n          = { path = "crates/scour-i18n" }
 scour-preview       = { path = "crates/scour-preview" }
 scour-flow          = { path = "crates/scour-flow" }
+scour-filetype      = { path = "crates/scour-filetype" }
 scour-formats       = { path = "crates/scour-formats" }
 scour-psd           = { path = "crates/scour-psd" }
 scour-media         = { path = "crates/scour-media" }
@@ -100,10 +104,12 @@ scour-vector        = { path = "crates/scour-vector" }
 scour-xps           = { path = "crates/scour-xps" }
 scour-update        = { path = "crates/scour-update" }
 scour-dupes        = { path = "crates/scour-dupes" }
+scour-archive       = { path = "crates/scour-archive" }
 scour-grep          = { path = "crates/scour-grep" }
 scour-extract       = { path = "crates/scour-extract" }
 scour-doctext       = { path = "crates/scour-doctext" }
 scour-textcache     = { path = "crates/scour-textcache" }
+scour-zipcache      = { path = "crates/scour-zipcache" }
 scour-trash         = { path = "crates/scour-trash" }
 scour-clip           = { path = "crates/scour-clip" }
 scour-drag           = { path = "crates/scour-drag" }

@@ -283,7 +283,10 @@ pub enum Got {
         path: String,
         outcome: Result<scour_flow::Flow, String>,
     },
-    Thumbnails(Box<Response>),
+    Thumbnails {
+        asked: Vec<String>,
+        reply: Box<Response>,
+    },
     /// One tile's direct RGBA pixel buffer decoded off the UI thread.
     Tile {
         path: String,
@@ -718,6 +721,10 @@ fn spawn_lane(
                 _ => 0,
             };
             let grep_append = matches!(ask, Ask::Grep { append: true, .. });
+            let thumb_asked = match &ask {
+                Ask::Thumbnails { files, .. } => files.clone(),
+                _ => Vec::new(),
+            };
             let (revision, request, facets) = match ask {
                 Ask::Search {
                     generation,
@@ -1044,7 +1051,10 @@ fn spawn_lane(
                         },
                         // Kept by the service; taken above.
                         Lane::Warm => continue,
-                        Lane::Thumbnails => Got::Thumbnails(reply),
+                        Lane::Thumbnails => Got::Thumbnails {
+                            asked: thumb_asked,
+                            reply,
+                        },
                         Lane::Rules => Got::Rules(reply),
                         Lane::Volumes => Got::Volumes(reply),
                         Lane::Status => Got::Status(reply),
@@ -1090,6 +1100,11 @@ fn spawn_lane(
                     ) {
                         // A choice whose count was refused keeps no number, and
                         // a drawing asked ahead is not missed; nothing is said.
+                    } else if matches!(facets, Lane::Thumbnails) {
+                        sink(Got::Thumbnails {
+                            asked: thumb_asked,
+                            reply: Box::new(Response::Thumbnails(scour_thumbs::Made::default())),
+                        });
                     } else if matches!(facets, Lane::Peek) && is_preview {
                         sink(Got::Peek {
                             path: weighed,

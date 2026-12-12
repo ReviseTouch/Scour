@@ -424,3 +424,59 @@ fn find_path_tracks_a_row_as_arrivals_push_it_down_and_across_pages() {
     assert_eq!(rows.find_path("/a/later.docx"), Some(SPAN));
     assert_eq!(rows.find_path("/a/missing.docx"), None);
 }
+
+#[test]
+fn failed_system_thumbnails_fall_back_immediately_for_direct_images() {
+    let rows = Rows::default();
+    let items = vec![
+        Row {
+            path: "/a/shot.heic".into(),
+            ktoken: "image".into(),
+            ..Row::default()
+        },
+        Row {
+            path: "/a/clip.avi".into(),
+            ktoken: "video".into(),
+            ..Row::default()
+        },
+        Row {
+            path: "/a/doc.pdf".into(),
+            ktoken: "doc".into(),
+            ..Row::default()
+        },
+        Row {
+            path: "/a/ok.jxl".into(),
+            ktoken: "image".into(),
+            ..Row::default()
+        },
+    ];
+    rows.put(0, items, Vec::new(), 4);
+    {
+        let mut pages = rows.pages.borrow_mut();
+        for kept in pages.rows_mut(0).unwrap() {
+            kept.pic = Pic::Missing;
+        }
+    }
+    let asked = vec![
+        "/a/shot.heic".to_owned(),
+        "/a/clip.avi".to_owned(),
+        "/a/doc.pdf".to_owned(),
+        "/a/ok.jxl".to_owned(),
+    ];
+    let ready = vec!["/a/ok.jxl".to_owned()];
+    rows.made_pictures(&ready);
+    let direct = rows.fallback_pictures(&asked, &ready);
+    assert_eq!(direct.len(), 2);
+    assert_eq!(direct[0].0, "/a/shot.heic");
+    assert_eq!(direct[1].0, "/a/clip.avi");
+    assert!(matches!(
+        direct[0].1,
+        crate::tiles::TileSource::DirectImage
+    ));
+
+    let pages = rows.pages.borrow();
+    assert_eq!(pages.at(0).unwrap().pic, Pic::Missing);
+    assert_eq!(pages.at(1).unwrap().pic, Pic::Missing);
+    assert_eq!(pages.at(2).unwrap().pic, Pic::Nothing);
+    assert_eq!(pages.at(3).unwrap().pic, Pic::Unknown);
+}

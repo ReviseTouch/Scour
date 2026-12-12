@@ -19,22 +19,25 @@
     if (!TABS.length) TABS = [nowTab()];
     const searching = document.getElementById("tab-report").getAttribute("aria-selected") !== "true";
     /* Always, not from two up: a strip that came with a second tab was never
-       found. The only tab has no ×. */
+       found. Clicking × on the only tab resets it in place. */
     const off = !!(KEPT && KEPT.tabs_off);
     strip.hidden = !searching || off;
     const closable = TABS.length > 1;
     if (strip.hidden) return;
     const esc = (t) => t.replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+    const closeWord = esc(T("Close tab"));
+    const resetWord = esc(T("Reset tab"));
     strip.innerHTML = TABS.map((t, i) => {
       /* Ordered other than newest first, a tab says by what and which way. */
       const col = COLUMNS.find((c) => c.key === t.sort);
       const sorted = t.sort !== "modified" || t.descending === false
         ? ` · ${col ? T(col.msgid) : t.sort} ${t.descending === false ? "▴" : "▾"}` : "";
       const name = esc((t.query.trim() || T("New tab")) + sorted);
+      const action = closable
+        ? `<button type="button" class="x" data-close="${i}" aria-label="${closeWord}" title="${closeWord}">×</button>`
+        : `<button type="button" class="x" data-reset="0" aria-label="${resetWord}" title="${resetWord}">×</button>`;
       return `<div class="stab" role="tab" tabindex="0" data-i="${i}" aria-selected="${i === TAB}" title="${name}">`
-        + `<span class="nm">${name}</span>`
-        + (closable ? `<button type="button" class="x" data-close="${i}" aria-label="${esc(T("Close tab"))}">×</button>` : "")
-        + `</div>`;
+        + `<span class="nm">${name}</span>${action}</div>`;
     }).join("") + `<button type="button" class="tabplus" aria-label="${esc(T("New tab (Alt+T)"))}" title="${esc(T("New tab (Alt+T)"))}">+</button>`;
   }
 
@@ -51,6 +54,7 @@
   }
 
   function showTab(t) {
+    lensClose();
     if (COLUMNS.some((c) => c.key === t.sort)) sortKey = t.sort;
     sortDesc = typeof t.descending === "boolean" ? t.descending : true;
     q.value = t.query || "";
@@ -94,11 +98,22 @@
     keepTabs();
   }
 
+  function tabReset() {
+    if (TABS.length !== 1) return;
+    focusPath = null;
+    wantFocusPath = null;
+    clearSel();
+    TABS[0] = freshTab();
+    TAB = 0;
+    moved();
+  }
+
   const tabStep = (by) => tabSwitch(((TAB + by) % TABS.length + TABS.length) % TABS.length);
 
   strip.addEventListener("click", (e) => {
     const x = e.target.closest("[data-close]");
     if (x) { tabClose(Number(x.dataset.close)); return; }
+    if (e.target.closest("[data-reset]")) { tabReset(); return; }
     if (e.target.closest(".tabplus")) { tabNew(); return; }
     const t = e.target.closest(".stab");
     if (t) tabSwitch(Number(t.dataset.i));

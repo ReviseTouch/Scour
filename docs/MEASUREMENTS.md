@@ -2007,6 +2007,65 @@ row. That has not been done.
 In a headless GNOME, the window on `scour` sent one facets request for the
 rail and the line together. On `kind:doc` the line asked alone.
 
+## Deep and tail-end pages, reached under filters and size order (2026-12-12)
+
+Scrolling to the middle or the end of a filtered result used to fall back from
+`reach` and `deep::reach` to a full segment walk, keeping up to `offset +
+limit` `Ranked` entries and copying them into a `Candidate` pool (736 MiB peak
+at 7.69 M rows). Now a cache-line-disjoint 1-bit-per-row match bitmap
+(`Matched`) feeds both `reach` (modified order, plus `O(log N)` bisection on
+single-segment timestamp ties) and `deep::reach` (parallelised `Rank::build`
+for name, path and extension order), and `numeric_deep` parallelises the
+histogram and gather passes across segments while skipping `.cols` blocks via
+their zone maps from `offset >= 25,000`.
+
+Both `scourd` builds were run alternately over reflink copies of this
+machine's snapshot (8,782,568 entries, 1,090,766 folders, four segments,
+530.8 MiB on disk, `watch = false`, `on_start = false`), five warm rounds
+(`limit = 200`, `count_cap = 1,000,000`), checking byte-for-byte equality of
+every 200-hit page and total before timing:
+
+```sh
+# Reflink snapshot + two isolated sockets:
+scourd --config ab.toml --index idx-a --state st-a --socket a.sock
+scourd --config ab.toml --index idx-b --state st-b --socket b.sock
+```
+
+| query & order | offset | before | after | |
+|---|---:|---:|---:|---|
+| (empty), modified ↓ | 4,391,200 | 20.84 ms | **1.74 ms** | 12.0×, 5/5 |
+| (empty), modified ↓ | 8,782,368 | 2.13 ms | **1.18 ms** | 1.8×, 5/5 |
+| (empty), name ↑ | 4,391,200 | 26.40 ms | **10.58 ms** | 2.5×, 5/5 |
+| (empty), name ↑ | 8,782,368 | 24.65 ms | **10.54 ms** | 2.3×, 5/5 |
+| (empty), path ↑ | 4,391,200 | 19.14 ms | **9.46 ms** | 2.0×, 5/5 |
+| (empty), path ↑ | 8,782,368 | 19.91 ms | **8.86 ms** | 2.2×, 5/5 |
+| (empty), size ↓ | 200,000 | 145.24 ms | **75.07 ms** | 1.9×, 5/5 |
+| (empty), size ↓ | 4,391,200 | 589.90 ms | **84.87 ms** | 7.0×, 5/5 |
+| (empty), size ↓ | 8,782,368 | 855.63 ms | **97.41 ms** | 8.8×, 5/5 |
+| `file:`, modified ↓ | 3,846,200 | 285.87 ms | **38.83 ms** | 7.4×, 5/5 |
+| `file:`, modified ↓ | 7,692,425 | 247.83 ms | **38.17 ms** | 6.5× |
+| `file:`, name ↑ | 3,846,200 | 821.86 ms | **47.81 ms** | 17.2×, 5/5 |
+| `file:`, name ↑ | 7,692,425 | 1,418.52 ms | **52.20 ms** | 27.2×, 5/5 |
+| `file:`, size ↓ | 200,000 | 155.12 ms | **79.20 ms** | 2.0×, 5/5 |
+| `file:`, size ↓ | 3,846,200 | 488.97 ms | **89.53 ms** | 5.5×, 5/5 |
+| `file:`, size ↓ | 7,692,425 | 276.15 ms | **69.45 ms** | 4.0×, 5/5 |
+| `kind:code`, modified ↓ | 1,004,200 | 108.86 ms | **29.51 ms** | 3.7×, 5/5 |
+| `kind:code`, modified ↓ | 2,008,329 | 64.49 ms | **22.43 ms** | 2.9×, 5/5 |
+| `kind:code`, name ↑ | 1,004,200 | 88.29 ms | **39.52 ms** | 2.2×, 5/5 |
+| `e`, modified ↓ | 6,021,139 | 134.97 ms | **27.15 ms** | 5.0×, 5/5 |
+| `in`, modified ↓ | 1,401,243 | 78.82 ms | **28.94 ms** | 2.7×, 5/5 |
+
+An open window refreshing `offset = 0` (`limit = 200`) on `Await` used to call
+`Shared::reading()` and reset `last_read`, starving `release_memory()`. Gating
+`reading()` on heavy or deep reads and clearing `Prepared` before trimming lets
+the service release mapped pages while a window stays open (`memory = "now"`,
+three tail-end queries followed by six seconds of page-0 refreshes):
+
+| | before | after |
+|---|---:|---:|
+| peak resident (`VmHWM`) during tail-end queries | 929.7 MiB | **340.1 MiB** |
+| resident (`VmRSS`) 6 s later, window polling page 0 | 338.1 MiB | **79.5 MiB** |
+
 ## Reproducing
 
 ```sh

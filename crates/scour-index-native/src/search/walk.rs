@@ -135,7 +135,7 @@ const SPLIT_AFTER: usize = 16;
 
 /// Threads one search may use. `SCOUR_SEARCH_THREADS` overrides, for measuring;
 /// 1 keeps every walk whole.
-fn search_threads() -> usize {
+pub(crate) fn search_threads() -> usize {
     static ENV: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
     let env = *ENV.get_or_init(|| {
         std::env::var("SCOUR_SEARCH_THREADS")
@@ -258,14 +258,7 @@ fn walk_segment<'v>(
     // what they hand over. `filterable` cannot serve — for `ext:rs` it answers
     // `.rs`, which every match contains by definition.
     let score_terms: Vec<Vec<u8>> = if want.sort == SortKey::Relevance {
-        plan.clauses
-            .iter()
-            .filter_map(|c| match &c.alts[..] {
-                [(false, Test::NameHas(n))] if !n.folded().is_empty() => Some(n.folded().to_vec()),
-                [(false, Test::NameHasMarked(m))] => Some(m.folded.folded().to_vec()),
-                _ => None,
-            })
-            .collect()
+        plan.score_terms()
     } else {
         Vec::new()
     };

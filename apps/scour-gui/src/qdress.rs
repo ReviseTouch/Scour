@@ -124,7 +124,9 @@ pub(crate) fn dress(qb: &mut QueryBar, d: &Dress, c: &mut Cap) {
     c.edit = c.head > 0
         && d.caret
             .is_some_and(|k| k > c.from as usize && k <= c.to as usize);
-    if c.head > 0 {
+    let held = (c.len - c.head).max(0);
+    let split = held > 0 || c.tone == 3 || c.edit;
+    if c.head > 0 && (split || !c.icon) {
         c.tail = qbar::VALUE_TAIL;
     }
     if !c.icon {
@@ -143,9 +145,8 @@ pub(crate) fn dress(qb: &mut QueryBar, d: &Dress, c: &mut Cap) {
         + qbar::HEAD_PIC
         + name_w
         + qbar::HEAD_TRAIL
-        + qbar::HEAD_ROOM
+        + if split { qbar::HEAD_ROOM } else { 3.0 }
         + if c.tone == 2 { qbar::NOT_W } else { 0.0 };
-    let held = (c.len - c.head).max(0);
     if c.tone == 3 && c.whole && held == 0 {
         let hint = head_hint(d.cat, &field);
         let mut room = width_of(qb, &hint, qgroup::VALUE) + HINT_ROOM;

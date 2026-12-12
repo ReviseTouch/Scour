@@ -8,6 +8,7 @@ mod documents;
 mod drawn;
 mod handle;
 mod live;
+mod member_preview;
 mod resources;
 #[cfg(windows)]
 mod service;

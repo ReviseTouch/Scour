@@ -68,8 +68,8 @@ pub(crate) fn wire(wiring: &Wiring) {
         let weak = window.as_weak();
         window.on_peek_pick(move |id| {
             let Some(w) = weak.upgrade() else { return };
-            let file =
-                (w.get_grep_active() && !w.get_peek_many()).then(|| w.get_peek_path().to_string());
+            let file = ((w.get_grep_active() || w.get_peek_from_archive()) && !w.get_peek_many())
+                .then(|| w.get_peek_path().to_string());
             *menu_path.borrow_mut() = file;
             w.invoke_menu_pick(id);
         });
@@ -221,11 +221,11 @@ pub(crate) fn wire(wiring: &Wiring) {
                 "open" => open(&path),
                 // The row itself, selected in its folder: opening the folder
                 // alone did nothing to one already open, and showed nothing.
-                "folder" => scour_openers::reveal(&[scour_core::path::to_path(&path).as_path()]),
+                "folder" => scour_openers::reveal(&[crate::archive_extract::disk_container_path(&path).as_path()]),
                 "folders" => {
                     let native: Vec<std::path::PathBuf> = chosen
                         .iter()
-                        .map(|p| scour_core::path::to_path(p))
+                        .map(|p| crate::archive_extract::disk_container_path(p))
                         .collect();
                     let paths: Vec<&std::path::Path> =
                         native.iter().map(std::path::PathBuf::as_path).collect();
@@ -241,7 +241,11 @@ pub(crate) fn wire(wiring: &Wiring) {
                 // Into the query, where it can be seen and taken out: in place
                 // of a term of the same field, the rest of the query kept.
                 "search-here" => {
-                    let scope = if is_dir { path.clone() } else { folder(&path) };
+                    let scope = match scour_core::path::split_archive_member(&path) {
+                        Some((arch, _)) => folder(arch),
+                        None if is_dir => path.clone(),
+                        None => folder(&path),
+                    };
                     put_term(&w, &qwire::place_term(&scope));
                 }
                 "search-kind" => {
@@ -474,9 +478,8 @@ pub(crate) fn wire(wiring: &Wiring) {
                         .find(|o| o.id == wanted)
                     {
                         Some(chosen) => {
-                            if let Err(e) =
-                                scour_openers::launch(&chosen, &scour_core::path::to_path(&path))
-                            {
+                            let target = crate::archive_extract::staged_open_path(&path);
+                            if let Err(e) = scour_openers::launch(&chosen, &target) {
                                 say(&w, format!("{e}").into());
                             }
                         }

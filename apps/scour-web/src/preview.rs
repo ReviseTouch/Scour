@@ -32,7 +32,73 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
         }
     };
 
-    let native = scour_core::path::to_path(&entry.path);
+    let mut _scoped = None;
+    let native = match scour_core::path::split_archive_member(&entry.path) {
+        Some((arch, inner)) if !entry.is_dir => {
+            let max_bytes = match call(client, Request::Settings {}) {
+                Ok(Response::Settings(s)) => s.zip_preview_max_bytes(),
+                _ => scour_extract::member::DEFAULT_PREVIEW_MAX,
+            };
+            let lang = req.param("lang").unwrap_or("tr");
+            if entry.meta.size.max(0) as u64 > max_bytes {
+                if req.param("meta") == Some("1") {
+                    http::json(
+                        stream,
+                        &serde_json::json!({
+                            "shape": "too_large",
+                            "type": "",
+                            "size": entry.meta.size,
+                            "limit": max_bytes,
+                            "opens": true,
+                            "filetype": scour_filetype::identify(&entry.path, None, lang),
+                        }),
+                    );
+                } else {
+                    http::fail(
+                        stream,
+                        "413 Content Too Large",
+                        "entry exceeds ZIP preview size limit",
+                    );
+                }
+                return;
+            }
+            let arch_os = scour_core::path::to_path(arch);
+            match scour_extract::member::scoped_member(&arch_os, inner, max_bytes, None) {
+                Ok(guard) => {
+                    let p = guard.path().to_path_buf();
+                    _scoped = Some(guard);
+                    p
+                }
+                Err(scour_extract::member::MemberError::TooLarge { size, limit }) => {
+                    if req.param("meta") == Some("1") {
+                        http::json(
+                            stream,
+                            &serde_json::json!({
+                                "shape": "too_large",
+                                "type": "",
+                                "size": size,
+                                "limit": limit,
+                                "opens": true,
+                                "filetype": scour_filetype::identify(&entry.path, None, lang),
+                            }),
+                        );
+                    } else {
+                        http::fail(
+                            stream,
+                            "413 Content Too Large",
+                            "entry exceeds ZIP preview size limit",
+                        );
+                    }
+                    return;
+                }
+                Err(_) => {
+                    http::fail(stream, "415 Unsupported Media Type", "cannot unpack entry");
+                    return;
+                }
+            }
+        }
+        _ => scour_core::path::to_path(&entry.path),
+    };
     let p = native.as_path();
     // A file a plugin makes pages of is a PDF here, made by this bridge as
     // the window makes it: the person's own program, as them, never the
@@ -86,18 +152,49 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
         }
         return;
     }
-    // A picture no browser decodes — a camera's raw file, a TGA, Krita's —
-    // drawn here as the window draws it, and sent as a PNG
-    // (`scour_preview::picture`). Only when its bytes say it is one: an
-    // `.hdr` that is text stays text.
-    let drawn = made.is_none() && !entry.is_dir && scour_preview::picture::draws_this(p);
+    // A picture no browser decodes — a camera's raw file, a TGA, HEIC, JXL,
+    // PSD, Krita's — drawn here as the window draws it, and sent as a PNG
+    // (`scour_preview::picture`). A format a browser already draws (AVIF) is
+    // sent whole as it is; an `.hdr`, `.dds` or `.ff` that is text stays text.
+    let drawn = made.is_none()
+        && !entry.is_dir
+        && !scour_preview::picture::sent_whole(p)
+        && scour_preview::picture::draws_this(p);
     if drawn && req.param("meta") != Some("1") {
         let side = req
             .param("w")
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(1600)
             .clamp(64, 4096);
-        match scour_preview::picture::draw(p, side).and_then(|d| scour_preview::pages::png(&d)) {
+        let allow_thumb = side <= 1024
+            || (req.param("w").is_none() && scour_preview::picture::prefers_system(p));
+        let px = side.min(1024);
+        let cached = allow_thumb
+            .then(|| scour_thumbs::cache::existing_for(&entry.path, px))
+            .flatten()
+            .and_then(|c| std::fs::read(c).ok())
+            .or_else(|| {
+                if !allow_thumb
+                    || scour_thumbs::native::available()
+                    || !scour_preview::picture::prefers_system(p)
+                    || scour_thumbs::cache::failure(&entry.path).is_file()
+                    || !scour_thumbs::may(&entry.path, entry.kind().token())
+                {
+                    return None;
+                }
+                let _ = call(
+                    client,
+                    Request::Thumbnails {
+                        files: vec![entry.path.clone()],
+                        size: Some(px),
+                    },
+                );
+                scour_thumbs::cache::existing_for(&entry.path, px)
+                    .and_then(|c| std::fs::read(c).ok())
+            });
+        match cached.or_else(|| {
+            scour_preview::picture::draw(p, side).and_then(|d| scour_preview::pages::png(&d))
+        }) {
             Some(png) => {
                 let head = format!(
                     "HTTP/1.1 200 OK\r\n\
@@ -160,6 +257,11 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
         } else {
             (look.shape, look.kind)
         };
+        let lang = req.param("lang").unwrap_or("tr");
+        let filetype = (!entry.is_dir).then(|| {
+            let head = (!look.magic_head.is_empty()).then_some(look.magic_head.as_slice());
+            scour_filetype::identify(&entry.path, head, lang)
+        }).flatten();
         http::json(
             stream,
             &serde_json::json!({
@@ -168,6 +270,8 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
                 "size": entry.meta.size,
                 // The fallback for formats a browser cannot open at all.
                 "thumb": icons::has_thumbnail(&entry.path, entry.kind())
+                    || (entry.kind() == scour_core::Kind::Video
+                        && scour_media::first_frame(p, 64).is_some())
                     || (scour_thumbs::native::available()
                         && !scour_thumbs::never_for(entry.kind().token())),
                 // Whether there is a previewer, so the button leads somewhere.
@@ -180,6 +284,7 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
                 // height over its width, `?page=N&w=W` each.
                 "pages": paged.map(|i| i.pages),
                 "aspect": paged.map(|i| i.aspect),
+                "filetype": filetype,
             }),
         );
         return;

@@ -65,6 +65,15 @@ pub(crate) fn wire(wiring: &Wiring) {
             });
         }
         {
+            let (tabs, go) = (Rc::clone(tabs), Rc::clone(&go));
+            window.on_tab_reset(move || {
+                let moved = tabs.borrow_mut().reset_only();
+                if moved.is_some() {
+                    go(moved);
+                }
+            });
+        }
+        {
             let (state, tabs, go) = (Rc::clone(state), Rc::clone(tabs), Rc::clone(&go));
             window.on_tab_step(move |by| {
                 let moved = tabs

@@ -16,8 +16,9 @@ pub(super) const META_FILE: &str = "native-index.json";
 /// difference from the fold, and the spelled arena went; 11 packed the row
 /// orders and the path lookup table to the bits a row number needs; 12 keeps
 /// the extension order as the steps between its rows; 13 folds a name without
-/// its accents, so the arena, the trigrams and the name order all changed value.
-pub(super) const FORMAT: u32 = 13;
+/// its accents, so the arena, the trigrams and the name order all changed value;
+/// 14 split packages out of archives, changing the stored kind column.
+pub(super) const FORMAT: u32 = 14;
 
 #[derive(Debug, Clone, Copy, Serialize, Deserialize)]
 pub(super) struct SegRef {

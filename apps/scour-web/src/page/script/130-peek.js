@@ -257,6 +257,59 @@
     peekFacts.append(dt, dd);
   }
 
+  function filetypeBadge(ft) {
+    if (!ft) return "";
+    if (ft.magic_mismatch && ft.magic_name) {
+      return "⚠ " + T("Header signature is {what} (does not match .{ext})", {
+        what: ft.magic_name,
+        ext: ft.ext || "?",
+      });
+    }
+    if (ft.magic_name) return "✓ " + T("Signature verified: {what}", { what: ft.magic_name });
+    if (ft.container) return T("Container: {what}", { what: ft.container });
+    return "";
+  }
+
+  function addFiletypeFacts(ft) {
+    if (!ft || !ft.name) return;
+    addFact(T("Format"), ft.full_name ? `${ft.name} (${ft.full_name})` : ft.name);
+    if (ft.summary) addFact(T("Description"), ft.summary);
+    if (ft.developer) addFact(T("Developer"), ft.developer);
+    const mt = [ft.mime, ft.container].filter(Boolean).join(" · ");
+    if (mt) addFact(T("Media type"), mt);
+    if (ft.magic_name) {
+      addFact(T("File signature"), ft.magic_mismatch ? filetypeBadge(ft) : `✓ ${ft.magic_name}`);
+    }
+  }
+
+  function makeFiletypeCard(ft) {
+    if (!ft || !ft.name) return null;
+    const card = document.createElement("div");
+    card.className = "ft-card" + (ft.magic_mismatch ? " warn" : "");
+    const title = document.createElement("b");
+    title.textContent = ft.ext ? `${ft.name} (.${ft.ext})` : ft.name;
+    card.appendChild(title);
+    const sub = [ft.full_name, ft.developer, ft.mime].filter(Boolean).join(" · ");
+    if (sub) {
+      const sm = document.createElement("code");
+      sm.textContent = sub;
+      card.appendChild(sm);
+    }
+    if (ft.summary) {
+      const desc = document.createElement("p");
+      desc.textContent = ft.summary;
+      card.appendChild(desc);
+    }
+    const badge = filetypeBadge(ft);
+    if (badge) {
+      const bg = document.createElement("span");
+      bg.className = "ft-sig" + (ft.magic_mismatch ? " warn" : "");
+      bg.textContent = badge;
+      card.appendChild(bg);
+    }
+    return card;
+  }
+
   /* ---- what is in it ---- */
 
   /* The kind's own picture, large: what stands while the file is asked for,
@@ -280,7 +333,7 @@
 
   /* What cannot be drawn: the file manager's own picture where it made one,
      the kind's otherwise, a sentence, and the desktop's previewer if any. */
-  function showNothing(message, f, thumbPath, nativePath) {
+  function showNothing(message, f, thumbPath, nativePath, ft) {
     peekBody.className = "peek-body";
     peekBody.textContent = "";
     peekCut.hidden = true;
@@ -297,6 +350,8 @@
     const said = document.createElement("p");
     said.textContent = message;
     box.appendChild(said);
+    const card = makeFiletypeCard(ft);
+    if (card) box.appendChild(card);
     if (nativePath) {
       const b = document.createElement("button");
       b.type = "button";
@@ -693,8 +748,10 @@
       SERVICE.peek(full, ctrl.signal)
         .then((meta) => {
           if (ctrl.signal.aborted) return;
+          addFiletypeFacts(meta.filetype);
           showPeekView(!!meta.flow);
-          archiveFollow(full, !!meta.opens);
+          const hasOwnPreview = !!(meta.flow || ["image", "video", "audio", "pdf", "pages", "text", "too_large"].includes(meta.shape));
+          archiveFollow(full, !!(meta.opens && hasOwnPreview));
           const url = SERVICE.peekUrl(full);
           const shown = (el) => {
             peekBody.className = "peek-body";
@@ -780,9 +837,16 @@
               })
               .catch(() => {});
             read(first ? (first.offset != null ? { at: first.offset } : { line: first.line }) : null);
+          } else if (meta.shape === "too_large") {
+            showNothing(T("Too large to preview inside ZIP ({size} > {limit}). You can raise the limit in Settings or extract it.", {
+              size: bytes(meta.size),
+              limit: bytes(meta.limit || (16 * 1024 * 1024)),
+            }), f, null, null, meta.filetype);
+          } else if (meta.opens) {
+            archiveOpen(false);
           } else {
             showNothing(T("This kind of file cannot be shown here."), f,
-                        meta.thumb ? full : null, meta.native ? full : null);
+                        meta.thumb ? full : null, meta.native ? full : null, meta.filetype);
           }
         })
         .catch((e) => {

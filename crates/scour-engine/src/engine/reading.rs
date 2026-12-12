@@ -62,6 +62,11 @@ impl Engine {
         *self.shared.texts.write() = Some(texts);
     }
 
+    /// Persist opened `.zip` Central Directories at `file` (`zip-dirs.zst`).
+    pub fn cache_zips_in(&self, file: std::path::PathBuf) {
+        self.shared.zips.attach(file);
+    }
+
     /// Files larger than `bytes` are not read for their words, by `content:`
     /// nor by a grep that leaves the bound to the service (`max_size` zero).
     pub fn read_files_up_to(&self, bytes: u64) {
@@ -87,6 +92,7 @@ impl Engine {
         let shared = Arc::clone(&self.shared);
         crate::content::Lent {
             index: Arc::clone(&self.shared.index),
+            zips: Arc::clone(&self.shared.zips),
             roots: self.roots(),
             enter: self.shared.enter.read().clone(),
             texts: self.shared.texts.read().clone(),
@@ -126,6 +132,36 @@ impl Engine {
         }
         if ask.database_max_size == 0 {
             ask.database_max_size = self.shared.largest_database.load(Ordering::Relaxed);
+        }
+        if let Some(only) = ast.in_zip_mode() {
+            let disk = if only || !crate::zips::has_non_scope_terms(&ast.without_in_zip()) {
+                crate::Grepped::default()
+            } else {
+                let mut disk_ast = ast.without_in_zip();
+                disk_ast.groups.push(scour_core::Group {
+                    alts: vec![(true, scour_core::Match::Ext(vec!["zip".into()]))],
+                });
+                crate::grep::run(
+                    index,
+                    &roots,
+                    disk_ast,
+                    CANDIDATES,
+                    &ask,
+                    enter.clone(),
+                    texts.clone(),
+                )?
+            };
+            return crate::zips::grep_members(
+                index,
+                &roots,
+                &self.shared.zips,
+                &ast,
+                only,
+                &ask,
+                enter,
+                texts,
+                disk,
+            );
         }
         crate::grep::run(index, &roots, ast, CANDIDATES, &ask, enter, texts)
     }

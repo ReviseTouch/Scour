@@ -33,7 +33,7 @@
      plain page rather than to no picture. */
   const GLYPHS = new Set([
     "folder", "file", "doc", "code", "image", "video", "media",
-    "audio", "archive", "exec", "data", "config", "font", "build",
+    "audio", "archive", "package", "exec", "data", "config", "font", "build",
   ]);
 
   /* The freshness rule and the type glyph belong to the row, not a column.

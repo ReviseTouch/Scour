@@ -107,6 +107,11 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         cat,
         "When a content search is asked to read databases (DB): a larger one is passed by. Read through, not held in memory.",
     ));
+    w.set_set_zip_preview_max(t(cat, "Largest file previewed inside ZIP"));
+    w.set_set_zip_preview_max_note(t(
+        cat,
+        "Entries larger than this inside a .zip archive show a size warning instead of being unpacked for preview.",
+    ));
     w.set_word_grep_databases(t(cat, "Search databases"));
     w.set_set_index_reset(t(cat, "Reset and scan again"));
     w.set_set_index_reset_note(t(
@@ -238,6 +243,7 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
     w.set_word_peek_unfull(t(cat, "Back to its panel"));
     w.set_word_archive_open(t(cat, "Open as a folder"));
     w.set_word_archive_shut(t(cat, "Back to the preview"));
+    w.set_word_archive_back(t(cat, "Back to archive"));
     w.set_word_narrow_all(t(cat, "All"));
     w.set_word_peek(t(cat, "Preview"));
     w.set_word_tab(t(cat, "Tab"));
@@ -372,6 +378,7 @@ pub(super) fn folder_to_add(typed: &str, have: &[String]) -> Result<String, &'st
 
 pub(super) fn words(window: &MainWindow, cat: &Catalogue) {
     disks::words(window, cat);
+    crate::archive_view::words(window, cat);
     // Punctuation is part of the language, and this runs whenever it changes.
     MARKS.with(|m| {
         m.set((
@@ -387,6 +394,8 @@ pub(super) fn words(window: &MainWindow, cat: &Catalogue) {
     window.set_kind_words(kinds.join("\n").into());
     window.set_tab_search(t(cat, "Search"));
     window.set_tab_report(t(cat, "Report"));
+    window.set_word_tab_close(t(cat, "Close tab"));
+    window.set_word_tab_reset(t(cat, "Reset tab"));
     // The rail's first section is the kinds, and the page calls it `Kind`.
     window.set_scope_label(t(cat, "Kind"));
     window.set_scope_heading(t(cat, "Scope"));

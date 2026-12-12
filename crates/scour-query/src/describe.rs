@@ -109,6 +109,8 @@ fn describe_match(m: &Match) -> String {
             format!("{} {} {}", time_word(*f), cmp.symbol(), iso_day(*secs))
         }
         Match::ContentContains(t) => format!("contents contain \"{t}\""),
+        Match::InZip { only: false } => "including entries inside .zip archives".into(),
+        Match::InZip { only: true } => "is inside a .zip archive".into(),
     }
 }
 

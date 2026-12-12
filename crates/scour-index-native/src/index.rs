@@ -12,6 +12,7 @@ mod fold;
 mod meta;
 mod reach;
 use commit::*;
+pub(crate) use commit::trim_allocator;
 use doomed::*;
 use facets::*;
 use flush::*;
@@ -133,13 +134,23 @@ impl NativeIndex {
         // **Only a missing manifest means a new index.** Any other error read as
         // `Meta::default()` says the index holds nothing, and `sweep_orphans`
         // then erases every segment on disk.
-        let meta: Meta = match std::fs::read_to_string(dir.join(META_FILE)) {
+        let mut meta: Meta = match std::fs::read_to_string(dir.join(META_FILE)) {
             Ok(s) => serde_json::from_str(&s).map_err(|e| Error::IndexCorrupt {
                 detail: format!("{META_FILE}: {e}"),
             })?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Meta::default(),
             Err(e) => return Err(Error::io(&e, &dir.join(META_FILE).to_string_lossy())),
         };
+        if meta.format == 13 {
+            for s in &meta.segments {
+                Live::reclassify_kinds(dir, s.number, s.generation)?;
+            }
+            meta.format = FORMAT;
+            let json = serde_json::to_string_pretty(&meta).map_err(|e| Error::Io {
+                detail: e.to_string(),
+            })?;
+            replace_synced(&dir.join(META_FILE), json.as_bytes())?;
+        }
         if meta.format != FORMAT {
             // Not damaged — written by another version, and nothing is lost:
             // every row came from the filesystem. `discard` is how to act on it.

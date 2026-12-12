@@ -5655,3 +5655,56 @@ fn a_root_taken_out_of_a_source_takes_its_rows_and_nothing_else() {
         ["/tmp/other", "/tmp2/z", "/usr", "/usr/a"]
     );
 }
+
+#[test]
+fn format_13_upgrades_kinds_in_place_on_open() {
+    let tmp = tempfile::tempdir().expect("tmpdir");
+    {
+        let index = NativeIndex::open_or_create(tmp.path()).expect("create");
+        let mk = |path: &str| {
+            Change::Upsert(Entry {
+                id: EntryId::path_hash(SourceId(0), path),
+                path: path.into(),
+                is_dir: false,
+                meta: Meta {
+                    mtime: NOW,
+                    size: 42,
+                    ..Meta::UNKNOWN
+                },
+            })
+        };
+        index
+            .apply(&mut [mk("/pkg/app.apk"), mk("/arc/backup.zip")].into_iter())
+            .expect("apply");
+        index.commit().expect("commit");
+    }
+    // Simulate a format-13 segment where `.apk` was still stored as `Kind::Archive`.
+    let cols_path = tmp.path().join("seg-00000001.cols");
+    let old_cols = std::fs::read(&cols_path).expect("read cols");
+    let archive = scour_core::Kind::Archive.as_u8() as i64;
+    let downgraded =
+        scour_index_native::replace_column(&old_cols, scour_index_native::Field::Kind, |_| archive)
+            .expect("downgrade");
+    std::fs::write(&cols_path, downgraded).expect("write cols");
+    let manifest = tmp.path().join("native-index.json");
+    let written = std::fs::read_to_string(&manifest).expect("manifest");
+    std::fs::write(&manifest, written.replace("\"format\": 14", "\"format\": 13")).expect("write");
+
+    let reopened = NativeIndex::open_or_create(tmp.path()).expect("upgrade");
+    let pkgs = reopened
+        .search(&SearchRequest {
+            query: parse_at("kind:package", NOW),
+            sort: SortKey::Path,
+            descending: false,
+            page: Page::new(0, 10),
+        })
+        .expect("search packages");
+    assert_eq!(pkgs.hits.len(), 1);
+    assert_eq!(pkgs.hits[0].path, "/pkg/app.apk");
+    assert_eq!(pkgs.hits[0].kind, scour_core::Kind::Package);
+    assert!(
+        std::fs::read_to_string(&manifest)
+            .expect("manifest")
+            .contains("\"format\": 14")
+    );
+}

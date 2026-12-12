@@ -51,9 +51,10 @@ mod system {
 
 #[cfg(test)]
 mod tests;
-// Where a waveform is decoded: not on macOS yet.
-#[cfg(any(windows, all(unix, not(target_vendor = "apple"))))]
+mod fallback;
 mod wave;
+
+pub use fallback::first_frame;
 
 /// One picture of the video, RGBA, within the size asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -110,10 +111,18 @@ enum Command {
     Quit,
 }
 
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct Desired {
+    pub(crate) playing: bool,
+    pub(crate) muted: bool,
+    pub(crate) seek: Option<Duration>,
+}
+
 #[derive(Debug, Default)]
 struct Shared {
     status: Mutex<Status>,
     frame: Mutex<Option<Frame>>,
+    desired: Mutex<Desired>,
 }
 
 /// What a system's player reports through.
@@ -134,6 +143,27 @@ impl Link {
             s.playing = false;
             s.failed = Some(why);
         });
+    }
+
+    fn take_failure(&self) -> Option<Failure> {
+        self.shared.status.lock().ok()?.failed.take()
+    }
+
+    #[cfg(all(unix, not(target_vendor = "apple")))]
+    fn has_video(&self) -> bool {
+        self.shared
+            .status
+            .lock()
+            .ok()
+            .is_some_and(|s| s.video.is_some())
+    }
+
+    fn desired(&self) -> Desired {
+        self.shared
+            .desired
+            .lock()
+            .map(|d| *d)
+            .unwrap_or_default()
     }
 
     fn picture(&self, width: u32, height: u32, rgba: Vec<u8>) {
@@ -177,7 +207,15 @@ impl Player {
         let fit = (fit.0.clamp(16, 4096), fit.1.clamp(16, 4096));
         let spawned = std::thread::Builder::new()
             .name("scour-media".into())
-            .spawn(move || system::run(&path, fit, &rx, &link));
+            .spawn(move || {
+                system::run(&path, fit, &rx, &link);
+                if let Some(why) = link.take_failure() {
+                    let initial = link.desired();
+                    if !fallback::run(&path, fit, initial, &rx, &link) {
+                        link.fail(why);
+                    }
+                }
+            });
         if spawned.is_err() {
             Link {
                 shared: Arc::clone(&shared),
@@ -188,19 +226,31 @@ impl Player {
     }
 
     pub fn play(&self) {
+        if let Ok(mut d) = self.shared.desired.lock() {
+            d.playing = true;
+        }
         let _ = self.tx.send(Command::Play);
     }
 
     pub fn pause(&self) {
+        if let Ok(mut d) = self.shared.desired.lock() {
+            d.playing = false;
+        }
         let _ = self.tx.send(Command::Pause);
     }
 
     /// To the nearest picture that starts a run, which is what is quick.
     pub fn seek(&self, to: Duration) {
+        if let Ok(mut d) = self.shared.desired.lock() {
+            d.seek = Some(to);
+        }
         let _ = self.tx.send(Command::Seek(to));
     }
 
     pub fn set_muted(&self, muted: bool) {
+        if let Ok(mut d) = self.shared.desired.lock() {
+            d.muted = muted;
+        }
         let _ = self.tx.send(Command::Mute(muted));
     }
 
@@ -228,7 +278,8 @@ impl Drop for Player {
 /// Whether this machine has a way to play media at all. On Linux it opens
 /// GStreamer the first time it is asked.
 pub fn available() -> bool {
-    system::available()
+    let _ = system::available();
+    true
 }
 
 /// Ask the desktop to install a missing codec ([`Missing::install`]), and
@@ -248,19 +299,15 @@ pub fn install(detail: &str) -> bool {
 }
 
 /// A sound's loudness along its length, `buckets` values from 0 to 1, the
-/// file decoded by the system as fast as it goes. `None` when it cannot be
-/// decoded here, when it takes longer than a few seconds, or once `stop` is
-/// set; macOS has none yet. Call it off the UI thread.
+/// file decoded by the system first and by pure Rust when the system lacks a
+/// player or codec. `None` when undecodable, past the deadline, or once `stop`
+/// is set. Call it off the UI thread.
 pub fn waveform(path: &Path, buckets: usize, stop: &AtomicBool) -> Option<Vec<f32>> {
     #[cfg(any(windows, all(unix, not(target_vendor = "apple"))))]
-    {
-        system::waveform(path, buckets, stop)
+    if let Some(w) = system::waveform(path, buckets, stop) {
+        return Some(w);
     }
-    #[cfg(not(any(windows, all(unix, not(target_vendor = "apple")))))]
-    {
-        let _ = (path, buckets, stop);
-        None
-    }
+    fallback::waveform(path, buckets, stop)
 }
 
 /// `1:05`, `12:40`, `1:02:03`: a position as a player's clock shows it.

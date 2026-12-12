@@ -391,6 +391,9 @@ export component SettingsPage inherits Rectangle {
     in property <string> set-database-max;
     in property <string> set-database-max-note;
     in property <string> database-max-choice;
+    in property <string> set-zip-preview-max;
+    in property <string> set-zip-preview-max-note;
+    in property <string> zip-preview-max-choice;
     in property <bool> texts-ahead-on;
     in property <string> set-texts-move;
     callback texts-move();
@@ -1608,6 +1611,17 @@ export component SettingsPage inherits Rectangle {
                                         values: ["256", "0", "4096", "16384"];
                                         value: root.database-max-choice;
                                         picked(v) => { root.perf-picked("database-max", v); }
+                                    }
+                                }
+                                Rectangle { height: Theme.hair; background: Theme.line; }
+                                SettingRow {
+                                    label: root.set-zip-preview-max;
+                                    note: root.set-zip-preview-max-note;
+                                    Choice {
+                                        labels: ["4 MB", "16 MB", "64 MB", "256 MB"];
+                                        values: ["4", "0", "64", "256"];
+                                        value: root.zip-preview-max-choice;
+                                        picked(v) => { root.perf-picked("zip-preview-max", v); }
                                     }
                                 }
                             }

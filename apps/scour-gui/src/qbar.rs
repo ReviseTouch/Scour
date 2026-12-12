@@ -48,7 +48,17 @@ pub const NOT_W: f32 = 11.0;
 pub fn has_icon(field: &str) -> bool {
     matches!(
         field,
-        "fuzzy" | "under" | "parent" | "dm" | "kind" | "ext" | "size" | "content"
+        "fuzzy"
+            | "under"
+            | "parent"
+            | "dm"
+            | "kind"
+            | "ext"
+            | "size"
+            | "content"
+            | "zip"
+            | "inzip"
+            | "withzip"
     )
 }
 

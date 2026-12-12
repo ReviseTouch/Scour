@@ -10,6 +10,14 @@ pub const FLATPAK_APP: &str = "com.revisetouch.Scour";
 pub enum Desktop {
     Gnome,
     Kde,
+    Cosmic,
+    Cinnamon,
+    Mate,
+    Xfce,
+    Sway,
+    I3,
+    /// Bound when it is configured by `hyprland.conf`, named when by Lua.
+    Hyprland,
     /// The key is the Start menu shortcut's.
     Windows,
     /// The key is held by Scour's own service.
@@ -25,6 +33,13 @@ impl Desktop {
         match self {
             Desktop::Gnome => "GNOME",
             Desktop::Kde => "KDE",
+            Desktop::Cosmic => "COSMIC",
+            Desktop::Cinnamon => "Cinnamon",
+            Desktop::Mate => "MATE",
+            Desktop::Xfce => "XFCE",
+            Desktop::Sway => "Sway",
+            Desktop::I3 => "i3",
+            Desktop::Hyprland => "Hyprland",
             Desktop::Windows => "Windows",
             Desktop::Mac => "macOS",
             Desktop::Flatpak => "Flatpak",
@@ -77,6 +92,13 @@ pub struct Tools {
     pub gnome_keys: bool,
     pub kwriteconfig: Option<PathBuf>,
     pub kreadconfig: Option<PathBuf>,
+    pub xfconf: Option<PathBuf>,
+    pub swaymsg: Option<PathBuf>,
+    pub i3msg: Option<PathBuf>,
+    pub hyprctl: Option<PathBuf>,
+    /// `XDG_CONFIG_HOME`, or `~/.config`: where COSMIC, Sway, i3 and Hyprland
+    /// keep what they read.
+    pub config_home: Option<PathBuf>,
     /// `XDG_CURRENT_DESKTOP`, as given.
     pub desktop_var: String,
     /// `/.flatpak-info` exists.
@@ -107,6 +129,14 @@ impl Tools {
             gnome_keys,
             kwriteconfig: which("kwriteconfig6").or_else(|| which("kwriteconfig5")),
             kreadconfig: which("kreadconfig6").or_else(|| which("kreadconfig5")),
+            xfconf: which("xfconf-query"),
+            swaymsg: which("swaymsg"),
+            i3msg: which("i3-msg"),
+            hyprctl: which("hyprctl"),
+            config_home: std::env::var_os("XDG_CONFIG_HOME")
+                .filter(|dir| !dir.is_empty())
+                .map(PathBuf::from)
+                .or_else(|| std::env::var_os("HOME").map(|h| PathBuf::from(h).join(".config"))),
             desktop_var: std::env::var("XDG_CURRENT_DESKTOP").unwrap_or_default(),
             sandboxed,
             exe: std::env::current_exe().ok(),
@@ -117,8 +147,11 @@ impl Tools {
         }
     }
 
-    /// KDE when the session says so and its tools are there; GNOME when its
-    /// schema answers; the sandbox before either.
+    /// The sandbox first; then the desktop the session names, when what
+    /// speaks to it is there; GNOME when its schema answers and the session
+    /// names GNOME, a desktop built on it, or nothing. The schema alone is not
+    /// enough: it is installed beside COSMIC and many others, where nothing
+    /// listens to a key written into it.
     pub fn desktop(&self) -> Desktop {
         match self.os {
             Os::Windows => return Desktop::Windows,
@@ -128,11 +161,32 @@ impl Tools {
         if self.sandboxed {
             return Desktop::Flatpak;
         }
-        let says_kde = self.desktop_var.to_ascii_uppercase().contains("KDE");
-        if says_kde && self.kwriteconfig.is_some() && self.kreadconfig.is_some() {
+        let session = self.desktop_var.to_ascii_uppercase();
+        let says = |name: &str| session.split([':', ';']).any(|part| part.trim() == name);
+        if session.contains("KDE") && self.kwriteconfig.is_some() && self.kreadconfig.is_some() {
             return Desktop::Kde;
         }
-        if self.gnome_keys && self.gsettings.is_some() {
+        let files = self.config_home.is_some();
+        let named = [
+            ("COSMIC", Desktop::Cosmic, files),
+            ("HYPRLAND", Desktop::Hyprland, files),
+            ("SWAY", Desktop::Sway, files),
+            ("I3", Desktop::I3, files),
+            ("XFCE", Desktop::Xfce, self.xfconf.is_some()),
+            ("X-CINNAMON", Desktop::Cinnamon, self.gsettings.is_some()),
+            ("CINNAMON", Desktop::Cinnamon, self.gsettings.is_some()),
+            ("MATE", Desktop::Mate, self.gsettings.is_some()),
+        ];
+        for (name, desktop, reachable) in named {
+            if says(name) {
+                return if reachable { desktop } else { Desktop::Other };
+            }
+        }
+        let on_gnome = session.is_empty()
+            || ["GNOME", "BUDGIE", "UNITY"]
+                .iter()
+                .any(|d| session.contains(d));
+        if on_gnome && self.gnome_keys && self.gsettings.is_some() {
             return Desktop::Gnome;
         }
         Desktop::Other

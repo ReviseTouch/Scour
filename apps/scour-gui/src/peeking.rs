@@ -36,6 +36,7 @@ pub(super) fn peek(
     if !w.get_peeking() {
         if !state.borrow().peek_path.is_empty() {
             state.borrow_mut().peek_path.clear();
+            crate::archive_extract::clear_preview_slots();
             crate::archive_view::follow(w, "");
             media::offer(w, cat, "", "");
         }
@@ -54,6 +55,8 @@ pub(super) fn peek(
             if key == state.borrow().peek_path {
                 return;
             }
+            crate::archive_extract::clear_preview_slots();
+            w.set_peek_from_archive(false);
             crate::archive_view::follow(w, &key);
             state.borrow_mut().peek_path = key;
             media::offer(w, cat, "", "");
@@ -69,14 +72,19 @@ pub(super) fn peek(
             .map(|(p, d, _)| (p, d))
             .unwrap_or_default()
     };
-    if path == state.borrow().peek_path {
+    let same_outer = w.get_peek_from_archive()
+        && scour_core::path::split_archive_member(&state.borrow().peek_path)
+            .is_some_and(|(arch, _)| arch == path);
+    if path == state.borrow().peek_path || same_outer {
         return;
     }
+    w.set_peek_from_archive(false);
     {
         let mut s = state.borrow_mut();
         s.peek_path = path.clone();
         s.peek_dir = DirParts::default();
     }
+    crate::archive_extract::clear_preview_slots();
     crate::archive_view::follow(w, &path);
     if path.is_empty() {
         media::offer(w, cat, "", "");
@@ -89,7 +97,13 @@ pub(super) fn peek(
     }
     let ktoken = rows.ktoken_at(selected.max(0) as usize).unwrap_or_default();
     head_of(w, cat, &path, is_dir, &ktoken);
-    media::offer(w, cat, &path, &ktoken);
+    let is_member = scour_core::path::split_archive_member(&path).is_some();
+    media::offer(
+        w,
+        cat,
+        if is_member { "" } else { &path },
+        if is_member { "" } else { &ktoken },
+    );
     w.set_peek_found(rows.found_at(selected.max(0) as usize));
     if is_dir {
         // Once the hand has stopped: a folder's answers cost the service a
@@ -139,12 +153,70 @@ pub(super) fn peek(
         .is_some_and(|f| {
             f.flows && !f.text_only && !(f.converts && cfg!(any(windows, target_os = "macos")))
         });
-        if early && !w.get_peek_office_text() {
+        if !is_member && early && !w.get_peek_office_text() {
             ask_flow(link, &path);
         }
         warm_beside(w, state, link, rows, selected, &path);
     }
     link.send(Ask::PeekFacts { path });
+}
+
+/// Preview a virtual member (`archive!/member`) picked inside `ArchiveExplorer`.
+pub(crate) fn preview_member(
+    w: &MainWindow,
+    state: &Rc<RefCell<State>>,
+    link: &Rc<Link>,
+    cat: &Catalogue,
+    path: &str,
+) {
+    {
+        let mut s = state.borrow_mut();
+        s.peek_path = path.to_owned();
+        s.peek_dir = DirParts::default();
+    }
+    crate::archive_extract::clear_preview_slots();
+    media::offer(w, cat, "", "");
+    let leaf = scour_ui::path::leaf(path);
+    let ktoken = scour_core::kind_of(false, leaf, 0).token();
+    head_of(w, cat, path, false, ktoken);
+    w.set_peek_from_archive(true);
+    w.set_peek_opens(true);
+    w.set_peek_found(ModelRc::default());
+    finds(Vec::new());
+    FLOW_ASKED.with(|f| *f.borrow_mut() = None);
+    link.send(Ask::Peek {
+        path: path.to_owned(),
+        at: None,
+        line: None,
+    });
+    link.send(Ask::PeekFacts {
+        path: path.to_owned(),
+    });
+}
+
+/// Restore the outer archive's heading when returning from a previewed member.
+pub(crate) fn restore_archive_head(
+    w: &MainWindow,
+    state: &Rc<RefCell<State>>,
+    link: &Rc<Link>,
+    cat: &Catalogue,
+    archive_path: &str,
+) {
+    {
+        let mut s = state.borrow_mut();
+        s.peek_path = archive_path.to_owned();
+        s.peek_dir = DirParts::default();
+    }
+    crate::archive_extract::clear_preview_slots();
+    media::offer(w, cat, "", "");
+    let leaf = scour_ui::path::leaf(archive_path);
+    let ktoken = scour_core::kind_of(false, leaf, 0).token();
+    head_of(w, cat, archive_path, false, ktoken);
+    w.set_peek_from_archive(false);
+    w.set_peek_opens(true);
+    link.send(Ask::PeekFacts {
+        path: archive_path.to_owned(),
+    });
 }
 
 /// Once the hand rests on a row, the rows above and below it that are drawn
@@ -168,6 +240,7 @@ fn warm_beside(
         .filter_map(|i| rows.what_at(i as usize))
         .filter(|(p, is_dir, _)| {
             !is_dir
+                && scour_core::path::split_archive_member(p).is_none()
                 && scour_formats::of(
                     scour_ui::path::leaf(p)
                         .rsplit_once('.')
@@ -195,6 +268,8 @@ thread_local! {
     /// The file a drawing was last asked for, and when: asked once per file,
     /// and timed from the ask.
     static FLOW_ASKED: RefCell<Option<(String, std::time::Instant)>> = const { RefCell::new(None) };
+    static LAST_ENTRY: RefCell<Option<scour_core::Entry>> = const { RefCell::new(None) };
+    static LAST_FT: RefCell<Option<(String, scour_filetype::FileTypeInfo)>> = const { RefCell::new(None) };
 }
 
 /// Ask for `path`'s drawing, once a preview of it.
@@ -343,12 +418,22 @@ pub(super) fn head_of(w: &MainWindow, cat: &Catalogue, path: &str, is_dir: bool,
     w.set_peek_acts(acts(cat, is_dir, false, 1));
     w.set_peek_ktoken(ktoken.into());
     w.set_peek_dir(is_dir);
+    if !is_dir {
+        update_filetype(w, cat, path, None);
+    }
 }
 
 /// Everything a row's preview said, taken away: what stands until the new
 /// row's answers come is its name, its kind's picture, and nothing of the old.
 fn blank(w: &MainWindow) {
+    LAST_ENTRY.with(|e| *e.borrow_mut() = None);
+    LAST_FT.with(|f| *f.borrow_mut() = None);
     peek::clear(w);
+    w.set_peek_ft_title(slint::SharedString::new());
+    w.set_peek_ft_sub(slint::SharedString::new());
+    w.set_peek_ft_desc(slint::SharedString::new());
+    w.set_peek_ft_badge(slint::SharedString::new());
+    w.set_peek_ft_warn(false);
     w.set_peek_can_flow(false);
     w.set_peek_doc_marks(ModelRc::default());
     w.set_peek_doc_at(-1.0);
@@ -732,11 +817,33 @@ pub(super) fn show_peek(
     w.set_peek_line_said(slint::SharedString::new());
     w.set_peek_shot(rows::blank());
     w.set_peek_has_shot(false);
+    update_filetype(
+        w,
+        cat,
+        path,
+        (!look.magic_head.is_empty()).then_some(look.magic_head.as_slice()),
+    );
+
+    if look.shape == "too_large" {
+        let dec = scour_ui::format::decimal_mark(cat.language());
+        let msg = t(
+            cat,
+            "Too large to preview inside ZIP ({size} > {limit}). You can raise the limit in Settings or extract it.",
+        )
+        .replace("{size}", &scour_ui::format::size(look.len, dec))
+        .replace("{limit}", &scour_ui::format::size(look.limit, dec));
+        media::offer(w, cat, "", "");
+        w.set_peek_can_flow(false);
+        w.set_peek_opens(true);
+        w.set_peek_note(msg.into());
+        w.set_peek_cannot(true);
+        w.set_peek_native(false);
+        return false;
+    }
 
     // An Office document: its text now, drawn when it comes — unless its text
     // is what was chosen.
     w.set_peek_can_flow(look.flow);
-    w.set_peek_opens(look.opens);
     // A sound or a film its row did not call one: its kind in the index is
     // older than this build's names, or only its bytes say so.
     if !look.media.is_empty() && w.get_peek_media().is_empty() {
@@ -749,13 +856,33 @@ pub(super) fn show_peek(
     if look.flow && !w.get_peek_office_text() {
         ask_flow(link, path);
     }
+    let is_member = scour_core::path::split_archive_member(path).is_some();
     // Pages a plugin makes (`scour_preview::plugins`) come in over the words
     // the service read, which stand until they do — and stay if none come.
     let paged = scour_preview::doc::is_paged(&scour_core::path::to_path(path));
     // A picture written as text — an X pixmap, an EPS with its preview — is
     // drawn; its words stand until it is.
-    let drawn_text = look.shape == "text"
+    let drawn_text = !is_member
+        && look.shape == "text"
         && scour_preview::picture::draws_this(&scour_core::path::to_path(path));
+    let direct_image = has_direct_image_ext(path) || (is_member && look.shape == "image");
+    let is_video =
+        w.get_peek_media() == "video" || look.media == "video" || is_video_path(path);
+    let has_own_preview = look.flow
+        || paged
+        || drawn_text
+        || direct_image
+        || is_video
+        || !look.media.is_empty()
+        || !w.get_peek_media().is_empty()
+        || (look.shape == "text" && !look.head.is_empty())
+        || matches!(look.shape.as_str(), "image" | "pdf" | "audio" | "video");
+    w.set_peek_opens((look.opens && has_own_preview) || is_member);
+    if look.opens && !has_own_preview {
+        w.set_peek_note(slint::SharedString::new());
+        crate::archive_view::open(w, link, path);
+        return false;
+    }
     if look.shape == "text" && !look.head.is_empty() && !paged && !drawn_text {
         w.set_peek_note(slint::SharedString::new());
         rail(w, look, &shown);
@@ -764,13 +891,18 @@ pub(super) fn show_peek(
 
     doc_marks(w);
     let px = shot_px(w);
-    // A picture the window decodes itself, whether or not a browser would.
-    let direct_image = has_direct_image_ext(path);
-    let cached = scour_thumbs::cache::existing(path).is_some();
-    let coming = !scour_thumbs::native::available()
-        && !direct_image
+    let cached = !is_member && scour_thumbs::cache::existing(path).is_some();
+    let sharp_cached =
+        !is_member && px <= 1024 && scour_thumbs::cache::existing_for(path, px).is_some();
+    let prefers_sys = !is_member
+        && px <= 1024
+        && scour_preview::picture::prefers_system(&scour_core::path::to_path(path))
+        && !scour_thumbs::cache::failure(path).is_file();
+    let coming = !is_member
+        && !scour_thumbs::native::available()
         && !paged
-        && !cached
+        && ((!direct_image && !cached && !scour_thumbs::cache::failure(path).is_file())
+            || (prefers_sys && !sharp_cached))
         && scour_thumbs::can_make(path);
     if coming {
         link.send(Ask::Thumbnails {
@@ -779,7 +911,8 @@ pub(super) fn show_peek(
         });
     }
 
-    let can_draw = direct_image || paged || scour_thumbs::native::available() || cached || coming;
+    let can_draw =
+        direct_image || is_video || paged || scour_thumbs::native::available() || cached || coming;
     if !can_draw {
         // A sound has nothing to draw and is not "cannot": its bar plays it.
         if look.head.is_empty() && w.get_peek_media().is_empty() {
@@ -792,17 +925,19 @@ pub(super) fn show_peek(
 
     // While it is read, the kind's picture stands and says enough.
     w.set_peek_note(slint::SharedString::new());
-    peek::request(
-        w,
-        peek::Request {
-            path,
-            is_image: look.shape == "image" || direct_image,
-            px,
-            waiting_on_service: coming,
-            reading_note: String::new(),
-            nothing_note: t(cat, "It could not be previewed.").to_string(),
-        },
-    );
+    if !(coming && (direct_image || is_video)) {
+        peek::request(
+            w,
+            peek::Request {
+                path,
+                is_image: look.shape == "image" || direct_image,
+                px,
+                waiting_on_service: coming,
+                reading_note: String::new(),
+                nothing_note: t(cat, "It could not be previewed.").to_string(),
+            },
+        );
+    }
     coming
 }
 
@@ -824,17 +959,29 @@ pub(super) fn has_direct_image_ext(path: &str) -> bool {
         .is_some_and(|f| f.direct)
 }
 
+/// Whether `path`'s extension classifies as a video file.
+pub(super) fn is_video_path(path: &str) -> bool {
+    let leaf = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    scour_core::kind_of(false, leaf, 0) == scour_core::Kind::Video
+}
+
+/// Any file whose pixels Scour can decode locally without external helpers.
+pub(super) fn can_decode_locally(path: &str) -> bool {
+    has_direct_image_ext(path) || is_video_path(path)
+}
+
 /// A drawing this window makes better than any thumbnailer, so its tile asks
 /// none: SVG, which no Windows shell draws.
 pub(super) fn is_drawing(path: &str) -> bool {
     path.rsplit_once('.')
         .and_then(|(_, e)| scour_formats::of(e))
-        .is_some_and(|f| f.ext == "svg")
+        .is_some_and(|f| matches!(f.ext, "svg" | "svgz"))
 }
 
 /// The facts of one row: the summary line — kind in bold, then size and when it
 /// changed — and what "Details" opens on, in [`says::DETAILS`]' order.
 pub(super) fn peek_facts(w: &MainWindow, cat: &Catalogue, entry: &scour_core::Entry) {
+    LAST_ENTRY.with(|e| *e.borrow_mut() = Some(entry.clone()));
     let m = &entry.meta;
     let items = if entry.is_dir && m.items >= 0 {
         t(cat, "{n} items").replace("{n}", &grouped(m.items as u64))
@@ -877,7 +1024,7 @@ pub(super) fn peek_facts(w: &MainWindow, cat: &Catalogue, entry: &scour_core::En
     .into_iter()
     .filter(|v| !v.is_empty())
     .collect();
-    let rows: Vec<Fact> = facts
+    let mut rows: Vec<Fact> = facts
         .details(decimal)
         .into_iter()
         .map(|(msgid, value)| Fact {
@@ -885,7 +1032,128 @@ pub(super) fn peek_facts(w: &MainWindow, cat: &Catalogue, entry: &scour_core::En
             value: value.into(),
         })
         .collect();
+    if !entry.is_dir {
+        let ft = LAST_FT
+            .with(|f| {
+                f.borrow()
+                    .as_ref()
+                    .filter(|(p, _)| p == &entry.path)
+                    .map(|(_, info)| info.clone())
+            })
+            .or_else(|| scour_filetype::identify(&entry.path, None, cat.language()));
+        if let Some(ft) = &ft {
+            append_filetype_facts(&mut rows, cat, ft);
+        }
+    }
     w.set_peek_sum_kind(facts.value("kind", decimal).into());
     w.set_peek_sum_rest(rest.join(" · ").into());
     w.set_peek_facts(ModelRc::new(VecModel::from(rows)));
+}
+
+fn update_filetype(w: &MainWindow, cat: &Catalogue, path: &str, head: Option<&[u8]>) {
+    let Some(ft) = scour_filetype::identify(path, head, cat.language()) else {
+        return;
+    };
+    let title = if ft.ext.is_empty() {
+        ft.name.clone()
+    } else {
+        format!("{} (.{})", ft.name, ft.ext)
+    };
+    let sub: Vec<&str> = [
+        ft.full_name.as_str(),
+        ft.developer.as_str(),
+        ft.mime.as_str(),
+    ]
+    .into_iter()
+    .filter(|s| !s.is_empty())
+    .collect();
+    let badge = filetype_badge(cat, &ft);
+    w.set_peek_ft_title(title.into());
+    w.set_peek_ft_sub(sub.join(" · ").into());
+    w.set_peek_ft_desc(ft.summary.as_str().into());
+    w.set_peek_ft_badge(badge.into());
+    w.set_peek_ft_warn(ft.magic_mismatch);
+    LAST_FT.with(|f| *f.borrow_mut() = Some((path.to_owned(), ft)));
+    if head.is_some() {
+        let prev = LAST_ENTRY.with(|e| e.borrow().as_ref().filter(|e| e.path == path).cloned());
+        if let Some(entry) = prev {
+            peek_facts(w, cat, &entry);
+        }
+    }
+}
+
+fn filetype_badge(cat: &Catalogue, ft: &scour_filetype::FileTypeInfo) -> String {
+    if ft.magic_mismatch && !ft.magic_name.is_empty() {
+        let ext = if ft.ext.is_empty() { "?" } else { &ft.ext };
+        format!(
+            "⚠ {}",
+            t(cat, "Header signature is {what} (does not match .{ext})")
+                .replace("{what}", &ft.magic_name)
+                .replace("{ext}", ext)
+        )
+    } else if !ft.magic_name.is_empty() {
+        format!(
+            "✓ {}",
+            t(cat, "Signature verified: {what}").replace("{what}", &ft.magic_name)
+        )
+    } else if !ft.container.is_empty() {
+        t(cat, "Container: {what}").replace("{what}", &ft.container)
+    } else {
+        String::new()
+    }
+}
+
+fn append_filetype_facts(
+    rows: &mut Vec<Fact>,
+    cat: &Catalogue,
+    ft: &scour_filetype::FileTypeInfo,
+) {
+    let fmt_val = if ft.full_name.is_empty() {
+        ft.name.clone()
+    } else {
+        format!("{} ({})", ft.name, ft.full_name)
+    };
+    rows.push(Fact {
+        label: t(cat, "Format"),
+        value: fmt_val.into(),
+    });
+    if !ft.summary.is_empty() {
+        rows.push(Fact {
+            label: t(cat, "Description"),
+            value: ft.summary.as_str().into(),
+        });
+    }
+    if !ft.developer.is_empty() {
+        rows.push(Fact {
+            label: t(cat, "Developer"),
+            value: ft.developer.as_str().into(),
+        });
+    }
+    let media_type: Vec<&str> = [ft.mime.as_str(), ft.container.as_str()]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !media_type.is_empty() {
+        rows.push(Fact {
+            label: t(cat, "Media type"),
+            value: media_type.join(" · ").into(),
+        });
+    }
+    if !ft.magic_name.is_empty() {
+        let sig = if ft.magic_mismatch {
+            let ext = if ft.ext.is_empty() { "?" } else { &ft.ext };
+            format!(
+                "⚠ {}",
+                t(cat, "Header signature is {what} (does not match .{ext})")
+                    .replace("{what}", &ft.magic_name)
+                    .replace("{ext}", ext)
+            )
+        } else {
+            format!("✓ {}", ft.magic_name)
+        };
+        rows.push(Fact {
+            label: t(cat, "File signature"),
+            value: sig.into(),
+        });
+    }
 }

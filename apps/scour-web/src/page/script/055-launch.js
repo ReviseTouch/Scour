@@ -4,7 +4,7 @@
    * already holds one. Kept alike with the Rust by hand. */
   const LAUNCH_HEADINGS = { narrow: "Narrow", how: "How it searches" };
   /* A picture's name, and the field whose capsule draws it. */
-  const LAUNCH_ART = { folder: "under", clock: "dm", shapes: "kind", ext: "ext", size: "size", approx: "fuzzy", read: "content" };
+  const LAUNCH_ART = { folder: "under", clock: "dm", shapes: "kind", ext: "ext", size: "size", approx: "fuzzy", read: "content", archive: "zip" };
 
   /* The launcher field a term is of: `parent:` is the place, `empty:` the size (`lens::filter_of`). */
   function launchFieldOf(raw) {

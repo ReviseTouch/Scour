@@ -1,0 +1,476 @@
+// Collapsible archive explorer with hierarchical selection, destination folder
+// extraction, and live progress bar.
+
+import { ListView } from "std-widgets.slint";
+import { Theme, Fonts } from "theme.slint";
+import { WordButton } from "place-parts.slint";
+
+export struct ArchiveLine {
+    key: string,
+    label: string,
+    depth: int,
+    folder: bool,
+    open: bool,
+    may-open: bool,
+    count: string,
+    when: string,
+    held: bool,
+    checked: bool,
+    partial: bool,
+}
+
+export struct ArchiveWords {
+    reading: string,
+    select-all: string,
+    clear: string,
+    extract: string,
+    extract-selected: string,
+    extract-one: string,
+    preview-one: string,
+    stop: string,
+    open-folder: string,
+}
+
+component CheckMark inherits Rectangle {
+    in property <bool> checked;
+    in property <bool> partial;
+    callback toggled();
+    width: 15px;
+    height: 15px;
+    border-radius: 3.5px;
+    border-width: 1.5px;
+    border-color: (root.checked || root.partial) ? Theme.focus
+        : hit.has-hover ? Theme.ink-3 : Theme.line;
+    background: root.checked ? Theme.focus : transparent;
+
+    if root.checked: Image {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 10px;
+        height: 10px;
+        source: @image-url("icons/tools/check.svg");
+        colorize: Theme.panel;
+    }
+
+    if !root.checked && root.partial: Rectangle {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 7px;
+        height: 2px;
+        border-radius: 1px;
+        background: Theme.focus;
+    }
+
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.toggled(); }
+    }
+}
+
+component ArchiveRow inherits Rectangle {
+    in property <ArchiveLine> line;
+    in property <bool> wide;
+    in property <bool> can-extract;
+    in property <bool> can-preview;
+    in property <bool> busy;
+    in property <string> extract-tip;
+    in property <string> preview-tip;
+    callback toggled();
+    callback pressed();
+    callback check-toggled();
+    callback extract-one();
+    callback preview-one();
+
+    height: 26px;
+    background: root.line.held ? Theme.selection : row-hit.has-hover ? Theme.hover : transparent;
+
+    row-hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.pressed(); }
+        double-clicked => {
+            if (!root.line.folder && root.can-preview && !root.busy) {
+                root.preview-one();
+            } else if (root.line.may-open) {
+                root.toggled();
+            }
+        }
+    }
+
+    HorizontalLayout {
+        padding-left: 8px + root.line.depth * 12px;
+        padding-right: 8px;
+        spacing: 4px;
+
+        if root.can-extract: VerticalLayout {
+            alignment: center;
+            CheckMark {
+                checked: root.line.checked;
+                partial: root.line.partial;
+                toggled => { root.check-toggled(); }
+            }
+        }
+
+        mark := TouchArea {
+            width: 16px;
+            mouse-cursor: root.line.may-open ? MouseCursor.pointer : MouseCursor.default;
+            enabled: root.line.may-open;
+            clicked => { root.toggled(); }
+            if root.line.may-open: Image {
+                width: 12px;
+                height: 12px;
+                x: (parent.width - self.width) / 2;
+                y: (parent.height - self.height) / 2;
+                source: root.line.open ? @image-url("icons/tools/chevron.svg")
+                    : @image-url("icons/tools/chevron-right.svg");
+                colorize: mark.has-hover ? Theme.ink : Theme.ink-3;
+            }
+        }
+
+        VerticalLayout {
+            alignment: center;
+            Image {
+                width: 14px;
+                height: 14px;
+                source: root.line.folder ? @image-url("icons/folder.svg") : @image-url("icons/file.svg");
+                colorize: root.line.held ? Theme.ink : Theme.ink-3;
+            }
+        }
+
+        Rectangle { width: 2px; }
+
+        Text {
+            text: root.line.label;
+            color: root.line.held ? Theme.ink : Theme.ink-2;
+            font-size: 12.5px;
+            vertical-alignment: center;
+            overflow: elide;
+            horizontal-stretch: 1;
+        }
+
+        Text {
+            text: root.line.count;
+            color: Theme.ink-3;
+            font-size: 11.5px;
+            font-family: Fonts.mono;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            min-width: 34px;
+        }
+
+        if root.wide && root.line.when != "": Text {
+            text: root.line.when;
+            color: Theme.ink-3;
+            font-size: 11px;
+            font-family: Fonts.mono;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            width: 112px;
+        }
+
+        if !root.line.folder && root.can-preview && !root.busy: VerticalLayout {
+            alignment: center;
+            eye-box := Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 4px;
+                background: eye-hit.has-hover ? Theme.panel : transparent;
+                opacity: (row-hit.has-hover || eye-hit.has-hover || root.line.held) ? 1 : 0.45;
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 13px;
+                    height: 13px;
+                    source: @image-url("icons/tools/eye.svg");
+                    colorize: eye-hit.has-hover ? Theme.focus : Theme.ink-2;
+                }
+                eye-hit := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: root.preview-tip;
+                    clicked => { root.preview-one(); }
+                }
+            }
+        }
+
+        if root.can-extract && !root.busy: VerticalLayout {
+            alignment: center;
+            one-box := Rectangle {
+                width: 20px;
+                height: 20px;
+                border-radius: 4px;
+                background: one-hit.has-hover ? Theme.panel : transparent;
+                opacity: (row-hit.has-hover || one-hit.has-hover || root.line.held) ? 1 : 0.25;
+                Image {
+                    x: (parent.width - self.width) / 2;
+                    y: (parent.height - self.height) / 2;
+                    width: 12px;
+                    height: 12px;
+                    source: @image-url("icons/tools/export.svg");
+                    colorize: one-hit.has-hover ? Theme.focus : Theme.ink-3;
+                }
+                one-hit := TouchArea {
+                    mouse-cursor: pointer;
+                    accessible-role: button;
+                    accessible-label: root.extract-tip;
+                    clicked => { root.extract-one(); }
+                }
+            }
+        }
+    }
+}
+
+export component ArchiveExplorer inherits Rectangle {
+    in property <[ArchiveLine]> lines;
+    in property <int> cursor;
+    in property <bool> loading;
+    in property <string> note;
+    in property <bool> has-selection;
+    in property <bool> all-checked;
+    in property <bool> can-extract;
+    in property <bool> can-preview;
+    in property <bool> extract-running;
+    in property <float> extract-progress;
+    in property <string> extract-status;
+    in property <string> extract-done-dir;
+    in property <ArchiveWords> words;
+
+    callback toggled(string);
+    callback pressed(string);
+    callback check-toggled(string);
+    callback check-all();
+    callback clear-checks();
+    callback extract-asked();
+    callback extract-one(string);
+    callback preview-one(string);
+    callback extract-stop();
+    callback extract-open-dir();
+    callback key(string) -> bool;
+
+    background: Theme.panel-2;
+
+    TouchArea {
+        scroll-event(e) => { return accept; }
+    }
+
+    keys := FocusScope {
+        width: parent.width;
+        height: parent.height;
+        property <int> at: root.cursor;
+        changed at => {
+            if (self.at * 26px < -list.content-y) {
+                list.content-y = -(self.at * 26px);
+            } else if ((self.at + 1) * 26px > -list.content-y + list.visible-height) {
+                list.content-y = -((self.at + 1) * 26px - list.visible-height);
+            }
+        }
+        key-pressed(e) => {
+            if (root.key(e.text)) {
+                return accept;
+            }
+            return reject;
+        }
+
+        VerticalLayout {
+            width: parent.width;
+            height: parent.height;
+            spacing: 0px;
+
+            // Top action bar once the archive directory is ready.
+            if !root.loading && root.lines.length > 0: Rectangle {
+                height: 34px;
+                background: Theme.panel;
+                HorizontalLayout {
+                    padding-left: 10px;
+                    padding-right: 10px;
+                    spacing: 8px;
+
+                    if root.can-extract: VerticalLayout {
+                        alignment: center;
+                        CheckMark {
+                            checked: root.all-checked;
+                            partial: root.has-selection && !root.all-checked;
+                            toggled => {
+                                keys.focus();
+                                root.check-all();
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: root.note;
+                        color: Theme.ink-2;
+                        font-size: 12px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+
+                    if root.can-extract && root.has-selection: VerticalLayout {
+                        alignment: center;
+                        WordButton {
+                            label: root.words.clear;
+                            pressed => {
+                                keys.focus();
+                                root.clear-checks();
+                            }
+                        }
+                    }
+
+                    if root.can-extract && !root.extract-running: VerticalLayout {
+                        alignment: center;
+                        WordButton {
+                            label: root.has-selection ? root.words.extract-selected : root.words.extract;
+                            strong: true;
+                            pressed => {
+                                keys.focus();
+                                root.extract-asked();
+                            }
+                        }
+                    }
+                }
+                Rectangle {
+                    y: parent.height - 1px;
+                    height: 1px;
+                    background: Theme.line;
+                }
+            }
+
+            // Loading state while reading the archive's entry directory.
+            if root.loading: Rectangle {
+                vertical-stretch: 1;
+                VerticalLayout {
+                    alignment: center;
+                    spacing: 8px;
+                    HorizontalLayout {
+                        alignment: center;
+                        Image {
+                            width: 22px;
+                            height: 22px;
+                            source: @image-url("icons/archive.svg");
+                            colorize: Theme.ink-3;
+                        }
+                    }
+                    Text {
+                        text: root.words.reading;
+                        color: Theme.ink-2;
+                        font-size: 12.5px;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+
+            // Empty or unreadable archive message.
+            if !root.loading && root.lines.length == 0: Rectangle {
+                vertical-stretch: 1;
+                Text {
+                    text: root.note;
+                    color: Theme.ink-3;
+                    font-size: 12.5px;
+                    horizontal-alignment: center;
+                    vertical-alignment: center;
+                }
+            }
+
+            Rectangle {
+                vertical-stretch: (!root.loading && root.lines.length > 0) ? 1 : 0;
+                min-height: 0px;
+                max-height: (!root.loading && root.lines.length > 0) ? 100000px : 0px;
+                visible: !root.loading && root.lines.length > 0;
+                clip: true;
+
+                list := ListView {
+                    width: parent.width;
+                    height: parent.height;
+                    for l in root.lines: ArchiveRow {
+                        line: l;
+                        wide: list.width > 420px;
+                        can-extract: root.can-extract;
+                        can-preview: root.can-preview;
+                        busy: root.extract-running;
+                        extract-tip: root.words.extract-one;
+                        preview-tip: root.words.preview-one;
+                        toggled => {
+                            keys.focus();
+                            root.toggled(l.key);
+                        }
+                        pressed => {
+                            keys.focus();
+                            root.pressed(l.key);
+                        }
+                        check-toggled => {
+                            keys.focus();
+                            root.check-toggled(l.key);
+                        }
+                        extract-one => {
+                            keys.focus();
+                            root.extract-one(l.key);
+                        }
+                        preview-one => {
+                            keys.focus();
+                            root.preview-one(l.key);
+                        }
+                    }
+                }
+            }
+
+            // Live extraction progress or completion bar.
+            if root.extract-running || root.extract-status != "": Rectangle {
+                height: root.extract-running ? 34px : 31px;
+                background: Theme.panel;
+
+                Rectangle {
+                    y: 0px;
+                    height: 1px;
+                    background: Theme.line;
+                }
+
+                if root.extract-running: Rectangle {
+                    y: 1px;
+                    height: 3px;
+                    background: Theme.line-soft;
+                    Rectangle {
+                        x: 0px;
+                        y: 0px;
+                        height: parent.height;
+                        width: parent.width * clamp(root.extract-progress, 0.04, 1.0);
+                        background: Theme.focus;
+                    }
+                }
+
+                HorizontalLayout {
+                    y: root.extract-running ? 4px : 1px;
+                    height: 30px;
+                    padding-left: 12px;
+                    padding-right: 10px;
+                    spacing: 8px;
+
+                    Text {
+                        text: root.extract-status;
+                        color: Theme.ink-2;
+                        font-size: 11.5px;
+                        vertical-alignment: center;
+                        overflow: elide;
+                        horizontal-stretch: 1;
+                    }
+
+                    if root.extract-running: VerticalLayout {
+                        alignment: center;
+                        WordButton {
+                            label: root.words.stop;
+                            pressed => { root.extract-stop(); }
+                        }
+                    }
+
+                    if !root.extract-running && root.extract-done-dir != "": VerticalLayout {
+                        alignment: center;
+                        WordButton {
+                            label: root.words.open-folder;
+                            strong: true;
+                            pressed => { root.extract-open-dir(); }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

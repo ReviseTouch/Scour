@@ -140,7 +140,7 @@ pub(super) fn icns(bytes: &[u8]) -> Option<DynamicImage> {
         } else if data.starts_with(&[0, 0, 0, 0x0c, b'j', b'P'])
             || data.starts_with(&[0xff, 0x4f, 0xff, 0x51])
         {
-            if let Some(img) = super::jpeg2000(data, 1024) {
+            if let Some(img) = super::codecs::jpeg2000(data, 1024) {
                 keep(&mut best, img);
             }
         } else {

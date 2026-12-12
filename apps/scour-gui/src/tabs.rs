@@ -101,6 +101,16 @@ impl Tabs {
         (at == was).then(|| self.front().clone())
     }
 
+    /// Reset the only tab to a fresh one. `None` when there is more than one.
+    pub fn reset_only(&mut self) -> Option<SearchTab> {
+        if self.list.len() != 1 {
+            return None;
+        }
+        self.list[0] = fresh();
+        self.active = 0;
+        Some(self.front().clone())
+    }
+
     /// What each tab is called on its strip: its query, or `untitled`.
     pub fn labels(&self, untitled: &str) -> Vec<String> {
         self.list
@@ -201,5 +211,22 @@ mod tests {
     fn an_empty_tab_is_named_and_a_query_is_its_name() {
         let t = Tabs::kept(&[tab("  ext:pdf "), tab("")], 0, tab(""));
         assert_eq!(t.labels("New tab"), ["ext:pdf", "New tab"]);
+    }
+
+    #[test]
+    fn resetting_the_only_tab_clears_query_order_and_content() {
+        let mut two = Tabs::kept(&[tab("a"), tab("b")], 0, tab("a"));
+        assert_eq!(two.reset_only(), None);
+        assert_eq!(queries(&two), ["a", "b"]);
+
+        let dirty = SearchTab {
+            query: "kind:image dm:7d".into(),
+            sort: "size".into(),
+            descending: Some(false),
+            content: "rapor".into(),
+        };
+        let mut one = Tabs::kept(&[dirty], 0, tab(""));
+        assert_eq!(one.reset_only(), Some(fresh()));
+        assert_eq!(one.front(), &fresh());
     }
 }

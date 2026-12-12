@@ -17,6 +17,8 @@ const TAIL: usize = 65_557;
 const LOCAL: [u8; 4] = [0x50, 0x4B, 0x03, 0x04];
 const CENTRAL: [u8; 4] = [0x50, 0x4B, 0x01, 0x02];
 const END: [u8; 4] = [0x50, 0x4B, 0x05, 0x06];
+const END64: [u8; 4] = [0x50, 0x4B, 0x06, 0x06];
+const LOC64: [u8; 4] = [0x50, 0x4B, 0x06, 0x07];
 
 /// One entry as a directory or a local header names it. `name` is a range in
 /// the buffer the entry was parsed from.
@@ -50,24 +52,49 @@ pub fn is_zip(head: &[u8]) -> bool {
     head.len() >= 4 && head[..4] == LOCAL
 }
 
-/// The directory's entry count, offset and size, from the file's tail. A
-/// ZIP64 directory (offset or size all ones) is refused.
+/// The directory's entry count, offset and size, from the file's tail.
 pub fn find_eocd(tail: &[u8]) -> Option<(usize, u64, usize)> {
+    find_eocd_at(tail).map(|(count, cd_off, cd_size, _)| (count, cd_off, cd_size))
+}
+
+fn find_eocd_at(tail: &[u8]) -> Option<(usize, u64, usize, usize)> {
     if tail.len() < 22 {
         return None;
     }
     for p in memrchr_iter(b'P', &tail[..=tail.len() - 22]) {
         if tail[p..p + 4] == END {
-            let count = u16::from_le_bytes([tail[p + 10], tail[p + 11]]) as usize;
-            let cd_size = u32::from_le_bytes(tail[p + 12..p + 16].try_into().ok()?) as usize;
-            let cd_off = u32::from_le_bytes(tail[p + 16..p + 20].try_into().ok()?) as u64;
-            if cd_off == 0xFFFF_FFFF || cd_size == 0xFFFF_FFFF {
+            let count16 = u16::from_le_bytes([tail[p + 10], tail[p + 11]]);
+            let size32 = u32::from_le_bytes(tail[p + 12..p + 16].try_into().ok()?);
+            let off32 = u32::from_le_bytes(tail[p + 16..p + 20].try_into().ok()?);
+            if off32 == u32::MAX || size32 == u32::MAX || count16 == u16::MAX {
+                if p >= 20 && tail[p - 20..p - 16] == LOC64 {
+                    return Some((usize::MAX, u64::MAX, usize::MAX, p - 20));
+                }
                 return None;
             }
-            return Some((count, cd_off, cd_size));
+            return Some((count16 as usize, u64::from(off32), size32 as usize, p));
         }
     }
     None
+}
+
+fn read_zip64_eocd(file: &mut File, file_len: u64, loc_abs: u64) -> Option<(usize, u64, usize, u64)> {
+    let mut loc = [0u8; 20];
+    if !read_at(file, loc_abs, &mut loc) || loc[..4] != LOC64 {
+        return None;
+    }
+    let eocd64_off = u64::from_le_bytes(loc[8..16].try_into().ok()?);
+    if eocd64_off + 56 > file_len {
+        return None;
+    }
+    let mut hdr = [0u8; 56];
+    if !read_at(file, eocd64_off, &mut hdr) || hdr[..4] != END64 {
+        return None;
+    }
+    let count = usize::try_from(u64::from_le_bytes(hdr[32..40].try_into().ok()?)).ok()?;
+    let cd_size = usize::try_from(u64::from_le_bytes(hdr[40..48].try_into().ok()?)).ok()?;
+    let cd_off = u64::from_le_bytes(hdr[48..56].try_into().ok()?);
+    Some((count, cd_off, cd_size, eocd64_off))
 }
 
 /// Each record of a central directory, at most `max_count`, its name range
@@ -254,11 +281,27 @@ pub fn load_central(
         return false;
     }
     *read_bytes += tail_len as u64;
-    let Some((count, cd_off, cd_size)) = find_eocd(cd_buf) else {
+    let Some((mut count, mut cd_off, mut cd_size, eocd_rel)) = find_eocd_at(cd_buf) else {
         return false;
     };
-    if cd_size > MAX_CD || cd_off + cd_size as u64 > file_len {
+    let mut dir_end_abs = tail_off + eocd_rel as u64;
+    if cd_off == u64::MAX {
+        let Some((c64, off64, sz64, e64_off)) = read_zip64_eocd(file, file_len, dir_end_abs) else {
+            return false;
+        };
+        (count, cd_off, cd_size, dir_end_abs) = (c64, off64, sz64, e64_off);
+    }
+    if count == 0 && cd_size == 0 {
+        return true;
+    }
+    if cd_size > MAX_CD || cd_size as u64 > dir_end_abs {
         return false;
+    }
+    // Preamble-wrapped ZIPs (`.crx`, self-extracting archives) store `cd_off`
+    // relative to the embedded ZIP start; `dir_end_abs - cd_size` is exact.
+    let fallback_off = dir_end_abs - cd_size as u64;
+    if cd_off + cd_size as u64 > file_len {
+        cd_off = fallback_off;
     }
     let mut any = false;
     let mut each = each;
@@ -268,16 +311,18 @@ pub fn load_central(
     };
     if cd_off >= tail_off {
         let rel = (cd_off - tail_off) as usize;
-        let Some(end) = rel.checked_add(cd_size) else {
-            return false;
-        };
-        if end <= cd_buf.len() {
+        if let Some(end) = rel.checked_add(cd_size)
+            && end <= cd_buf.len()
+            && cd_buf.get(rel..rel + 4) == Some(&CENTRAL)
+        {
             central(&cd_buf[rel..end], rel, count, &mut counted);
             return any;
         }
     }
     cd_buf.resize(cd_size, 0);
-    if !read_at(file, cd_off, cd_buf) {
+    if (!read_at(file, cd_off, cd_buf) || cd_buf.get(..4) != Some(&CENTRAL))
+        && (cd_off == fallback_off || !read_at(file, fallback_off, cd_buf))
+    {
         return false;
     }
     *read_bytes += cd_size as u64;
@@ -355,4 +400,67 @@ pub fn member(path: &std::path::Path, wanted: &[&str], cap: usize) -> Option<Vec
         cap,
     )
     .then_some(out)
+}
+
+/// An entry's MS-DOS date and time as seconds since 1970. It is the wall
+/// clock where the archive was made, read as this machine's; `None` for a
+/// date that is none.
+pub fn modified_unix(modified: u32) -> Option<i64> {
+    if modified == 0 {
+        return None;
+    }
+    let date = i64::from(modified >> 16);
+    let time = i64::from(modified & 0xffff);
+    let year = ((date >> 9) & 0x7f) + 1980;
+    let month = (date >> 5) & 0x0f;
+    let day = date & 0x1f;
+    if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
+        return None;
+    }
+    let y = year - i64::from(month <= 2);
+    let era = y.div_euclid(400);
+    let yoe = y - era * 400;
+    let mp = month + if month > 2 { -3 } else { 9 };
+    let doy = (153 * mp + 2) / 5 + day - 1;
+    let doe = yoe * 365 + yoe / 4 - yoe / 100 + doy;
+    let days = era * 146_097 + doe - 719_468;
+    let wall = days * 86_400
+        + ((time >> 11) & 0x1f) * 3600
+        + ((time >> 5) & 0x3f) * 60
+        + (time & 0x1f) * 2;
+    Some(wall - local_offset(wall - local_offset(wall)))
+}
+
+/// The zone's offset from UTC in seconds at `secs`, daylight saving known.
+#[cfg(unix)]
+fn local_offset(secs: i64) -> i64 {
+    let t = secs as libc::time_t;
+    // SAFETY: `tm` is plain data the call fills; `localtime_r` writes only
+    // into it and reads only `t`.
+    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
+    if unsafe { libc::localtime_r(&t, &mut tm) }.is_null() {
+        return 0;
+    }
+    tm.tm_gmtoff as i64
+}
+
+#[cfg(not(unix))]
+fn local_offset(_secs: i64) -> i64 {
+    0
+}
+
+#[cfg(test)]
+mod modified_tests {
+    use super::*;
+
+    #[test]
+    fn a_dos_time_is_the_wall_clock_of_this_machine() {
+        // 2024-03-15 12:30:10.
+        let packed = ((2024 - 1980) << 25) | (3 << 21) | (15 << 16) | (12 << 11) | (30 << 5) | 5;
+        let got = modified_unix(packed).expect("a date");
+        let utc = 1_710_505_810;
+        assert_eq!(got + local_offset(got), utc);
+        assert_eq!(modified_unix(0), None);
+        assert_eq!(modified_unix(13 << 21 | 1 << 16), None);
+    }
 }

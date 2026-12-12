@@ -89,6 +89,8 @@ pub struct Change {
     pub content_max_mb: Option<u32>,
     /// See [`Settings::database_max_mb`].
     pub database_max_mb: Option<u32>,
+    /// See [`Settings::zip_preview_max_mb`].
+    pub zip_preview_max_mb: Option<u32>,
     /// See [`Settings::updates_off`].
     pub updates_off: Option<bool>,
     /// Whether the preview panel stays open. See [`Settings::preview`].
@@ -298,6 +300,9 @@ impl Change {
         }
         if let Some(v) = self.database_max_mb {
             to.database_max_mb = v;
+        }
+        if let Some(v) = self.zip_preview_max_mb {
+            to.zip_preview_max_mb = v;
         }
         if let Some(v) = self.updates_off {
             to.updates_off = v;

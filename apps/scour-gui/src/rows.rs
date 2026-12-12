@@ -286,7 +286,18 @@ fn cell_of(h: &Hit, id: &str, shape: &Shape, terms: &[String]) -> Cell {
             }
         }
         "kind" => text(shape.kind.to_owned()),
-        "path" => mono(h.parent().to_owned()),
+        "path" => match scour_core::path::archive_location_parts(&h.path) {
+            Some((zip_name, inner_dir)) => {
+                let full = scour_core::path::archive_location_display(&h.path).unwrap_or_default();
+                Cell {
+                    pre: zip_name.into(),
+                    mid: if inner_dir.is_empty() { "" } else { " › " }.into(),
+                    post: inner_dir.into(),
+                    ..mono(full)
+                }
+            }
+            None => mono(h.parent().to_owned()),
+        },
         "mtime" => when(h.meta.mtime),
         "ctime" => when(h.meta.ctime),
         "atime" => {
@@ -924,6 +935,27 @@ impl Rows {
             .next_page(first, last, speculate, refresh)
     }
 
+    /// A visible missing page when the page currently in flight is already off
+    /// screen, so the coalescing fast lane queues the latest scroll target.
+    pub fn urgent_page(&self, first: usize, last: usize) -> Option<usize> {
+        self.pages.borrow().urgent_page(first, last)
+    }
+
+    /// Whether `page` is an intermediate scroll reply whose viewport has already
+    /// moved past it and queued another page.
+    pub fn superseded_offscreen(&self, page: usize, first: usize, last: usize) -> bool {
+        let pages = self.pages.borrow();
+        let Some(asked) = pages.asked() else {
+            return false;
+        };
+        if asked == page || pages.total() == 0 {
+            return false;
+        }
+        let from = Self::page_of(first.min(pages.total() - 1));
+        let to = Self::page_of(last.min(pages.total() - 1));
+        page + 1 < from || page > to + 1
+    }
+
     /// How many rows a page actually holds, as observed rather than assumed.
     pub fn served(&self) -> usize {
         self.pages.borrow().served()
@@ -1066,10 +1098,12 @@ impl Rows {
             } else if scour_thumbs::may_native(&path, &token) {
                 kept.pic = Pic::Missing;
                 decode.push((path, crate::tiles::TileSource::Native));
-            } else if scour_thumbs::may(&path, &token) {
+            } else if scour_thumbs::may(&path, &token)
+                && !scour_thumbs::cache::failure(&path).is_file()
+            {
                 kept.pic = Pic::Missing;
                 ask.push(path);
-            } else if crate::has_direct_image_ext(&path) {
+            } else if crate::can_decode_locally(&path) {
                 kept.pic = Pic::Missing;
                 decode.push((path, crate::tiles::TileSource::DirectImage));
             } else {
@@ -1137,6 +1171,47 @@ impl Rows {
             }
         }
         self.unlooked.set(self.unlooked.get() + again);
+    }
+
+    /// For paths a desktop thumbnailer failed to draw, fall back immediately to
+    /// built-in decoding where supported, or mark them `Nothing`.
+    pub fn fallback_pictures(
+        &self,
+        asked: &[String],
+        ready: &[String],
+    ) -> Vec<(String, crate::tiles::TileSource)> {
+        let made: std::collections::HashSet<&str> = ready.iter().map(String::as_str).collect();
+        let failed: std::collections::HashSet<&str> = asked
+            .iter()
+            .map(String::as_str)
+            .filter(|p| !made.contains(p))
+            .collect();
+        if failed.is_empty() {
+            return Vec::new();
+        }
+        let mut direct = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut pages = self.pages.borrow_mut();
+        let held: Vec<usize> = pages.pages().collect();
+        for page in held {
+            let Some(rows) = pages.rows_mut(page) else {
+                continue;
+            };
+            for kept in rows.iter_mut() {
+                let p = kept.row.path.as_str();
+                if kept.pic != Pic::Missing || !failed.contains(p) {
+                    continue;
+                }
+                if crate::can_decode_locally(p) {
+                    if seen.insert(p.to_owned()) {
+                        direct.push((p.to_owned(), crate::tiles::TileSource::DirectImage));
+                    }
+                } else {
+                    kept.pic = Pic::Nothing;
+                }
+            }
+        }
+        direct
     }
 
     /// Path, directory flag and weight of a row, in one borrow: the menu needs

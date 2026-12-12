@@ -238,3 +238,28 @@ fn a_counting_cap_is_not_a_length() {
         "and again is not news"
     );
 }
+
+#[test]
+fn urgent_page_pipelines_latest_target_when_scroll_leaves_in_flight_page() {
+    let mut p: Pages<usize> = Pages::default();
+    p.set_total(10_000);
+    p.asking(0);
+    assert_eq!(p.urgent_page(0, 40), None, "already fetching what is seen");
+    assert_eq!(
+        p.urgent_page(9_800, 9_840),
+        Some(49),
+        "jumped to the end while page zero was in flight"
+    );
+    p.asking(49);
+    assert_eq!(
+        p.urgent_page(9_800, 9_840),
+        None,
+        "never re-asks for the same target frame after frame"
+    );
+    p.put(0, page_of(SPAN, 0), 10_000);
+    assert_eq!(
+        p.asked(),
+        Some(49),
+        "an intermediate reply leaves the final target in flight"
+    );
+}

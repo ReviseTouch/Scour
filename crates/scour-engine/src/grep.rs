@@ -254,7 +254,7 @@ fn class_of(kind: Kind, path: &std::path::Path) -> Option<Class> {
     match kind {
         Kind::Audio | Kind::Video => Some(Class::Tagged),
         Kind::Image | Kind::Media => Some(Class::HeaderOnly),
-        Kind::Archive if is_disk_image(ext) => Some(Class::HeaderOnly),
+        Kind::Archive | Kind::Package if is_disk_image(ext) => Some(Class::HeaderOnly),
         _ => None,
     }
 }
@@ -292,7 +292,7 @@ mod tests {
             row(1, "/a/again.txt", Kind::File, 0o100644),
             row(2, "/a/link.txt", Kind::File, 0o120777),
             row(3, "/a/film.mkv", Kind::Video, 0o100644),
-            row(4, "/a/disk.iso", Kind::Archive, 0o100644),
+            row(4, "/a/disk.iso", Kind::Package, 0o100644),
             row(5, "/a/pack.zip", Kind::Archive, 0o100644),
         ];
         let (places, files) = files_of(&rows);

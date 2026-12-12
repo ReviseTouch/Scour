@@ -167,6 +167,7 @@ impl Prefix {
 
         self.rows_ready = true;
         self.rows_deaths = self.deaths;
+        crate::index::trim_allocator();
     }
 
     /// Catch up with the rows that died since the last look. Cheap: a pass over

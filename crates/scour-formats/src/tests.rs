@@ -73,13 +73,18 @@ const ZIPPED: &[&str] = &[
 /// of its document.
 #[rustfmt::skip]
 const DRAWN: &[&str] = &[
-    "tga", "qoi", "dds", "hdr", "exr", "pbm", "pgm", "ppm", "pnm", "pam",
-    "jp2", "j2k", "j2c", "jpf", "jpx",
+    "tga", "tpic", "qoi", "dds", "hdr", "rgbe", "xyze", "exr",
+    "pbm", "pgm", "ppm", "pnm", "pam", "ff", "rle", "geotiff",
+    "jp2", "j2k", "j2c", "jpc", "jpf", "jpx", "jxl",
+    "avif", "heic", "heics", "heif", "heifs", "hif", "svgz", "cbz",
     "3fr", "arw", "cr2", "cr3", "crw", "dcr", "dng", "erf", "iiq", "k25", "kdc", "mef", "mos",
     "mrw", "nef", "nrw", "orf", "pef", "raf", "rw2", "rwl", "sr2", "srf", "srw", "x3f",
     "cur", "ani", "dib", "icns", "xbm", "xpm",
-    "kra", "ora", "sketch", "pages", "numbers", "xmind", "cdr", "procreate", "odg", "otg",
-    "blend", "eps", "epsf", "epsi", "indd", "indt", "afdesign", "afphoto", "afpub", "af",
+    "kra", "ora", "sketch", "pages", "numbers", "key", "kth", "template", "nmbtemplate",
+    "xmind", "cdr", "procreate", "odg", "otg", "odc", "odf", "odi", "oti", "sxd", "std",
+    "fcstd", "vsdx", "vsdm", "vstx", "vstm",
+    "blend", "blend1", "eps", "epsf", "epsi", "indd", "indt", "afdesign", "afphoto", "afpub", "af",
+    "dwg", "dwt",
 ];
 
 /// Since 2026-12-06, the 3D models `scour-mesh` reads, drawn and measured
@@ -110,12 +115,13 @@ const STRUCTURED_BINARY: &[&str] = &[
 /// facts beside its files — and the packages that are zips.
 #[rustfmt::skip]
 const ARCHIVES: &[&str] = &[
-    "deb", "udeb", "rpm", "cab", "msu", "iso", "txz", "tzst",
+    "deb", "udeb", "rpm", "cab", "msu", "iso", "txz", "tzst", "tlz", "taz", "cb7", "cbr",
 ];
 #[rustfmt::skip]
 const APP_ZIPS: &[&str] = &[
-    "aab", "aar", "apk", "apks", "appx", "appxbundle", "ear", "egg", "ipa", "msix", "msixbundle",
-    "nupkg", "vsix", "war", "xapk", "xpi",
+    "aab", "aar", "apk", "apks", "appx", "appxbundle", "crx", "ear", "egg", "ipa", "love",
+    "mcaddon", "mcpack", "mcworld", "msix", "msixbundle", "nupkg", "oxt", "pk3", "pk4", "vsix",
+    "war", "xapk", "xpi",
 ];
 
 /// Since 2026-12-06, sound and film under every name the window plays by the
@@ -155,7 +161,9 @@ const DJVU: &[&str] = &["djv", "djvu"];
 const HELP: &[&str] = &["chm"];
 
 /// Of `DRAWN`, those that are text: read for their words like any.
-const DRAWN_TEXT: &[&str] = &["xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds"];
+const DRAWN_TEXT: &[&str] = &[
+    "xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds", "ff", "rle", "key", "std", "template",
+];
 
 fn drawn_binary() -> Vec<&'static str> {
     DRAWN
@@ -195,9 +203,14 @@ fn the_preview_draws_what_it_drew() {
     // scour-preview `shape::DRAWN`.
     let whole = [
         ("png", "image/png"),
+        ("apng", "image/apng"),
         ("jpg", "image/jpeg"),
         ("jpeg", "image/jpeg"),
         ("jfif", "image/jpeg"),
+        ("jfi", "image/jpeg"),
+        ("jif", "image/jpeg"),
+        ("jpe", "image/jpeg"),
+        ("mpo", "image/jpeg"),
         ("gif", "image/gif"),
         ("webp", "image/webp"),
         ("avif", "image/avif"),
@@ -263,13 +276,14 @@ fn the_same_documents_are_made_into_pages_and_flow() {
             &[
                 VARIANTS,
                 &[
-                    "md", "markdown", "csv", "tsv", "html", "htm", "xhtml", "epub", "eml"
+                    "md", "markdown", "csv", "tsv", "html", "htm", "xhtml", "epub", "eml",
+                    "mht", "mhtml",
                 ],
-                &["zip", "jar", "whl", "tar", "tgz", "gz"],
+                &["zip", "jar", "whl", "tar", "tgz", "gz", "cbt"],
                 &[
                     "ipynb", "msg", "rtf", "rar", "7z", "db", "db3", "dbf", "sqlite", "sqlite3"
                 ],
-                &["ttf", "otf", "ttc"],
+                &["ttf", "otf", "ttc", "otc"],
                 &["rst", "adoc", "asciidoc", "org"],
                 &[
                     "1", "1p", "2", "3", "3p", "3pm", "4", "5", "6", "7", "8", "9", "man", "mdoc"
@@ -305,7 +319,7 @@ fn words_are_read_where_they_were() {
             &[
                 "pdf", "doc", "dot", "xls", "xlt", "ppt", "pps", "pot", "eml"
             ],
-            &["msg"]
+            &["msg", "mht", "mhtml"]
         )
     );
     // scour-doctext `Format::of`: which of an OLE2 file's three a name says,
@@ -362,13 +376,14 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
             ]
             .concat(),
             &[
-                "png", "jpg", "jpeg", "gif", "webp", "avif", "bmp", "ico", "tif", "tiff", "mp3",
+                "png", "apng", "jpg", "jpeg", "jfi", "jif", "jpe", "mpo", "gif", "webp", "avif",
+                "bmp", "ico", "tif", "tiff", "mp3",
                 "mp4", "m4a", "mkv", "avi", "mov", "webm", "wav", "flac", "ogg", "opus", "woff",
-                "woff2", "ttf", "otf", "eot", "so", "dll", "dylib", "exe", "o", "obj", "a", "lib",
-                "rlib", "rmeta", "pdb", "class", "dex", "pyc", "wasm", "7z", "rar", "gz", "bz2",
-                "xz", "zst", "lz4", "iso", "img", "dmg", "pdf", "db", "sqlite", "parquet", "dbf",
-                "accdb", "edb", "fdb", "ibd", "ldb", "mdb", "mdf", "myd", "myi", "ndf", "nsf",
-                "realm", "sdf",
+                "woff2", "ttf", "otf", "otc", "eot", "so", "dll", "dylib", "exe", "o", "obj", "a",
+                "lib", "rlib", "rmeta", "pdb", "class", "dex", "pyc", "wasm", "7z", "rar", "gz",
+                "bz2", "xz", "zst", "lz4", "iso", "img", "dmg", "pdf", "db", "sqlite", "parquet",
+                "dbf", "accdb", "edb", "fdb", "ibd", "ldb", "mdb", "mdf", "myd", "myi", "ndf",
+                "nsf", "realm", "sdf",
             ]
         ),
     );
@@ -437,7 +452,7 @@ fn thumbnails_and_the_windows_own_pictures_are_the_same() {
     assert_eq!(
         rows(|f| f.direct),
         with(
-            &["png", "jpg", "jpeg", "jfif"],
+            &["png", "apng", "jpg", "jpeg", "jfif", "jfi", "jif", "jpe", "mpo"],
             &[
                 "gif", "webp", "bmp", "ico", "tif", "tiff", "psd", "psb", "svg"
             ]

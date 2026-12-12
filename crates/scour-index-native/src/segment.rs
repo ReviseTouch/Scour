@@ -302,6 +302,29 @@ impl Live {
         self.deaths = from.deaths;
     }
 
+    /// Recompute [`crate::columns::Field::Kind`] from each row's stored name,
+    /// directory flag and mode, replacing `.cols` atomically for format 13 → 14.
+    pub fn reclassify_kinds(dir: &Path, number: u64, generation: u64) -> Result<()> {
+        let seg = Live::open(dir, number, generation)?;
+        let new_cols = {
+            let view = seg.view()?;
+            let mut reader = crate::spelling::Reader::default();
+            crate::columns::replace_column(&seg.maps[1], crate::columns::Field::Kind, |row| {
+                if view.num_of(crate::columns::Field::IsDir, row) != 0 {
+                    return scour_core::Kind::Dir.as_u8() as i64;
+                }
+                let mode = view.num_of(crate::columns::Field::Mode, row);
+                let name = reader.read(&view.names, row).unwrap_or("");
+                scour_core::kind_of(false, name, mode).as_u8() as i64
+            })
+        }
+        .ok_or_else(|| Error::IndexCorrupt {
+            detail: format!("seg-{number:08}.cols is unreadable"),
+        })?;
+        drop(seg);
+        replace_synced(&part_path(dir, number, "cols"), &new_cols)
+    }
+
     /// Check the pieces agree with each other and count what a search needs.
     /// Shared by both ways in, so an in-memory segment is validated as hard as
     /// one read off a disk.

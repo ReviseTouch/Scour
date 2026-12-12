@@ -42,9 +42,11 @@ impl Engine {
         descending: bool,
         page: Page,
     ) -> Result<SearchResponse> {
-        self.shared.reading();
         let started = Instant::now();
         let mut res = self.page_of(query, sort, descending, page)?;
+        if res.rows_visited >= 32_768 || page.offset >= 1_000 || sort == SortKey::Size {
+            self.shared.reading();
+        }
         // On every path, cached included: a warning that comes and goes teaches nothing.
         res.misread = misread(query);
         // A first page with nothing on it; a count asks for no page at all.
@@ -101,7 +103,7 @@ impl Engine {
             .hits
             .iter()
             .enumerate()
-            .filter(|(_, h)| h.is_dir)
+            .filter(|(_, h)| h.is_dir && scour_core::path::split_archive_member(&h.path).is_none())
             .map(|(i, _)| i)
             .collect();
         if where_dirs.is_empty() {
@@ -136,6 +138,19 @@ impl Engine {
             let lent = self.lent();
             let contents = &self.shared.contents;
             return contents.page(lent, ast, plan, sort, descending, page);
+        }
+        if let Some(only) = ast.in_zip_mode() {
+            let roots = self.roots();
+            return crate::zips::search_metadata(
+                self.shared.index.as_ref(),
+                &roots,
+                &self.shared.zips,
+                &ast,
+                only,
+                sort,
+                descending,
+                page,
+            );
         }
         if let Some(res) = self.sliced(query, sort, descending, &page, started) {
             return Ok(res);

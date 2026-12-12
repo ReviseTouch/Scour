@@ -470,3 +470,371 @@ fn a_mac_keeps_its_key_in_a_file_and_comes_with_one() {
     std::fs::write(&file, "what is this").expect("write");
     assert_eq!(mac.status(), Err(Error::Unreadable("what is this".into())));
 }
+
+/// A program that writes down what it was told, one call a line.
+#[cfg(unix)]
+fn recorder(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
+    use std::os::unix::fs::PermissionsExt;
+    let script = dir.join(name);
+    std::fs::write(
+        &script,
+        "#!/bin/bash\nprintf '%s\\n' \"$*\" >> \"$(dirname \"$0\")/told\"\n",
+    )
+    .expect("write stub");
+    std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    script
+}
+
+#[test]
+fn the_session_decides_and_gnomes_schema_alone_does_not() {
+    // GNOME's schema is installed beside COSMIC, where nothing reads it.
+    let with_schema = |session: &str| Tools {
+        gsettings: Some("/usr/bin/gsettings".into()),
+        gnome_keys: true,
+        config_home: Some("/home/a/.config".into()),
+        desktop_var: session.into(),
+        ..Tools::default()
+    };
+    for (session, desktop) in [
+        ("COSMIC", Desktop::Cosmic),
+        ("Hyprland", Desktop::Hyprland),
+        ("sway", Desktop::Sway),
+        ("i3", Desktop::I3),
+        ("X-Cinnamon", Desktop::Cinnamon),
+        ("MATE", Desktop::Mate),
+        ("ubuntu:GNOME", Desktop::Gnome),
+        ("Budgie:GNOME", Desktop::Gnome),
+        ("", Desktop::Gnome),
+        // Named, and nothing here speaks to it.
+        ("niri", Desktop::Other),
+        ("XFCE", Desktop::Other),
+    ] {
+        assert_eq!(with_schema(session).desktop(), desktop, "{session}");
+    }
+    let xfce = Tools {
+        xfconf: Some("/usr/bin/xfconf-query".into()),
+        ..with_schema("XFCE")
+    };
+    assert_eq!(xfce.desktop(), Desktop::Xfce);
+}
+
+#[test]
+fn cosmic_keeps_its_entry_among_other_peoples() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let hk = Hotkey::new(Tools {
+        config_home: Some(dir.path().into()),
+        desktop_var: "COSMIC".into(),
+        ..Tools::default()
+    });
+    let file = dir
+        .path()
+        .join("cosmic/com.system76.CosmicSettings.Shortcuts/v1/custom");
+    assert_eq!(hk.desktop(), Desktop::Cosmic);
+    assert!(hk.can_bind());
+    // No file at all, which is how COSMIC starts.
+    assert_eq!(hk.status(), Ok(Status::Unbound));
+
+    assert_eq!(hk.bind(&key("ctrl+\"")), Ok(Applies::Now));
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("custom"),
+        "{\n    (modifiers: [Ctrl], key: \"quotedbl\"): Spawn(\"scour-open\"),\n}\n"
+    );
+    assert_eq!(hk.status(), Ok(Status::Bound(key("ctrl+\""))));
+
+    // The Settings application's own layout, with an entry of somebody's and
+    // another of Scour's programs on a key of its own.
+    std::fs::write(
+        &file,
+        r#"{
+    (
+        modifiers: [
+            Super,
+        ],
+        key: "e",
+    ): Spawn("nautilus"),
+    (modifiers: [Ctrl], key: "quotedbl"): Spawn("/old/place/scour-open"),
+    (modifiers: [Super, Shift], key: "t"): Spawn("ptyxis -- scour-tui"),
+}"#,
+    )
+    .expect("seed");
+    assert_eq!(hk.status(), Ok(Status::Bound(key("ctrl+\""))));
+    assert_eq!(
+        hk.others(),
+        vec![("ptyxis -- scour-tui".to_owned(), key("super+shift+t"))]
+    );
+    assert_eq!(hk.bind(&key("super+shift+F2")), Ok(Applies::Now));
+    let text = std::fs::read_to_string(&file).expect("custom");
+    assert!(
+        text.contains("key: \"e\",\n    ): Spawn(\"nautilus\"),"),
+        "{text}"
+    );
+    assert!(text.contains("Spawn(\"ptyxis -- scour-tui\")"), "{text}");
+    assert!(!text.contains("/old/place"), "{text}");
+    assert!(
+        text.contains("(modifiers: [Super, Shift], key: \"F2\"): Spawn(\"scour-open\"),"),
+        "{text}"
+    );
+    assert_eq!(hk.status(), Ok(Status::Bound(key("super+shift+F2"))));
+
+    hk.clear().expect("clear");
+    assert_eq!(hk.status(), Ok(Status::Unbound));
+    let text = std::fs::read_to_string(&file).expect("custom");
+    assert!(text.contains("Spawn(\"nautilus\")"), "{text}");
+    assert!(!text.contains("Spawn(\"scour-open\")"), "{text}");
+
+    // A file that is not a map is not written over.
+    std::fs::write(&file, "something else").expect("seed");
+    assert!(matches!(
+        hk.bind(&key("super+f")),
+        Err(Error::Unreadable(_))
+    ));
+    assert_eq!(
+        std::fs::read_to_string(&file).expect("custom"),
+        "something else"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn sway_gets_a_line_of_its_own_included_once_and_is_told_at_once() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let msg = recorder(dir.path(), "swaymsg");
+    let hk = Hotkey::new(Tools {
+        config_home: Some(dir.path().into()),
+        swaymsg: Some(msg),
+        desktop_var: "sway".into(),
+        ..Tools::default()
+    });
+    assert_eq!(hk.desktop(), Desktop::Sway);
+    assert_eq!(hk.status(), Ok(Status::Unbound));
+    // No configuration of the person's own: nothing to include the key from.
+    assert!(matches!(hk.bind(&key("super+f")), Err(Error::Tool(_))));
+
+    let main = dir.path().join("sway/config");
+    std::fs::write(&main, "set $mod Mod4\nbindsym $mod+Return exec foot").expect("seed");
+    assert_eq!(hk.bind(&key("super+f")), Ok(Applies::Now));
+    assert_eq!(hk.bind(&key("ctrl+\"")), Ok(Applies::Now));
+    let own = dir.path().join("sway/config.d/scour.conf");
+    let line = std::fs::read_to_string(&own).expect("own");
+    assert!(
+        line.ends_with("bindsym Ctrl+quotedbl exec scour-open\n"),
+        "{line}"
+    );
+    let text = std::fs::read_to_string(&main).expect("main");
+    assert!(
+        text.starts_with("set $mod Mod4\nbindsym $mod+Return exec foot\n"),
+        "{text}"
+    );
+    assert_eq!(text.matches("include ").count(), 1, "{text}");
+    assert!(
+        text.contains(&format!("include {}", own.display())),
+        "{text}"
+    );
+    assert_eq!(hk.status(), Ok(Status::Bound(key("ctrl+\""))));
+
+    hk.clear().expect("clear");
+    assert_eq!(hk.status(), Ok(Status::Unbound));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("told")).expect("told"),
+        "-- bindsym Mod4+f exec scour-open\n\
+         -- unbindsym Mod4+f\n\
+         -- bindsym Ctrl+quotedbl exec scour-open\n\
+         -- unbindsym Ctrl+quotedbl\n"
+    );
+}
+
+#[cfg(unix)]
+#[test]
+fn i3_is_told_to_read_again_and_a_config_that_takes_config_d_is_left_alone() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let msg = recorder(dir.path(), "i3-msg");
+    let main = dir.path().join("i3/config");
+    std::fs::create_dir_all(dir.path().join("i3")).expect("dir");
+    let written = "include ~/.config/i3/config.d/*.conf\n";
+    std::fs::write(&main, written).expect("seed");
+    let hk = Hotkey::new(Tools {
+        config_home: Some(dir.path().into()),
+        i3msg: Some(msg),
+        desktop_var: "i3".into(),
+        ..Tools::default()
+    });
+    assert_eq!(hk.bind(&key("super+f")), Ok(Applies::Now));
+    assert_eq!(std::fs::read_to_string(&main).expect("main"), written);
+    assert_eq!(hk.status(), Ok(Status::Bound(key("super+f"))));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("told")).expect("told"),
+        "-- reload\n"
+    );
+
+    // Nobody to tell: written all the same, and working from the next start.
+    let quiet = Hotkey::new(Tools {
+        config_home: Some(dir.path().into()),
+        desktop_var: "i3".into(),
+        ..Tools::default()
+    });
+    assert_eq!(quiet.bind(&key("super+g")), Ok(Applies::AfterLogin));
+}
+
+#[cfg(unix)]
+#[test]
+fn hyprland_is_bound_in_its_old_configuration_and_named_in_lua() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let ctl = recorder(dir.path(), "hyprctl");
+    let hk = Hotkey::new(Tools {
+        config_home: Some(dir.path().into()),
+        hyprctl: Some(ctl),
+        desktop_var: "Hyprland".into(),
+        ..Tools::default()
+    });
+    assert_eq!(hk.desktop(), Desktop::Hyprland);
+    // Nothing configured yet.
+    assert!(!hk.can_bind());
+
+    let main = dir.path().join("hypr/hyprland.conf");
+    std::fs::create_dir_all(dir.path().join("hypr")).expect("dir");
+    std::fs::write(&main, "$mainMod = SUPER\n").expect("seed");
+    assert!(hk.can_bind());
+    assert_eq!(hk.status(), Ok(Status::Unbound));
+    assert_eq!(hk.bind(&key("super+shift+f")), Ok(Applies::Now));
+    assert_eq!(hk.bind(&key("ctrl+\"")), Ok(Applies::Now));
+    let own = dir.path().join("hypr/scour.conf");
+    let line = std::fs::read_to_string(&own).expect("own");
+    assert!(
+        line.ends_with("bind = CTRL, quotedbl, exec, scour-open\n"),
+        "{line}"
+    );
+    let text = std::fs::read_to_string(&main).expect("main");
+    assert_eq!(text.matches("source = ").count(), 1, "{text}");
+    assert!(
+        text.contains(&format!("source = {}", own.display())),
+        "{text}"
+    );
+    assert_eq!(hk.status(), Ok(Status::Bound(key("ctrl+\""))));
+    hk.clear().expect("clear");
+    assert_eq!(hk.status(), Ok(Status::Unbound));
+
+    // A Lua configuration is a program: read by nobody here, written by nobody.
+    std::fs::write(dir.path().join("hypr/hyprland.lua"), "").expect("lua");
+    assert!(!hk.can_bind());
+    assert_eq!(
+        hk.status(),
+        Ok(Status::CannotBind {
+            command: "scour-open".into()
+        })
+    );
+    assert_eq!(hk.bind(&key("super+f")), Err(Error::Unsupported));
+}
+
+#[cfg(unix)]
+#[test]
+fn xfce_names_the_property_by_the_combination() {
+    let _turn = one_at_a_time();
+    use std::os::unix::fs::PermissionsExt;
+    let dir = tempfile::tempdir().expect("tempdir");
+    let xfconf = dir.path().join("xfconf-query");
+    // -c CHANNEL, then: -l -v | -p PROP -r | -p PROP -n -t string -s VALUE
+    std::fs::write(
+        &xfconf,
+        r#"#!/bin/bash
+db="$(dirname "$0")/xdb"; touch "$db"
+shift 2
+case "$1" in
+  -l) cat "$db" ;;
+  -p)
+    grep -v -F -- "$2  " "$db" > "$db.new" || true
+    if [ "$3" = -n ]; then printf '%s  %s\n' "$2" "$7" >> "$db.new"; fi
+    mv "$db.new" "$db" ;;
+  *) echo "stub: $*" >&2; exit 1 ;;
+esac
+"#,
+    )
+    .expect("write");
+    std::fs::set_permissions(&xfconf, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    std::fs::write(
+        dir.path().join("xdb"),
+        "/commands/custom/override  true\n/commands/custom/<Super>e  thunar\n",
+    )
+    .expect("seed");
+    let hk = Hotkey::new(Tools {
+        xfconf: Some(xfconf),
+        desktop_var: "XFCE".into(),
+        ..Tools::default()
+    });
+    assert_eq!(hk.desktop(), Desktop::Xfce);
+    assert_eq!(hk.status(), Ok(Status::Unbound));
+    assert_eq!(hk.bind(&key("super+f")), Ok(Applies::Now));
+    assert_eq!(hk.bind(&key("ctrl+\"")), Ok(Applies::Now));
+    assert_eq!(
+        std::fs::read_to_string(dir.path().join("xdb")).expect("xdb"),
+        "/commands/custom/override  true\n\
+         /commands/custom/<Super>e  thunar\n\
+         /commands/custom/<Primary>quotedbl  scour-open\n"
+    );
+    assert_eq!(hk.status(), Ok(Status::Bound(key("ctrl+\""))));
+    hk.clear().expect("clear");
+    assert_eq!(hk.status(), Ok(Status::Unbound));
+}
+
+#[cfg(unix)]
+#[test]
+fn cinnamon_and_mate_are_gnomes_way_under_their_own_names() {
+    let _turn = one_at_a_time();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let gsettings = stub_gsettings(dir.path());
+    let on = |session: &str| {
+        Hotkey::new(Tools {
+            gsettings: Some(gsettings.clone()),
+            desktop_var: session.into(),
+            ..Tools::default()
+        })
+    };
+    let db = || std::fs::read_to_string(dir.path().join("db")).expect("db");
+
+    let cinnamon = on("X-Cinnamon");
+    std::fs::write(
+        dir.path().join("db"),
+        "org.cinnamon.desktop.keybindings custom-list=['custom0']\n",
+    )
+    .expect("seed");
+    assert_eq!(cinnamon.status(), Ok(Status::Unbound));
+    assert_eq!(cinnamon.bind(&key("super+f")), Ok(Applies::Now));
+    assert!(
+        db().contains("custom-list=['custom0', 'scour']"),
+        "{}",
+        db()
+    );
+    assert!(
+        db().contains("custom-keybindings/scour/ binding=['<Super>f']"),
+        "{}",
+        db()
+    );
+    assert!(
+        db().contains("custom-keybindings/scour/ command=scour-open"),
+        "{}",
+        db()
+    );
+    assert_eq!(cinnamon.status(), Ok(Status::Bound(key("super+f"))));
+    cinnamon.clear().expect("clear");
+    assert_eq!(cinnamon.status(), Ok(Status::Unbound));
+    assert!(db().contains("custom-list=['custom0']"), "{}", db());
+
+    let mate = on("MATE");
+    assert_eq!(mate.status(), Ok(Status::Unbound));
+    assert_eq!(mate.bind(&key("super+shift+f")), Ok(Applies::Now));
+    assert!(
+        db().contains("keybindings/scour/ binding=<Mod4><Shift>f"),
+        "{}",
+        db()
+    );
+    assert!(
+        db().contains("keybindings/scour/ action=scour-open"),
+        "{}",
+        db()
+    );
+    assert_eq!(mate.status(), Ok(Status::Bound(key("super+shift+f"))));
+    mate.clear().expect("clear");
+    assert_eq!(mate.status(), Ok(Status::Unbound));
+}

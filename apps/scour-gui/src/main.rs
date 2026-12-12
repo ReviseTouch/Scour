@@ -31,6 +31,7 @@ use table::*;
 use wiring::Wiring;
 pub(crate) use wording::*;
 
+mod archive_extract;
 mod archive_view;
 mod autostart;
 mod disks;
@@ -671,6 +672,9 @@ fn main() -> Result<()> {
     window.set_texts_max_choice(kept.texts_max_mb.to_string().into());
     window.set_content_max_choice(kept.content_max_mb.to_string().into());
     window.set_database_max_choice(kept.database_max_mb.to_string().into());
+    window.set_zip_preview_max_choice(kept.zip_preview_max_mb.to_string().into());
+    archive_extract::init_cleanup();
+    archive_extract::set_preview_limit_mb(kept.zip_preview_max_mb);
     window.set_threads_choice(kept.search_threads.to_string().into());
     window.set_fresh_choice(kept.fresh_within.to_string().into());
     window.set_every_choice(
@@ -923,6 +927,7 @@ fn main() -> Result<()> {
     #[cfg(windows)]
     keys::ensure_listener();
     window.run().context("the event loop failed")?;
+    archive_extract::clear_all_staged();
     #[cfg(unix)]
     drop(claim);
     Ok(())
@@ -1164,7 +1169,7 @@ fn apply(
         }
         // The pictures the service managed to make. `ran` is how many processes a
         // screenful of unseen files actually starts.
-        Got::Thumbnails(reply) => {
+        Got::Thumbnails { asked, reply } => {
             state.borrow_mut().asking_pictures = false;
             let Response::Thumbnails(made) = *reply else {
                 return;
@@ -1175,14 +1180,33 @@ fn apply(
                 made.ran
             ));
             rows.made_pictures(&made.ready);
+            let direct = rows.fallback_pictures(&asked, &made.ready);
+            if !direct.is_empty() {
+                let evicted = tiles::submit(direct);
+                rows.made_pictures(&evicted);
+            }
             // The preview panel may have been the one waiting for it.
             let waiting = state.borrow().peek_path.clone();
-            if !waiting.is_empty() && made.ready.contains(&waiting) {
-                link.send(Ask::Peek {
-                    path: waiting,
-                    at: None,
-                    line: None,
-                });
+            if !waiting.is_empty() {
+                if made.ready.contains(&waiting) {
+                    link.send(Ask::Peek {
+                        path: waiting,
+                        at: None,
+                        line: None,
+                    });
+                } else if asked.contains(&waiting) && can_decode_locally(&waiting) {
+                    peek::request(
+                        w,
+                        peek::Request {
+                            path: &waiting,
+                            is_image: has_direct_image_ext(&waiting),
+                            px: shot_px(w),
+                            waiting_on_service: false,
+                            reading_note: String::new(),
+                            nothing_note: t(cat, "It could not be previewed.").to_string(),
+                        },
+                    );
+                }
             }
         }
         // The panel's two answers, tagged with the path: either may arrive for a
@@ -1201,9 +1225,6 @@ fn apply(
             }
         }
         Got::Archive { path, outcome } => {
-            if path != state.borrow().peek_path {
-                return;
-            }
             archive_view::heard(w, cat, &path, outcome);
         }
         Got::PeekDir { path, slot, reply } => {

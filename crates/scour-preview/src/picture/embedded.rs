@@ -2,9 +2,10 @@
 //! a PNG or a JPEG in a ZIP (Krita, OpenRaster, Sketch, Pages, Numbers,
 //! XMind, CorelDRAW, 3MF, OpenDocument drawings), Blender's thumbnail
 //! block, an EPS file's preview (a TIFF, or hexadecimal in its comments),
-//! InDesign's in its XMP, Affinity's PNG as it is in the file.
+//! InDesign's in its XMP, Affinity's PNG as it is in the file, AutoCAD's
+//! in the part of a drawing its header points at.
 
-use std::io::Read as _;
+use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 
 use image::{DynamicImage, ImageFormat};
@@ -17,10 +18,79 @@ pub(super) const INDESIGN: [u8; 16] = [
     0x06, 0x06, 0xed, 0xf5, 0xd8, 0x1d, 0x46, 0xe5, 0xbd, 0x31, 0xef, 0xe7, 0xfe, 0x74, 0xb7, 0x1d,
 ];
 
-/// The first of `names` the ZIP holds, decoded.
-pub(super) fn member(path: &Path, names: &[&str]) -> Option<DynamicImage> {
+/// The first of `names` the ZIP holds, decoded — raster or Windows metafile.
+pub(super) fn member(path: &Path, names: &[&str], side: u32) -> Option<DynamicImage> {
     let bytes = scour_extract::zip::member(path, names, MOST_MEMBER)?;
+    if scour_vector::is_metafile(&bytes) {
+        let drawing = scour_vector::draw(&bytes)?;
+        let page = crate::pages::svg_data_fitting(drawing.svg.as_bytes(), side)?;
+        return image::RgbaImage::from_raw(page.width, page.height, page.rgba)
+            .map(DynamicImage::ImageRgba8);
+    }
     picture(&bytes)
+}
+
+/// The first picture in a ZIP archive of images (such as a `.cbz` comic),
+/// ordered by entry path and ignoring macOS resource forks.
+pub(super) fn first_picture(path: &Path) -> Option<DynamicImage> {
+    use scour_extract::zip::{Entry, load_central, read_raw};
+    let mut file = std::fs::File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let mut names = Vec::new();
+    let mut entries: Vec<Entry> = Vec::new();
+    let mut read = 0u64;
+    if !load_central(&mut file, len, &mut names, &mut read, |e| entries.push(e)) {
+        return None;
+    }
+    let is_pic = |name: &[u8]| {
+        if name.ends_with(b"/") || name.starts_with(b"__MACOSX/") {
+            return false;
+        }
+        let leaf = name.rsplit(|&b| b == b'/' || b == b'\\').next().unwrap_or(name);
+        if leaf.starts_with(b".") {
+            return false;
+        }
+        let Some(dot) = leaf.iter().rposition(|&b| b == b'.') else {
+            return false;
+        };
+        let ext = &leaf[dot + 1..];
+        [
+            "jpg", "jpeg", "jfif", "jpe", "png", "webp", "gif", "bmp", "tif", "tiff",
+        ]
+        .iter()
+        .any(|k| ext.eq_ignore_ascii_case(k.as_bytes()))
+    };
+    let mut candidates: Vec<Entry> = entries
+        .into_iter()
+        .filter(|e| !e.encrypted() && e.uncomp_size > 0 && e.uncomp_size <= MOST_MEMBER as u64)
+        .filter(|e| is_pic(e.name_in(&names)))
+        .collect();
+    candidates.sort_by(|a, b| {
+        a.name_in(&names)
+            .iter()
+            .map(u8::to_ascii_lowercase)
+            .cmp(b.name_in(&names).iter().map(u8::to_ascii_lowercase))
+    });
+    for found in candidates.into_iter().take(4) {
+        let mut raw = Vec::new();
+        if !read_raw(&mut file, len, &found, &mut raw, &mut read) {
+            continue;
+        }
+        let mut out = Vec::new();
+        let mut inflate = flate2::Decompress::new(false);
+        if scour_extract::inflate_whole(
+            &mut inflate,
+            found.method,
+            &raw,
+            found.uncomp_size,
+            &mut out,
+            MOST_MEMBER,
+        ) && let Some(img) = picture(&out)
+        {
+            return Some(img);
+        }
+    }
+    None
 }
 
 /// A PNG, a JPEG (turned as its EXIF says) or a BMP, by its bytes.
@@ -121,6 +191,79 @@ fn blend_thumbnail(b: &[u8]) -> Option<DynamicImage> {
         at = data.checked_add(len)?;
     }
     None
+}
+
+/// A drawing of AutoCAD's since release 13: `AC1012` to `AC1032`.
+pub(super) fn is_dwg(head: &[u8]) -> bool {
+    head.len() >= 6 && head.starts_with(b"AC10") && head[4..6].iter().all(u8::is_ascii_digit)
+}
+
+/// What a drawing's picture of itself starts with.
+const DWG_PICTURE: [u8; 16] = [
+    0x1f, 0x25, 0x6d, 0x07, 0xd4, 0x36, 0x28, 0x28, 0x9d, 0x57, 0xca, 0x3f, 0x9d, 0x44, 0x10, 0x2b,
+];
+/// A drawing's picture is a few hundred pixels a side; one larger than this
+/// is not one.
+const MOST_DWG_PICTURE: u32 = 16 << 20;
+
+/// The picture AutoCAD saves in a drawing for a file dialog to show: a PNG
+/// since 2013, a bitmap with no file header before. The header's byte 13
+/// says where; there, after a mark, a list says what is kept and at which
+/// byte of the file. Only that part is read, whatever the drawing weighs.
+/// The drawing itself is another matter: its objects are a closed format.
+pub(super) fn dwg(path: &Path) -> Option<DynamicImage> {
+    let mut f = std::fs::File::open(path).ok()?;
+    let mut head = [0u8; 17];
+    f.read_exact(&mut head).ok()?;
+    if !is_dwg(&head) {
+        return None;
+    }
+    let at = u32::from_le_bytes(head[13..17].try_into().ok()?);
+    f.seek(SeekFrom::Start(u64::from(at))).ok()?;
+    // The mark, the section's size, how many are listed, and the list:
+    // a kind, where, and how long, nine bytes each.
+    let mut list = [0u8; 16 + 4 + 1 + 9 * 8];
+    let n = read_most(&mut f, &mut list);
+    let list = list.get(..n)?;
+    if !list.starts_with(&DWG_PICTURE) {
+        return None;
+    }
+    let count = usize::from(*list.get(20)?).min(8);
+    let mut kept: Vec<(u8, u32, u32)> = (0..count)
+        .filter_map(|i| {
+            let e = list.get(21 + i * 9..30 + i * 9)?;
+            Some((
+                e[0],
+                u32::from_le_bytes(e[1..5].try_into().ok()?),
+                u32::from_le_bytes(e[5..9].try_into().ok()?),
+            ))
+        })
+        // 2 is the bitmap and 6 the PNG; 1 is a header of zeros, 3 a metafile.
+        .filter(|&(kind, _, len)| matches!(kind, 2 | 6) && len > 0 && len <= MOST_DWG_PICTURE)
+        .collect();
+    kept.sort_by_key(|&(kind, _, _)| std::cmp::Reverse(kind));
+    kept.into_iter().find_map(|(kind, start, len)| {
+        f.seek(SeekFrom::Start(u64::from(start))).ok()?;
+        let mut bytes = vec![0u8; len as usize];
+        f.read_exact(&mut bytes).ok()?;
+        if kind == 6 {
+            super::decode(&bytes, Some(ImageFormat::Png))
+        } else {
+            super::icons::dib(&bytes)
+        }
+    })
+}
+
+/// As much of `buf` as the file still has.
+fn read_most(f: &mut std::fs::File, buf: &mut [u8]) -> usize {
+    let mut n = 0;
+    while n < buf.len() {
+        match f.read(&mut buf[n..]) {
+            Ok(0) | Err(_) => break,
+            Ok(got) => n += got,
+        }
+    }
+    n
 }
 
 pub(super) fn is_eps(head: &[u8]) -> bool {

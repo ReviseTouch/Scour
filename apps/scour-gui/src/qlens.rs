@@ -421,7 +421,7 @@ impl Lenses {
                 text.push('/');
             }
         }
-        let keep = it.launch || (stay && (it.stays || deeper));
+        let keep = (it.launch && !lens::whole(it.field)) || (stay && (it.stays || deeper));
         let tail = if !keep && !q[o.b..].starts_with(char::is_whitespace) {
             " "
         } else {

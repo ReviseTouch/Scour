@@ -15,7 +15,12 @@ const SERVICE_ONLY: &[&str] = &[
 ];
 
 /// Reached by the engine on the service's behalf; a face asks over the socket.
-const BEHIND_THE_ENGINE: &[&str] = &["scour-grep", "scour-dupes", "scour-export"];
+const BEHIND_THE_ENGINE: &[&str] = &[
+    "scour-grep",
+    "scour-dupes",
+    "scour-export",
+    "scour-zipcache",
+];
 
 const FACES: &[&str] = &["scour", "scour-gui", "scour-tui", "scour-web", "scour-mcp"];
 
@@ -28,12 +33,14 @@ const FACES: &[&str] = &["scour", "scour-gui", "scour-tui", "scour-web", "scour-
 /// metafile written as SVG, and `scour-xps`, a fixed page written as SVG;
 /// the last five depend on nothing of Scour's.
 const LEAVES: &[&str] = &[
+    "scour-archive",
     "scour-chart",
     "scour-clip",
     "scour-drag",
     "scour-doctext",
     "scour-dupes",
     "scour-extract",
+    "scour-filetype",
     "scour-flow",
     "scour-formats",
     "scour-grep",
@@ -45,6 +52,7 @@ const LEAVES: &[&str] = &[
     "scour-openers",
     "scour-places",
     "scour-preview",
+    "scour-psd",
     "scour-sendto",
     "scour-settings",
     "scour-tags",
@@ -58,9 +66,11 @@ const LEAVES: &[&str] = &[
 ];
 const LEAVES_MAY_USE: &[&str] = &[
     "scour-extract",
+    "scour-filetype",
     "scour-flow",
     "scour-formats",
     "scour-mesh",
+    "scour-psd",
     "scour-tags",
     "scour-vector",
     "scour-xps",

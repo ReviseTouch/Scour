@@ -220,11 +220,22 @@
     text-overflow: ellipsis;
   }
   .path b { color: var(--ink-2); font-weight: 400; }
+  .path .zip-loc {
+    color: var(--q-bad); font-weight: 600;
+    background: color-mix(in srgb, var(--q-bad) 12%, transparent);
+    padding: 1px 5px; border-radius: 4px;
+  }
+  .path .zip-sep { color: var(--ink-3); }
+  .path .zip-dir { color: var(--ink-2); }
+  tbody tr:hover .path,
+  tbody tr:hover .path .zip-dir { color: color-mix(in srgb, var(--q-key) 88%, transparent); }
+  tbody tr:hover .path .zip-loc { background: color-mix(in srgb, var(--q-bad) 17%, transparent); }
   tbody td.loc { cursor: pointer; }
   tbody td.loc:hover { background: color-mix(in srgb, var(--q-key) 11%, transparent); }
   tbody tr.sel td.loc:hover { background: color-mix(in srgb, var(--q-key) 18%, var(--pick)); }
   tbody td.loc:hover .path,
-  tbody td.loc:hover .path b {
+  tbody td.loc:hover .path b,
+  tbody td.loc:hover .path .zip-dir {
     color: var(--q-key);
     text-decoration: underline;
     text-underline-offset: 2px;

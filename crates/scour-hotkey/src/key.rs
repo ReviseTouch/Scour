@@ -211,22 +211,36 @@ impl Key {
             }
             rest = &rest[close + 2..];
         }
-        if rest.is_empty() {
+        Key::from_keysym(&mods, rest)
+    }
+
+    /// The key alone as an X keysym: `f`, `quotedbl`, `Return`, `F2`. What
+    /// GNOME, COSMIC, Sway, i3, Hyprland and XFCE all write, each after its
+    /// own spelling of the modifiers.
+    pub fn keysym(&self) -> String {
+        gnome_key(&self.key)
+    }
+
+    /// A key from modifiers already read and an X keysym. `None` for no key.
+    pub fn from_keysym(mods: &[Modifier], sym: &str) -> Option<Key> {
+        if sym.is_empty() {
             return None;
         }
+        let mut mods: Vec<Modifier> = mods.to_vec();
         mods.sort();
+        mods.dedup();
         // A keysym name for punctuation, or a name from the table, or a key as is.
         let key = NAMED
             .iter()
-            .find(|(_, sym)| *sym == rest)
+            .find(|(_, name)| *name == sym)
             .map(|(c, _)| c.to_string())
             .or_else(|| {
                 SPECIAL
                     .iter()
-                    .find(|(_, sym, _)| *sym == rest)
+                    .find(|(_, name, _)| name.eq_ignore_ascii_case(sym))
                     .map(|(ours, _, _)| (*ours).to_owned())
             })
-            .or_else(|| normalise(rest))?;
+            .or_else(|| normalise(sym))?;
         Some(Key { mods, key })
     }
 

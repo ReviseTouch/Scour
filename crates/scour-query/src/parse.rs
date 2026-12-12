@@ -134,7 +134,8 @@ fn expand(token: &str) -> Vec<String> {
         "pic" => Some("image"),
         "doc" => Some("doc"),
         "exe" => Some("exec"),
-        "zip" => Some("archive"),
+        "archive" => Some("archive"),
+        "pkg" => Some("package"),
         _ => None,
     };
     if let Some(k) = kind {
@@ -150,6 +151,8 @@ fn expand(token: &str) -> Vec<String> {
         // every program while the word was thrown away.
         "app" if value.is_empty() => return with(&[APP_FILES]),
         "app" => return with(&[APP_FILES, value]),
+        "zip" | "inzip" if !value.is_empty() => return with(&["zip:", value]),
+        "withzip" if !value.is_empty() => return with(&["withzip:", value]),
         "startwith" if !value.is_empty() => return with(&[&format!("{value}*")]),
         "endwith" if !value.is_empty() => return with(&[&format!("*{value}")]),
         _ => {}
@@ -456,6 +459,8 @@ fn parse_alt(raw: &str, now: i64, home: Option<&str>) -> Option<(bool, Match)> {
             // An index built without contents rejects this explicitly rather
             // than silently finding nothing.
             Some("content") => (!folded.is_empty()).then(|| Match::ContentContains(folded.clone())),
+            Some("zip" | "inzip") => Some(Match::InZip { only: true }),
+            Some("withzip") => Some(Match::InZip { only: false }),
             Some("node") => parse_node(&folded),
             Some("perm") => parse_perm(&folded),
             // The four single-bit tests, named rather than written in octal.

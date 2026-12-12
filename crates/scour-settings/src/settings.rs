@@ -115,6 +115,11 @@ pub struct Settings {
     /// Zero is the service's own, 1024.
     #[serde(default)]
     pub database_max_mb: u32,
+    /// Entries inside a `.zip` archive larger than this many megabytes
+    /// (uncompressed) show a size warning instead of being unpacked for
+    /// preview. Zero is the default, 16.
+    #[serde(default)]
+    pub zip_preview_max_mb: u32,
     /// Never ask GitHub whether a newer release is out. Asked once a day
     /// unless this is set: the one request Scour makes to the internet, and
     /// nothing is downloaded.
@@ -351,6 +356,15 @@ impl Settings {
             _ => {}
         }
         self
+    }
+
+    /// Maximum uncompressed bytes unpacked to preview a `.zip` entry (`16 MiB` when `0`).
+    pub fn zip_preview_max_bytes(&self) -> u64 {
+        let mb = match self.zip_preview_max_mb {
+            0 => 16,
+            n => u64::from(n),
+        };
+        mb << 20
     }
 
     /// Read them, or start from nothing. A missing, unreadable or unparsable file is

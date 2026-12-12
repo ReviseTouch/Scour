@@ -48,7 +48,7 @@ pub(crate) fn wire(wiring: &Wiring) {
     }
     qwire::wire(window, state, link, cat);
     crate::foldertree::wire(window, state, link);
-    crate::archive_view::wire(window, state, link);
+    crate::archive_view::wire(window, state, link, cat);
     grep_ui::wire(window, state, link, cat);
 
     // Two buttons: one writes a file, the other opens the settings. A second
@@ -382,6 +382,13 @@ pub(crate) fn wire(wiring: &Wiring) {
                     w.set_database_max_choice(value.clone());
                     change.database_max_mb = value.parse().ok();
                 }
+                "zip-preview-max" => {
+                    w.set_zip_preview_max_choice(value.clone());
+                    let mb = value.parse().unwrap_or(0);
+                    crate::archive_extract::set_preview_limit_mb(mb);
+                    change.zip_preview_max_mb = Some(mb);
+                    state.borrow_mut().peek_path.clear();
+                }
                 _ => {
                     w.set_fresh_choice(value.clone());
                     change.fresh_within = value.parse().ok();
@@ -656,7 +663,11 @@ pub(crate) fn wire(wiring: &Wiring) {
         let weak = window.as_weak();
         window.on_peek_crumb(move |path| {
             if let Some(w) = weak.upgrade() {
-                crate::search::put_term(&w, &crate::qwire::place_term(&path));
+                let target = match scour_core::path::split_archive_member(&path) {
+                    Some((arch, _)) => scour_ui::path::folder(arch).to_owned(),
+                    None => path.trim_end_matches('!').to_owned(),
+                };
+                crate::search::put_term(&w, &crate::qwire::place_term(&target));
             }
         });
     }
@@ -670,18 +681,18 @@ pub(crate) fn wire(wiring: &Wiring) {
             let Some(cmd) = scour_preview::quicklook(None) else {
                 return;
             };
-            let mut c = std::process::Command::new(&cmd[0]);
-            c.args(&cmd[1..])
-                .arg(scour_core::path::to_path(&path))
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null());
-            // Waited for off the loop, so it leaves no zombie behind.
-            if let Ok(mut child) = c.spawn() {
-                std::thread::spawn(move || {
+            std::thread::spawn(move || {
+                let native = crate::archive_extract::staged_open_path(&path);
+                let mut c = std::process::Command::new(&cmd[0]);
+                c.args(&cmd[1..])
+                    .arg(native)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null());
+                if let Ok(mut child) = c.spawn() {
                     let _ = child.wait();
-                });
-            }
+                }
+            });
         });
     }
 

@@ -57,6 +57,20 @@ pub(super) fn search(cx: &Cx, got: Got) {
         w.set_busy(false);
         return;
     };
+    let first_vis = w.get_first_row().max(0) as usize;
+    let vis_count = w.get_visible_rows().max(0) as usize;
+    if offset > 0
+        && !state.borrow().rewind
+        && r.hits.len() == limit as usize
+        && rows.superseded_offscreen(
+            offset as usize / rows::SPAN,
+            first_vis,
+            first_vis + vis_count,
+        )
+    {
+        follow(w, state, link, rows);
+        return;
+    }
     // A `content:` query's rows are two lines: the file, and where it
     // holds the text. The height is the theme's, which every scroll
     // and slot reads, so changing it is the whole of the switch.

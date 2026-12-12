@@ -39,6 +39,10 @@ pub struct Row {
     pub when: String,
     /// Where the keys are, and what was pressed last.
     pub cursor: bool,
+    /// Selected for extraction (every descendant selected when a folder).
+    pub checked: bool,
+    /// Some, not all, descendants of this folder are selected.
+    pub partial: bool,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -58,6 +62,7 @@ pub struct Archive {
     /// The archive itself first, then each entry after its folder.
     nodes: Vec<Node>,
     open: BTreeSet<String>,
+    checked: BTreeSet<usize>,
     pub cursor: Option<String>,
 }
 
@@ -133,6 +138,7 @@ impl Archive {
         Archive {
             nodes,
             open,
+            checked: BTreeSet::new(),
             cursor: None,
         }
     }
@@ -153,6 +159,9 @@ impl Archive {
         for &k in &self.nodes[n].kids {
             let node = &self.nodes[k];
             let open = node.folder && self.open.contains(&node.path);
+            let (hit, total) = self.leaf_tally(k);
+            let checked = total > 0 && hit == total;
+            let partial = hit > 0 && hit < total;
             out.push(Row {
                 key: node.path.clone(),
                 label: node.name.clone(),
@@ -164,9 +173,100 @@ impl Archive {
                 files: if node.folder { node.files } else { 0 },
                 when: node.when.clone(),
                 cursor: self.cursor.as_deref() == Some(node.path.as_str()),
+                checked,
+                partial,
             });
             if open {
                 self.push(k, depth + 1, out);
+            }
+        }
+    }
+
+    fn leaf_tally(&self, n: usize) -> (usize, usize) {
+        let kids = &self.nodes[n].kids;
+        if kids.is_empty() {
+            return (usize::from(self.checked.contains(&n)), 1);
+        }
+        kids.iter().fold((0, 0), |(h, t), &k| {
+            let (kh, kt) = self.leaf_tally(k);
+            (h + kh, t + kt)
+        })
+    }
+
+    fn collect_leaves(&self, n: usize, out: &mut Vec<usize>) {
+        let kids = &self.nodes[n].kids;
+        if kids.is_empty() {
+            out.push(n);
+            return;
+        }
+        for &k in kids {
+            self.collect_leaves(k, out);
+        }
+    }
+
+    /// Toggle checkbox state on a file or folder (selecting/clearing its subtree).
+    pub fn toggle_check(&mut self, key: &str) -> bool {
+        let Some(n) = self.nodes.iter().position(|node| node.path == key) else {
+            return false;
+        };
+        if n == 0 {
+            return false;
+        }
+        let mut leaves = Vec::new();
+        self.collect_leaves(n, &mut leaves);
+        let all_on = !leaves.is_empty() && leaves.iter().all(|l| self.checked.contains(l));
+        if all_on {
+            for l in leaves {
+                self.checked.remove(&l);
+            }
+        } else {
+            for l in leaves {
+                self.checked.insert(l);
+            }
+        }
+        true
+    }
+
+    pub fn select_all(&mut self) {
+        self.checked.clear();
+        let mut leaves = Vec::new();
+        for &k in &self.nodes[0].kids {
+            self.collect_leaves(k, &mut leaves);
+        }
+        self.checked.extend(leaves);
+    }
+
+    pub fn clear_checks(&mut self) {
+        self.checked.clear();
+    }
+
+    pub fn selected_files(&self) -> u64 {
+        self.checked.iter().map(|&n| self.nodes[n].files).sum()
+    }
+
+    pub fn has_selection(&self) -> bool {
+        !self.checked.is_empty()
+    }
+
+    pub fn all_checked(&self) -> bool {
+        let (hit, total) = self.leaf_tally(0);
+        total > 0 && hit == total
+    }
+
+    /// Minimal set of selected folder/file archive paths covering the selection.
+    pub fn selected_targets(&self) -> Vec<String> {
+        let mut out = Vec::new();
+        self.push_targets(0, &mut out);
+        out
+    }
+
+    fn push_targets(&self, n: usize, out: &mut Vec<String>) {
+        for &k in &self.nodes[n].kids {
+            let (hit, total) = self.leaf_tally(k);
+            if total > 0 && hit == total {
+                out.push(self.nodes[k].path.clone());
+            } else if hit > 0 {
+                self.push_targets(k, out);
             }
         }
     }
@@ -187,6 +287,26 @@ impl Archive {
     pub fn press(&mut self, key: &str) {
         self.cursor = Some(key.to_owned());
         self.toggle(key);
+    }
+
+    /// Open every ancestor folder of `key` and place the cursor on it.
+    pub fn reveal(&mut self, key: &str) -> bool {
+        let key = key.trim_matches(['/', '\\']);
+        if key.is_empty() || !self.nodes.iter().any(|n| n.path == key) {
+            return false;
+        }
+        let mut prefix = String::new();
+        for part in key.split('/') {
+            if !prefix.is_empty() {
+                if self.nodes.iter().any(|n| n.folder && n.path == prefix) {
+                    self.open.insert(prefix.clone());
+                }
+                prefix.push('/');
+            }
+            prefix.push_str(part);
+        }
+        self.cursor = Some(key.to_owned());
+        true
     }
 
     /// A key, as the rail's tree answers it (`tree::Tree::key`): true when a
@@ -372,5 +492,29 @@ mod tests {
         ]);
         assert_eq!(labels(&a.rows()), ["a/", "  b.txt"]);
         assert_eq!(a.rows()[1].size, "2 B", "the later entry of the same path");
+    }
+
+    #[test]
+    fn hierarchical_checkboxes_compress_subtrees_and_mark_partial_folders() {
+        let mut a = Archive::new(&docx());
+        assert!(!a.has_selection());
+        assert!(a.toggle_check("word"));
+        assert_eq!(a.selected_files(), 3);
+        assert_eq!(a.selected_targets(), ["word"]);
+        let word_row = &a.rows()[2];
+        assert!(word_row.checked && !word_row.partial);
+
+        // Uncheck one child inside `word`: folder becomes partial, remaining children stay selected.
+        assert!(a.toggle_check("word/document.xml"));
+        assert_eq!(a.selected_files(), 2);
+        let word_row = &a.rows()[2];
+        assert!(!word_row.checked && word_row.partial);
+        assert_eq!(a.selected_targets(), ["word/_rels", "word/media"]);
+
+        a.select_all();
+        assert!(a.all_checked());
+        assert_eq!(a.selected_files(), 6);
+        a.clear_checks();
+        assert!(!a.has_selection());
     }
 }

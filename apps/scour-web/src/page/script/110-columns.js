@@ -25,6 +25,28 @@
           div.className = "path";
           td.appendChild(div);
         }
+        if (f.zip) {
+          const stamp = "\u0001" + f.zip[0] + "\u0001" + f.zip[1];
+          if (div.__zip !== stamp) {
+            div.__zip = stamp;
+            div.textContent = "";
+            const z = document.createElement("span");
+            z.className = "zip-loc";
+            z.textContent = f.zip[0];
+            div.appendChild(z);
+            if (f.zip[1]) {
+              const sep = document.createElement("span");
+              sep.className = "zip-sep";
+              sep.textContent = " \u203a ";
+              const d = document.createElement("span");
+              d.className = "zip-dir";
+              d.textContent = f.zip[1];
+              div.append(sep, d);
+            }
+          }
+          return;
+        }
+        if (div.__zip) { div.__zip = ""; div.textContent = ""; }
         const v = HOME && f.path.startsWith(HOME + "/") ? "~" + f.path.slice(HOME.length) : f.path;
         if (div.textContent !== v) div.textContent = v;
       } },

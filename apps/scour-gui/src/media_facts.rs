@@ -70,7 +70,9 @@ pub(crate) fn offer(w: &MainWindow, cat: &Catalogue, path: &str, kind: &str) {
     let _ = std::thread::Builder::new()
         .name("scour-tags".into())
         .spawn(move || {
-            let native = scour_core::path::to_path(&path);
+            let Some((native, _scoped)) = crate::archive_extract::scoped_preview_path(&path) else {
+                return;
+            };
             let shown = read(&native, &words, sound, px);
             let length = shown.length;
             let p = path.clone();
@@ -157,7 +159,6 @@ fn read(path: &std::path::Path, words: &Words, sound: bool, px: u32) -> Shown {
     let picture = info.picture.take();
     let cover = picture
         .as_ref()
-        .filter(|_| sound)
         .and_then(|p| pixels::from_bytes(&p.data, px));
     let mut shown = if sound {
         let held = picture.map_or(0, |p| p.data.len() as u64);

@@ -63,7 +63,10 @@ pub(super) fn show_tab(
         let mut s = state.borrow_mut();
         s.sort = key.name().to_owned();
         s.descending = descending;
+        s.qb.lenses.close();
     }
+    w.set_lens_open(false);
+    w.set_past_open(false);
     w.set_sorted_by(key.name().into());
     w.set_sorted_down(descending);
     // Before the query: its change holds the tab, and reads the line again

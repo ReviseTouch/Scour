@@ -600,8 +600,11 @@
     size: SVG('<path d="M2.5 6V2.5H6M10 2.5h3.5V6M13.5 10v3.5H10M6 13.5H2.5V10"/><rect x="5.5" y="5.5" width="5" height="5" rx="0.8"/>'),
     content: SVG('<path d="M3 4h10M3 7h10M3 10h6"/><circle cx="11.5" cy="11.5" r="1.8"/><path d="M12.8 12.8l1.2 1.2"/>'),
     fuzzy: SVG('<path d="M2.5 6.5c1.4-1.4 2.6-1.4 4 0s2.6 1.4 4 0 2.1-1 3-.6"/><path d="M2.5 10.5c1.4-1.4 2.6-1.4 4 0s2.6 1.4 4 0 2.1-1 3-.6"/>'),
+    zip: SVG('<path d="M2.4 5.6h11.2v7.2H2.4zM2.4 3.2h11.2v2.4H2.4z"/><path d="M6.6 8.4h2.8"/>'),
+    inzip: SVG('<path d="M2.4 5.6h11.2v7.2H2.4zM2.4 3.2h11.2v2.4H2.4z"/><path d="M6.6 8.4h2.8"/>'),
+    withzip: SVG('<path d="M2.4 5.6h11.2v7.2H2.4zM2.4 3.2h11.2v2.4H2.4z"/><path d="M6.6 8.4h2.8"/>'),
   };
-  const FIELD_LABEL = { under: "Location", parent: "Location", dm: "Modified", kind: "Type", ext: "Extension", size: "Size", content: "Inside" };
+  const FIELD_LABEL = { under: "Location", parent: "Location", dm: "Modified", kind: "Type", ext: "Extension", size: "Size", content: "Inside", zip: "ZIP contents", inzip: "ZIP contents", withzip: "ZIP contents" };
   const fieldLabel = (f) => T(FIELD_LABEL[f] || f);
 
   /* The canonical name of the field a capsule is for, or null. */

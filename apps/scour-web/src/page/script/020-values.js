@@ -166,6 +166,7 @@
         case "content": out.text.push("\u0000"); break;
         case "letters": if (!neg && v) out.letters.push(fold(v).replace(/"/g, "")); break;
         case "fuzzy":   if (!neg && v) out.fuzzy.push(fold(v).replace(/"/g, "")); break;
+        case "zip": case "inzip": case "withzip": if (!neg && v) out.text.push(fold(v).replace(/"/g, "")); break;
       }
     }
     return out;
@@ -194,6 +195,11 @@
     { name: "dc",      alias: ["created"],                 takes: "time",  about: "when it was created",                            eg: "dc:2026-01-31" },
     { name: "da",      alias: ["accessed"],                takes: "time",  about: "when it was last read",                          eg: "da:>2026-01-01" },
     { name: "content", alias: ["text", "icerik", "içerik"],takes: "text",  about: "the file's contents hold this text; the files are read to find out", eg: "content:invoice" },
+    { name: "zip",     alias: ["arsivde", "arşivde"],      takes: "none",  about: "only entries inside real .zip archives",         eg: "" },
+    { name: "inzip",   alias: ["zipte", "ziponly"],        takes: "none",  about: "only entries inside real .zip archives",         eg: "" },
+    { name: "withzip", alias: ["allzip", "arsivdahil", "arşivdahil"], takes: "none", about: "also search inside real .zip archives", eg: "" },
+    { name: "archive", alias: ["arsiv", "arşiv"],          takes: "none",  about: "archives",                                       eg: "" },
+    { name: "pkg",     alias: ["package", "paket"],        takes: "none",  about: "packages and disk images",                       eg: "" },
     { name: "fuzzy",   alias: ["typo", "benzer"],          takes: "text",  about: "the name contains this, give or take a typing mistake", eg: "fuzzy:raporr" },
     { name: "letters", alias: ["harfler"],                 takes: "text",  about: "the name has these letters in this order, with anything between", eg: "letters:scrgui" },
   ];
@@ -201,13 +207,15 @@
    * both go through `accepts`, so a missing kind leaves the whole rail at
    * zero; `the_page_takes_the_engines_kind_vocabulary` fails on drift. */
   const KIND_VALUES = ["folder", "code", "doc", "image", "data", "config",
-                       "archive", "exec", "audio", "video", "font", "build", "file"];
+                       "archive", "package", "exec", "audio", "video", "font", "build", "file"];
   /* Every other spelling `Kind::from_name` takes: accepted, not offered. */
   const KIND_ALIASES = [
     "dir", "klasor", "klasör",
     "source", "kod", "kaynak",
     "img", "pic", "gorsel", "görsel", "resim",
     "arsiv", "arşiv", "zip",
+    "pkg", "paket",
+    "extractable", "packed", "cikartilabilir", "çıkartılabilir",
     "document", "belge",
     "exe", "bin", "executable", "calistirilabilir", "çalıştırılabilir",
     "ses", "muzik", "müzik",

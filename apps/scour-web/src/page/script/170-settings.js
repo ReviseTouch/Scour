@@ -125,6 +125,15 @@
         keep({ database_max_mb: Number(v) });
         drawSettings();
       });
+    seg("seg-zip-preview-max",
+      [["4", "4 MB"], ["0", "16 MB"], ["64", "64 MB"], ["256", "256 MB"]],
+      String(k.zip_preview_max_mb || 0),
+      (v) => {
+        KEPT.zip_preview_max_mb = Number(v);
+        keep({ zip_preview_max_mb: Number(v) });
+        if (PEEK.on && PEEK.row) { PEEK.path = null; drawPeek(PEEK.row); }
+        drawSettings();
+      });
     seg("seg-check-updates", [["on", T("On")], ["off", T("Off")]], k.updates_off ? "off" : "on", (v) => {
       KEPT.updates_off = v === "off";
       keep({ updates_off: KEPT.updates_off });

@@ -3,7 +3,7 @@
 
 use std::cell::RefCell;
 use std::collections::HashSet;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
@@ -125,22 +125,40 @@ fn page_to_buf(img: scour_preview::doc::PageImage) -> Option<RgbaBuf> {
         .then(|| RgbaBuf::clone_from_slice(&img.rgba, img.width, img.height))
 }
 
-fn resolve_pixels(path: &str, is_image: bool, px: u32) -> Option<RgbaBuf> {
+fn resolve_pixels(path: &str, native: &Path, is_image: bool, px: u32) -> Option<RgbaBuf> {
     if let Some(sharp) = scour_thumbs::cache::existing_for(path, px)
         && let Some(buf) = pixels::load_cached_png(&sharp)
     {
         return Some(buf);
     }
-    let native = scour_core::path::to_path(path);
-    if is_image && let Some(buf) = pixels::load_direct_image(&native, px) {
-        return Some(buf);
-    }
-    if scour_thumbs::native::available()
-        && let Some(buf) = scour_thumbs::native::picture(&native, px).and_then(pixels::from_picture)
+    if is_image
+        && crate::is_drawing(path)
+        && let Some(buf) = pixels::load_direct_image(native, px)
     {
         return Some(buf);
     }
-    scour_thumbs::cache::existing(path).and_then(|p| pixels::load_cached_png(&p))
+    if px <= 1024
+        && scour_thumbs::native::available()
+        && let Some(buf) = scour_thumbs::native::picture(native, px).and_then(pixels::from_picture)
+    {
+        return Some(buf);
+    }
+    if is_image && let Some(buf) = pixels::load_direct_image(native, px) {
+        return Some(buf);
+    }
+    if scour_thumbs::native::available()
+        && let Some(buf) = scour_thumbs::native::picture(native, px).and_then(pixels::from_picture)
+    {
+        return Some(buf);
+    }
+    if let Some(buf) = scour_thumbs::cache::existing(path).and_then(|p| pixels::load_cached_png(&p))
+    {
+        return Some(buf);
+    }
+    if !is_image && crate::is_video_path(path) {
+        return pixels::load_direct_image(native, px);
+    }
+    None
 }
 
 fn run_open(
@@ -155,9 +173,10 @@ fn run_open(
     nothing: String,
     weak: slint::Weak<MainWindow>,
 ) {
-    let native = scour_core::path::to_path(&path);
-    if scour_preview::doc::is_paged(&native)
-        && let Some(doc) = scour_preview::doc::prepare(&native)
+    let want_paged = scour_preview::doc::is_paged(&scour_core::path::to_path(&path));
+    if want_paged
+        && let Some(paged_native) = crate::archive_extract::staged_preview_path(&path, "peek")
+        && let Some(doc) = scour_preview::doc::prepare(&paged_native)
     {
         if !q.is_current(seq) {
             return;
@@ -187,12 +206,20 @@ fn run_open(
     if !q.is_current(seq) {
         return;
     }
-    let got = resolve_pixels(&path, is_image, px);
+    let resolved = crate::archive_extract::scoped_preview_path(&path);
+    let got = resolved
+        .as_ref()
+        .and_then(|(native, _)| resolve_pixels(&path, native, is_image, px));
     // Its own pixels, under it: from the header, which is all that is read.
     let said = is_image
-        .then(|| image::image_dimensions(&native).ok())
+        .then(|| {
+            resolved
+                .as_ref()
+                .and_then(|(native, _)| image::image_dimensions(native).ok())
+        })
         .flatten()
         .map(|(wd, ht)| scour_ui::preview::picture_said(wd, ht, scour_ui::path::leaf(&path)));
+    drop(resolved);
     if !q.is_current(seq) {
         return;
     }

@@ -19,6 +19,8 @@
     kind: "kind", type: "kind", tur: "kind", "t\u00fcr": "kind",
     ext: "ext", content: "content", text: "content", icerik: "content", "i\u00e7erik": "content",
     fuzzy: "fuzzy", typo: "fuzzy", benzer: "fuzzy", letters: "letters", harfler: "letters",
+    zip: "zip", arsivde: "zip", "ar\u015fivde": "zip", inzip: "zip", zipte: "zip", ziponly: "zip",
+    withzip: "zip", allzip: "zip", arsivdahil: "zip", "ar\u015fivdahil": "zip",
   };
   /* `scour_ui::lens::LAUNCH`: field, label, about, group, the capsule's picture. */
   const LENS_LAUNCH = [
@@ -29,6 +31,7 @@
     ["size", "Size", "how big", "narrow", "size"],
     ["fuzzy", "Similar spelling", "one letter off still matches", "how", "approx"],
     ["content", "Inside", "looks inside the file, not at its name", "how", "read"],
+    ["zip", "ZIP contents", "only entries inside real .zip archives", "how", "archive"],
   ];
   const LENS_TIMES = [
     ["today", "today"], ["yesterday", "yesterday"], ["7d", "last 7 days"],
@@ -376,7 +379,7 @@
     }
     const deeper = stay && it.dir;
     if (deeper) text = text.replace(/"$/, "") + (text.endsWith('"') ? '/"' : "/");
-    const keep = it.launch || (stay && (it.stays || deeper));
+    const keep = (it.launch && it.field !== "zip") || (stay && (it.stays || deeper));
     const tail = !keep && !/\s/.test(v[b] || "") ? " " : "";
     q.value = v.slice(0, a) + text + tail + v.slice(b);
     const caret = caretIn ?? (a + text.length - (deeper && text.endsWith('"') ? 1 : 0) + tail.length);

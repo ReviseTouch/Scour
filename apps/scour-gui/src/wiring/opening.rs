@@ -38,7 +38,7 @@ pub(crate) fn wire(wiring: &Wiring) {
             {
                 super::apps::run(&w, app);
             } else if runs {
-                scour_openers::reveal(&[scour_core::path::to_path(&path).as_path()]);
+                scour_openers::reveal(&[crate::archive_extract::disk_container_path(&path).as_path()]);
                 let name = path.rsplit('/').next().unwrap_or(&path);
                 // The status line, not `hint`: that is the empty field's
                 // placeholder, and the field holds a query here.
@@ -76,7 +76,7 @@ pub(crate) fn wire(wiring: &Wiring) {
                 .is_some_and(|h| h.id == "path");
             if on_location {
                 if let Some(path) = path_of(&rows, i) {
-                    scour_openers::reveal(&[scour_core::path::to_path(&path).as_path()]);
+                    scour_openers::reveal(&[crate::archive_extract::disk_container_path(&path).as_path()]);
                 }
             } else {
                 w.invoke_activated(i);

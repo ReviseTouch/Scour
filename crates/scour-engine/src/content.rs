@@ -108,6 +108,7 @@ pub(crate) fn without(ast: Ast) -> Ast {
 /// What the engine lends a reading.
 pub(crate) struct Lent {
     pub index: Arc<dyn Index>,
+    pub zips: Arc<scour_zipcache::ZipCache>,
     pub roots: Vec<String>,
     pub enter: Option<Enter>,
     pub texts: Option<Arc<dyn Texts>>,
@@ -149,8 +150,11 @@ struct Reading {
 #[derive(Default)]
 struct State {
     hits: Vec<Hit>,
-    /// Candidates already read.
+    /// Disk candidates already read.
     at: u32,
+    /// Cached `.zip` member candidates and how many have been read.
+    zip_candidates: Option<Vec<scour_zipcache::Candidate>>,
+    zip_at: usize,
     scanned: u64,
     /// Every candidate was read.
     done: bool,
@@ -338,61 +342,130 @@ impl Contents {
             max_size: lent.max_size,
             ..Options::default()
         };
+        let zip_mode = reading.plan.rest.in_zip_mode();
+        let mut disk_rest = reading.plan.rest.without_in_zip();
+        disk_rest.groups.push(scour_core::Group {
+            alts: vec![(true, Match::Ext(vec!["zip".into()]))],
+        });
         let (mut width, mut told) = (FIRST, Instant::now());
-        loop {
-            let at = reading.state.lock().at;
-            let found = lent.index.search(&SearchRequest {
-                query: reading.plan.rest.clone(),
-                sort: reading.sort,
-                descending: reading.descending,
-                page: Page {
-                    offset: at,
-                    limit: width,
-                    count_cap: 1,
-                },
-            })?;
-            for batch in found.hits.chunks(BATCH) {
+
+        if zip_mode.is_some() {
+            let candidates = {
+                let existing = reading.state.lock().zip_candidates.clone();
+                match existing {
+                    Some(list) => list,
+                    None => {
+                        let built = crate::zips::zip_candidates(
+                            lent.index.as_ref(),
+                            &ground,
+                            &lent.zips,
+                            &reading.plan.rest,
+                            reading.sort,
+                            reading.descending,
+                        )?;
+                        reading.state.lock().zip_candidates = Some(built.clone());
+                        built
+                    }
+                }
+            };
+            loop {
+                let zip_at = reading.state.lock().zip_at;
+                if zip_at >= candidates.len() {
+                    break;
+                }
                 if !self.wanted(reading) {
                     return Ok(false);
                 }
-                // Past the first batch nobody is waiting on this: it gives way.
-                options.quiet = reading.state.lock().at > 0;
-                let (read, holding) = holding(
+                let step = if zip_at == 0 { FIRST as usize } else { 512 };
+                let end = (zip_at + step).min(candidates.len());
+                let slice = &candidates[zip_at..end];
+                options.quiet = reading.state.lock().scanned > 0;
+                let (read, holding) = scour_zipcache::scan_candidates(
                     &expr,
                     &options,
                     &ground,
                     lent.enter.clone(),
                     lent.texts.clone(),
                     &reading.budget,
-                    batch,
+                    slice,
                 );
                 let mut state = reading.state.lock();
-                state.at = state.at.saturating_add(read as u32);
+                state.zip_at = state.zip_at.saturating_add(read);
                 state.scanned += read as u64;
                 let grew = !holding.is_empty();
                 state.hits.extend(holding.into_iter().map(|(row, found)| {
-                    let mut hit = batch[row].clone();
+                    let mut hit = slice[row].hit.clone();
                     hit.found = found;
                     hit
                 }));
                 drop(state);
                 reading.grew.notify_all();
-                // Without a find too, though seldom: the count of files read
-                // is on the status line, and one that stands still looks stuck.
                 if told.elapsed() >= if grew { TOLD_EVERY } else { TOLD_EVERY * 4 } {
                     told = Instant::now();
                     self.told.fetch_add(1, Ordering::Relaxed);
                     (lent.touched)();
                 }
-                if read < batch.len() {
+                if read < slice.len() {
                     return Ok(false);
                 }
             }
-            if (found.hits.len() as u32) < width {
-                return Ok(true);
-            }
-            width = (width * 8).min(WIDEST);
         }
+
+        if zip_mode != Some(true) {
+            loop {
+                let at = reading.state.lock().at;
+                let found = lent.index.search(&SearchRequest {
+                    query: disk_rest.clone(),
+                    sort: reading.sort,
+                    descending: reading.descending,
+                    page: Page {
+                        offset: at,
+                        limit: width,
+                        count_cap: 1,
+                    },
+                })?;
+                for batch in found.hits.chunks(BATCH) {
+                    if !self.wanted(reading) {
+                        return Ok(false);
+                    }
+                    // Past the first batch nobody is waiting on this: it gives way.
+                    options.quiet = reading.state.lock().scanned > 0;
+                    let (read, holding) = holding(
+                        &expr,
+                        &options,
+                        &ground,
+                        lent.enter.clone(),
+                        lent.texts.clone(),
+                        &reading.budget,
+                        batch,
+                    );
+                    let mut state = reading.state.lock();
+                    state.at = state.at.saturating_add(read as u32);
+                    state.scanned += read as u64;
+                    let grew = !holding.is_empty();
+                    state.hits.extend(holding.into_iter().map(|(row, found)| {
+                        let mut hit = batch[row].clone();
+                        hit.found = found;
+                        hit
+                    }));
+                    drop(state);
+                    reading.grew.notify_all();
+                    if told.elapsed() >= if grew { TOLD_EVERY } else { TOLD_EVERY * 4 } {
+                        told = Instant::now();
+                        self.told.fetch_add(1, Ordering::Relaxed);
+                        (lent.touched)();
+                    }
+                    if read < batch.len() {
+                        return Ok(false);
+                    }
+                }
+                if (found.hits.len() as u32) < width {
+                    break;
+                }
+                width = (width * 8).min(WIDEST);
+            }
+        }
+        Ok(true)
     }
 
     /// Is there still somebody this reading is for?

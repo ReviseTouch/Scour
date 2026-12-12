@@ -18,9 +18,11 @@ const SVG_CAP: u64 = 16 * 1024 * 1024;
 
 /// Whether `path` is named a TIFF.
 pub fn is_tiff(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("tif") || e.eq_ignore_ascii_case("tiff"))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        e.eq_ignore_ascii_case("tif")
+            || e.eq_ignore_ascii_case("tiff")
+            || e.eq_ignore_ascii_case("geotiff")
+    })
 }
 
 /// Whether a TIFF holds more than one page: its first directory names a

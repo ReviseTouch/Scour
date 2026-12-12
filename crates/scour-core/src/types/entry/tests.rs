@@ -61,6 +61,22 @@ fn kinds() {
     assert_eq!(kind_of(false, "setup.exe", 0), Kind::Exec);
     assert_eq!(Kind::from_name("klasör"), Some(&[Kind::Dir][..]));
     assert_eq!(Kind::from_name("folder"), Some(&[Kind::Dir][..]));
+    assert_eq!(Kind::from_name("paket"), Some(&[Kind::Package][..]));
+    assert_eq!(
+        Kind::from_name("çıkartılabilir"),
+        Some(&[Kind::Archive, Kind::Package][..])
+    );
+    assert_eq!(
+        Kind::from_name("extractable"),
+        Some(&[Kind::Archive, Kind::Package][..])
+    );
+    assert_eq!(kind_of(false, "backup.zip", 0), Kind::Archive);
+    assert_eq!(kind_of(false, "backup.7z", 0), Kind::Archive);
+    assert_eq!(kind_of(false, "backup.tar.zst", 0), Kind::Archive);
+    assert_eq!(kind_of(false, "app.apk", 0), Kind::Package);
+    assert_eq!(kind_of(false, "lib.jar", 0), Kind::Package);
+    assert_eq!(kind_of(false, "pkg.deb", 0), Kind::Package);
+    assert_eq!(kind_of(false, "ubuntu.iso", 0), Kind::Package);
     assert_eq!(Kind::from_name("nope"), None);
     assert_eq!(Kind::from_u8(Kind::Media.as_u8()), Some(Kind::Media));
 }

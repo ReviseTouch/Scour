@@ -31,3 +31,7 @@ structured-zstd = { workspace = true }
 flate2 = { workspace = true }
 memchr = { workspace = true }
 icu_normalizer = { workspace = true }
+
+# The zone an MS-DOS time is read in.
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }

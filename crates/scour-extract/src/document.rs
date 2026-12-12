@@ -91,6 +91,15 @@ pub fn document_text(path: &Path, file: File, budget: usize) -> Option<(String, 
     (!out.is_empty()).then_some((out, cut))
 }
 
+/// The text of a document already in memory, at most `budget` bytes, and
+/// whether it was cut.
+pub fn document_bytes_text(path: &Path, bytes: &[u8], budget: usize) -> Option<(String, bool)> {
+    let mut text = Text::new(budget);
+    document_bytes(path, bytes, &mut text)?;
+    let (out, cut) = text.finish();
+    (!out.is_empty()).then_some((out, cut))
+}
+
 /// The kinds [`document`] reads, by extension.
 pub fn reads_document(path: &Path) -> bool {
     kind_of(path).is_some()
@@ -144,13 +153,52 @@ pub fn document(path: &Path, mut file: File, sink: &mut dyn Sink) -> Option<()> 
         return None;
     }
     let mut doc = Doc {
-        file,
-        len,
-        cd,
+        src: Source::File { file, len, cd },
         entries,
         inflate: Decompress::new(false),
         raw: Vec::new(),
     };
+    read_zip_doc(kind, &mut doc, sink)
+}
+
+/// A document's text from an in-memory buffer into `sink`.
+pub fn document_bytes(path: &Path, bytes: &[u8], sink: &mut dyn Sink) -> Option<()> {
+    let kind = kind_of(path)?;
+    if kind == "fodt" {
+        if bytes.len() as u64 > MAX_ARCHIVE {
+            return None;
+        }
+        plain(bytes, sink);
+        return Some(());
+    }
+    if kind == "rtf" {
+        if bytes.len() as u64 > MAX_RTF {
+            return None;
+        }
+        let mut words = String::new();
+        if !rtf_text(bytes, &mut words, MAX_RTF as usize) {
+            return None;
+        }
+        sink.text(&words);
+        return Some(());
+    }
+    if !(22..=MAX_ARCHIVE as usize).contains(&bytes.len()) {
+        return None;
+    }
+    let mut entries = Vec::new();
+    if !zip::central_in(bytes, |e| entries.push(e)) {
+        return None;
+    }
+    let mut doc = Doc {
+        src: Source::Bytes(bytes),
+        entries,
+        inflate: Decompress::new(false),
+        raw: Vec::new(),
+    };
+    read_zip_doc(kind, &mut doc, sink)
+}
+
+fn read_zip_doc(kind: &str, doc: &mut Doc<'_>, sink: &mut dyn Sink) -> Option<()> {
     match kind {
         "docx" => plain(&doc.named(b"word/document.xml")?, sink),
         // A text, a sheet or a slide show: OpenDocument keeps all three in one file.
@@ -162,25 +210,36 @@ pub fn document(path: &Path, mut file: File, sink: &mut dyn Sink) -> Option<()> 
                 None => plain(&xml, sink),
             }
         }
-        "pptx" => slides(&mut doc, sink),
-        "xlsx" => sheets(&mut doc, sink),
+        "pptx" => slides(doc, sink),
+        "xlsx" => sheets(doc, sink),
         _ => return None,
     }
     Some(())
 }
 
-struct Doc {
-    file: File,
-    len: u64,
-    cd: Vec<u8>,
+enum Source<'a> {
+    File { file: File, len: u64, cd: Vec<u8> },
+    Bytes(&'a [u8]),
+}
+
+struct Doc<'a> {
+    src: Source<'a>,
     entries: Vec<Entry>,
     inflate: Decompress,
     raw: Vec<u8>,
 }
 
-impl Doc {
+impl Doc<'_> {
+    fn names(&self) -> &[u8] {
+        match &self.src {
+            Source::File { cd, .. } => cd,
+            Source::Bytes(bytes) => bytes,
+        }
+    }
+
     fn named(&mut self, name: &[u8]) -> Option<Vec<u8>> {
-        let e = *self.entries.iter().find(|e| e.name_in(&self.cd) == name)?;
+        let names = self.names();
+        let e = *self.entries.iter().find(|e| e.name_in(names) == name)?;
         self.inflated(&e)
     }
 
@@ -188,29 +247,46 @@ impl Doc {
         if e.encrypted() || e.comp_size as usize > MAX_ENTRY || e.uncomp_size as usize > MAX_ENTRY {
             return None;
         }
-        let mut read = 0;
-        if !zip::read_raw(&mut self.file, self.len, e, &mut self.raw, &mut read) {
-            return None;
-        }
         let mut out = Vec::new();
-        inflate_whole(
-            &mut self.inflate,
-            e.method,
-            &self.raw,
-            e.uncomp_size,
-            &mut out,
-            MAX_ENTRY,
-        )
-        .then_some(out)
+        match &mut self.src {
+            Source::File { file, len, .. } => {
+                let mut read = 0;
+                if !zip::read_raw(file, *len, e, &mut self.raw, &mut read) {
+                    return None;
+                }
+                inflate_whole(
+                    &mut self.inflate,
+                    e.method,
+                    &self.raw,
+                    e.uncomp_size,
+                    &mut out,
+                    MAX_ENTRY,
+                )
+                .then_some(out)
+            }
+            Source::Bytes(bytes) => {
+                let comp = zip::data_in(bytes, e)?;
+                inflate_whole(
+                    &mut self.inflate,
+                    e.method,
+                    comp,
+                    e.uncomp_size,
+                    &mut out,
+                    MAX_ENTRY,
+                )
+                .then_some(out)
+            }
+        }
     }
 
     /// The entries whose names start and end so, in the order `key` gives.
     fn parts<K: Ord>(&self, start: &[u8], end: &[u8], key: impl Fn(&str) -> K) -> Vec<Entry> {
+        let names = self.names();
         let mut parts: Vec<(K, Entry)> = self
             .entries
             .iter()
             .filter_map(|e| {
-                let n = e.name_in(&self.cd);
+                let n = e.name_in(names);
                 (n.starts_with(start) && n.ends_with(end))
                     .then(|| (key(&String::from_utf8_lossy(n)), *e))
             })
@@ -227,7 +303,7 @@ fn plain(xml: &[u8], sink: &mut dyn Sink) {
 }
 
 /// Slides in their own order — `slide10` after `slide9` — each under its number.
-fn slides(doc: &mut Doc, sink: &mut dyn Sink) {
+fn slides(doc: &mut Doc<'_>, sink: &mut dyn Sink) {
     let slides = doc.parts(b"ppt/slides/slide", b".xml", |name| {
         name.trim_start_matches("ppt/slides/slide")
             .trim_end_matches(".xml")
@@ -250,7 +326,7 @@ fn slides(doc: &mut Doc, sink: &mut dyn Sink) {
 }
 
 /// The first sheets, a row a line and a cell a tab, shared strings resolved.
-fn sheets(doc: &mut Doc, sink: &mut dyn Sink) {
+fn sheets(doc: &mut Doc<'_>, sink: &mut dyn Sink) {
     let shared = doc
         .named(b"xl/sharedStrings.xml")
         .map(|xml| shared_strings(&String::from_utf8_lossy(&xml)))

@@ -24,6 +24,8 @@ import { TimePanel, TypePanel, SizePanel } from "panels.slint";
 import { CountChip, HistBar, TypeTile, TimeLook, TypeLook, SizeLook } from "panel-types.slint";
 export { CountChip, HistBar, TypeTile, TimeLook, TypeLook, SizeLook }
 import { ScopeChip, DiskInk, DiskIcon, TreeRow } from "place-parts.slint";
+import { ArchiveLine, ArchiveWords, ArchiveExplorer } from "archive-parts.slint";
+export { ArchiveLine, ArchiveWords }
 import { HeldPanel, HeldLine, SortLine, MemLine, RunLine, ResourcePanel } from "resources.slint";
 export { HeldPanel, HeldLine, SortLine, MemLine, RunLine }
 import { Shade, PeekButton, PeekIcon, PeekRail, FacetRow, Clip, Caret, Tones, Strip, Heading, Note, Tool, TextTool, SearchTabChip, Push, FaceRow, RuleRow, DiskRow, PairButton, Head, Marked, MenuIcon, KindIcon, FileBadge, ExtCorner, NavRow, Choice, SettingRow, Card, SectionHead, Field, CalArrow, CalCell } from "widgets.slint";
@@ -518,19 +520,45 @@ export component MainWindow inherits Window {
     in property <bool> peek-native;
     in property <string> word-peek-native: "Open in the system previewer";
     callback peek-native-open();
+    /// Offline format encyclopedia card & magic-byte verification (`scour-filetype`).
+    in property <string> peek-ft-title;
+    in property <string> peek-ft-sub;
+    in property <string> peek-ft-desc;
+    in property <string> peek-ft-badge;
+    in property <bool> peek-ft-warn;
     /// A packed file — a zip under any name, a tar, a package, a disc — whose
     /// entries can be walked as folders: the header's button, and the view it
     /// opens over the preview. See `archive_view.rs`.
     in property <bool> peek-opens;
     in property <bool> peek-archive;
-    in property <[TreeLine]> archive-lines;
+    in property <bool> peek-from-archive;
+    in property <[ArchiveLine]> archive-lines;
     in property <int> archive-cursor;
+    in property <bool> archive-loading;
     in property <string> archive-note;
+    in property <bool> archive-has-selection;
+    in property <bool> archive-all-checked;
+    in property <bool> archive-can-extract;
+    in property <bool> archive-can-preview;
+    in property <bool> archive-extract-running;
+    in property <float> archive-extract-progress;
+    in property <string> archive-extract-status;
+    in property <string> archive-extract-done-dir;
+    in property <ArchiveWords> archive-words;
     in property <string> word-archive-open: "Open as a folder";
     in property <string> word-archive-shut: "Back to the preview";
+    in property <string> word-archive-back: "Back to archive";
     callback archive-open();
     callback archive-toggled(string);
     callback archive-pressed(string);
+    callback archive-check-toggled(string);
+    callback archive-check-all();
+    callback archive-clear-checks();
+    callback archive-extract-asked();
+    callback archive-extract-one(string);
+    callback archive-preview-one(string);
+    callback archive-extract-stop();
+    callback archive-extract-open-dir();
     callback archive-key(string) -> bool;
     /// Under a picture: its pixels and its extension.
     in property <string> peek-shot-said;
@@ -1029,6 +1057,9 @@ export component MainWindow inherits Window {
     in property <string> set-database-max;
     in property <string> set-database-max-note;
     in-out property <string> database-max-choice: "0";
+    in property <string> set-zip-preview-max;
+    in property <string> set-zip-preview-max-note;
+    in-out property <string> zip-preview-max-choice: "0";
     in property <string> set-texts-move;
     callback texts-move();
     in-out property <string> texts-dir;
@@ -1354,9 +1385,12 @@ export component MainWindow inherits Window {
     callback tabs-picked(bool);
     in property <[string]> tab-labels;
     in property <int> tab-active;
+    in property <string> word-tab-close;
+    in property <string> word-tab-reset;
     callback tab-new();
     callback tab-picked(int);
     callback tab-closed(int);
+    callback tab-reset();
     /// The next tab along (`1`) or the previous (`-1`), wrapping.
     callback tab-step(int);
 
@@ -1492,8 +1526,10 @@ export component MainWindow inherits Window {
                         label: label;
                         on: i == root.tab-active;
                         closable: root.tab-labels.length > 1;
+                        action-label: root.tab-labels.length > 1 ? root.word-tab-close : root.word-tab-reset;
                         picked => { root.tab-picked(i); }
                         closed => { root.tab-closed(i); }
+                        reset => { root.tab-reset(); }
                     }
                 }
                 // A new tab, where the next one will stand.
@@ -1796,7 +1832,7 @@ export component MainWindow inherits Window {
                     // A filter is a capsule: a tint and a hairline ring, a
                     // header and what it holds. Rust places every part; the
                     // letters over it move with the columns it was given.
-                    for c in root.caps: Rectangle {
+                    for c in root.caps: cap-box := Rectangle {
                         x: field.pad + c.x - 3px;
                         y: field.top + (c.line - root.q-first) * root.q-pitch + 2px;
                         width: c.w + 6px;
@@ -1806,6 +1842,7 @@ export component MainWindow inherits Window {
                         // The one being written wears the field's own focus.
                         property <bool> writing: c.edit && input.has-focus;
                         // Where the header ends, from this rectangle's edge.
+                        property <bool> split-head: c.len > c.head || c.tone == 3 || self.writing || !c.icon;
                         property <length> hx: c.icon ? c.hw - 6px : c.hw - 1px;
                         property <brush> ring: c.tone == 1 ? Theme.cap-read-ring
                             : c.tone == 2 ? Theme.cap-neg-ring
@@ -1824,14 +1861,16 @@ export component MainWindow inherits Window {
                         if c.head > 0: Rectangle {
                             x: 0px;
                             y: 0px;
-                            width: parent.hx;
+                            width: cap-box.split-head ? parent.hx : parent.width;
                             height: parent.height;
                             opacity: 0.55;
                             background: parent.ring;
                             border-top-left-radius: 7px;
                             border-bottom-left-radius: 7px;
+                            border-top-right-radius: cap-box.split-head ? 0px : 7px;
+                            border-bottom-right-radius: cap-box.split-head ? 0px : 7px;
                         }
-                        if c.head > 0: Rectangle {
+                        if c.head > 0 && cap-box.split-head: Rectangle {
                             x: parent.hx;
                             y: 0px;
                             width: 1px;
@@ -2057,6 +2096,7 @@ export component MainWindow inherits Window {
                                         : c.field == "kind" ? @image-url("icons/tools/field-kind.svg")
                                         : c.field == "ext" ? @image-url("icons/tools/field-ext.svg")
                                         : c.field == "size" ? @image-url("icons/tools/field-size.svg")
+                                        : c.field == "zip" || c.field == "inzip" || c.field == "withzip" ? @image-url("icons/archive.svg")
                                         : @image-url("icons/tools/lens-content.svg");
                                     colorize: cap-head.ink;
                                 }
@@ -2086,9 +2126,10 @@ export component MainWindow inherits Window {
                         width: field.room;
                         text: root.hint;
                         color: Theme.ink-3;
+                        opacity: 0.52;
                         font-family: Fonts.mono;
                         font-size: 16px;
-                        font-weight: 500;
+                        font-weight: 400;
                         vertical-alignment: center;
                         overflow: elide;
                     }
@@ -2877,6 +2918,7 @@ export component MainWindow inherits Window {
                                 height: parent.height;
                                 text: root.word-grep-ph;
                                 color: Theme.ink-3;
+                                opacity: 0.52;
                                 font-family: Fonts.mono;
                                 font-size: 14px;
                                 vertical-alignment: center;
@@ -4279,9 +4321,10 @@ export component MainWindow inherits Window {
                                         }
                                     }
 
-                                    if h.id != "name": Rectangle {
+                                    if h.id != "name": cell-box := Rectangle {
                                         width: root.cw[ci];
                                         property <bool> is-path: h.id == "path";
+                                        property <bool> zip-path: self.is-path && c.pre != "";
                                         property <bool> under: rowtouch.has-hover
                                             && rowtouch.mouse-x >= root.cx[ci]
                                             && rowtouch.mouse-x < root.cx[ci] + root.cw[ci];
@@ -4312,13 +4355,64 @@ export component MainWindow inherits Window {
                                             background: Theme.q-key.with-alpha(
                                                 (here.picked || i == root.selected) ? 0.16 : 0.11);
                                         }
+                                        if self.zip-path: HorizontalLayout {
+                                            width: parent.width;
+                                            height: parent.height;
+                                            alignment: start;
+                                            spacing: 0px;
+                                            VerticalLayout {
+                                                alignment: center;
+                                                Rectangle {
+                                                    height: 19px;
+                                                    width: min(zip-lbl.preferred-width + 10px, max(0px, cell-box.width));
+                                                    border-radius: 4px;
+                                                    background: Theme.q-bad.with-alpha(
+                                                        cell-box.under ? 0.22 : rowtouch.has-hover ? 0.16 : 0.11);
+                                                    zip-lbl := Text {
+                                                        x: 5px;
+                                                        width: max(0px, parent.width - 10px);
+                                                        height: parent.height;
+                                                        text: c.pre;
+                                                        color: Theme.q-bad;
+                                                        font-family: Fonts.mono;
+                                                        font-size: 12px;
+                                                        font-weight: 600;
+                                                        vertical-alignment: center;
+                                                        overflow: elide;
+                                                    }
+                                                }
+                                            }
+                                            if c.mid != "": Text {
+                                                height: parent.height;
+                                                text: c.mid;
+                                                color: rowtouch.has-hover ? Theme.ink-2 : Theme.ink-3;
+                                                font-family: Fonts.mono;
+                                                font-size: 12px;
+                                                vertical-alignment: center;
+                                            }
+                                            if c.post != "": Text {
+                                                horizontal-stretch: 1;
+                                                min-width: 0px;
+                                                height: parent.height;
+                                                text: c.post;
+                                                color: cell-box.under ? Theme.q-key
+                                                     : rowtouch.has-hover ? Theme.q-key.with-alpha(0.88)
+                                                     : Theme.ink-2;
+                                                font-family: Fonts.mono;
+                                                font-size: 12px;
+                                                vertical-alignment: center;
+                                                overflow: elide;
+                                            }
+                                        }
                                         cell-txt := Text {
+                                            visible: !parent.zip-path;
                                             width: parent.width;
                                             height: parent.height;
                                             text: c.text;
                                             // Only the folder is monospace: a path is read
                                             // a character at a time, a date or a size at a glance.
                                             color: parent.is-path && parent.under ? Theme.q-key
+                                                 : parent.is-path && rowtouch.has-hover ? Theme.q-key.with-alpha(0.88)
                                                  : c.dim ? Theme.ink-3
                                                  : c.mono ? Theme.ink-2 : Theme.ink-3;
                                             font-family: parent.is-path ? Fonts.mono : "";
@@ -4327,7 +4421,7 @@ export component MainWindow inherits Window {
                                             vertical-alignment: center;
                                             overflow: elide;
                                         }
-                                        if self.is-path && self.under && c.text != "": Rectangle {
+                                        if self.is-path && !self.zip-path && self.under && c.text != "": Rectangle {
                                             x: 0px;
                                             y: parent.height / 2 + 7px;
                                             width: min(cell-txt.preferred-width, parent.width);
@@ -5318,7 +5412,7 @@ export component MainWindow inherits Window {
                                 PeekIcon {
                                     glyph: "…";
                                     clicked => {
-                                        if (root.grep-active) {
+                                        if (root.grep-active || root.peek-from-archive) {
                                             root.big-menu-at(root.peek-path,
                                                 self.absolute-position.x + self.width,
                                                 self.absolute-position.y + self.height + 4px);
@@ -5341,6 +5435,14 @@ export component MainWindow inherits Window {
                                             root.tip-text = "";
                                         }
                                     }
+                                }
+                            }
+
+                            if root.peek-from-archive && !root.peek-archive: VerticalLayout {
+                                alignment: start;
+                                PeekButton {
+                                    label: "← " + root.word-archive-back;
+                                    clicked => { root.archive-open(); }
                                 }
                             }
 
@@ -5857,6 +5959,52 @@ export component MainWindow inherits Window {
                             horizontal-alignment: center;
                             wrap: word-wrap;
                         }
+                        if root.peek-ft-title != "": HorizontalLayout {
+                            alignment: center;
+                            Rectangle {
+                                max-width: 380px;
+                                horizontal-stretch: 1;
+                                border-radius: 8px;
+                                border-width: Theme.hair;
+                                border-color: root.peek-ft-warn ? Theme.q-bad : Theme.line;
+                                background: Theme.panel;
+                                VerticalLayout {
+                                    padding: 12px;
+                                    spacing: 5px;
+                                    Text {
+                                        text: root.peek-ft-title;
+                                        color: Theme.ink;
+                                        font-size: 13.5px;
+                                        font-weight: 600;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                    if root.peek-ft-sub != "": Text {
+                                        text: root.peek-ft-sub;
+                                        color: Theme.ink-3;
+                                        font-size: 11.5px;
+                                        font-family: Fonts.mono;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                    if root.peek-ft-desc != "": Text {
+                                        text: root.peek-ft-desc;
+                                        color: Theme.ink-2;
+                                        font-size: 12px;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                    if root.peek-ft-badge != "": Text {
+                                        text: root.peek-ft-badge;
+                                        color: root.peek-ft-warn ? Theme.q-bad : Theme.q-val;
+                                        font-size: 11.5px;
+                                        font-weight: 500;
+                                        horizontal-alignment: center;
+                                        wrap: word-wrap;
+                                    }
+                                }
+                            }
+                        }
                         if root.peek-cannot && root.peek-native: HorizontalLayout {
                             alignment: center;
                             PeekButton {
@@ -5871,65 +6019,33 @@ export component MainWindow inherits Window {
                     // drew of it: the rail's tree, a line per entry, and under
                     // it how many files there are. Escape or the button again
                     // gives the preview back.
-                    if root.peek-archive: Rectangle {
+                    if root.peek-archive: ArchiveExplorer {
                         width: parent.width;
                         height: parent.height;
-                        background: Theme.panel-2;
-                        // Nothing under it takes the hand or the wheel.
-                        TouchArea {
-                            scroll-event(e) => { return accept; }
-                        }
-                        archive-keys := FocusScope {
-                            property <int> at: root.archive-cursor;
-                            changed at => {
-                                if (self.at * 24px < -archive-list.content-y) {
-                                    archive-list.content-y = -(self.at * 24px);
-                                } else if ((self.at + 1) * 24px > -archive-list.content-y + archive-list.visible-height) {
-                                    archive-list.content-y = -((self.at + 1) * 24px - archive-list.visible-height);
-                                }
-                            }
-                            key-pressed(e) => {
-                                if (root.archive-key(e.text)) {
-                                    return accept;
-                                }
-                                return reject;
-                            }
-                            VerticalLayout {
-                                padding-top: 4px;
-                                spacing: 0px;
-                                archive-list := ListView {
-                                    vertical-stretch: 1;
-                                    for l in root.archive-lines: TreeRow {
-                                        line: l;
-                                        wide: archive-list.width > 400px;
-                                        toggled => {
-                                            archive-keys.focus();
-                                            root.archive-toggled(l.key);
-                                        }
-                                        pressed(how) => {
-                                            archive-keys.focus();
-                                            root.archive-pressed(l.key);
-                                        }
-                                    }
-                                }
-                                Rectangle {
-                                    height: 1px;
-                                    background: Theme.line;
-                                }
-                                HorizontalLayout {
-                                    height: 28px;
-                                    padding-left: 14px;
-                                    padding-right: 14px;
-                                    Text {
-                                        text: root.archive-lines.length == 0 && root.archive-note == "" ? "…" : root.archive-note;
-                                        color: Theme.ink-3;
-                                        font-size: 12px;
-                                        vertical-alignment: center;
-                                        overflow: elide;
-                                    }
-                                }
-                            }
-                        }
+                        lines: root.archive-lines;
+                        cursor: root.archive-cursor;
+                        loading: root.archive-loading;
+                        note: root.archive-note;
+                        has-selection: root.archive-has-selection;
+                        all-checked: root.archive-all-checked;
+                        can-extract: root.archive-can-extract;
+                        can-preview: root.archive-can-preview;
+                        extract-running: root.archive-extract-running;
+                        extract-progress: root.archive-extract-progress;
+                        extract-status: root.archive-extract-status;
+                        extract-done-dir: root.archive-extract-done-dir;
+                        words: root.archive-words;
+                        toggled(k) => { root.archive-toggled(k); }
+                        pressed(k) => { root.archive-pressed(k); }
+                        check-toggled(k) => { root.archive-check-toggled(k); }
+                        check-all => { root.archive-check-all(); }
+                        clear-checks => { root.archive-clear-checks(); }
+                        extract-asked => { root.archive-extract-asked(); }
+                        extract-one(k) => { root.archive-extract-one(k); }
+                        preview-one(k) => { root.archive-preview-one(k); }
+                        extract-stop => { root.archive-extract-stop(); }
+                        extract-open-dir => { root.archive-extract-open-dir(); }
+                        key(t) => { return root.archive-key(t); }
                     }
                 }
 
@@ -6770,6 +6886,7 @@ export component MainWindow inherits Window {
                                                         : row.icon == "shapes" ? @image-url("icons/tools/field-kind.svg")
                                                         : row.icon == "ext" ? @image-url("icons/tools/field-ext.svg")
                                                         : row.icon == "size" ? @image-url("icons/tools/field-size.svg")
+                                                        : row.icon == "archive" ? @image-url("icons/archive.svg")
                                                         : @image-url("icons/tools/lens-content.svg");
                                                     colorize: reads ? Theme.q-bad : Theme.q-key;
                                                 }
@@ -7267,6 +7384,9 @@ export component MainWindow inherits Window {
         set-database-max: root.set-database-max;
         set-database-max-note: root.set-database-max-note;
         database-max-choice: root.database-max-choice;
+        set-zip-preview-max: root.set-zip-preview-max;
+        set-zip-preview-max-note: root.set-zip-preview-max-note;
+        zip-preview-max-choice: root.zip-preview-max-choice;
         set-texts-move: root.set-texts-move;
         texts-move() => { root.texts-move(); }
         set-index-reset: root.set-index-reset;

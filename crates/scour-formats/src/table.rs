@@ -166,6 +166,7 @@ pub static FORMATS: &[Format] = &[
     f("ape").binary(),
     f("apk").like("zip").flows().zip(),
     f("apks").like("zip").flows().zip(),
+    f("apng").whole("image/apng").direct().binary(),
     f("appx").like("zip").flows().zip(),
     f("appxbundle").like("zip").flows().zip(),
     f("arw").direct().binary(),
@@ -173,18 +174,23 @@ pub static FORMATS: &[Format] = &[
     f("asf").thumb("video/x-ms-asf").binary(),
     f("au").binary(),
     f("avi").thumb("video/x-msvideo").binary(),
-    f("avif").whole("image/avif").thumbed().binary(),
+    f("avif").whole("image/avif").thumbed().direct().binary(),
     f("awb").binary(),
     f("azw").like("mobi").flows().binary(),
     f("azw3").like("mobi").flows().binary(),
     // BibTeX, drawn as its references.
     f("bib").flows(),
     f("blend").direct().binary(),
+    f("blend1").direct().binary(),
     f("bmp").whole("image/bmp").thumbed().direct().binary(),
     f("bz2").binary(),
     // A Windows cabinet, listed from its own file entries.
     f("cab").flows().binary(),
     f("caf").binary(),
+    f("cb7").like("7z").flows().binary(),
+    f("cbr").like("rar").flows().binary(),
+    f("cbt").like("tar").flows(),
+    f("cbz").direct().binary(),
     f("cdr").direct().binary(),
     f("cer").like("crt").flows(),
     // Compiled HTML Help: its topics in its table of contents' order,
@@ -198,6 +204,7 @@ pub static FORMATS: &[Format] = &[
     // vouches, until when — a private key described, never shown.
     f("crt").flows(),
     f("crw").direct().binary(),
+    f("crx").like("zip").flows().zip(),
     f("csr").like("crt").flows(),
     // Separated values, drawn as a sheet.
     f("csv").flows(),
@@ -237,6 +244,9 @@ pub static FORMATS: &[Format] = &[
     f("dotx").like("docx").converts().flows().here().zip(),
     f("dsf").binary(),
     f("dv").thumb("video/dv").binary(),
+    // AutoCAD's drawing and its template: the picture each keeps of itself.
+    f("dwg").direct().binary(),
+    f("dwt").direct().binary(),
     f("dylib").binary(),
     f("ear").like("zip").flows().zip(),
     f("edb").database().binary(),
@@ -258,7 +268,9 @@ pub static FORMATS: &[Format] = &[
     f("f4v").streamed("video/mp4").thumbed().binary(),
     // FictionBook: its sections, poems, and the pictures it carries.
     f("fb2").flows(),
+    f("fcstd").direct().binary(),
     f("fdb").database().binary(),
+    f("ff").direct(),
     f("flac").streamed("audio/flac").binary(),
     f("flv").thumb("video/x-flv").binary(),
     // OpenDocument as one XML file, no zip: its words between its tags.
@@ -266,6 +278,7 @@ pub static FORMATS: &[Format] = &[
     f("fods").like("fodt").converts().flows().here(),
     f("fodt").converts().flows().here(),
     f("geojson").flows().text_only(),
+    f("geotiff").direct().binary(),
     f("gif").whole("image/gif").thumbed().direct().binary(),
     f("glb").like("gltf").flows().binary(),
     f("gltf").flows(),
@@ -274,8 +287,11 @@ pub static FORMATS: &[Format] = &[
     // An archive, drawn as what it holds; a gzip is read as a tar inside.
     f("gz").like("tar").flows().binary(),
     f("hdr").direct(),
-    f("heic").thumb("image/heic"),
-    f("heif").thumb("image/heif"),
+    f("heic").thumb("image/heic").direct().binary(),
+    f("heics").direct().binary(),
+    f("heif").thumb("image/heif").direct().binary(),
+    f("heifs").direct().binary(),
+    f("hif").direct().binary(),
     // A page, drawn as its words: never its own markup, never its scripts.
     f("htm").like("html").flows().markup(),
     f("html").flows().markup(),
@@ -300,24 +316,31 @@ pub static FORMATS: &[Format] = &[
     f("j2c").direct().binary(),
     f("j2k").direct().binary(),
     f("jar").like("zip").flows().zip(),
+    f("jfi").whole("image/jpeg").direct().binary(),
     f("jfif").whole("image/jpeg").thumbed().direct(),
+    f("jif").whole("image/jpeg").direct().binary(),
     f("jp2").direct().binary(),
+    f("jpc").direct().binary(),
+    f("jpe").whole("image/jpeg").direct().binary(),
     f("jpeg").whole("image/jpeg").thumbed().direct().binary(),
     f("jpf").direct().binary(),
     f("jpg").whole("image/jpeg").thumbed().direct().binary(),
     f("jpx").direct().binary(),
-    f("jxl").thumb("image/jxl"),
+    f("jxl").thumb("image/jxl").direct().binary(),
     f("k25").direct().binary(),
     f("kar").like("mid").flows().binary(),
     f("kdc").direct().binary(),
+    f("key").direct(),
     f("kml").flows().text_only(),
     f("kmz").flows().zip(),
     f("kra").direct().binary(),
+    f("kth").direct().binary(),
     f("latex").like("tex").flows(),
     f("ldb").database().binary(),
     f("lib").binary(),
     // A Windows shortcut: where it points, and how it opens.
     f("lnk").flows().binary(),
+    f("love").like("zip").flows().zip(),
     f("ltx").like("tex").flows(),
     f("lz4").binary(),
     f("m1v").thumb("video/mpeg").binary(),
@@ -332,12 +355,17 @@ pub static FORMATS: &[Format] = &[
     f("markdown").like("md").flows(),
     // A mailbox: its messages, one row each, read from the service.
     f("mbox").flows(),
+    f("mcaddon").like("zip").flows().zip(),
+    f("mcpack").like("zip").flows().zip(),
+    f("mcworld").like("zip").flows().zip(),
     // Markdown, drawn as it reads: headings, lists, tables, code.
     f("md").flows(),
     f("mdb").database().binary(),
     f("mdf").database().binary(),
     f("mdoc").like("man").flows().text_only(),
     f("mef").direct().binary(),
+    f("mht").like("eml").flows().extractor("eml"),
+    f("mhtml").like("eml").flows().extractor("eml"),
     // A MIDI file: a piano roll, its instruments and its words.
     f("mid").flows().binary(),
     f("midi").like("mid").flows().binary(),
@@ -356,6 +384,7 @@ pub static FORMATS: &[Format] = &[
     f("mpe").thumb("video/mpeg").binary(),
     f("mpeg").thumb("video/mpeg").binary(),
     f("mpg").thumb("video/mpeg").binary(),
+    f("mpo").whole("image/jpeg").direct().binary(),
     f("mrw").direct().binary(),
     // An Outlook message: drawn as an e-mail is, its words handed over.
     f("msg").flows().extractor("msg"),
@@ -368,6 +397,7 @@ pub static FORMATS: &[Format] = &[
     f("ncx").markup(),
     f("ndf").database().binary(),
     f("nef").direct().binary(),
+    f("nmbtemplate").direct().binary(),
     // A NumPy array and a bundle of them, as grids, read from the service.
     f("npy").flows().binary(),
     f("npz").flows().binary(),
@@ -381,7 +411,10 @@ pub static FORMATS: &[Format] = &[
     f("o").binary(),
     // A compiled object, or a Wavefront model: drawn when its bytes are text.
     f("obj").flows().text_only().binary(),
+    f("odc").direct().binary(),
+    f("odf").direct().binary(),
     f("odg").direct().binary(),
+    f("odi").direct().binary(),
     f("odp").converts().flows().here().zip(),
     f("ods").converts().flows().here().zip(),
     f("odt").converts().flows().here().zip(),
@@ -400,8 +433,10 @@ pub static FORMATS: &[Format] = &[
     // A font, drawn as its letters.
     // Org, drawn as Org mode lays it out: headlines, lists, tables, blocks.
     f("org").flows(),
+    f("otc").like("ttf").flows().binary(),
     f("otf").like("ttf").flows().binary(),
     f("otg").direct().binary(),
+    f("oti").direct().binary(),
     // OpenDocument's templates: its documents' containers.
     f("otp").like("odp").converts().flows().here().zip(),
     f("ots").like("ods").converts().flows().here().zip(),
@@ -410,6 +445,7 @@ pub static FORMATS: &[Format] = &[
     // document carries (`scour-xps`); a zip a content search reads the
     // pages' words in.
     f("oxps").zip(),
+    f("oxt").like("zip").flows().zip(),
     f("p12").like("crt").flows().binary(),
     f("p7b").like("crt").flows(),
     f("p7c").like("crt").flows(),
@@ -428,6 +464,8 @@ pub static FORMATS: &[Format] = &[
     f("pem").like("crt").flows(),
     f("pfx").like("crt").flows().binary(),
     f("pgm").direct().binary(),
+    f("pk3").like("zip").flows().zip(),
+    f("pk4").like("zip").flows().zip(),
     // An Apple property list, binary or XML, as a tree of keys.
     f("plist").flows(),
     f("ply").flows().binary(),
@@ -447,9 +485,9 @@ pub static FORMATS: &[Format] = &[
     f("pptx").converts().flows().here().zip(),
     f("prc").like("mobi").flows().binary(),
     f("procreate").direct().binary(),
-    // Photoshop's: the flattened picture every file keeps beside its layers,
-    // read by the window itself (`scour-psd`). No browser draws one. Not
-    // marked binary: inside a zip a content search reads it as it did.
+    // Photoshop's: the flattened picture every file keeps beside its layers
+    // (`scour-psd`), drawn by `scour-preview` for both faces. Not marked
+    // binary: inside a zip a content search reads it as it did.
     f("psb").direct(),
     f("psd").direct(),
     f("pyc").binary(),
@@ -461,6 +499,8 @@ pub static FORMATS: &[Format] = &[
     f("raf").direct().binary(),
     f("rar").flows().binary(),
     f("realm").database().binary(),
+    f("rgbe").direct().binary(),
+    f("rle").direct(),
     f("rlib").binary(),
     f("rm").thumb("application/vnd.rn-realmedia").binary(),
     f("rmeta").binary(),
@@ -483,12 +523,17 @@ pub static FORMATS: &[Format] = &[
     f("sr2").direct().binary(),
     f("srf").direct().binary(),
     f("srw").direct().binary(),
+    f("std").direct(),
     f("stl").flows().binary(),
     // Drawn by the window itself (resvg), sharp at any size: Windows has no
     // thumbnailer for it, and a desktop's `rsvg-convert` may not be there.
     f("svg").whole("image/svg+xml").thumbed().direct(),
+    f("svgz").direct().binary(),
+    f("sxd").direct().binary(),
     f("tar").flows(),
+    f("taz").like("tar").flows().binary(),
     f("tcx").like("gpx").flows().text_only(),
+    f("template").direct(),
     // LaTeX, read, not typeset: its sections, words, lists, tables, math as written.
     f("tex").flows(),
     // A Texinfo manual, drawn as makeinfo lays it out for a reader.
@@ -498,8 +543,10 @@ pub static FORMATS: &[Format] = &[
     f("tgz").like("tar").flows(),
     f("tif").thumb("image/tiff").direct().binary(),
     f("tiff").thumb("image/tiff").direct().binary(),
+    f("tlz").like("tar").flows().binary(),
     // A torrent: its hashes, its trackers and its files.
     f("torrent").flows(),
+    f("tpic").direct().binary(),
     f("tsv").like("csv").flows(),
     f("tta").binary(),
     f("ttc").like("ttf").flows(),
@@ -519,7 +566,11 @@ pub static FORMATS: &[Format] = &[
     f("vmdk").like("img").flows().binary(),
     f("vob").thumb("video/mpeg").binary(),
     f("voc").binary(),
+    f("vsdm").direct().binary(),
+    f("vsdx").direct().binary(),
     f("vsix").like("zip").flows().zip(),
+    f("vstm").direct().binary(),
+    f("vstx").direct().binary(),
     f("w64").binary(),
     f("war").like("zip").flows().zip(),
     f("wasm").binary(),
@@ -551,6 +602,7 @@ pub static FORMATS: &[Format] = &[
     f("xpi").like("zip").flows().zip(),
     f("xpm").direct(),
     f("xps").zip(),
+    f("xyze").direct().binary(),
     f("xz").binary(),
     f("zip").flows().zip(),
     f("zst").binary(),

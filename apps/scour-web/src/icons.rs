@@ -32,6 +32,33 @@ pub fn native_thumbnail(fenced_path: &str) -> Option<Picture> {
     })
 }
 
+pub fn is_video_path(path: &str) -> bool {
+    let leaf = path.rsplit(['/', '\\']).next().unwrap_or(path);
+    scour_core::kind_of(false, leaf, 0) == scour_core::Kind::Video
+}
+
+/// Built-in fallback thumbnail for a path already fenced through `stat` when
+/// neither the freedesktop cache nor the OS shell has a codec for it.
+pub fn direct_thumbnail(fenced_path: &str) -> Option<Picture> {
+    let native = scour_core::path::to_path(fenced_path);
+    let img = scour_preview::picture::draw(&native, 256).or_else(|| {
+        if !is_video_path(fenced_path) {
+            return None;
+        }
+        let f = scour_media::first_frame(&native, 256)?;
+        Some(scour_preview::doc::PageImage {
+            width: f.width,
+            height: f.height,
+            rgba: f.rgba,
+        })
+    })?;
+    let bytes = scour_preview::pages::png(&img)?;
+    Some(Picture {
+        bytes,
+        kind: "image/png",
+    })
+}
+
 /// Is there one, without reading it? Asked once per row, so the page requests
 /// only the pictures that exist.
 pub fn has_thumbnail(path: &str, kind: scour_core::Kind) -> bool {
@@ -41,7 +68,13 @@ pub fn has_thumbnail(path: &str, kind: scour_core::Kind) -> bool {
 /// Nothing has made one — but could something be asked to? Zero I/O, so it is
 /// asked before [`has_thumbnail`]'s four `stat` calls.
 pub fn may_thumbnail(path: &str, kind: scour_core::Kind) -> bool {
-    scour_thumbs::may(path, kind.token()) || scour_thumbs::may_native(path, kind.token())
+    let token = kind.token();
+    scour_thumbs::may(path, token)
+        || scour_thumbs::may_native(path, token)
+        || (!scour_thumbs::never_for(token)
+            && !scour_thumbs::is_one(path)
+            && (kind == scour_core::Kind::Video
+                || scour_preview::picture::draws(Path::new(path))))
 }
 
 fn read(p: &Path) -> Option<Picture> {
@@ -70,13 +103,17 @@ mod tests {
     #[test]
     fn five_kinds_are_answered_without_looking_at_anything() {
         use scour_core::Kind::*;
-        for kind in [Dir, Code, Build, Exec, Archive] {
+        for kind in [Dir, Code, Build, Exec, Archive, Package] {
             assert!(!has_thumbnail("/a/holiday.png", kind), "{kind:?}");
             assert!(!may_thumbnail("/a/holiday.png", kind), "{kind:?}");
         }
         // A name no MIME database gives a type to: the ordinary row.
         assert!(!may_thumbnail("/a/notes.not-a-real-extension", Image));
         assert!(!may_thumbnail("", File));
+        // A format Scour draws natively is askable even without an XDG thumbnailer.
+        assert!(may_thumbnail("/a/shot.ff", Image));
+        assert!(may_thumbnail("/a/shot.heic", Image));
+        assert!(may_thumbnail("/a/clip.divx", Video));
     }
 
     /// Every kind the engine can name has a drawing in the page. The glyphs are

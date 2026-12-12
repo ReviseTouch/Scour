@@ -33,10 +33,13 @@ pub fn load_cached_png(path: &Path) -> Option<RgbaBuf> {
 /// resolution, honouring JPEG EXIF orientation so phone photographs match the
 /// desktop's file manager.
 pub fn load_direct_image(path: &Path, max_px: u32) -> Option<RgbaBuf> {
-    let f = scour_formats::of_path(path).filter(|f| f.direct)?;
-    if matches!(f.ext, "psd" | "psb") {
-        return photoshop(path, max_px.clamp(64, 2048));
-    }
+    let Some(f) = scour_formats::of_path(path).filter(|f| f.direct) else {
+        if crate::is_video_path(&path.to_string_lossy()) {
+            let p = scour_media::first_frame(path, max_px.clamp(64, 2048))?;
+            return Some(RgbaBuf::clone_from_slice(&p.rgba, p.width, p.height));
+        }
+        return None;
+    };
     if f.ext == "svg" {
         return svg(path, max_px.clamp(64, 2048));
     }
@@ -47,7 +50,7 @@ pub fn load_direct_image(path: &Path, max_px: u32) -> Option<RgbaBuf> {
         return Some(RgbaBuf::clone_from_slice(&p.rgba, p.width, p.height));
     }
     let fmt = match f.ext {
-        "jfif" => ImageFormat::Jpeg,
+        "jfif" | "jpe" | "jif" | "jfi" | "mpo" => ImageFormat::Jpeg,
         ext => ImageFormat::from_extension(ext)?,
     };
     let bytes = read_bounded(path, DIRECT_CAP)?;
@@ -79,31 +82,6 @@ pub fn from_bytes(bytes: &[u8], max_px: u32) -> Option<RgbaBuf> {
         img
     };
     to_rgba_buf(scaled)
-}
-
-/// A Photoshop file's flattened picture, read from the file as it is scaled
-/// (no size cap: it is never held whole); where that is not drawn — ZIP
-/// compressed, a multichannel document — the JPEG thumbnail it keeps.
-fn photoshop(path: &Path, side: u32) -> Option<RgbaBuf> {
-    let open = || {
-        std::fs::File::open(path)
-            .ok()
-            .map(|f| std::io::BufReader::with_capacity(1 << 16, f))
-    };
-    match scour_psd::composite(open()?, side) {
-        Ok(p) => return Some(RgbaBuf::clone_from_slice(&p.rgba, p.width, p.height)),
-        Err(scour_psd::Error::NotPsd) => return None,
-        Err(_) => {}
-    }
-    let thumb = scour_psd::thumbnail(open()?).ok()??;
-    let img = image::load_from_memory_with_format(&thumb.jpeg, ImageFormat::Jpeg).ok()?;
-    let mut rgba = img.into_rgba8();
-    if thumb.bgr {
-        for px in rgba.pixels_mut() {
-            px.0.swap(0, 2);
-        }
-    }
-    to_rgba_buf(DynamicImage::ImageRgba8(rgba))
 }
 
 /// An SVG drawn to `side` on its longer edge, up or down: it is a drawing, so

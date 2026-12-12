@@ -265,7 +265,7 @@
     wait: (rev, ms) => SERVICE.get("wait", { rev, ms }),
     /* What can be shown, asked before anything is fetched: the bridge looks
        at the bytes. */
-    peek: (path, signal) => SERVICE.get("preview", { path, meta: 1 }, signal),
+    peek: (path, signal) => SERVICE.get("preview", { path, meta: 1, lang: LANG }, signal),
     /* Every entry of a packed file, for the preview's folder view. */
     archive: (path, signal) => SERVICE.get("preview", { path, archive: 1 }, signal),
     /* A URL, not a fetch: a blob holds the whole file to show one frame. */

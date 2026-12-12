@@ -11,6 +11,7 @@ mod document;
 mod inflate;
 mod listing;
 mod mailbox;
+pub mod member;
 mod normal;
 mod package;
 mod rtf;

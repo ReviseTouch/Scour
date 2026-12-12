@@ -1,0 +1,27 @@
+[package]
+name        = "scour-zipcache"
+description = "Persistent Central Directory cache and streaming content scanner for real .zip archives."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+[dependencies]
+scour-core     = { workspace = true }
+scour-query    = { workspace = true }
+scour-extract  = { workspace = true }
+scour-formats  = { workspace = true }
+scour-grep     = { workspace = true }
+flate2         = { workspace = true }
+memchr         = { workspace = true }
+parking_lot    = { workspace = true }
+regex          = { workspace = true }
+structured-zstd = { workspace = true }
+
+[dev-dependencies]
+tempfile       = "3"

@@ -58,6 +58,7 @@ export component FacetRow inherits Rectangle {
                     : root.icon == "media" ? @image-url("icons/media.svg")
                     : root.icon == "audio" ? @image-url("icons/audio.svg")
                     : root.icon == "archive" ? @image-url("icons/archive.svg")
+                    : root.icon == "package" ? @image-url("icons/package.svg")
                     : root.icon == "exec" ? @image-url("icons/exec.svg")
                     : root.icon == "data" ? @image-url("icons/data.svg")
                     : root.icon == "config" ? @image-url("icons/config.svg")
@@ -315,15 +316,17 @@ export component TextTool inherits Rectangle {
     }
 }
 
-/// One search tab on the strip: its query as its name, a × while it is in
-/// front or under the hand, and the middle button closes it as a browser's does.
+/// One search tab on the strip: its query as its name, a × while in front or
+/// hovered (closing when there are several, resetting when it is the only tab).
 export component SearchTabChip inherits Rectangle {
     in property <string> label;
     in property <bool> on;
-    /// False for the only tab: there is always a query line.
+    /// False for the only tab: its button resets instead of closing.
     in property <bool> closable: true;
+    in property <string> action-label;
     callback picked();
     callback closed();
+    callback reset();
 
     height: 28px;
     min-width: 96px;
@@ -348,7 +351,7 @@ export component SearchTabChip inherits Rectangle {
             if (e.kind == PointerEventKind.down && e.button == PointerEventButton.left) {
                 root.picked();
             }
-            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.middle) {
+            if (e.kind == PointerEventKind.up && e.button == PointerEventButton.middle && root.closable) {
                 root.closed();
             }
         }
@@ -373,10 +376,18 @@ export component SearchTabChip inherits Rectangle {
                 height: 20px;
                 border-radius: 5px;
                 background: x-touch.has-hover ? Theme.line : transparent;
-                visible: root.closable;
                 opacity: root.on || touch.has-hover || x-touch.has-hover ? 1 : 0;
+                accessible-role: button;
+                accessible-label: root.action-label;
                 x-touch := TouchArea {
-                    clicked => { root.closed(); }
+                    mouse-cursor: pointer;
+                    clicked => {
+                        if (root.closable) {
+                            root.closed();
+                        } else {
+                            root.reset();
+                        }
+                    }
                 }
                 Image {
                     source: @image-url("icons/tools/close.svg");
@@ -1008,6 +1019,7 @@ export component KindIcon inherits Image {
         : root.ktoken == "media" ? @image-url("icons/media.svg")
         : root.ktoken == "audio" ? @image-url("icons/audio.svg")
         : root.ktoken == "archive" ? @image-url("icons/archive.svg")
+        : root.ktoken == "package" ? @image-url("icons/package.svg")
         : root.ktoken == "exec" ? @image-url("icons/exec.svg")
         : root.ktoken == "data" ? @image-url("icons/data.svg")
         : root.ktoken == "config" ? @image-url("icons/config.svg")
