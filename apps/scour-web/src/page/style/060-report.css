@@ -394,6 +394,23 @@
     color: var(--ink-3); font: 11.5px var(--sans);
   }
   #peek-more:hover { border-color: var(--line); color: var(--ink); }
+  /* The other files of its size; "same" heavier, never in another colour. */
+  .peek-copies { margin: 6px 0 0; }
+  .peek-copies[hidden] { display: none; }
+  .pc-head { display: flex; align-items: center; gap: 6px; color: var(--ink-2); }
+  .pc-head > span { flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pc-head button {
+    flex: none; cursor: pointer; border: 1px solid transparent; background: none;
+    border-radius: 5px; padding: 2px 6px; color: var(--ink-3); font: 11.5px var(--sans);
+  }
+  .pc-head button:hover:not(:disabled) { border-color: var(--line); color: var(--ink); }
+  .pc-head button:disabled { cursor: default; }
+  .pc-list > div { display: flex; gap: 8px; font-size: 11px; line-height: 1.6; }
+  .pc-name { flex: 0 1 auto; min-width: 0; color: var(--ink-2); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pc-path { flex: 1 1 0; min-width: 0; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .pc-said { flex: none; color: var(--ink-3); }
+  .pc-said.same { color: var(--ink); font-weight: 600; }
+  .pc-list > .pc-more { color: var(--ink-3); }
   .peek-facts {
     margin: 7px 0 0;
     display: grid; grid-template-columns: auto 1fr;

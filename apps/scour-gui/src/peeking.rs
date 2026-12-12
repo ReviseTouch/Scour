@@ -35,6 +35,7 @@ pub(super) fn peek(
 ) {
     if !w.get_peeking() {
         if !state.borrow().peek_path.is_empty() {
+            crate::copies::clear(w);
             state.borrow_mut().peek_path.clear();
             crate::archive_extract::clear_preview_slots();
             crate::archive_view::follow(w, "");
@@ -58,6 +59,7 @@ pub(super) fn peek(
             crate::archive_extract::clear_preview_slots();
             w.set_peek_from_archive(false);
             crate::archive_view::follow(w, &key);
+            crate::copies::clear(w);
             state.borrow_mut().peek_path = key;
             media::offer(w, cat, "", "");
             draw_many(w, cat, &held);
@@ -86,6 +88,7 @@ pub(super) fn peek(
     }
     crate::archive_extract::clear_preview_slots();
     crate::archive_view::follow(w, &path);
+    crate::copies::clear(w);
     if path.is_empty() {
         media::offer(w, cat, "", "");
         blank(w);
@@ -157,6 +160,7 @@ pub(super) fn peek(
             ask_flow(link, &path);
         }
         warm_beside(w, state, link, rows, selected, &path);
+        crate::copies::ask(w, cat, link, rows, selected.max(0) as usize, &path);
     }
     link.send(Ask::PeekFacts { path });
 }

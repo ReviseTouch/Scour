@@ -100,6 +100,9 @@
     dupes: (under, budgetMb, minMb, signal) =>
       SERVICE.get("duplicates",
         { under, budget_mb: budgetMb || 0, min_mb: minMb || 1, top: 25 }, signal),
+    /* The other files of one file's size; `read` holds each against it. */
+    copies: (path, size, read, signal) =>
+      SERVICE.get("copies", read ? { path, size, read: 1 } : { path, size }, signal),
     /* Kept by the service: `localStorage` dies with the process. */
     /* `opened`: as a face opening reads them, `Settings::opened`. */
     settings: (opened) => SERVICE.get("settings", opened ? { opened: 1 } : {}),

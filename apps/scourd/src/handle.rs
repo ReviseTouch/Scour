@@ -159,6 +159,7 @@ fn run(
             )?;
             duplicates_answer(r)
         }
+        Request::Copies { path, size, read } => copies_answer(engine.copies(&path, size, read)?),
         Request::Grep {
             query,
             pattern,
@@ -552,7 +553,10 @@ const PREVIEW_WORDS: usize = 128 * 1024;
 /// Whether a file plays, and as what: see [`scour_preview::Look::media`].
 fn plays(native: &std::path::Path, look: &scour_preview::Look) -> &'static str {
     use scour_core::types::Kind;
-    let name = native.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    let name = native
+        .file_name()
+        .and_then(|n| n.to_str())
+        .unwrap_or_default();
     match scour_core::types::kind_of(false, name, 0) {
         Kind::Audio => "audio",
         Kind::Video => "video",

@@ -42,6 +42,17 @@ pub fn compact_bytes(n: u64, decimal: char) -> String {
     }
 }
 
+/// What a size's cell says after the number when other files share it: `×3`,
+/// and `×99+` past that, so the slot it sits in has one width. Nothing for a
+/// file alone at its size, or when nobody counted. Every face draws this.
+pub fn twins(n: u32) -> Option<String> {
+    match n {
+        0 | 1 => None,
+        2..=99 => Some(format!("×{n}")),
+        _ => Some("×99+".to_owned()),
+    }
+}
+
 /// Bytes in a column, compared with the row above: `1,44 MiB`. Binary units,
 /// named, three significant figures, same width whatever the number.
 pub fn size(n: u64, decimal: char) -> String {
@@ -167,6 +178,15 @@ pub fn band(now: i64, mtime: i64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_size_is_said_in_one_width() {
+        assert_eq!(twins(0), None);
+        assert_eq!(twins(1), None);
+        assert_eq!(twins(2).as_deref(), Some("×2"));
+        assert_eq!(twins(99).as_deref(), Some("×99"));
+        assert_eq!(twins(100).as_deref(), Some("×99+"));
+    }
 
     #[test]
     fn a_number_is_grouped_in_the_language_being_spoken() {

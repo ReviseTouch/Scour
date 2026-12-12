@@ -244,6 +244,7 @@ pub fn answered(
             meta: gf.meta,
             under: None,
             found: Vec::new(),
+            twins: 0,
         };
         let kind_word = cat.get(gf.kind.msgid());
         let row = crate::rows::row_of(
@@ -254,6 +255,7 @@ pub fn answered(
                 mounts: &s.mounts,
                 kind: &kind_word,
                 frozen_note: &frozen_note,
+                twins_note: "",
                 now,
                 system_icons: false,
             },

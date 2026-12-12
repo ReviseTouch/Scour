@@ -422,6 +422,9 @@ pub fn human(r: &Response) -> String {
         // `call` refuses those before the socket, so a model cannot start image
         // decoders on files it chose.
         Response::Thumbnails(_) => String::new(),
+        // No tool asks for one file's copies: `scour_duplicates` answers the
+        // question for a whole folder, and proves what it says.
+        Response::Copies { .. } => String::new(),
     }
 }
 
@@ -605,6 +608,7 @@ mod tests {
             },
             under: None,
             found: Vec::new(),
+            twins: 0,
         };
         let out = human(&Response::Search(SearchResponse {
             hits: vec![hit],

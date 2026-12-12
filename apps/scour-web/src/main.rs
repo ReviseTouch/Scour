@@ -363,6 +363,7 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
             http::fail(&mut stream, "403 Forbidden", "opening is off (--no-launch)")
         }
         "/api/dupes" => api_dupes(&mut stream, client, &req),
+        "/api/copies" => dupes::api_copies(&mut stream, client, &req),
         "/api/status" => api_status(&mut stream, client),
         "/api/icon" => api_icon(&mut stream, client, &req, doing.pictures),
         "/api/sysicon" => api_sysicon(&mut stream, &req),

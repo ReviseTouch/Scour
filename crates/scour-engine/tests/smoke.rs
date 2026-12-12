@@ -2640,3 +2640,95 @@ fn a_folder_inside_a_source_lists_as_it_did() {
     let mnt = f.engine.tree("/mnt", 1, 50).expect("tree");
     assert_eq!(names(&mnt), vec![("data", 1)]);
 }
+
+/// A row says how many files share its exact size once the count has been
+/// made, nothing having been read; a file alone at its size and one under the
+/// floor say nothing. Asked of one file, the others of its size are listed and,
+/// read, told apart: a copy, and one that only shares the length.
+#[test]
+fn a_row_says_who_shares_its_size_and_a_file_is_told_its_copies() {
+    let files = tempfile::tempdir().expect("temp");
+    let made = |name: &str, body: &[u8]| {
+        let path = files.path().join(name);
+        std::fs::write(&path, body).expect("write");
+        let mut entry = row(&path.to_string_lossy());
+        entry.meta.size = body.len() as i64;
+        entry
+    };
+    let body = vec![b'a'; 3000];
+    let mut other = body.clone();
+    other[1500] = b'b';
+    let entries = vec![
+        made("one.bin", &body),
+        made("copy.bin", &body),
+        made("other.bin", &other),
+        made("alone.bin", &[b'c'; 4000]),
+        made("small1.bin", &[b'd'; 10]),
+        made("small2.bin", &[b'd'; 10]),
+    ];
+    let one = entries[0].path.clone();
+    let dir = tempfile::tempdir().expect("temp");
+    let index = Arc::new(NativeIndex::open_or_create(dir.path()).expect("index"));
+    let source = MemSource::new(entries);
+    let f = Fixture {
+        engine: Engine::new(
+            vec![source.clone()],
+            index,
+            EngineOptions {
+                commit_interval: Duration::from_millis(50),
+                ..Default::default()
+            },
+        ),
+        source,
+        _dir: dir,
+    };
+    f.engine.rescan(None).expect("rescan");
+    settle(&f, |f| count(f, "ext:bin") == 6);
+
+    let twins = |f: &Fixture| -> Vec<(String, u32)> {
+        let mut rows: Vec<(String, u32)> = f
+            .engine
+            .search("ext:bin", SortKey::Name, false, Page::new(0, 10))
+            .expect("search")
+            .hits
+            .into_iter()
+            .map(|h| (h.name().to_owned(), h.twins))
+            .collect();
+        rows.sort();
+        rows
+    };
+    // Off: nothing is counted.
+    assert!(twins(&f).iter().all(|(_, n)| *n == 0));
+    f.engine.set_twins(Some(100));
+    // The first page asks for the count; a later one carries it.
+    settle(&f, |f| twins(f).iter().any(|(_, n)| *n > 0));
+    let said = twins(&f);
+    let of = |name: &str| said.iter().find(|(n, _)| n == name).map(|(_, t)| *t);
+    assert_eq!(of("one.bin"), Some(3), "{said:?}");
+    assert_eq!(of("copy.bin"), Some(3));
+    assert_eq!(of("other.bin"), Some(3));
+    assert_eq!(of("alone.bin"), Some(0), "alone at its size");
+    assert_eq!(of("small1.bin"), Some(0), "under the floor");
+
+    let listed = f.engine.copies(&one, 3000, false).expect("copies");
+    assert_eq!(listed.total, 2);
+    assert_eq!(listed.others.len(), 2);
+    assert!(listed.verdicts.is_empty(), "nothing read unless asked");
+    assert_eq!(listed.read, 0);
+
+    let read = f.engine.copies(&one, 3000, true).expect("copies");
+    let verdict = |name: &str| {
+        let at = read
+            .others
+            .iter()
+            .position(|p| p.ends_with(name))
+            .expect(name);
+        read.verdicts[at]
+    };
+    assert_eq!(verdict("copy.bin"), scour_dupes::Verdict::Same);
+    assert_eq!(verdict("other.bin"), scour_dupes::Verdict::Differs);
+
+    // Off again: the rows stop saying it.
+    f.engine.set_twins(None);
+    assert!(twins(&f).iter().all(|(_, n)| *n == 0));
+}

@@ -237,3 +237,88 @@ fn a_filter_term_is_drawn_as_its_words_while_the_caret_is_outside_it() {
     app.caret = app.query.len();
     assert!(query_line(&app, 80).0.starts_with(" SCOUR kind:dco x"));
 }
+
+/// A peek whose file shares its size lists the others under the file's kind,
+/// and a press where "Compare" is drawn asks for them to be read — once.
+#[test]
+fn a_shared_size_is_listed_in_the_peek_and_compare_lands_where_drawn() {
+    use crate::app::{Copies, Spot, Want};
+    let mut app = App {
+        peeking: true,
+        ..Default::default()
+    };
+    app.copies = Some(Copies {
+        path: "/a/film.mkv".into(),
+        size: 5 << 20,
+        total: 2,
+        others: vec![
+            ("/b/kopya.mkv".into(), String::new()),
+            ("/c/eski.mkv".into(), String::new()),
+        ],
+        comparing: false,
+    });
+    let (width, height) = (100, 16);
+    let backend = ratatui::backend::TestBackend::new(width, height);
+    let mut term = ratatui::Terminal::new(backend).unwrap();
+    term.draw(|f| head_of(f, f.area(), &app, &theme(), ('.', ',')))
+        .unwrap();
+    let (row, from, to) = app.compare_at.get().expect("Compare is drawn");
+    let buf = term.backend().buffer().clone();
+    let line = |y: u16| -> String {
+        (0..width)
+            .map(|x| buf[(x, y)].symbol().to_string())
+            .collect()
+    };
+    let drawn: String = (from..to)
+        .map(|x| buf[(x, row)].symbol().to_string())
+        .collect();
+    assert_eq!(drawn.trim(), "Compare");
+    assert!(
+        line(row).contains("2 other files of this size"),
+        "{}",
+        line(row)
+    );
+    assert!(line(row + 1).contains("kopya.mkv  /b"), "{}", line(row + 1));
+    assert!(line(row + 2).contains("eski.mkv  /c"), "{}", line(row + 2));
+    assert_eq!(
+        crate::keys::spot_at(&app, from, row, (width, height)),
+        Spot::Compare
+    );
+    assert_ne!(
+        crate::keys::spot_at(&app, to, row, (width, height)),
+        Spot::Compare
+    );
+    assert_eq!(
+        app.compare(),
+        Want::Compare {
+            path: "/a/film.mkv".into(),
+            size: 5 << 20
+        }
+    );
+    assert_eq!(app.compare(), Want::Nothing, "asked once");
+    // The answer, read: the same file first, and nothing left to press.
+    app.copies_came(
+        "/a/film.mkv".into(),
+        vec![
+            ("/b/kopya.mkv".into(), "differs".into()),
+            ("/c/eski.mkv".into(), "same".into()),
+        ],
+        2,
+    );
+    // `frame` clears it before each drawing; `head_of` only sets it.
+    app.compare_at.set(None);
+    term.draw(|f| head_of(f, f.area(), &app, &theme(), ('.', ',')))
+        .unwrap();
+    assert_eq!(app.compare_at.get(), None, "a read list has no button");
+    let buf = term.backend().buffer().clone();
+    let line = |y: u16| -> String {
+        (0..width)
+            .map(|x| buf[(x, y)].symbol().to_string())
+            .collect()
+    };
+    assert!(line(row + 1).contains("eski.mkv  /c") && line(row + 1).contains("same"));
+    assert!(line(row + 2).contains("kopya.mkv  /b") && line(row + 2).contains("different"));
+    // An answer about another file is not this one's.
+    app.copies_came("/z".into(), Vec::new(), 0);
+    assert_eq!(app.copies.as_ref().map(|c| c.others.len()), Some(2));
+}

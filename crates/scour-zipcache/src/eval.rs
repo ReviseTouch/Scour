@@ -139,6 +139,7 @@ impl MemberEval {
             path,
             is_dir: m.is_dir,
             kind: m.kind,
+            twins: 0,
             meta: Meta {
                 size: if m.is_dir { 0 } else { m.uncomp_size as i64 },
                 mtime: m.mtime,

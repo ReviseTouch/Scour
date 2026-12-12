@@ -281,6 +281,13 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         cat,
         "A few words show the applications they name above the files, and Enter starts the first. app: lists them either way.",
     ));
+    w.set_set_copies(t(cat, "Files that share a size"));
+    w.set_set_copies_note(t(
+        cat,
+        "A file's size says ×3 when three files in the index are exactly that size — perhaps copies; nothing is read for it. The preview compares them. From what size up.",
+    ));
+    w.set_copies_labels(list(&["Off", "1 MB", "10 MB", "100 MB"]));
+    w.set_word_compare(t(cat, "Compare"));
     w.set_word_calendar(t(cat, "Calendar"));
     w.set_cal_hint(t(
         cat,

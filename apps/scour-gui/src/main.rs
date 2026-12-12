@@ -34,6 +34,7 @@ pub(crate) use wording::*;
 mod archive_extract;
 mod archive_view;
 mod autostart;
+mod copies;
 mod disks;
 mod drag;
 mod flowing;
@@ -167,6 +168,15 @@ fn named_key(name: &str) -> slint::SharedString {
         "f11" => Key::F11.into(),
         "menu" => Key::Menu.into(),
         other => other.into(),
+    }
+}
+
+/// The settings' choice for the `×N` beside a size: `off`, or its floor.
+fn copies_choice(kept: &scour_settings::Settings) -> String {
+    if kept.copies_off {
+        "off".to_owned()
+    } else {
+        kept.copies_min_mb.to_string()
     }
 }
 
@@ -664,6 +674,8 @@ fn main() -> Result<()> {
     window.set_refresh_choice(kept.refresh_after().as_secs().to_string().into());
     window.set_memory_choice(kept.memory.as_str().into());
     window.set_narrow_on(!kept.narrow_off);
+    window.set_twins_shown(!kept.copies_off);
+    window.set_copies_choice(copies_choice(&kept).into());
     window.set_texts_on(!kept.texts_off);
     window.set_texts_ahead_on(kept.texts_ahead);
     window.set_check_updates_on(!kept.updates_off);
@@ -1237,6 +1249,8 @@ fn apply(
         // **Being the same size is not being the same file**: only `content` —
         // read end to end and compared — licenses the word "duplicate".
         got @ Got::Dupes { .. } => answers::dupes(&cx, got),
+        // The preview's other files of its size; dropped once it has moved on.
+        Got::Copies { path, reply } => copies::heard(w, cat, &path, *reply),
         // A folder of the rail's tree, listed or counted.
         Got::Tree {
             path,

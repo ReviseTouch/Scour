@@ -241,6 +241,12 @@ export component SettingsPage inherits Rectangle {
     in property <string> set-apps-above-note;
     in property <bool> apps-above;
     callback apps-above-picked(bool);
+    // A size held by several files said beside it, `×3`, and from what size
+    // up: `off`, or the floor in megabytes, `0` the service's own.
+    in property <string> set-copies;
+    in property <string> set-copies-note;
+    in property <[string]> copies-labels;
+    in property <string> copies-choice;
     in property <string> set-tabs;
     in property <string> set-tabs-note;
     in property <bool> tabs-on;
@@ -879,6 +885,17 @@ export component SettingsPage inherits Rectangle {
                                         values: ["on", "off"];
                                         value: root.apps-above ? "on" : "off";
                                         picked(v) => { root.apps-above-picked(v == "on"); }
+                                    }
+                                }
+                                Rectangle { height: Theme.hair; background: Theme.line; }
+                                SettingRow {
+                                    label: root.set-copies;
+                                    note: root.set-copies-note;
+                                    Choice {
+                                        labels: root.copies-labels;
+                                        values: ["off", "0", "10", "100"];
+                                        value: root.copies-choice;
+                                        picked(v) => { root.perf-picked("copies", v); }
                                     }
                                 }
                                 Rectangle { height: Theme.hair; background: Theme.line; }

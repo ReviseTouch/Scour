@@ -95,6 +95,29 @@ pub enum Spot {
     GrepMenu(usize),
     /// An application above the files, by its place among them.
     App(usize),
+    /// The peek's "Compare", over the files that share a size.
+    Compare,
+}
+
+/// The files that share the peeked file's size, as the peek lists them.
+#[derive(Debug, Clone, Default)]
+pub struct Copies {
+    /// The file they are about, and its size: what the press asks with.
+    pub path: String,
+    pub size: u64,
+    /// How many other files there are: the row's count until the list comes.
+    pub total: u64,
+    /// `(path, verdict)`; the verdicts are empty until the files are read.
+    pub others: Vec<(String, String)>,
+    /// Asked to be read, and not answered yet.
+    pub comparing: bool,
+}
+
+impl Copies {
+    /// Whether the files have been held against this one.
+    pub fn read(&self) -> bool {
+        self.others.iter().any(|(_, verdict)| !verdict.is_empty())
+    }
 }
 
 /// What is over the list, if anything. One at a time: a second panel behind the
@@ -222,8 +245,14 @@ pub enum Want {
     Report(String),
     /// Weigh this folder.
     Weigh(String),
-    /// Show what can be shown of this file.
-    Peek(String),
+    /// Show what can be shown of this file; with a size, list the other
+    /// files of it too.
+    Peek(String, Option<u64>),
+    /// Hold the other files of this size against this file.
+    Compare {
+        path: String,
+        size: u64,
+    },
     /// Replace the list of switched-off rules.
     OffRules(Vec<String>),
     /// Ask for the disks.
@@ -396,6 +425,14 @@ pub struct App {
     /// `Settings::apps_above_off`: no applications above the files on
     /// plain words.
     pub apps_above_off: bool,
+    /// `Settings::copies_off`: a size does not say how many files share it.
+    pub copies_off: bool,
+    /// The other files of the peeked file's size, when its row says there are.
+    pub copies: Option<Copies>,
+    /// Where "Compare" was drawn, as `(row, from, to)`. Kept by the drawing
+    /// and read back by the pointer: the peek's lines above it are as many as
+    /// the file has facts, and counting them twice is two answers.
+    pub compare_at: std::cell::Cell<Option<(u16, u16, u16)>>,
     pub typos: String,
     /// What the search in sight nearly found, when it found nothing.
     pub similar: Option<scour_core::Similar>,
@@ -546,6 +583,9 @@ impl Default for App {
             folders: Vec::new(),
             accents_exact: false,
             apps_above_off: false,
+            copies_off: false,
+            copies: None,
+            compare_at: Default::default(),
             typos: String::new(),
             similar: None,
             menu_title: String::new(),

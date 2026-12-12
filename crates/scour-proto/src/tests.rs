@@ -188,6 +188,11 @@ fn every_request_round_trips() {
             files: vec!["/a/b.png".into()],
             size: Some(512),
         },
+        Request::Copies {
+            path: "/a/film.mkv".into(),
+            size: 5 << 20,
+            read: true,
+        },
     ];
     let mut names = Vec::new();
     for r in all {
@@ -354,6 +359,21 @@ fn every_response_round_trips() {
             ready: vec!["/a/b.png".into()],
             ran: 1,
         }),
+        Response::Copies {
+            size: 5 << 20,
+            others: vec![
+                Twin {
+                    path: "/b/film.mkv".into(),
+                    verdict: "same".into(),
+                },
+                Twin {
+                    path: "/c/film.mkv".into(),
+                    verdict: String::new(),
+                },
+            ],
+            total: 2,
+            read: 10 << 20,
+        },
     ];
     for r in all {
         let json = serde_json::to_string(&r)

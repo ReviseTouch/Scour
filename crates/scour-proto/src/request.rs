@@ -91,6 +91,15 @@ pub enum Request {
         #[serde(default = "default_dupe_top")]
         top: u32,
     },
+    /// The other files of one file's exact size, and — with `read` — whether
+    /// each holds the same bytes, read as the person asking. `size` is the one
+    /// the row showed, so the answer is about the file that was seen.
+    Copies {
+        path: String,
+        size: u64,
+        #[serde(default)]
+        read: bool,
+    },
     /// Read the files a query names and say which hold `pattern`. Bounded by
     /// `read_budget` and `timeout_ms`; an answer that stopped short says where
     /// to go on from, in `next`.
@@ -364,6 +373,7 @@ impl Request {
             | Request::Usage { .. }
             | Request::Coverage { .. }
             | Request::Duplicates { .. }
+            | Request::Copies { .. }
             | Request::Grep { .. }
             | Request::Settings {}
             | Request::Explain { .. }
@@ -400,6 +410,7 @@ impl Request {
             | Request::Usage { .. }
             | Request::Coverage { .. }
             | Request::Duplicates { .. }
+            | Request::Copies { .. }
             | Request::Grep { .. }
             | Request::Settings {}
             | Request::SetSettings { .. }
@@ -443,6 +454,7 @@ impl Request {
             Request::Usage { .. } => "usage",
             Request::Coverage { .. } => "coverage",
             Request::Duplicates { .. } => "duplicates",
+            Request::Copies { .. } => "copies",
             Request::Grep { .. } => "grep",
             Request::Settings {} => "settings",
             Request::SetSettings { .. } => "set-settings",

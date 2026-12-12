@@ -46,6 +46,7 @@ pub(super) fn head_of(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark:
                     Style::new().fg(theme.ink_3()),
                 ),
             ]));
+            copies_of(&mut lines, body, app, theme, mark);
             // What a terminal can always say about a file, for the ones with no
             // head to show. The lines, their order and their labels are
             // `scour_ui::preview`'s: the window's panel without the picture.
@@ -81,12 +82,109 @@ pub(super) fn head_of(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark:
                 )));
             }
         }
-        None => lines.push(Line::from(Span::styled(
-            format!(" {}", app.say("reading…")),
-            Style::new().fg(theme.ink_3()),
-        ))),
+        None => {
+            lines.push(Line::from(Span::styled(
+                format!(" {}", app.say("reading…")),
+                Style::new().fg(theme.ink_3()),
+            )));
+            copies_of(&mut lines, body, app, theme, mark);
+        }
     }
     f.render_widget(Paragraph::new(lines), body);
+}
+
+/// The other files of the peeked file's size, under its kind: how many, the
+/// first few of them with what each is to this one once read, and the press
+/// that reads them. Where the press lands is kept for the pointer.
+fn copies_of(lines: &mut Vec<Line>, body: Rect, app: &App, theme: &Theme, mark: (char, char)) {
+    use scour_ui::copies;
+    let Some(c) = &app.copies else {
+        return;
+    };
+    let head = format!(
+        " {}",
+        app.say(copies::head(c.total))
+            .replace("{n}", &format::grouped(c.total, mark.0))
+    );
+    let row = body.y + lines.len() as u16;
+    let mut spans = vec![Span::styled(head.clone(), Style::new().fg(theme.ink_3()))];
+    let (word, live) = match (c.comparing, c.read()) {
+        (true, _) => (copies::COMPARING, false),
+        (_, true) => (copies::COMPARED, false),
+        _ => (copies::COMPARE, c.total > 0),
+    };
+    let button = format!(" {} ", app.say(word));
+    let from = body.x + head.chars().count() as u16 + 2;
+    let to = from + button.chars().count() as u16;
+    let style = if !live {
+        Style::new().fg(theme.ink_3())
+    } else if app.pressed == Spot::Compare {
+        Style::new().bg(theme.key()).fg(theme.back())
+    } else if app.hover == Spot::Compare {
+        Style::new().bg(theme.hover()).fg(theme.ink())
+    } else {
+        Style::new()
+            .fg(theme.ink_2())
+            .add_modifier(Modifier::UNDERLINED)
+    };
+    spans.push(Span::raw("  "));
+    spans.push(Span::styled(button, style));
+    lines.push(Line::from(spans));
+    if live && row < body.bottom() && to <= body.right() {
+        app.compare_at.set(Some((row, from, to)));
+    }
+    // A third of the peek at most: the facts under them are the file's own.
+    let shown = (body.height as usize / 3).clamp(2, copies::SHOWN);
+    let said: Vec<String> = c
+        .others
+        .iter()
+        .take(shown)
+        .map(|(_, v)| {
+            copies::said(v)
+                .map(|m| app.say(m).into_owned())
+                .unwrap_or_default()
+        })
+        .collect();
+    let said_wide = said.iter().map(|s| s.chars().count()).max().unwrap_or(0);
+    let path_wide = (body.width as usize)
+        .saturating_sub(3 + said_wide + 2)
+        .max(8);
+    let home = std::env::var("HOME").unwrap_or_default();
+    for ((path, verdict), said) in c.others.iter().zip(&said) {
+        // The name first, then the folder cut from its front: a path cut at
+        // its end loses the name, and the name is what tells the lines apart.
+        let name = cut(scour_ui::path::leaf(path), path_wide);
+        let room = path_wide.saturating_sub(name.chars().count() + 2);
+        let folder = tail(
+            &scour_ui::path::home_form(&home, scour_ui::path::folder(path)),
+            room,
+        );
+        let pad = room.saturating_sub(folder.chars().count());
+        // The same files said louder; nothing changes colour.
+        let loud = match verdict.as_str() {
+            "same" => Style::new().fg(theme.ink()).add_modifier(Modifier::BOLD),
+            _ => Style::new().fg(theme.ink_3()),
+        };
+        lines.push(Line::from(vec![
+            Span::styled(format!("   {name}"), Style::new().fg(theme.ink_2())),
+            Span::styled(
+                format!("  {folder}{}", " ".repeat(pad)),
+                Style::new().fg(theme.ink_3()),
+            ),
+            Span::styled(format!("  {said}"), loud),
+        ]));
+    }
+    let left = c.total.saturating_sub(said.len() as u64);
+    if left > 0 && !c.others.is_empty() {
+        lines.push(Line::from(Span::styled(
+            format!(
+                "   {}",
+                app.say(copies::MORE)
+                    .replace("{n}", &format::grouped(left, mark.0))
+            ),
+            Style::new().fg(theme.ink_3()),
+        )));
+    }
 }
 
 /// The rail: what the matching rows are made of, where they live, how big

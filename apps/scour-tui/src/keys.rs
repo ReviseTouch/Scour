@@ -551,7 +551,7 @@ fn follow_peek(app: &mut App, want: Want) -> Want {
     match (&want, &peek) {
         // The page matters more: without it there is nothing to peek at.
         (Want::Page { .. }, _) => want,
-        (_, Want::Peek(_)) => peek,
+        (_, Want::Peek(..)) => peek,
         _ => want,
     }
 }
@@ -855,6 +855,7 @@ pub fn mouse(app: &mut App, m: MouseEvent, size: (u16, u16)) -> Want {
                 Spot::GrepMenu(at) => app.grep_menu_choose(Some(at)),
                 Spot::Tool(which) => app.tool(which),
                 Spot::Deed(which) => app.deed(which),
+                Spot::Compare => app.compare(),
                 Spot::Query => {
                     app.mode = Mode::Search;
                     Want::Nothing
@@ -895,6 +896,14 @@ pub fn spot_at(app: &App, col: u16, row: u16, size: (u16, u16)) -> Spot {
         };
     }
 
+    // The peek's one button, where the drawing last put it.
+    if let Some((at, from, to)) = app.compare_at.get()
+        && row == at
+        && col >= from
+        && col < to
+    {
+        return Spot::Compare;
+    }
     // The content field's `:` menu, over the counter line and the list.
     let area = ratatui::layout::Rect::new(0, 0, width, height);
     if let Some(at) = crate::draw::content_menu_at(app, area, col, row) {

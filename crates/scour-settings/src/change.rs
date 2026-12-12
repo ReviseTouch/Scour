@@ -40,6 +40,10 @@ pub struct Change {
     pub field_words: Option<bool>,
     /// See [`Settings::apps_above_off`].
     pub apps_above_off: Option<bool>,
+    /// See [`Settings::copies_off`].
+    pub copies_off: Option<bool>,
+    /// See [`Settings::copies_min_mb`].
+    pub copies_min_mb: Option<u32>,
     pub dupes_open: Option<bool>,
     pub key_hint_seen: Option<bool>,
     /// A BCP-47 tag, or `""` to hand the decision back to the config file and the
@@ -217,6 +221,12 @@ impl Change {
         }
         if let Some(v) = self.apps_above_off {
             to.apps_above_off = v;
+        }
+        if let Some(v) = self.copies_off {
+            to.copies_off = v;
+        }
+        if let Some(v) = self.copies_min_mb {
+            to.copies_min_mb = v;
         }
         if let Some(v) = self.key_hint_seen {
             to.key_hint_seen = v;

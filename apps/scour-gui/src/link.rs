@@ -67,6 +67,13 @@ pub enum Ask {
         min_size: u64,
         read_budget: u64,
     },
+    /// The other files of the previewed one's size, and with `read`, which
+    /// hold the same bytes. Dropped once the preview has moved on.
+    Copies {
+        path: String,
+        size: u64,
+        read: bool,
+    },
     /// The rail's folder tree: the folders directly inside `path` with what
     /// each holds, or with `counted`, how many files that query finds under
     /// `path` and under each folder in it. See `scour_ui::tree`.
@@ -261,6 +268,12 @@ pub enum Got {
         reply: Box<Response>,
     },
     Dupes(Box<Response>),
+    /// Carries the path, as `Peek` does, so an answer about a file nobody is
+    /// looking at any more is dropped.
+    Copies {
+        path: String,
+        reply: Box<Response>,
+    },
     Tree {
         path: String,
         counted: Option<String>,
@@ -421,7 +434,8 @@ impl Freshness {
             Ask::Peek { path, .. }
             | Ask::PeekFacts { path }
             | Ask::Flow { path }
-            | Ask::Archive { path } => {
+            | Ask::Archive { path }
+            | Ask::Copies { path, .. } => {
                 *path == *self.peek_path.lock().unwrap_or_else(|p| p.into_inner())
             }
             // Asked once and never superseded.
@@ -549,6 +563,8 @@ impl Link {
             | Ask::Kinds { .. }
             | Ask::Biggest { .. }
             | Ask::Dupes { .. }
+            // A comparison may read gigabytes; nothing may queue behind it.
+            | Ask::Copies { .. }
             | Ask::Tree { .. }
             // Several processes decoding video; nothing may queue behind it.
             | Ask::Thumbnails { .. }
@@ -613,6 +629,8 @@ enum Lane {
     Biggest,
     /// The same file, several times over.
     Dupes,
+    /// The other files of one file's size.
+    Copies,
     /// A folder of the rail's tree listed or counted.
     Tree,
     /// Pictures the desktop has been asked to make.
@@ -702,6 +720,7 @@ fn spawn_lane(
                 | Ask::Flow { path }
                 | Ask::Archive { path }
                 | Ask::PeekDir { path, .. }
+                | Ask::Copies { path, .. }
                 | Ask::Tree { path, .. } => path.clone(),
                 _ => String::new(),
             };
@@ -858,6 +877,9 @@ fn spawn_lane(
                     },
                     Lane::Dupes,
                 ),
+                Ask::Copies { path, size, read } => {
+                    (0, Request::Copies { path, size, read }, Lane::Copies)
+                }
                 Ask::Tree {
                     ref path,
                     counted: None,
@@ -1028,6 +1050,10 @@ fn spawn_lane(
                             reply,
                         },
                         Lane::Dupes => Got::Dupes(reply),
+                        Lane::Copies => Got::Copies {
+                            path: weighed.clone(),
+                            reply,
+                        },
                         Lane::Tree => Got::Tree {
                             path: weighed.clone(),
                             counted: counted.clone(),
@@ -1125,6 +1151,7 @@ fn spawn_lane(
                             | Lane::Kinds
                             | Lane::Biggest
                             | Lane::Dupes
+                            | Lane::Copies
                             | Lane::Tree
                             | Lane::Thumbnails
                             | Lane::Peek

@@ -262,6 +262,9 @@
     if (p) focusPath = p;
     paintSelection();
     drawSelBar();
+    /* A size's `×3`: its copies are listed in the preview, opened if closed. */
+    const twn = e.target.closest(".twn");
+    if (twn && twn.textContent && !PEEK.on) setPeek(true);
   });
 
   body.addEventListener("keydown", (e) => {

@@ -89,8 +89,9 @@ pub const COLUMNS: &[Column] = &[
         id: "size",
         msgid: "Size",
         sort: "size",
-        width: 90,
-        min: 68,
+        // Room for `×99+` after the number: a size shared by other files says so.
+        width: 110,
+        min: 88,
         near: 0,
         far: 0,
         max: 0,

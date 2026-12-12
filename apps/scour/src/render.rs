@@ -292,6 +292,16 @@ pub fn human(reply: &Response, echo: Option<&str>) -> Result<()> {
                 println!("{path}");
             }
         }
+        // No CLI command asks for one file's copies either: each path, and
+        // what it is to the file asked about once read.
+        Response::Copies { others, .. } => {
+            for o in others {
+                match scour_ui::copies::said(&o.verdict) {
+                    Some(said) => println!("{}  [{}]", shown(&o.path), t(said)),
+                    None => println!("{}", shown(&o.path)),
+                }
+            }
+        }
         // Built-in first and marked: only the other list can be edited, and the
         // built-in one does nearly all of the excluding.
         Response::Rules {
