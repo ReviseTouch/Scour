@@ -164,6 +164,7 @@ fn named_key(name: &str) -> slint::SharedString {
         "f1" => Key::F1.into(),
         "f2" => Key::F2.into(),
         "f3" => Key::F3.into(),
+        "f6" => Key::F6.into(),
         "f10" => Key::F10.into(),
         "f11" => Key::F11.into(),
         "menu" => Key::Menu.into(),

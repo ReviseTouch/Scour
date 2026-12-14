@@ -317,6 +317,8 @@ export component MainWindow inherits Window {
     callback lens-right() -> bool;
     // ← or → over a place capsule: true when it stopped inside it.
     callback q-arrow(bool) -> bool;
+    // Ctrl+← / Ctrl+→: the caret to the end of the term before or after.
+    callback q-term-step(bool) -> bool;
     callback lens-toggle();
     callback lens-launch();
     // With nothing found: one filter left out at a time, and what it finds.
@@ -2276,6 +2278,12 @@ export component MainWindow inherits Window {
                                 && root.q-arrow(e.text == Key.RightArrow)) {
                             return accept;
                         }
+                        // Capsule by capsule, rather than word by word; ahead of
+                        // the lens, whose → would add a value instead.
+                        if ((act == "term-prev" || act == "term-next")
+                                && root.q-term-step(act == "term-next")) {
+                            return accept;
+                        }
                         if (root.lens-open) {
                             // ← → move the time panel's bars once a press gave them the keys.
                             if ((e.text == Key.LeftArrow || e.text == Key.RightArrow) && !e.modifiers.control
@@ -2300,6 +2308,27 @@ export component MainWindow inherits Window {
                         // the filters a query can take.
                         if (act == "lens") {
                             root.lens-toggle();
+                            return accept;
+                        }
+                        // A new term at the end: the list of filters, or an extension.
+                        if (act == "add-filter") {
+                            root.panel = "";
+                            root.q-tab();
+                            root.lens-launch();
+                            return accept;
+                        }
+                        if (act == "add-ext") {
+                            root.panel = "";
+                            root.lens-field("ext");
+                            return accept;
+                        }
+                        // To the words inside files, opening their line if it is shut.
+                        if (act == "grep-swap") {
+                            if (root.grep-open) {
+                                grep-input.focus();
+                            } else {
+                                root.grep-toggled();
+                            }
                             return accept;
                         }
                         // F11: the preview over the whole window, and back;
@@ -2334,6 +2363,10 @@ export component MainWindow inherits Window {
                         }
                         if (act == "copy-path" && root.rows.length > 0 && root.selected >= 0) {
                             root.key-action("copy-path");
+                            return accept;
+                        }
+                        if (act == "copy-folder" && root.rows.length > 0 && root.selected >= 0) {
+                            root.key-action("copy-folder");
                             return accept;
                         }
                         // Ctrl+A again, all of the query already selected, or
@@ -3021,6 +3054,16 @@ export component MainWindow inherits Window {
                                     if (!e.modifiers.control && !e.modifiers.alt && !e.modifiers.shift
                                         && (e.text == Key.Backspace || e.text == " " || e.text == "\"" || e.text == Key.Tab)
                                         && root.grep-key(e.text)) {
+                                        return accept;
+                                    }
+                                    // Back to the query, the words left as they are.
+                                    let gact = root.key-act(e.text, e.modifiers.control, e.modifiers.alt,
+                                        e.modifiers.shift);
+                                    if (gact == "grep-swap" || gact == "query") {
+                                        input.focus();
+                                        if (gact == "query") {
+                                            input.select-all();
+                                        }
                                         return accept;
                                     }
                                     if (e.modifiers.control && (e.text == "g" || e.text == "G")) {

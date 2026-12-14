@@ -3899,3 +3899,25 @@ msgstr "önizlemek için çok büyük"
 msgid "cannot rename entries inside an archive"
 msgstr "arşiv içindeki öğeler yeniden adlandırılamaz"
 
+# More keys (`scour_ui::shortcuts`): capsule by capsule, a filter or an
+# extension at the end, the query and the words inside files, the folder's path.
+msgid "The term before, capsule by capsule"
+msgstr "Önceki terim, kapsül kapsül"
+
+msgid "The term after"
+msgstr "Sonraki terim"
+
+msgid "Add a filter at the end"
+msgstr "Sona süzgeç ekle"
+
+msgid "Add an extension"
+msgstr "Uzantı ekle"
+
+msgid "Between the query and the words inside files"
+msgstr "Arama ile içerik araması arasında geç"
+
+msgid "Copy the folder's path"
+msgstr "Klasörün yolunu kopyala"
+
+msgid "Copy their folders' paths"
+msgstr "Klasörlerinin yollarını kopyala"

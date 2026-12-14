@@ -1504,6 +1504,13 @@ pub fn wire(
     }
     {
         let (weak, state) = (window.as_weak(), Rc::clone(state));
+        window.on_q_term_step(move |forward| {
+            weak.upgrade()
+                .is_some_and(|w| crate::qcaret::term_step(&w, &state, forward))
+        });
+    }
+    {
+        let (weak, state) = (window.as_weak(), Rc::clone(state));
         window.on_q_delete(move || weak.upgrade().is_some_and(|w| frame_delete(&w, &state)));
     }
     {

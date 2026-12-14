@@ -283,13 +283,22 @@ pub(crate) fn wire(wiring: &Wiring) {
                     say(&w, leaf(&path).into());
                 }
 
-                "copy-path" | "copy-name" => {
+                "copy-path" | "copy-name" | "copy-folder" => {
                     let text = if id == "copy-name" {
                         chosen
                             .iter()
                             .map(|p| leaf(p))
                             .collect::<Vec<_>>()
                             .join("\n")
+                    } else if id == "copy-folder" {
+                        let mut folders: Vec<String> = Vec::new();
+                        for p in &chosen {
+                            let f = folder_holding(p);
+                            if !folders.contains(&f) {
+                                folders.push(f);
+                            }
+                        }
+                        folders.join("\n")
                     } else {
                         chosen.join("\n")
                     };
@@ -585,5 +594,24 @@ pub(crate) fn wire(wiring: &Wiring) {
             w.invoke_query_changed(query.into());
             let _ = (&link, &model);
         });
+    }
+}
+
+/// The folder on disk a row is in; for a member of an archive, the folder
+/// the archive is in.
+fn folder_holding(path: &str) -> String {
+    let outer = scour_core::path::split_archive_member(path).map_or(path, |(archive, _)| archive);
+    scour_ui::tree::parent_of(outer)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::folder_holding;
+
+    #[test]
+    fn the_folder_of_a_zip_member_is_the_folder_of_the_zip() {
+        assert_eq!(folder_holding("/home/a/docs/rapor.txt"), "/home/a/docs");
+        assert_eq!(folder_holding("/home/a/arsiv.zip!/ic/not.md"), "/home/a");
+        assert_eq!(folder_holding("/etc"), "/");
     }
 }

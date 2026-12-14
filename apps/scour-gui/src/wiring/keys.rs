@@ -274,6 +274,7 @@ mod tests {
                     Key::F1,
                     Key::F2,
                     Key::F3,
+                    Key::F6,
                     Key::F10,
                     Key::F11,
                     Key::Delete,

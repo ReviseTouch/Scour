@@ -140,9 +140,31 @@ pub const KEYS: &[Shortcut] = &[
     ),
     both("past", "Alt+↓  Ctrl+H", "Past searches", Group::Search),
     both(
+        "term-prev",
+        "Ctrl+←",
+        "The term before, capsule by capsule",
+        Group::Search,
+    ),
+    both("term-next", "Ctrl+→", "The term after", Group::Search),
+    both(
+        "add-filter",
+        "Ctrl+K",
+        "Add a filter at the end",
+        Group::Search,
+    ),
+    both("add-ext", "Ctrl+E", "Add an extension", Group::Search),
+    both(
         "grep",
         "Ctrl+G  Ctrl+Shift+F",
         "Search inside files",
+        Group::Search,
+    ),
+    // A browser takes F6 to its address bar before the page hears it.
+    split(
+        "grep-swap",
+        "F6  Ctrl+Shift+G",
+        "Ctrl+Shift+G",
+        "Between the query and the words inside files",
         Group::Search,
     ),
     fixed(
@@ -199,6 +221,12 @@ pub const KEYS: &[Shortcut] = &[
     both("rename", "F2", "Rename…", Group::Row),
     both("copy-path", "Ctrl+C", "Copy the path", Group::Row),
     both("copy-name", "Ctrl+Shift+C", "Copy the name", Group::Row),
+    both(
+        "copy-folder",
+        "Ctrl+Alt+C",
+        "Copy the folder's path",
+        Group::Row,
+    ),
     both("trash", "Delete", "Move to trash", Group::Row),
     both("delete", "Shift+Delete", "Delete permanently…", Group::Row),
     both("menu", "Shift+F10  Menu", "Its menu", Group::Row),

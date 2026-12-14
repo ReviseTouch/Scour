@@ -509,6 +509,13 @@
         return put(picked.map(leaf).join("\n"), many
           ? T("{n} names copied", { n: fmt(picked.length) })
           : T("name copied"));
+      case "copy-folder": {
+        /* The folder on disk: a member of an archive is in the archive's. */
+        const folders = [...new Set(picked.map((x) => up(archContainer(x))))];
+        return put(folders.join("\n"), folders.length > 1
+          ? T("{n} paths copied", { n: fmt(folders.length) })
+          : T("path copied"));
+      }
 
       case "search-here":
         // Home-relative and quoted when it has a space: one term, read back as typed.
