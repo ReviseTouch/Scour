@@ -165,11 +165,22 @@ impl FsSource {
         if !under {
             return Err(missing());
         }
-        Ok(if name.is_empty() {
+        let resolved = if name.is_empty() {
             real_parent
         } else {
             real_parent.join(name)
-        })
+        };
+        let resolved_text = path::from_path(&resolved);
+        let skipped = self.skip.iter().any(|s| {
+            let real_skip = std::fs::canonicalize(path::to_path(s))
+                .map(|p| path::from_path(&p))
+                .unwrap_or_else(|_| s.clone());
+            scour_core::under(&resolved_text, s) || scour_core::under(&resolved_text, &real_skip)
+        });
+        if skipped {
+            return Err(missing());
+        }
+        Ok(resolved)
     }
 
     /// Whether this source should be watched for changes.

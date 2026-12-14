@@ -51,7 +51,7 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
                 let (play, preroll) = (le64(o, 64).unwrap_or(0), le64(o, 80).unwrap_or(0));
                 let secs = play as f64 / 1e7 - preroll as f64 / 1e3;
                 if secs > 0.0 {
-                    found.info.duration = Some(Duration::from_secs_f64(secs));
+                    found.info.duration = Duration::try_from_secs_f64(secs).ok();
                 }
             }
             STREAM => stream(o, found),

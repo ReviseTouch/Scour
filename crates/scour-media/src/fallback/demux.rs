@@ -259,7 +259,8 @@ impl SymDemux {
             if let Some(tb) = tb
                 && let Some(t) = tb.calc_time(seeked.actual_ts)
             {
-                return Duration::from_secs_f64(t.as_secs_f64().max(0.0));
+                return Duration::try_from_secs_f64(t.as_secs_f64().max(0.0))
+                    .unwrap_or(Duration::ZERO);
             }
         }
         to
@@ -283,7 +284,9 @@ fn track_duration(t: &symphonia::core::formats::Track) -> Option<Duration> {
     let tb = t.time_base?;
     let dur = t.duration?;
     let secs = tb.calc_duration(dur)?.as_secs_f64();
-    (secs > 0.0).then(|| Duration::from_secs_f64(secs))
+    (secs > 0.0)
+        .then(|| Duration::try_from_secs_f64(secs).ok())
+        .flatten()
 }
 
 fn calc_pts(pts: Timestamp, start_ts: Timestamp, tb: Option<TimeBase>) -> Duration {
@@ -294,7 +297,7 @@ fn calc_pts(pts: Timestamp, start_ts: Timestamp, tb: Option<TimeBase>) -> Durati
         return Duration::ZERO;
     };
     let base = tb.calc_time(start_ts).map_or(0.0, |b| b.as_secs_f64());
-    Duration::from_secs_f64((t.as_secs_f64() - base).max(0.0))
+    Duration::try_from_secs_f64((t.as_secs_f64() - base).max(0.0)).unwrap_or(Duration::ZERO)
 }
 
 struct IvfDemux {
@@ -320,7 +323,11 @@ impl IvfDemux {
         let frames = u64::from(u32::from_le_bytes([hdr[24], hdr[25], hdr[26], hdr[27]]));
         let fps = (f64::from(tb_den) / f64::from(tb_num)).clamp(1.0, 120.0);
         let duration = (frames > 0)
-            .then(|| Duration::from_secs_f64(frames as f64 * f64::from(tb_num) / f64::from(tb_den)));
+            .then(|| {
+                Duration::try_from_secs_f64(frames as f64 * f64::from(tb_num) / f64::from(tb_den))
+                    .ok()
+            })
+            .flatten();
         Some(Self {
             file,
             tb_num,
@@ -347,9 +354,10 @@ impl IvfDemux {
         ]);
         let mut data = vec![0u8; sz];
         self.file.read_exact(&mut data).ok()?;
-        let pts = Duration::from_secs_f64(
+        let pts = Duration::try_from_secs_f64(
             ts as f64 * f64::from(self.tb_num) / f64::from(self.tb_den),
-        );
+        )
+        .unwrap_or(Duration::ZERO);
         Some(RawPacket {
             kind: PacketKind::Video,
             pts,

@@ -219,6 +219,7 @@ impl<'a> ColumnBlocks<'a> {
 
     /// One value, in constant time. Random access rather than bulk decode: a
     /// filter usually rejects a row on the first column it looks at.
+    #[inline]
     pub fn get(&self, field: Field, row: usize) -> Option<i64> {
         if row >= self.rows {
             return None;
@@ -243,6 +244,7 @@ impl<'a> ColumnBlocks<'a> {
     /// The range of values a block holds, without decoding any of them: the
     /// zone map. It can only reject — a block whose range admits the filter has
     /// every row tested as before, so this cannot turn a match into a miss.
+    #[inline]
     pub fn block_range(&self, field: Field, block: usize) -> Option<(i64, i64)> {
         let at = field.index() * 8;
         let section = u64::from_le_bytes(self.offsets.get(at..at + 8)?.try_into().ok()?) as usize;

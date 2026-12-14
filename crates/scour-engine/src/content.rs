@@ -393,9 +393,17 @@ impl Contents {
                 state.zip_at = state.zip_at.saturating_add(read);
                 state.scanned += read as u64;
                 let grew = !holding.is_empty();
-                state.hits.extend(holding.into_iter().map(|(row, found)| {
+                state.hits.extend(holding.into_iter().map(|(row, hits)| {
                     let mut hit = slice[row].hit.clone();
-                    hit.found = found;
+                    hit.found = hits
+                        .into_iter()
+                        .map(|h| FoundLine {
+                            line: h.line,
+                            text: h.text,
+                            at: h.at,
+                            marks: h.marks,
+                        })
+                        .collect();
                     hit
                 }));
                 drop(state);
@@ -448,6 +456,11 @@ impl Contents {
                         hit.found = found;
                         hit
                     }));
+                    if grew && zip_mode == Some(false) {
+                        state.hits.sort_by(|a, b| {
+                            scour_zipcache::compare_hits(a, b, reading.sort, reading.descending)
+                        });
+                    }
                     drop(state);
                     reading.grew.notify_all();
                     if told.elapsed() >= if grew { TOLD_EVERY } else { TOLD_EVERY * 4 } {

@@ -51,6 +51,7 @@
         archCmp(a.name.toLowerCase(), b.name.toLowerCase()) || archCmp(a.name, b.name);
       for (const it of nodes) it.kids.sort((a, b) => order(nodes[a], nodes[b]));
       this.nodes = nodes;
+      this.byPath = at;
       this.open = new Set();
       this.cursor = null;
       const top = nodes[0].kids;
@@ -80,7 +81,8 @@
     }
 
     toggle(key) {
-      const folder = this.nodes.some((n) => n.folder && n.kids.length > 0 && n.path === key);
+      const n = this.byPath.get(key);
+      const folder = n !== undefined && this.nodes[n].folder && this.nodes[n].kids.length > 0;
       if (folder && !this.open.delete(key)) this.open.add(key);
       return folder;
     }

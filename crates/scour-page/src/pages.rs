@@ -18,6 +18,9 @@ struct Held<T> {
     /// Read again and no longer: whatever it is short of, the service does
     /// not have. Keeps a page that is short for good from being asked forever.
     settled: bool,
+    /// Marked across a service restart so it refreshes even at revision zero,
+    /// without counting its previous length towards `settled`.
+    stale: bool,
 }
 
 /// What a call changed, for a caller that has to tell a view about it. Said and
@@ -115,6 +118,16 @@ impl<T> Pages<T> {
         self.revision = revision;
     }
 
+    /// Keep held rows visible across a service restart while marking every page
+    /// stale, even when the restarted service begins its revision counter at zero.
+    pub fn invalidate(&mut self) {
+        self.asked = None;
+        for held in self.held.values_mut() {
+            held.stale = true;
+            held.settled = false;
+        }
+    }
+
     /// Note that a fetch has gone out, so nothing else is asked for meanwhile.
     pub fn asking(&mut self, page: usize) {
         self.asked = Some((page, self.revision));
@@ -142,14 +155,18 @@ impl<T> Pages<T> {
             Some((out, revision)) if out == page => revision,
             _ => self.revision,
         };
-        // The same length twice is all there is, whatever the count said.
-        let settled = self.held.get(&page).is_some_and(|h| h.rows.len() >= count);
+        // The same length twice from the same service is all there is.
+        let settled = self
+            .held
+            .get(&page)
+            .is_some_and(|h| !h.stale && h.rows.len() >= count);
         self.held.insert(
             page,
             Held {
                 rows,
                 revision,
                 settled,
+                stale: false,
             },
         );
         if self.asked.map(|(out, _)| out) == Some(page) {
@@ -196,7 +213,7 @@ impl<T> Pages<T> {
             // A new question's first page is cut to a screenful; the rows
             // past it are in the result and not in the page.
             Some(held) if !held.settled && seen >= Self::start_of(page) + held.rows.len() => true,
-            Some(held) if refresh && held.revision != self.revision => true,
+            Some(held) if refresh && (held.stale || held.revision != self.revision) => true,
             Some(_) => false,
         }
     }

@@ -34,6 +34,10 @@ fn head(bytes: &[u8]) -> u128 {
 pub(crate) fn merge_key(seg: &Segment<'_>, row: usize, sort: SortKey) -> SortValue {
     match sort {
         SortKey::Name => SortValue::Head(head(seg.folded.get(row).unwrap_or_default().as_bytes())),
+        SortKey::Ext => {
+            let folded = seg.folded.get(row).unwrap_or_default();
+            SortValue::Head(head(folded_extension(seg, row, folded.as_bytes())))
+        }
         SortKey::Path => {
             let dir = seg.dirs.get(seg.dir_id(row)).unwrap_or_default();
             let name = seg.names.get(row).unwrap_or_default();

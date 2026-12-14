@@ -150,13 +150,12 @@ pub(super) fn parse(buf: &[u8], out: &mut Vec<Seen>) -> bool {
                         };
                         let tail = &buf[body + hb..p + info_len];
                         let n = tail.iter().position(|&c| c == 0).unwrap_or(tail.len());
-                        if n > 0
-                            && let Ok(name) = std::str::from_utf8(&tail[..n])
-                        {
+                        if n > 0 {
+                            let name = crate::path::from_bytes(&tail[..n]);
                             out.push(Seen {
                                 parent_ino: ino,
                                 parent_fs,
-                                name: name.to_owned(),
+                                name,
                                 fresh: mask & (FAN_CREATE | FAN_MOVED_TO) != 0,
                                 is_dir: mask & FAN_ONDIR != 0,
                                 entries: mask
@@ -321,7 +320,8 @@ pub(super) fn window(seen: &mut Vec<Seen>, lost: bool, dir: &mut String) -> bool
                 let Some(full) = event_path(dir, &ev.name, &subs[i].roots) else {
                     continue;
                 };
-                if subs[i].rules.excludes_path(&full) {
+                let last = full.rsplit('/').next().unwrap_or(&full);
+                if subs[i].rules.excludes(&full, last, ev.is_dir) {
                     continue;
                 }
                 // Its row's times moved with the name; a root has no row.

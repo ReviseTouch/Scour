@@ -97,7 +97,7 @@ impl Visit for One<'_> {
     }
 
     fn read(&mut self, member: &Member, content: &mut dyn Read) -> Result<(), Error> {
-        self.written = Some(write_file(content, self.to, member.modified)?);
+        self.written = Some(write_file(content, self.to, member.modified, &mut || true)?);
         Ok(())
     }
 }
@@ -161,7 +161,7 @@ impl Visit for All<'_> {
         if let Some(parent) = at.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        self.done.bytes += write_file(content, &free(&at), member.modified)?;
+        self.done.bytes += write_file(content, &free(&at), member.modified, &mut || true)?;
         self.done.files += 1;
         Ok(())
     }
@@ -290,31 +290,82 @@ impl Visit for Selected<'_> {
         if let Some(parent) = at.parent() {
             std::fs::create_dir_all(parent)?;
         }
-        self.done.bytes += write_file(content, &free(&at), member.modified)?;
-        self.done.files += 1;
-        let _ = (self.progress)(Progress {
-            done_files: self.done.files,
-            total_files: self.total_files,
-            done_bytes: self.done.bytes,
-            total_bytes: self.total_bytes,
-            current: &member.path,
+        let target = free(&at);
+        let done_files = self.done.files;
+        let total_files = self.total_files;
+        let base_bytes = self.done.bytes;
+        let total_bytes = self.total_bytes;
+        let current = member.path.as_str();
+        let progress = &mut *self.progress;
+        let written = write_file(content, &target, member.modified, &mut || {
+            progress(Progress {
+                done_files,
+                total_files,
+                done_bytes: base_bytes,
+                total_bytes,
+                current,
+            })
         });
-        Ok(())
+        match written {
+            Ok(n) => {
+                self.done.bytes += n;
+                self.done.files += 1;
+                let _ = (self.progress)(Progress {
+                    done_files: self.done.files,
+                    total_files: self.total_files,
+                    done_bytes: self.done.bytes,
+                    total_bytes: self.total_bytes,
+                    current: &member.path,
+                });
+                Ok(())
+            }
+            Err(Error::Stopped) => {
+                self.stopped = true;
+                Ok(())
+            }
+            Err(e) => Err(e),
+        }
     }
 }
 
-fn write_file(content: &mut dyn Read, to: &Path, modified: Option<i64>) -> Result<u64, Error> {
+fn write_file(
+    content: &mut dyn Read,
+    to: &Path,
+    modified: Option<i64>,
+    go_on: &mut dyn FnMut() -> bool,
+) -> Result<u64, Error> {
+    use std::io::Write as _;
     let mut part = to.as_os_str().to_owned();
     part.push(".part");
     let part = PathBuf::from(part);
+    let mut aborted = false;
     let written = (|| -> io::Result<u64> {
         let mut file = File::create(&part)?;
-        let n = io::copy(content, &mut file)?;
+        let mut buf = [0u8; 64 * 1024];
+        let mut total = 0u64;
+        let mut chunks = 0u32;
+        loop {
+            let n = content.read(&mut buf)?;
+            if n == 0 {
+                break;
+            }
+            file.write_all(&buf[..n])?;
+            total += n as u64;
+            chunks += 1;
+            if chunks & 15 == 0 && !go_on() {
+                aborted = true;
+                return Err(io::Error::new(io::ErrorKind::Interrupted, "stopped"));
+            }
+        }
         if let Some(secs) = modified.and_then(|s| u64::try_from(s).ok()) {
             file.set_modified(UNIX_EPOCH + Duration::from_secs(secs))?;
         }
-        Ok(n)
+        Ok(total)
     })();
+    if aborted {
+        let _ = std::fs::remove_file(&part);
+        return Err(Error::Stopped);
+    }
     match written.and_then(|n| std::fs::rename(&part, to).map(|()| n)) {
         Ok(n) => Ok(n),
         Err(e) => {

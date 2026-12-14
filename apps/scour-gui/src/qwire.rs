@@ -49,6 +49,7 @@ pub struct QueryBar {
     /// Moved by each new ask and each hiding: a wait still running for an
     /// older one sends nothing.
     narrow_gen: u64,
+    last_live_narrow: Option<std::time::Instant>,
     /// The line switched off in the settings: nothing is asked for it.
     pub narrow_off: bool,
     pub narrow_pinned: bool,
@@ -92,6 +93,30 @@ impl QueryBar {
             narrow_off,
             ..QueryBar::default()
         }
+    }
+
+    /// Mark the narrowing line stale when a live refresh changed the page or total.
+    pub fn invalidate_narrow_if_changed(
+        &mut self,
+        query: &str,
+        rows_changed: bool,
+        total: u64,
+    ) -> bool {
+        let crossed_two = (self.narrow_total < 2) != (total < 2);
+        if !crossed_two {
+            if (!rows_changed && self.narrow_total == total) || query.trim().is_empty() {
+                return false;
+            }
+            if self
+                .last_live_narrow
+                .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(5))
+            {
+                return false;
+            }
+        }
+        self.last_live_narrow = Some(std::time::Instant::now());
+        self.narrow_revision = u64::MAX;
+        true
     }
 }
 
@@ -661,6 +686,7 @@ fn narrow_asks(w: &MainWindow, s: &mut State, cat: &Catalogue, total: u64) -> Op
     {
         return None;
     }
+    let same_query = s.qb.narrow_for == text;
     s.qb.narrow_gen += 1;
     s.qb.narrow_for = text.clone();
     s.qb.narrow_revision = s.query_revision;
@@ -668,8 +694,10 @@ fn narrow_asks(w: &MainWindow, s: &mut State, cat: &Catalogue, total: u64) -> Op
     s.qb.narrow_facets = None;
     s.qb.narrow_usage = None;
     s.qb.ride = None;
-    s.qb.chips.clear();
-    show_chips(w, &s.qb, cat);
+    if !same_query || total < 2 {
+        s.qb.chips.clear();
+        show_chips(w, &s.qb, cat);
+    }
     let ts = lens::terms(&text);
     let mut asks = Vec::new();
     if total < 2 || lens::reads(&text) {

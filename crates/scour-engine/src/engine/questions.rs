@@ -88,27 +88,37 @@ impl Engine {
             return Ok(wrote);
         }
         if let Some(only) = ast.in_zip_mode() {
-            let roots = self.roots();
-            let res = crate::zips::search_metadata(
-                self.shared.index.as_ref(),
-                &roots,
-                &self.shared.zips,
-                &ast,
-                only,
-                SortKey::default(),
-                true,
-                Page {
-                    offset: 0,
-                    limit: u32::MAX,
-                    count_cap: u32::MAX,
-                },
-            )?;
-            for hit in &res.hits {
-                sheet.row(hit, &mut buf);
-                wrote += 1;
-                if buf.len() >= EXPORT_CHUNK && !flush(&mut buf, &mut stopped) {
-                    return Ok(wrote);
-                }
+            if !only {
+                self.shared.index.scan(
+                    &scour_core::ScanRequest {
+                        query: ast.without_in_zip(),
+                    },
+                    &mut |hit| {
+                        sheet.row(hit, &mut buf);
+                        wrote += 1;
+                        if buf.len() >= EXPORT_CHUNK {
+                            return flush(&mut buf, &mut stopped);
+                        }
+                        true
+                    },
+                )?;
+            }
+            if !stopped {
+                let roots = self.roots();
+                crate::zips::for_each_member_hit(
+                    self.shared.index.as_ref(),
+                    &roots,
+                    &self.shared.zips,
+                    &ast,
+                    |hit| {
+                        sheet.row(hit, &mut buf);
+                        wrote += 1;
+                        if buf.len() >= EXPORT_CHUNK {
+                            return flush(&mut buf, &mut stopped);
+                        }
+                        true
+                    },
+                )?;
             }
             if !stopped {
                 flush(&mut buf, &mut stopped);
@@ -145,10 +155,14 @@ impl Engine {
         let zip_mode = clean.in_zip_mode();
         // Of the candidates, when the query reads contents: what kinds hold
         // the text is not known until every one of them is read.
-        let mut res = self.shared.index.facets(&FacetRequest {
-            query: clean.without_in_zip(),
-            by: by.clone(),
-        })?;
+        let mut res = if zip_mode == Some(true) {
+            FacetResponse::default()
+        } else {
+            self.shared.index.facets(&FacetRequest {
+                query: clean.without_in_zip(),
+                by: by.clone(),
+            })?
+        };
         if let Some(only) = zip_mode {
             let roots = self.roots();
             crate::zips::fold_facets(
@@ -217,13 +231,30 @@ impl Engine {
         opts: &scour_dupes::Options,
     ) -> Result<scour_dupes::Report> {
         self.shared.reading();
-        let mut query = format!("file: size:>={}", opts.min_size);
+        let mut groups = vec![
+            scour_core::Group {
+                alts: vec![(false, scour_core::Match::IsDir(false))],
+            },
+            scour_core::Group {
+                alts: vec![(
+                    false,
+                    scour_core::Match::Size(
+                        scour_core::Cmp::Ge,
+                        opts.min_size.min(i64::MAX as u64) as i64,
+                    ),
+                )],
+            },
+        ];
         if !under.is_empty() {
-            // Quoted: an unquoted path with a space becomes two terms.
-            query.push_str(&format!(" under:\"{under}\""));
+            groups.push(scour_core::Group {
+                alts: vec![(false, scour_core::Match::Under(under.to_owned()))],
+            });
         }
         let found = self.shared.index.search(&SearchRequest {
-            query: scour_query::parse(&query),
+            query: scour_core::Ast {
+                groups,
+                ..Default::default()
+            },
             sort: SortKey::Size,
             descending: true,
             page: Page {

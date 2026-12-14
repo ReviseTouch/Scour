@@ -119,7 +119,7 @@
   }
   @media (max-width: 560px) {
     .body.peeking { grid-template-columns: minmax(0, 1fr); }
-    .body.peeking .main { display: none; }
+    .body.peeking .results { display: none; }
   }
   /* The edge that sets the preview's width; the panel clips, so it sits inside. */
   .peek-grip {

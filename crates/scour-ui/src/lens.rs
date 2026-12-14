@@ -118,20 +118,26 @@ pub fn fields() -> impl Iterator<Item = &'static str> {
     SPELLINGS.iter().map(|(c, _)| *c)
 }
 
+/// Folded as the service folds a field or facet token: case aside, and the
+/// dotted and dotless i one letter.
+pub(super) fn fold_key(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        for lc in c.to_lowercase() {
+            match lc {
+                '\u{0307}' => {}
+                'ı' => out.push('i'),
+                other => out.push(other),
+            }
+        }
+    }
+    out
+}
+
 /// Folded as the service folds a field's name: case aside, and the dotted
 /// and dotless i one letter, so `sizE:` and `ALTINDA:` are fields.
 fn canonical(name: &str) -> Option<&'static str> {
-    let folded: String = name
-        .chars()
-        .map(|c| {
-            if matches!(c, 'İ' | 'I' | 'ı') {
-                'i'
-            } else {
-                c
-            }
-        })
-        .collect::<String>()
-        .to_lowercase();
+    let folded = fold_key(name);
     SPELLINGS
         .iter()
         .find(|(_, all)| all.contains(&folded.as_str()))
@@ -171,7 +177,7 @@ pub fn term_at(text: &str, caret: usize) -> Option<Term> {
 /// The field a name one letter off is likely to mean: `siz` is `size`,
 /// `udner` is `under`. Only the fields a lens opens for.
 pub fn near_field(name: &str) -> Option<&'static str> {
-    let n: Vec<char> = name.to_lowercase().chars().collect();
+    let n: Vec<char> = fold_key(name).chars().collect();
     let one = |w: &str| {
         let w: Vec<char> = w.chars().collect();
         if n == w || n.len().abs_diff(w.len()) > 1 {

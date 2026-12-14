@@ -358,10 +358,16 @@ pub(super) fn rows(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: (c
                         }
                     }
                     // A path is cut from the front: the end names the folder.
-                    "path" => spans.push(Span::styled(
-                        tail(scour_ui::path::folder(&hit.path), left),
-                        Style::new().fg(theme.ink_3()),
-                    )),
+                    "path" => {
+                        let shown = scour_core::path::archive_location_display(&hit.path);
+                        let loc = shown
+                            .as_deref()
+                            .unwrap_or_else(|| scour_ui::path::folder(&hit.path));
+                        spans.push(Span::styled(
+                            tail(loc, left),
+                            Style::new().fg(theme.ink_3()),
+                        ));
+                    }
                     // With the count on, the number keeps a slot after it for
                     // `×3`, four wide, so the marks stand in a column.
                     "size" if !app.copies_off && left > TWINS_SLOT => {

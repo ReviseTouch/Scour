@@ -143,7 +143,7 @@ pub fn packed_tar(path: &std::path::Path) -> Option<&'static Format> {
     let packer = &name[stem.len() + 1..];
     let tar = stem.len() > 4 && stem[stem.len() - 4..].eq_ignore_ascii_case(".tar");
     if tar
-        && ["xz", "zst", "lz"]
+        && ["xz", "zst", "lz", "bz2"]
             .iter()
             .any(|p| packer.eq_ignore_ascii_case(p))
     {

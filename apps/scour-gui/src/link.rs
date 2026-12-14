@@ -332,7 +332,10 @@ pub enum Got {
         outcome: Result<(), String>,
     },
     /// The service could not be reached, with the reason as a sentence.
-    Down(String),
+    Down {
+        why: String,
+        from_await: bool,
+    },
     /// It could, after having been down.
     Up,
     /// Nothing was listening, so one is being started; the lanes are waiting
@@ -350,6 +353,8 @@ pub enum ReplyRevision {
     Query(u64),
     /// The content line's reading, by its generation.
     Grep(u64),
+    /// The long poll, so a refused wait does not leave the loop unarmed.
+    Await,
 }
 
 pub struct Link {
@@ -379,6 +384,9 @@ struct Freshness {
     /// have left is not asked at all — a drawing per file passed over held
     /// the one the hand stopped on behind them.
     peek_path: Arc<std::sync::Mutex<String>>,
+    /// Bumped whenever any lane loses its connection so sibling lanes drop
+    /// dead keep-alive sockets before their next call.
+    epoch: Arc<AtomicU64>,
 }
 
 impl Freshness {
@@ -676,6 +684,7 @@ fn spawn_lane(
 ) {
     std::thread::spawn(move || {
         let mut conn = Lazy::new(addr.as_str(), log.as_path());
+        let mut seen_epoch = 0u64;
         for first in &rx {
             let ask = if coalesce {
                 newest_queued(first, &rx)
@@ -689,15 +698,31 @@ fn spawn_lane(
             if !freshness.accepts(&ask) {
                 continue;
             }
+            let now_epoch = freshness.epoch.load(Ordering::Acquire);
+            if seen_epoch != now_epoch {
+                if conn.client().is_some() {
+                    conn.lost();
+                }
+                seen_epoch = now_epoch;
+            }
+            let pre_open = conn.client().is_some();
             // Reconnect lazily: the window only cares when it has something to ask.
             // A second try inside `open`, because the first failure is what
             // starts a service; it blocks until one is listening or gone.
             match conn.open() {
-                Ok(true) => sink(Got::Up),
+                Ok(true) => {
+                    seen_epoch = freshness.epoch.load(Ordering::Acquire);
+                    sink(Got::Up);
+                }
                 Ok(false) => {}
                 Err(down) => {
-                    if down.first {
-                        sink(Got::Down(down.why));
+                    seen_epoch = freshness.epoch.fetch_add(1, Ordering::AcqRel) + 1;
+                    let from_await = matches!(ask, Ask::Await { .. });
+                    if down.first || from_await {
+                        sink(Got::Down {
+                            why: down.why,
+                            from_await,
+                        });
                     }
                     continue;
                 }
@@ -707,7 +732,9 @@ fn spawn_lane(
             if !freshness.accepts(&ask) {
                 continue;
             }
-            let Some(c) = conn.client() else { continue };
+            if conn.client().is_none() {
+                continue;
+            }
             // Taken before the match consumes the request: an answer for a folder
             // nobody is looking at any more is dropped rather than drawn.
             let weighed = match &ask {
@@ -998,7 +1025,28 @@ fn spawn_lane(
                 Request::Search { page, .. } => (page.offset, page.limit),
                 _ => (0, 0),
             };
-            match c.call(request) {
+            let mut outcome = match conn.client() {
+                Some(c) => c.call(request.clone()),
+                None => continue,
+            };
+            if pre_open
+                && matches!(
+                    outcome,
+                    Err(scour_core::Error::Unreachable { .. } | scour_core::Error::Io { .. })
+                )
+            {
+                conn.lost();
+                if let Ok(up) = conn.open() {
+                    seen_epoch = freshness.epoch.load(Ordering::Acquire);
+                    if up {
+                        sink(Got::Up);
+                    }
+                    if let Some(c) = conn.client() {
+                        outcome = c.call(request);
+                    }
+                }
+            }
+            match outcome {
                 Ok(reply) => {
                     let reply = Box::new(reply);
                     sink(match facets {
@@ -1107,7 +1155,11 @@ fn spawn_lane(
                         scour_core::Error::Unreachable { .. } | scour_core::Error::Io { .. }
                     ) {
                         conn.lost();
-                        sink(Got::Down(e.to_string()));
+                        seen_epoch = freshness.epoch.fetch_add(1, Ordering::AcqRel) + 1;
+                        sink(Got::Down {
+                            why: e.to_string(),
+                            from_await: matches!(facets, Lane::Await),
+                        });
                     } else if let Lane::Press(press) = facets {
                         sink(Got::Pressed {
                             press,
@@ -1141,11 +1193,11 @@ fn spawn_lane(
                             Lane::Search => ReplyRevision::Search(revision),
                             Lane::Grep => ReplyRevision::Grep(revision),
                             Lane::Facets | Lane::Count => ReplyRevision::Query(revision),
+                            Lane::Await => ReplyRevision::Await,
                             Lane::Places
                             | Lane::Rules
                             | Lane::Volumes
                             | Lane::Status
-                            | Lane::Await
                             | Lane::Usage
                             | Lane::Missing
                             | Lane::Kinds

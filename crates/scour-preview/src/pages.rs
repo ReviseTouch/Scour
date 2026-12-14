@@ -15,6 +15,16 @@ use crate::ppm::PageImage;
 /// not a preview.
 const WIDEST: u32 = 4096;
 const SVG_CAP: u64 = 16 * 1024 * 1024;
+const MAX_TIFF_SIDE: u32 = 16_384;
+const MAX_TIFF_RGBA: u64 = 256 << 20;
+
+fn valid_tiff_dims(w: u32, h: u32) -> bool {
+    w > 0
+        && h > 0
+        && w <= MAX_TIFF_SIDE
+        && h <= MAX_TIFF_SIDE
+        && (u64::from(w) * u64::from(h) * 4) <= MAX_TIFF_RGBA
+}
 
 /// Whether `path` is named a TIFF.
 pub fn is_tiff(path: &Path) -> bool {
@@ -33,7 +43,7 @@ pub fn tiff_is_paged(path: &Path) -> bool {
 }
 
 fn next_after_first(path: &Path) -> Option<u64> {
-    let mut f = std::fs::File::open(path).ok()?;
+    let mut f = crate::open_file(path).ok()?;
     let mut head = [0u8; 16];
     f.read_exact(&mut head[..8]).ok()?;
     let le = match &head[..2] {
@@ -97,7 +107,7 @@ fn next_after_first(path: &Path) -> Option<u64> {
 }
 
 fn tiff_decoder(path: &Path) -> Option<tiff::decoder::Decoder<std::io::BufReader<std::fs::File>>> {
-    let f = std::fs::File::open(path).ok()?;
+    let f = crate::open_file(path).ok()?;
     tiff::decoder::Decoder::new(std::io::BufReader::new(f)).ok()
 }
 
@@ -126,6 +136,9 @@ pub fn tiff_page(path: &Path, page: u32, width_px: u32) -> Option<PageImage> {
         d.seek_to_image(page as usize - 1).ok()?;
     }
     let (w, h) = d.dimensions().ok()?;
+    if !valid_tiff_dims(w, h) {
+        return None;
+    }
     let color = d.colortype().ok()?;
     let rgba = to_rgba(color, d.read_image().ok()?, w, None)?;
     let img = image::RgbaImage::from_raw(w, h, rgba)?;
@@ -140,6 +153,9 @@ pub(crate) fn tiff_bytes(bytes: &[u8]) -> Option<image::RgbaImage> {
     let mut d =
         tiff::decoder::Decoder::new(std::io::Cursor::new(grey.as_deref().unwrap_or(bytes))).ok()?;
     let (w, h) = d.dimensions().ok()?;
+    if !valid_tiff_dims(w, h) {
+        return None;
+    }
     let (color, map) = match (grey.is_some(), d.colortype().ok()?) {
         (true, tiff::ColorType::Gray(bits)) => (
             tiff::ColorType::Palette(bits),
@@ -418,21 +434,32 @@ static FONTS: std::sync::LazyLock<std::sync::Arc<resvg::usvg::fontdb::Database>>
 
 fn svg_tree(path: &Path, fonts: bool) -> Option<resvg::usvg::Tree> {
     use resvg::usvg;
-    let meta = std::fs::metadata(path).ok()?;
+    let file = crate::open_file(path).ok()?;
+    let meta = file.metadata().ok()?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > SVG_CAP {
         return None;
     }
-    let bytes = std::fs::read(path).ok()?;
+    let mut raw = Vec::with_capacity(meta.len() as usize);
+    file.take(SVG_CAP + 1).read_to_end(&mut raw).ok()?;
+    if raw.len() as u64 > SVG_CAP {
+        return None;
+    }
+    let unpacked;
+    let bytes: &[u8] = if raw.starts_with(&[0x1f, 0x8b]) {
+        unpacked = scour_extract::gunzip(&raw, SVG_CAP).ok()?;
+        &unpacked
+    } else {
+        &raw
+    };
     let mut options = usvg::Options {
         resources_dir: path.parent().map(Path::to_path_buf),
         ..Default::default()
     };
-    // The system's fonts are loaded once, and only for an SVG that writes
-    // text: a gzipped one cannot be looked into, so it gets them.
-    if fonts && (bytes.starts_with(&[0x1f, 0x8b]) || bytes.windows(5).any(|w| w == b"<text")) {
+    // The system's fonts are loaded once, and only for an SVG that writes text.
+    if fonts && bytes.windows(5).any(|w| w == b"<text") {
         options.fontdb = FONTS.clone();
     }
-    usvg::Tree::from_data(&bytes, &options).ok()
+    usvg::Tree::from_data(bytes, &options).ok()
 }
 
 fn draw_svg(tree: &resvg::usvg::Tree, scale: f32) -> Option<PageImage> {
@@ -448,15 +475,17 @@ fn draw_svg(tree: &resvg::usvg::Tree, scale: f32) -> Option<PageImage> {
         tiny_skia::Transform::from_scale(scale, scale),
         &mut pixmap.as_mut(),
     );
-    // tiny-skia keeps its pixels premultiplied; a page's are straight.
-    let rgba = pixmap
-        .pixels()
-        .iter()
-        .flat_map(|p| {
-            let c = p.demultiply();
-            [c.red(), c.green(), c.blue(), c.alpha()]
-        })
-        .collect();
+    // tiny-skia keeps its pixels premultiplied; demultiply in place without a second buffer.
+    let mut rgba = pixmap.take();
+    for px in rgba.as_chunks_mut::<4>().0 {
+        let a = px[3];
+        if a > 0 && a < 255 {
+            let a16 = u16::from(a);
+            px[0] = ((u16::from(px[0]) * 255 + a16 / 2) / a16).min(255) as u8;
+            px[1] = ((u16::from(px[1]) * 255 + a16 / 2) / a16).min(255) as u8;
+            px[2] = ((u16::from(px[2]) * 255 + a16 / 2) / a16).min(255) as u8;
+        }
+    }
     Some(PageImage {
         width: w,
         height: h,

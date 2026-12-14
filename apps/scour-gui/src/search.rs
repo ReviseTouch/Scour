@@ -20,6 +20,47 @@ pub(super) fn refresh_ready(elapsed: Option<std::time::Duration>, cost_us: u64) 
     elapsed.is_none_or(|spent| spent >= rest)
 }
 
+/// Arm the single long-poll loop when none is currently out.
+pub(super) fn arm_await(state: &Rc<RefCell<State>>, link: &Rc<Link>) {
+    let since = {
+        let mut s = state.borrow_mut();
+        if s.await_armed {
+            return;
+        }
+        s.await_armed = true;
+        s.revision
+    };
+    link.send(Ask::Await { since });
+}
+
+/// Probe a lost service every two seconds until it answers and `Await` is armed.
+pub(super) fn schedule_reconnect(state: &Rc<RefCell<State>>, link: &Rc<Link>) {
+    {
+        let mut s = state.borrow_mut();
+        if s.reconnecting {
+            return;
+        }
+        s.reconnecting = true;
+    }
+    fn step(state: Rc<RefCell<State>>, link: Rc<Link>) {
+        slint::Timer::single_shot(std::time::Duration::from_secs(2), move || {
+            let need = {
+                let mut s = state.borrow_mut();
+                let need = s.down || !s.await_armed;
+                if !need {
+                    s.reconnecting = false;
+                }
+                need
+            };
+            if need {
+                link.send(Ask::Status);
+                step(state, link);
+            }
+        });
+    }
+    step(Rc::clone(state), Rc::clone(link));
+}
+
 /// Somebody did something here: restarts [`AWAKE_FOR`] and, if the window had
 /// dozed, asks at once rather than waiting out [`DOZE_AGAIN`].
 pub(super) fn stir(state: &Rc<RefCell<State>>, link: &Rc<Link>) {
@@ -29,8 +70,7 @@ pub(super) fn stir(state: &Rc<RefCell<State>>, link: &Rc<Link>) {
         std::mem::replace(&mut s.dozing, false)
     };
     if woke {
-        let since = state.borrow().revision;
-        link.send(Ask::Await { since });
+        arm_await(state, link);
     }
 }
 

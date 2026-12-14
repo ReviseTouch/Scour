@@ -48,6 +48,9 @@ pub(crate) struct Listing<'a>(pub(crate) &'a mut Vec<Member>);
 
 impl Visit for Listing<'_> {
     fn wants(&mut self, member: &Member) -> Option<bool> {
+        if self.0.len() >= 50_000 {
+            return None;
+        }
         self.0.push(member.clone());
         Some(false)
     }

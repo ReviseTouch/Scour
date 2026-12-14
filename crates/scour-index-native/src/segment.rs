@@ -299,7 +299,39 @@ impl Live {
     pub fn adopt_alive(&mut self, from: &Live) {
         debug_assert_eq!(self.rows, from.rows, "one segment, two copies");
         self.alive.clone_from(&from.alive);
+        self.dirs = from.dirs;
         self.deaths = from.deaths;
+    }
+
+    /// Record every distinct [`SourceId`] present in this segment's column block headers.
+    pub fn collect_sources(&self, out: &mut Vec<SourceId>) {
+        let Some(cols) = ColumnBlocks::open(&self.maps[1]) else {
+            return;
+        };
+        for block in 0..self.rows.div_ceil(crate::columns::BLOCK) {
+            let Some((lo, hi)) = cols.block_range(crate::columns::Field::Source, block) else {
+                continue;
+            };
+            if lo == hi && lo >= 0 {
+                let s = SourceId(lo as u32);
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+                continue;
+            }
+            let from = block * crate::columns::BLOCK;
+            let to = (from + crate::columns::BLOCK).min(self.rows);
+            for r in from..to {
+                if let Some(v) = cols.get(crate::columns::Field::Source, r)
+                    && v >= 0
+                {
+                    let s = SourceId(v as u32);
+                    if !out.contains(&s) {
+                        out.push(s);
+                    }
+                }
+            }
+        }
     }
 
     /// Recompute [`crate::columns::Field::Kind`] from each row's stored name,
@@ -444,9 +476,23 @@ impl Live {
         }
         let dirs = ColumnBlocks::open(&maps[1])
             .map(|cols| {
-                (0..rows)
-                    .filter(|&r| cols.get(crate::columns::Field::IsDir, r).unwrap_or(0) != 0)
-                    .count()
+                let mut count = 0usize;
+                for block in 0..rows.div_ceil(crate::columns::BLOCK) {
+                    if let Some((_, hi)) = cols.block_range(crate::columns::Field::IsDir, block)
+                        && hi == 0
+                    {
+                        continue;
+                    }
+                    let from = block * crate::columns::BLOCK;
+                    let to = (from + crate::columns::BLOCK).min(rows);
+                    for r in from..to {
+                        let live = alive.get(r / 8).is_some_and(|b| b & (1 << (r % 8)) != 0);
+                        if live && cols.get(crate::columns::Field::IsDir, r).unwrap_or(0) != 0 {
+                            count += 1;
+                        }
+                    }
+                }
+                count
             })
             .unwrap_or(0);
         Ok(Live {
@@ -605,6 +651,14 @@ impl Live {
         }
         let was = self.is_alive(row);
         self.alive[row / 8] &= !(1 << (row % 8));
+        if was
+            && ColumnBlocks::open(&self.maps[1])
+                .and_then(|cols| cols.get(crate::columns::Field::IsDir, row))
+                .unwrap_or(0)
+                != 0
+        {
+            self.dirs = self.dirs.saturating_sub(1);
+        }
         // Every route to a dead row comes through here, so one counter covers
         // `kill_paths`, the sweep and a commit that replaces a row.
         self.deaths += u64::from(was);

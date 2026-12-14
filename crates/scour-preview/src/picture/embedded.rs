@@ -328,7 +328,7 @@ pub(super) fn eps(path: &Path) -> Option<DynamicImage> {
 /// InDesign's thumbnail, a JPEG in base64 in its XMP. The XMP is near the
 /// file's start; past the first 32 MB it is not looked for.
 pub(super) fn xmp(path: &Path) -> Option<DynamicImage> {
-    let mut f = std::fs::File::open(path).ok()?;
+    let mut f = crate::open_file(path).ok()?;
     let mut bytes = Vec::new();
     (&mut f).take(32 << 20).read_to_end(&mut bytes).ok()?;
     let mut best: Option<Vec<u8>> = None;

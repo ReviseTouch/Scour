@@ -245,11 +245,6 @@ pub fn try_start(
             path::from_path(r)
         );
     }
-    // The descriptor is taken once: two owners is a double close, and two readers
-    // of one group is half the events each.
-    let first = READER.get().is_none();
-    let fd = if first { Some(inherited()?) } else { None };
-
     let rules = Arc::new(Rules::from_options(opts));
     let threads = walk_threads(source, opts);
     let map = DirMap::build(&roots, &rules, threads);
@@ -281,13 +276,15 @@ pub fn try_start(
         uncovered: Arc::clone(&uncovered),
     });
 
-    if let Some(fd) = fd {
-        READER.get_or_init(|| {
+    // The descriptor is taken once inside `OnceLock::get_or_init`: two owners
+    // would double-close it, and two readers would split the shared event queue.
+    READER.get_or_init(|| {
+        if let Some(fd) = inherited() {
             let _ = std::thread::Builder::new()
                 .name("scour-fanotify".into())
                 .spawn(move || drain(fd));
-        });
-    }
+        }
+    });
 
     Some(Ok(Box::new(FanWatch {
         id: source.source_id(),

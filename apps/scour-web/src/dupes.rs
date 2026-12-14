@@ -19,17 +19,26 @@ const TIMED: usize = 600;
 
 /// The groups `/api/dupes` gives, with `mtimes` beside `paths` — unix seconds,
 /// 0 where the file is gone or sat past [`TIMED`].
-pub fn api_duplicates(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
+pub fn api_duplicates(stream: &mut TcpStream, client: &Pool, req: &http::Req, may_read: bool) {
     let mb = |k: &str, d: u64| -> u64 {
         req.param(k)
             .and_then(|s| s.parse().ok())
             .unwrap_or(d)
             .saturating_mul(1024 * 1024)
     };
+    let read_budget = mb("budget_mb", 0);
+    if read_budget > 0 && !may_read {
+        http::fail(
+            stream,
+            "403 Forbidden",
+            "reading files is off (--no-preview)",
+        );
+        return;
+    }
     let request = Request::Duplicates {
         under: req.param("under").unwrap_or_default().to_owned(),
         min_size: mb("min_mb", 1),
-        read_budget: mb("budget_mb", 0),
+        read_budget,
         top: req.param("top").and_then(|s| s.parse().ok()).unwrap_or(25),
     };
     match call(client, request) {
@@ -95,17 +104,25 @@ fn mtime_of(client: &Pool, path: &str) -> i64 {
 
 /// `/api/copies?path=…&size=…[&read=1]`: the other files of one file's size,
 /// and with `read`, what each is to it. `size` is what the row showed.
-pub fn api_copies(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
+pub fn api_copies(stream: &mut TcpStream, client: &Pool, req: &http::Req, may_read: bool) {
     let Some(path) = req.param("path").filter(|p| !p.is_empty()) else {
         return http::fail(stream, "400 Bad Request", "no path");
     };
     let Some(size) = req.param("size").and_then(|s| s.parse::<u64>().ok()) else {
         return http::fail(stream, "400 Bad Request", "no size");
     };
+    let read = req.param("read").is_some_and(|r| r == "1");
+    if read && !may_read {
+        return http::fail(
+            stream,
+            "403 Forbidden",
+            "reading files is off (--no-preview)",
+        );
+    }
     let request = Request::Copies {
         path: path.to_owned(),
         size,
-        read: req.param("read").is_some_and(|r| r == "1"),
+        read,
     };
     match call(client, request) {
         Ok(Response::Copies {

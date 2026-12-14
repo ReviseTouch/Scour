@@ -210,8 +210,22 @@ impl Player {
             .spawn(move || {
                 system::run(&path, fit, &rx, &link);
                 if let Some(why) = link.take_failure() {
-                    let initial = link.desired();
-                    if !fallback::run(&path, fit, initial, &rx, &link) {
+                    let mut initial = link.desired();
+                    let mut quit = false;
+                    loop {
+                        match rx.try_recv() {
+                            Ok(Command::Quit) | Err(mpsc::TryRecvError::Disconnected) => {
+                                quit = true;
+                                break;
+                            }
+                            Ok(Command::Play) => initial.playing = true,
+                            Ok(Command::Pause) => initial.playing = false,
+                            Ok(Command::Mute(m)) => initial.muted = m,
+                            Ok(Command::Seek(t)) => initial.seek = Some(t),
+                            Err(mpsc::TryRecvError::Empty) => break,
+                        }
+                    }
+                    if !quit && !fallback::run(&path, fit, initial, &rx, &link) {
                         link.fail(why);
                     }
                 }
@@ -275,10 +289,8 @@ impl Drop for Player {
     }
 }
 
-/// Whether this machine has a way to play media at all. On Linux it opens
-/// GStreamer the first time it is asked.
-pub fn available() -> bool {
-    let _ = system::available();
+/// Whether this machine has a way to play media at all (system or pure-Rust fallback).
+pub const fn available() -> bool {
     true
 }
 

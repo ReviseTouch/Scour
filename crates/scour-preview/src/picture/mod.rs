@@ -25,6 +25,7 @@ mod codecs;
 mod embedded;
 mod icons;
 mod raw;
+#[cfg(any(windows, target_os = "macos"))]
 mod system;
 mod xbitmap;
 
@@ -172,7 +173,7 @@ pub fn draws_this(path: &Path) -> bool {
         return false;
     };
     let mut head = [0u8; 4096];
-    let n = std::fs::File::open(path)
+    let n = crate::open_file(path)
         .and_then(|mut f| f.read(&mut head))
         .unwrap_or(0);
     is(r, &head[..n])
@@ -254,6 +255,7 @@ pub fn decode_bytes(bytes: &[u8]) -> Option<PageImage> {
 pub fn draw(path: &Path, side: u32) -> Option<PageImage> {
     let r = reader_of(path)?;
     let side = side.clamp(16, 4096);
+    #[cfg(any(windows, target_os = "macos"))]
     if matches!(
         r,
         Reader::Heif
@@ -296,7 +298,15 @@ pub fn draw(path: &Path, side: u32) -> Option<PageImage> {
                 return None;
             }
             match r {
-                Reader::Decoded(format) => tone_mapped(decode(&bytes, Some(format))?),
+                Reader::Decoded(format) => {
+                    let decoded = decode(&bytes, Some(format))?;
+                    let shrunk = if decoded.width() > side || decoded.height() > side {
+                        decoded.resize(side, side, image::imageops::FilterType::Triangle)
+                    } else {
+                        decoded
+                    };
+                    tone_mapped(shrunk)
+                }
                 Reader::Jpeg2000 => codecs::jpeg2000(&bytes, side)?,
                 Reader::Jxl => codecs::jxl(&bytes)?,
                 Reader::Cursor => icons::cursor(&bytes)?,
@@ -314,7 +324,7 @@ pub fn draw(path: &Path, side: u32) -> Option<PageImage> {
 
 /// The whole file, when it is no larger than a picture read whole may be.
 fn read_whole(path: &Path) -> Option<Vec<u8>> {
-    let mut f = std::fs::File::open(path).ok()?;
+    let mut f = crate::open_file(path).ok()?;
     let len = f.metadata().ok()?.len();
     if len == 0 || len > MOST_READ {
         return None;
@@ -360,20 +370,34 @@ fn tone_mapped(img: DynamicImage) -> DynamicImage {
         return img;
     }
     let mut px = img.into_rgba32f();
+    let clean = |x: f32| if x.is_finite() { x.clamp(0.0, 1e6) } else { 0.0 };
+    for p in px.pixels_mut() {
+        p.0[0] = clean(p.0[0]);
+        p.0[1] = clean(p.0[1]);
+        p.0[2] = clean(p.0[2]);
+        p.0[3] = if p.0[3].is_finite() {
+            p.0[3].clamp(0.0, 1.0)
+        } else {
+            1.0
+        };
+    }
     let luminance = |p: &[f32]| 0.2126 * p[0] + 0.7152 * p[1] + 0.0722 * p[2];
     let n = (px.width() as f64 * px.height() as f64).max(1.0);
     let log_sum: f64 = px
         .pixels()
-        .map(|p| f64::from(luminance(&p.0).max(0.0) + 1e-4).ln())
+        .map(|p| f64::from(luminance(&p.0) + 1e-4).ln())
         .sum();
     let average = (log_sum / n).exp() as f32;
-    let exposure = 0.18 / average.max(1e-4);
+    let exposure = if average.is_finite() && average > 1e-4 {
+        0.18 / average
+    } else {
+        1.0
+    };
     for p in px.pixels_mut() {
         for c in &mut p.0[..3] {
             let v = (*c * exposure).max(0.0);
             *c = (v / (1.0 + v)).powf(1.0 / 2.2);
         }
-        p.0[3] = p.0[3].clamp(0.0, 1.0);
     }
     DynamicImage::ImageRgba32F(px)
 }

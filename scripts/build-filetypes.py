@@ -125,7 +125,10 @@ def clean_ext(raw: str) -> str | None:
 
 def clean_label(s: str) -> str:
     s = re.sub(r"\s*\((?:file format|format|computing|bilişim|dosya biçimi)\)\s*$", "", s.strip(), flags=re.I)
-    return s[:110].strip()
+    s = s[:110].strip()
+    if s.lower() in {"unknown", "bilinmeyen", "unknown file", "bilinmeyen dosya"}:
+        return ""
+    return s
 
 
 def clean_desc(s: str) -> str:
@@ -251,14 +254,15 @@ def parse_match_elem(elem: ET.Element) -> tuple[int, int, bytes, bytes | None] |
     return (offset, range_len, pat, mask_bytes)
 
 
-def load_freedesktop() -> tuple[dict[str, dict], dict[str, str], list[tuple[str, int, list]]]:
-    """Return (formats_by_key, ext_to_key, magic_rules)."""
+def load_freedesktop() -> tuple[dict[str, dict], dict[str, str], dict[str, str], list[tuple[str, int, list]]]:
+    """Return (formats_by_key, ext_to_key, name_to_key, magic_rules)."""
     formats: dict[str, dict] = {}
     ext_to_key: dict[str, str] = {}
+    name_to_key: dict[str, str] = {}
     magic_rules: list[tuple[str, int, list]] = []
 
     if not MIME_XML.exists():
-        return formats, ext_to_key, magic_rules
+        return formats, ext_to_key, name_to_key, magic_rules
 
     ns = {"m": "http://www.freedesktop.org/standards/shared-mime-info"}
     XML_LANG = "{http://www.w3.org/XML/1998/namespace}lang"
@@ -284,16 +288,29 @@ def load_freedesktop() -> tuple[dict[str, dict], dict[str, str], list[tuple[str,
         raw_parents[mime] = parents
 
         exts: list[str] = []
+        exact_names: list[str] = []
         for g in mt.findall("m:glob", ns):
-            pat = g.attrib.get("pattern", "")
-            ce = clean_ext(pat)
-            if ce and ce not in exts:
-                exts.append(ce)
+            pat = g.attrib.get("pattern", "").strip()
+            if pat.startswith("*."):
+                ce = clean_ext(pat)
+                if ce and ce not in exts:
+                    exts.append(ce)
+            elif pat and not any(ch in pat for ch in "*?[/"):
+                nm = pat.lower()
+                if nm not in exact_names:
+                    exact_names.append(nm)
+
+        if en_name.lower() in {"unknown", "unknown file"}:
+            en_name = ""
+        if tr_name.lower() in {"bilinmeyen", "bilinmeyen dosya"}:
+            tr_name = ""
+        if not en_name and not exts and not exact_names:
+            continue
 
         formats[mime] = {
             "ext": exts[0] if exts else "",
             "exts": exts,
-            "name_en": en_name or mime,
+            "name_en": en_name or (exts[0].upper() + " File" if exts else mime),
             "name_tr": tr_name,
             "full_name": full_name,
             "desc_en": "",
@@ -304,6 +321,8 @@ def load_freedesktop() -> tuple[dict[str, dict], dict[str, str], list[tuple[str,
         }
         for e in exts:
             ext_to_key.setdefault(e, mime)
+        for nm in exact_names:
+            name_to_key.setdefault(nm, mime)
 
         for mag in mt.findall("m:magic", ns):
             prio = max(1, min(100, int(mag.attrib.get("priority", "50"))))
@@ -347,7 +366,7 @@ def load_freedesktop() -> tuple[dict[str, dict], dict[str, str], list[tuple[str,
     for mime, rec in formats.items():
         rec["container"] = resolve_container(mime)
 
-    return formats, ext_to_key, magic_rules
+    return formats, ext_to_key, name_to_key, magic_rules
 
 
 def parse_pronom_bof(pattern: str) -> tuple[int, int, bytes, bytes | None] | None:
@@ -1001,6 +1020,373 @@ CURATED_FORMATS: list[dict] = [
         "container": "",
         "magic": [(92, [(0, 0, b"PAR1", None)])],
     },
+    # --- Developer Packages, ZIP-Container Creative/CAD Formats & Disambiguated Extensions ---
+    {
+        "key": "curated/whl",
+        "exts": ["whl"],
+        "name_en": "Python Wheel Package",
+        "name_tr": "Python Wheel Paketi",
+        "full_name": "Python Built-Package Wheel (PEP 427)",
+        "desc_en": "ZIP-format binary distribution package for Python libraries and native extensions installed by pip.",
+        "desc_tr": "Python kütüphanelerini ve derlenmiş eklentileri pip ile hızlı kurmak için kullanılan ZIP tabanlı paket.",
+        "developer": "Python Packaging Authority (PyPA)",
+        "mime": "application/zip",
+        "container": "zip",
+    },
+    {
+        "key": "curated/egg",
+        "exts": ["egg"],
+        "name_en": "Python Egg Package",
+        "name_tr": "Python Egg Paketi",
+        "full_name": "Setuptools Python Egg Distribution",
+        "desc_en": "Legacy setuptools ZIP distribution bundle containing Python bytecode, metadata, and resources.",
+        "desc_tr": "Python modüllerini ve üst verilerini ZIP kapsayıcısında taşıyan setuptools dağıtım paketi.",
+        "developer": "Setuptools / PyPA",
+        "mime": "application/zip",
+        "container": "zip",
+    },
+    {
+        "key": "curated/nupkg",
+        "exts": ["nupkg", "snupkg"],
+        "name_en": "NuGet .NET Package",
+        "name_tr": "NuGet .NET Kütüphane Paketi",
+        "full_name": "NuGet Open Packaging Conventions Archive",
+        "desc_en": "ZIP archive bundling compiled .NET assemblies, symbols, and a .nuspec manifest for NuGet.",
+        "desc_tr": "Derlenmiş .NET kütüphanelerini ve .nuspec bildirimini içeren ZIP tabanlı NuGet paketi.",
+        "developer": "Microsoft / .NET Foundation",
+        "mime": "application/zip",
+        "container": "zip",
+    },
+    {
+        "key": "curated/vsix",
+        "exts": ["vsix"],
+        "name_en": "Visual Studio / VS Code Extension Package",
+        "name_tr": "Visual Studio / VS Code Eklenti Paketi",
+        "full_name": "Visual Studio Extension Installer (VSIX)",
+        "desc_en": "Open Packaging Conventions ZIP package used to distribute extensions for VS Code and Visual Studio.",
+        "desc_tr": "VS Code ve Visual Studio eklentilerini dağıtmak ve çevrimdışı kurmak için kullanılan ZIP paketi.",
+        "developer": "Microsoft",
+        "mime": "application/vsix",
+        "container": "zip",
+    },
+    {
+        "key": "curated/ipa",
+        "exts": ["ipa"],
+        "name_en": "iOS App Store Package",
+        "name_tr": "iOS Uygulama Paketi",
+        "full_name": "iOS App Store Package (IPA)",
+        "desc_en": "Signed ZIP archive holding an iOS/iPadOS Mach-O app bundle under Payload/*.app.",
+        "desc_tr": "iPhone ve iPad uygulama ikililerini Payload/*.app dizini altında taşıyan imzalı ZIP paketi.",
+        "developer": "Apple",
+        "mime": "application/octet-stream",
+        "container": "zip",
+    },
+    {
+        "key": "curated/msix",
+        "exts": ["msix", "appx", "msixbundle", "appxbundle"],
+        "name_en": "Windows MSIX / AppX Application Package",
+        "name_tr": "Windows MSIX / AppX Uygulama Paketi",
+        "full_name": "Windows App Package (MSIX / AppX)",
+        "desc_en": "Signed ZIP-based modern Windows deployment container with AppxManifest.xml and block map.",
+        "desc_tr": "Modern Windows uygulamalarını AppxManifest.xml ve blok doğrulama haritasıyla paketleyen imzalı ZIP kapsayıcısı.",
+        "developer": "Microsoft",
+        "mime": "application/msix",
+        "container": "zip",
+    },
+    {
+        "key": "curated/jar",
+        "exts": ["jar", "war", "ear"],
+        "name_en": "Java Archive Package",
+        "name_tr": "Java Arşiv Paketi (JAR / WAR / EAR)",
+        "full_name": "Java Archive (JAR)",
+        "desc_en": "ZIP archive packaging compiled JVM class files, resources, and META-INF/MANIFEST.MF.",
+        "desc_tr": "Derlenmiş JVM sınıf dosyalarını, kaynakları ve META-INF bildirimini birleştiren ZIP tabanlı Java paketi.",
+        "developer": "Sun Microsystems / Oracle",
+        "mime": "application/java-archive",
+        "container": "zip",
+    },
+    {
+        "key": "curated/xpi",
+        "exts": ["xpi"],
+        "name_en": "Mozilla Add-on Package",
+        "name_tr": "Mozilla Eklenti Paketi (XPI)",
+        "full_name": "Cross-Platform Install (XPI)",
+        "desc_en": "Signed ZIP extension archive used by Firefox and Thunderbird add-ons.",
+        "desc_tr": "Firefox ve Thunderbird tarayıcı/istemci eklentilerini dağıtan imzalı ZIP paketi.",
+        "developer": "Mozilla",
+        "mime": "application/x-xpinstall",
+        "container": "zip",
+    },
+    {
+        "key": "curated/npy",
+        "exts": ["npy"],
+        "name_en": "NumPy Array Data",
+        "name_tr": "NumPy Dizi Verisi",
+        "full_name": "NumPy N-Dimensional Array Binary (NPY)",
+        "desc_en": "Binary array file storing a single NumPy tensor with exact dtype, byte order, and shape header.",
+        "desc_tr": "Tek bir çok boyutlu NumPy dizisini veri tipi ve boyut başlığıyla saklayan ikili sayısal veri dosyası.",
+        "developer": "NumPy Developers",
+        "mime": "application/octet-stream",
+        "container": "",
+        "magic": [(92, [(0, 0, b"\x93NUMPY", None)])],
+    },
+    {
+        "key": "curated/npz",
+        "exts": ["npz"],
+        "name_en": "NumPy Compressed Array Archive",
+        "name_tr": "NumPy Sıkıştırılmış Dizi Arşivi",
+        "full_name": "NumPy Zipped Archive (NPZ)",
+        "desc_en": "ZIP container holding multiple named .npy tensor arrays saved via numpy.savez.",
+        "desc_tr": "Birden fazla adlandırılmış .npy sayısal dizisini tek ZIP dosyasında tutan NumPy arşivi.",
+        "developer": "NumPy Developers",
+        "mime": "application/zip",
+        "container": "zip",
+    },
+    {
+        "key": "curated/pytorch",
+        "exts": ["pt", "pth", "ckpt"],
+        "name_en": "PyTorch Model & Tensor Checkpoint",
+        "name_tr": "PyTorch Model ve Tensör Ağırlık Dosyası",
+        "full_name": "PyTorch Serialized Checkpoint (PT / PTH)",
+        "desc_en": "ZIP-packaged PyTorch state_dict, TorchScript archive, or pickled deep learning weights.",
+        "desc_tr": "PyTorch derin öğrenme model ağırlıklarını veya TorchScript grafiğini tutan kayıt dosyası.",
+        "developer": "PyTorch / Meta AI",
+        "mime": "application/zip",
+        "container": "zip",
+    },
+    {
+        "key": "curated/ply",
+        "exts": ["ply"],
+        "name_en": "Polygon 3D Mesh (Stanford PLY)",
+        "name_tr": "PLY 3B Poligon Ağ Modeli",
+        "full_name": "Polygon File Format / Stanford Triangle Format (PLY)",
+        "desc_en": "ASCII or binary 3D mesh and point-cloud format storing vertices, faces, normals, and colors.",
+        "desc_tr": "3B tarayıcı nokta bulutlarını ve poligon yüzeylerini ASCII veya ikili biçimde saklayan model dosyası.",
+        "developer": "Stanford Computer Graphics Laboratory",
+        "mime": "model/ply",
+        "container": "",
+        "magic": [(88, [(0, 0, b"ply\n", None)])],
+    },
+    {
+        "key": "curated/3mf",
+        "exts": ["3mf"],
+        "name_en": "3D Manufacturing Format Model",
+        "name_tr": "3MF Üç Boyutlu Baskı Modeli",
+        "full_name": "3D Manufacturing Format (3MF)",
+        "desc_en": "ZIP-packaged XML 3D printing model storing meshes, materials, colors, and print tickets.",
+        "desc_tr": "3B yazıcılar için ağ geometrisi, malzeme, renk ve baskı ayarlarını ZIP içinde tutan model biçimi.",
+        "developer": "3MF Consortium",
+        "mime": "model/3mf",
+        "container": "zip",
+    },
+    {
+        "key": "curated/fcstd",
+        "exts": ["fcstd"],
+        "name_en": "FreeCAD 3D Parametric Document",
+        "name_tr": "FreeCAD 3B Parametrik Tasarım Dosyası",
+        "full_name": "FreeCAD Standard Document (FCStd)",
+        "desc_en": "ZIP container holding parametric CAD feature trees (Document.xml), BREP shapes, and thumbnails.",
+        "desc_tr": "Parametrik CAD unsur ağacını, BREP katı geometrilerini ve önizleme resmini içeren ZIP tabanlı FreeCAD belgesi.",
+        "developer": "FreeCAD Project",
+        "mime": "application/x-extension-fcstd",
+        "container": "zip",
+    },
+    {
+        "key": "curated/kra",
+        "exts": ["kra"],
+        "name_en": "Krita Painting Document",
+        "name_tr": "Krita Çizim ve Boyama Belgesi",
+        "full_name": "Krita Document Archive (KRA)",
+        "desc_en": "ZIP-packaged digital painting storing layers, brushes, color profiles, and mergedimage.png.",
+        "desc_tr": "Katmanları, fırça ayarlarını, renk profillerini ve birleşik önizlemeyi ZIP içinde saklayan Krita çizimi.",
+        "developer": "KDE / Krita Foundation",
+        "mime": "application/x-krita",
+        "container": "zip",
+    },
+    {
+        "key": "curated/ora",
+        "exts": ["ora"],
+        "name_en": "OpenRaster Layered Image",
+        "name_tr": "OpenRaster Katmanlı Görsel",
+        "full_name": "OpenRaster Interchange Archive (ORA)",
+        "desc_en": "Open ZIP container for exchanging multi-layer raster artwork between painting tools.",
+        "desc_tr": "Çizim programları arasında çok katmanlı görselleri taşımak için kullanılan açık ZIP kapsayıcısı.",
+        "developer": "freedesktop.org / Create Project",
+        "mime": "image/openraster",
+        "container": "zip",
+    },
+    {
+        "key": "curated/sketch",
+        "exts": ["sketch"],
+        "name_en": "Sketch UI Design Document",
+        "name_tr": "Sketch Arayüz Tasarım Belgesi",
+        "full_name": "Sketch Design Archive",
+        "desc_en": "ZIP archive storing JSON vector artboards, symbols, embedded images, and preview renders.",
+        "desc_tr": "Vektörel çalışma yüzeylerini, bileşenleri ve önizleme görsellerini ZIP içinde tutan Sketch tasarım dosyası.",
+        "developer": "Sketch B.V.",
+        "mime": "application/zip",
+        "container": "zip",
+    },
+    {
+        "key": "curated/procreate",
+        "exts": ["procreate"],
+        "name_en": "Procreate Illustration Document",
+        "name_tr": "Procreate Dijital Çizim Belgesi",
+        "full_name": "Procreate Silica Document",
+        "desc_en": "ZIP container holding tiled layer chunks, time-lapse video segments, and QuickLook thumbnail.",
+        "desc_tr": "Katman karolarını, hızlandırılmış çizim kaydını ve QuickLook önizlemesini tutan ZIP tabanlı Procreate dosyası.",
+        "developer": "Savage Interactive",
+        "mime": "application/zip",
+        "container": "zip",
+    },
+    {
+        "key": "curated/xmind",
+        "exts": ["xmind"],
+        "name_en": "XMind Mind Map Workbook",
+        "name_tr": "XMind Zihin Haritası Belgesi",
+        "full_name": "XMind Workbook Archive",
+        "desc_en": "ZIP container storing mind-map sheets (content.json / content.xml), attachments, and thumbnails.",
+        "desc_tr": "Zihin haritası dallarını, ekleri ve küçük önizleme görselini ZIP yapısında saklayan XMind belgesi.",
+        "developer": "XMind Ltd.",
+        "mime": "application/vnd.xmind.workbook",
+        "container": "zip",
+    },
+    {
+        "key": "curated/affinity",
+        "exts": ["afphoto", "afdesign", "afpub"],
+        "name_en": "Affinity Creative Document",
+        "name_tr": "Affinity Tasarım / Fotoğraf / Yayıncılık Belgesi",
+        "full_name": "Serif Affinity Unified Document (AFPHOTO / AFDESIGN / AFPUB)",
+        "desc_en": "Unified binary document format shared across Affinity Photo, Designer, and Publisher with embedded PNG previews.",
+        "desc_tr": "Affinity Photo, Designer ve Publisher'ın ortak kullandığı, gömülü PNG önizlemeli ikili tasarım dosyası.",
+        "developer": "Serif / Canva",
+        "mime": "application/octet-stream",
+        "container": "",
+        "magic": [(90, [(0, 0, b"\x00\xffKA", None)])],
+    },
+    {
+        "key": "curated/cbz",
+        "exts": ["cbz"],
+        "name_en": "Comic Book ZIP Archive",
+        "name_tr": "Çizgi Roman ZIP Arşivi (CBZ)",
+        "full_name": "Comic Book ZIP Archive (CBZ)",
+        "desc_en": "Ordered ZIP archive of page images and optional ComicInfo.xml metadata for digital comics.",
+        "desc_tr": "Sıralı sayfa görsellerini ve isteğe bağlı ComicInfo.xml üst verisini barındıran çizgi roman ZIP arşivi.",
+        "developer": "Comic Reader Community",
+        "mime": "application/vnd.comicbook+zip",
+        "container": "zip",
+    },
+    {
+        "key": "curated/kmz",
+        "exts": ["kmz"],
+        "name_en": "Compressed KML Geographic Map",
+        "name_tr": "Sıkıştırılmış KML Coğrafi Harita Paketi (KMZ)",
+        "full_name": "Keyhole Markup Language Zipped (KMZ)",
+        "desc_en": "ZIP archive bundling a root doc.kml geographic annotation file together with icons and overlays.",
+        "desc_tr": "Ana doc.kml harita katmanı ile simge ve yer kaplamalarını tek ZIP içinde toplayan coğrafi veri paketi.",
+        "developer": "Keyhole / Google / OGC",
+        "mime": "application/vnd.google-earth.kmz",
+        "container": "zip",
+    },
+    {
+        "key": "curated/mcpack",
+        "exts": ["mcpack", "mcaddon", "mcworld"],
+        "name_en": "Minecraft Bedrock Package",
+        "name_tr": "Minecraft Bedrock Kaynak / Dünya Paketi",
+        "full_name": "Minecraft Bedrock Add-On / World Archive",
+        "desc_en": "ZIP archive containing resource packs, behavior add-ons, or LevelDB worlds for Minecraft Bedrock.",
+        "desc_tr": "Minecraft Bedrock sürümü için doku/davranış paketlerini veya dünya kayıtlarını taşıyan ZIP arşivi.",
+        "developer": "Mojang Studios / Microsoft",
+        "mime": "application/zip",
+        "container": "zip",
+    },
+    {
+        "key": "curated/love",
+        "exts": ["love"],
+        "name_en": "LÖVE 2D Game Archive",
+        "name_tr": "LÖVE 2D Oyun Paketi",
+        "full_name": "LÖVE Lua Game Distribution Archive",
+        "desc_en": "ZIP archive holding main.lua, sprites, shaders, and audio assets executed by the LÖVE 2D engine.",
+        "desc_tr": "LÖVE 2D oyun motorunun doğrudan çalıştırdığı main.lua kodu, görsel ve ses varlıklarını içeren ZIP paketi.",
+        "developer": "LÖVE Development Team",
+        "mime": "application/x-love-game",
+        "container": "zip",
+    },
+    {
+        "key": "curated/vhd",
+        "exts": ["vhd"],
+        "name_en": "Virtual Hard Disk Image (or VHDL Source)",
+        "name_tr": "Sanal Sabit Disk İmajı (VHD) / VHDL Kaynak Kodu",
+        "full_name": "Microsoft Virtual Hard Disk (VHD)",
+        "desc_en": "Hyper-V / Virtual PC disk image with 'conectix' footer/header (also used for VHDL hardware description source).",
+        "desc_tr": "Hyper-V sanal makine disk imajı ('conectix' imzalı); metin dosyalarında VHDL donanım tanımlama kodu için de kullanılır.",
+        "developer": "Connectix / Microsoft",
+        "mime": "application/x-vhd",
+        "container": "",
+        "magic": [(85, [(0, 0, b"conectix", None)])],
+    },
+    {
+        "key": "curated/vhdx",
+        "exts": ["vhdx"],
+        "name_en": "Hyper-V Virtual Hard Disk v2",
+        "name_tr": "Hyper-V Sanal Sabit Disk İmajı (VHDX)",
+        "full_name": "Hyper-V Virtual Hard Disk v2 (VHDX)",
+        "desc_en": "Resilient 64-TiB-capable Hyper-V virtual disk format with journaled metadata and block allocation table.",
+        "desc_tr": "64 TiB kapasiteye ve günlüklenmiş üst veri korumasına sahip ikinci nesil Hyper-V sanal disk imajı.",
+        "developer": "Microsoft",
+        "mime": "application/x-vhdx",
+        "container": "",
+        "magic": [(92, [(0, 0, b"vhdxfile", None)])],
+    },
+    {
+        "key": "curated/r",
+        "exts": ["r", "rdata", "rds"],
+        "name_en": "R Statistical Script",
+        "name_tr": "R İstatistik ve Veri Bilimi Betiği",
+        "full_name": "R Programming Language Source File",
+        "desc_en": "Source script written in the R language for statistical computing, modeling, and data visualization.",
+        "desc_tr": "İstatistiksel hesaplama, veri analizi ve görselleştirme için R dilinde yazılmış kaynak betik.",
+        "developer": "R Core Team / R Foundation",
+        "mime": "text/x-r-source",
+        "container": "text",
+    },
+    {
+        "key": "curated/sol",
+        "exts": ["sol"],
+        "name_en": "Solidity Smart Contract Source",
+        "name_tr": "Solidity Akıllı Sözleşme Kaynak Kodu",
+        "full_name": "Solidity EVM Smart Contract Source",
+        "desc_en": "Object-oriented smart contract source code compiled to Ethereum Virtual Machine (EVM) bytecode.",
+        "desc_tr": "Ethereum Sanal Makinesi (EVM) bayt koduna derlenen Solidity akıllı sözleşme kaynak dosyası.",
+        "developer": "Ethereum Foundation / Solidity Team",
+        "mime": "text/x-solidity",
+        "container": "text",
+    },
+    {
+        "key": "curated/man1",
+        "exts": ["1"],
+        "name_en": "Unix Manual Page (Section 1)",
+        "name_tr": "Unix Kılavuz Sayfası (Bölüm 1 - Komutlar)",
+        "full_name": "troff / mandoc Unix Manual Page",
+        "desc_en": "Section 1 Unix/Linux man page documenting user commands and CLI utilities in roff/mdoc markup.",
+        "desc_tr": "Kullanıcı komutlarını ve uçbirim araçlarını roff/mdoc biçiminde belgeleyen Unix/Linux man kılavuz sayfası.",
+        "developer": "Bell Labs / Unix & Linux Projects",
+        "mime": "application/x-troff-man",
+        "container": "text",
+    },
+    {
+        "key": "curated/tbz2",
+        "exts": ["tbz2", "tbz"],
+        "name_en": "Bzip2-Compressed TAR Archive",
+        "name_tr": "Bzip2 ile Sıkıştırılmış TAR Arşivi",
+        "full_name": "TAR Archive Compressed with Bzip2 (TBZ2)",
+        "desc_en": "POSIX tar archive compressed as a single stream with Burrows-Wheeler bzip2 compression.",
+        "desc_tr": "Burrows-Wheeler tabanlı bzip2 algoritmasıyla sıkıştırılmış POSIX tar dosya arşivi.",
+        "developer": "Julian Seward / GNU & BSD",
+        "mime": "application/x-bzip-compressed-tar",
+        "container": "",
+        "magic": [(85, [(0, 0, b"BZh", None)])],
+    },
 ]
 
 
@@ -1042,8 +1428,11 @@ class StringPool:
 
 
 def main() -> None:
-    formats, ext_to_key, magic_rules = load_freedesktop()
-    print(f"Loaded freedesktop: {len(formats)} formats, {len(ext_to_key)} extensions, {len(magic_rules)} magic rules")
+    formats, ext_to_key, name_to_key, magic_rules = load_freedesktop()
+    print(
+        f"Loaded freedesktop: {len(formats)} formats, {len(ext_to_key)} extensions, "
+        f"{len(name_to_key)} exact names, {len(magic_rules)} magic rules"
+    )
 
     wd_rows = fetch_wikidata()
     print(f"Fetched Wikidata rows: {len(wd_rows)}")
@@ -1159,7 +1548,6 @@ def main() -> None:
     # Apply high-precision curated overlay (Android, ROMs, Turkish official, CAD/AI).
     # Only merge into an existing record when its primary extension matches `cur["exts"][0]`
     # so distinct extensions (e.g. `.xapk` vs `.apk`) never overwrite each other.
-    name_to_key: dict[str, str] = {}
     for cur in CURATED_FORMATS:
         key = cur["key"]
         target_key = key

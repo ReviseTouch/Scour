@@ -251,7 +251,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
         }
         Err(e) => return Err(e),
     };
-    let engine = wire::engine(&config, Arc::clone(&index), &plan.sources, 0);
+    let engine = wire::engine(&config, &kept.dir, Arc::clone(&index), &plan.sources, 0);
     kept.apply_reading(&engine);
     wire::tune(&kept.settings.lock().unwrap_or_else(|p| p.into_inner()));
 

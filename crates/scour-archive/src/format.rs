@@ -27,6 +27,9 @@ pub enum Format {
 
 /// The archive `path` is, or `None` when it is none this crate knows.
 pub fn format_of(path: &Path) -> io::Result<Option<Format>> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Ok(None);
+    }
     let mut file = File::open(path)?;
     let mut head = [0u8; 8];
     let n = read_up_to(&mut file, &mut head)?;

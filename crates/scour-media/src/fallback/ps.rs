@@ -2,7 +2,7 @@
 //! elementary stream demuxer.
 
 use std::fs::File;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{BufReader, Read, Seek, SeekFrom};
 use std::time::Duration;
 
 use super::adec::AudioDec;
@@ -11,9 +11,14 @@ use super::vdec::VideoCodec;
 
 const CHUNK: usize = 32 * 1024;
 const TAIL_SCAN: u64 = 512 * 1024;
+const MAX_START_SCAN: usize = 4 << 20;
+
+fn secs_dur(secs: f64) -> Duration {
+    Duration::try_from_secs_f64(secs).unwrap_or(Duration::ZERO)
+}
 
 pub(super) struct PsDemux {
-    file: File,
+    file: BufReader<File>,
     file_len: u64,
     bare_es: bool,
     first_pts: Option<u64>,
@@ -53,7 +58,7 @@ impl PsDemux {
         };
         file.seek(SeekFrom::Start(0)).ok()?;
         Some(Self {
-            file,
+            file: BufReader::with_capacity(64 * 1024, file),
             file_len,
             bare_es,
             first_pts,
@@ -80,7 +85,7 @@ impl PsDemux {
             buf.truncate(n);
             let fps = self.video.as_ref().map_or(25.0, |v| v.fps.max(1.0));
             let pictures = count_picture_starts(&buf);
-            let pts = Duration::from_secs_f64(self.frame_idx as f64 / fps);
+            let pts = secs_dur(self.frame_idx as f64 / fps);
             self.frame_idx += pictures.max(1);
             return Some(RawPacket {
                 kind: PacketKind::Video,
@@ -144,7 +149,7 @@ impl PsDemux {
         if let Some(raw) = pts_90k {
             let base = *self.first_pts.get_or_insert(raw);
             let ticks = raw.saturating_sub(base);
-            self.last_pts = Duration::from_secs_f64(ticks as f64 / 90_000.0);
+            self.last_pts = secs_dur(ticks as f64 / 90_000.0);
         }
         self.last_pts
     }
@@ -217,16 +222,20 @@ fn estimate_ps_duration(file: &mut File, file_len: u64, first: Option<u64>) -> O
         }
     }
     let ticks = last?.checked_sub(first)?;
-    (ticks > 0).then(|| Duration::from_secs_f64(ticks as f64 / 90_000.0))
+    (ticks > 0)
+        .then(|| Duration::try_from_secs_f64(ticks as f64 / 90_000.0).ok())
+        .flatten()
 }
 
-fn next_start_code(file: &mut File) -> Option<u8> {
+fn next_start_code(file: &mut impl Read) -> Option<u8> {
     let mut zeros = 0u32;
     let mut byte = [0u8; 1];
+    let mut scanned = 0usize;
     loop {
-        if file.read_exact(&mut byte).is_err() {
+        if scanned >= MAX_START_SCAN || file.read_exact(&mut byte).is_err() {
             return None;
         }
+        scanned += 1;
         match byte[0] {
             0 => zeros += 1,
             1 if zeros >= 2 => {
@@ -238,7 +247,7 @@ fn next_start_code(file: &mut File) -> Option<u8> {
     }
 }
 
-fn skip_pack_header(file: &mut File) -> Option<()> {
+fn skip_pack_header(file: &mut (impl Read + Seek)) -> Option<()> {
     let mut b0 = [0u8; 1];
     file.read_exact(&mut b0).ok()?;
     if (b0[0] & 0xc0) == 0x40 {
@@ -256,7 +265,7 @@ fn skip_pack_header(file: &mut File) -> Option<()> {
     Some(())
 }
 
-fn skip_sized_pes(file: &mut File) -> Option<()> {
+fn skip_sized_pes(file: &mut (impl Read + Seek)) -> Option<()> {
     let mut len_b = [0u8; 2];
     file.read_exact(&mut len_b).ok()?;
     let len = i64::from(u16::from_be_bytes(len_b));
@@ -264,7 +273,7 @@ fn skip_sized_pes(file: &mut File) -> Option<()> {
     Some(())
 }
 
-fn read_pes_payload(file: &mut File) -> Option<(Option<u64>, Vec<u8>)> {
+fn read_pes_payload(file: &mut impl Read) -> Option<(Option<u64>, Vec<u8>)> {
     let mut len_b = [0u8; 2];
     file.read_exact(&mut len_b).ok()?;
     let len = usize::from(u16::from_be_bytes(len_b));

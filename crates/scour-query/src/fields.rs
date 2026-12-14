@@ -503,7 +503,14 @@ pub(crate) fn parse_size_value(v: &str) -> Option<i64> {
         (rest, 1)
     };
     let value: f64 = num.trim().parse().ok()?;
-    Some((value * mult as f64) as i64)
+    if !value.is_finite() || value < 0.0 {
+        return None;
+    }
+    let bytes = value * mult as f64;
+    if bytes > i64::MAX as f64 {
+        return None;
+    }
+    Some(bytes as i64)
 }
 
 #[cfg(test)]

@@ -188,11 +188,28 @@ pub(crate) fn wire(wiring: &Wiring) {
         let cat = Rc::clone(cat);
         window.on_pick_copied(move || {
             let cat = cat.borrow().clone();
-            for pick in picks.borrow().rows.values() {
-                println!("{}", pick.path);
+            let text: String = picks
+                .borrow()
+                .rows
+                .values()
+                .map(|p| p.path.as_str())
+                .collect::<Vec<_>>()
+                .join("\n");
+            if text.is_empty() {
+                return;
             }
-            if let Some(w) = weak.upgrade() {
-                told(&w, t(&cat, "path printed to the terminal"));
+            match scour_clip::text(&text) {
+                Ok(()) => {
+                    if let Some(w) = weak.upgrade() {
+                        told(&w, t(&cat, "path copied"));
+                    }
+                }
+                Err(e) => {
+                    println!("{text}");
+                    if let Some(w) = weak.upgrade() {
+                        told(&w, format!("{e}").into());
+                    }
+                }
             }
         });
     }

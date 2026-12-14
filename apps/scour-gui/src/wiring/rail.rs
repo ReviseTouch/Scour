@@ -384,6 +384,9 @@ pub(crate) fn wire(wiring: &Wiring) {
                     w.set_copies_choice(value.clone());
                     let on = value != "off";
                     w.set_twins_shown(on);
+                    if !on {
+                        crate::copies::clear(&w);
+                    }
                     change.copies_off = Some(!on);
                     if on {
                         change.copies_min_mb = value.parse().ok();
@@ -603,6 +606,7 @@ pub(crate) fn wire(wiring: &Wiring) {
     {
         let link = Rc::clone(link);
         let state = Rc::clone(state);
+        let cat = Rc::clone(cat);
         let weak = window.as_weak();
         window.on_peek_toggled(move || {
             stir(&state, &link);
@@ -610,11 +614,12 @@ pub(crate) fn wire(wiring: &Wiring) {
             let on = !w.get_peeking();
             w.set_peeking(on);
             if !on {
-                peek::clear(&w);
+                peeking::close(&w, &state, &cat.borrow());
                 w.set_peek_full(false);
+            } else {
+                // So the next tick asks about whatever is selected.
+                state.borrow_mut().peek_path.clear();
             }
-            // So the next tick asks about whatever is selected.
-            state.borrow_mut().peek_path.clear();
             link.send(Ask::Remember {
                 change: scour_settings::Change {
                     preview: Some(on),

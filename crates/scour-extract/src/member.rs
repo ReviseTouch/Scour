@@ -69,20 +69,27 @@ impl Drop for ScopedMember {
 
 /// Inspect `archive` Central Directory for `inner` (file or folder).
 pub fn stat_member(archive: &Path, inner: &str) -> Option<MemberStat> {
-    let mut file = File::open(archive).ok()?;
-    let len = file.metadata().ok()?.len();
-    let (cd, entries) = read_cd(&mut file, len)?;
-    let clean = inner.trim_matches('/');
-    if clean.is_empty() {
+    let md = std::fs::symlink_metadata(archive).ok()?;
+    if !md.file_type().is_file() {
         return None;
     }
-    let dir_prefix = format!("{clean}/");
+    let mut file = File::open(archive).ok()?;
+    let len = md.len();
+    let (cd, entries) = read_cd(&mut file, len)?;
+    let clean = clean_inner(inner)?;
+    stat_in_cd(&cd, &entries, clean)
+}
+
+fn stat_in_cd(cd: &[u8], entries: &[Entry], clean: &str) -> Option<MemberStat> {
+    let target = target_bytes(clean);
+    let mut dir_prefix = target.clone();
+    dir_prefix.push(b'/');
+    let lossy_dir_prefix = format!("{clean}/");
     let mut saw_child = false;
-    for e in &entries {
-        let name = norm_name(e.name_in(&cd));
-        let is_dir = name.ends_with('/');
-        let trimmed = name.trim_matches('/');
-        if trimmed == clean {
+    for e in entries {
+        let raw = e.name_in(cd);
+        let (norm, is_dir) = norm_bytes(raw);
+        if norm == target || (!clean.is_ascii() && String::from_utf8_lossy(&norm) == clean) {
             return Some(MemberStat {
                 is_dir,
                 comp_size: if is_dir { 0 } else { e.comp_size },
@@ -90,7 +97,10 @@ pub fn stat_member(archive: &Path, inner: &str) -> Option<MemberStat> {
                 modified_dos: e.modified,
             });
         }
-        if trimmed.starts_with(&dir_prefix) {
+        if norm.starts_with(&dir_prefix)
+            || (!clean.is_ascii()
+                && String::from_utf8_lossy(&norm).starts_with(&lossy_dir_prefix))
+        {
             saw_child = true;
         }
     }
@@ -105,17 +115,39 @@ pub fn stat_member(archive: &Path, inner: &str) -> Option<MemberStat> {
 /// Inflate a `.zip` file member purely in memory, refusing entries above `max_bytes`
 /// before reading or inflating compressed payload bytes.
 pub fn read_member(archive: &Path, inner: &str, max_bytes: u64) -> Result<Vec<u8>, MemberError> {
+    read_member_with_stat(archive, inner, max_bytes).map(|(_, bytes)| bytes)
+}
+
+/// Inspect and inflate a `.zip` member in a single Central Directory read.
+pub fn read_member_with_stat(
+    archive: &Path,
+    inner: &str,
+    max_bytes: u64,
+) -> Result<(MemberStat, Vec<u8>), MemberError> {
     let clean = clean_inner(inner).ok_or(MemberError::NotFound)?;
+    let md = std::fs::symlink_metadata(archive).map_err(|_| MemberError::Io)?;
+    if !md.file_type().is_file() {
+        return Err(MemberError::Io);
+    }
     let mut file = File::open(archive).map_err(|_| MemberError::Io)?;
-    let len = file.metadata().map_err(|_| MemberError::Io)?.len();
+    let len = md.len();
     let (cd, entries) = read_cd(&mut file, len).ok_or(MemberError::Corrupt)?;
+    let target = target_bytes(clean);
     let found = entries
         .iter()
         .find(|e| {
-            let name = norm_name(e.name_in(&cd));
-            !name.ends_with('/') && name.trim_matches('/') == clean
+            let (norm, is_dir) = norm_bytes(e.name_in(&cd));
+            !is_dir
+                && (norm == target
+                    || (!clean.is_ascii() && String::from_utf8_lossy(&norm) == clean))
         })
         .ok_or(MemberError::NotFound)?;
+    let stat = MemberStat {
+        is_dir: false,
+        comp_size: found.comp_size,
+        uncomp_size: found.uncomp_size,
+        modified_dos: found.modified,
+    };
     if found.encrypted() {
         return Err(MemberError::Encrypted);
     }
@@ -126,6 +158,14 @@ pub fn read_member(archive: &Path, inner: &str, max_bytes: u64) -> Result<Vec<u8
         });
     }
     let cap = usize::try_from(max_bytes).unwrap_or(usize::MAX);
+    // Bound compressed bytes too so a spoofed small `uncomp_size` cannot read GiBs.
+    let comp_cap = (max_bytes.saturating_add(1 << 20)).max(64 << 10);
+    if found.comp_size > comp_cap {
+        return Err(MemberError::TooLarge {
+            size: found.comp_size,
+            limit: max_bytes,
+        });
+    }
     let mut raw = Vec::new();
     let mut read_bytes = 0u64;
     if !read_raw(&mut file, len, found, &mut raw, &mut read_bytes) {
@@ -143,7 +183,83 @@ pub fn read_member(archive: &Path, inner: &str, max_bytes: u64) -> Result<Vec<u8
     ) {
         return Err(MemberError::Corrupt);
     }
-    Ok(out)
+    Ok((stat, out))
+}
+
+/// Resolved outcome of a single-pass [`scoped_member_with_stat`] lookup.
+#[derive(Debug)]
+pub enum ScopedOutcome {
+    Dir(MemberStat),
+    File(MemberStat, ScopedMember),
+}
+
+/// Inspect and stage a `.zip` member in a single Central Directory read.
+pub fn scoped_member_with_stat(
+    archive: &Path,
+    inner: &str,
+    max_bytes: u64,
+    runtime_root: Option<&Path>,
+) -> Result<ScopedOutcome, MemberError> {
+    let clean = clean_inner(inner).ok_or(MemberError::NotFound)?;
+    let md = std::fs::symlink_metadata(archive).map_err(|_| MemberError::Io)?;
+    if !md.file_type().is_file() {
+        return Err(MemberError::Io);
+    }
+    let mut file = File::open(archive).map_err(|_| MemberError::Io)?;
+    let len = md.len();
+    let (cd, entries) = read_cd(&mut file, len).ok_or(MemberError::Corrupt)?;
+    let Some(ms) = stat_in_cd(&cd, &entries, clean) else {
+        return Err(MemberError::NotFound);
+    };
+    if ms.is_dir {
+        return Ok(ScopedOutcome::Dir(ms));
+    }
+    let target = target_bytes(clean);
+    let found = entries
+        .iter()
+        .find(|e| {
+            let (norm, is_dir) = norm_bytes(e.name_in(&cd));
+            !is_dir
+                && (norm == target
+                    || (!clean.is_ascii() && String::from_utf8_lossy(&norm) == clean))
+        })
+        .ok_or(MemberError::NotFound)?;
+    if found.encrypted() {
+        return Err(MemberError::Encrypted);
+    }
+    if found.uncomp_size > max_bytes {
+        return Err(MemberError::TooLarge {
+            size: found.uncomp_size,
+            limit: max_bytes,
+        });
+    }
+    let cap = usize::try_from(max_bytes).unwrap_or(usize::MAX);
+    let comp_cap = (max_bytes.saturating_add(1 << 20)).max(64 << 10);
+    if found.comp_size > comp_cap {
+        return Err(MemberError::TooLarge {
+            size: found.comp_size,
+            limit: max_bytes,
+        });
+    }
+    let mut raw = Vec::new();
+    let mut read_bytes = 0u64;
+    if !read_raw(&mut file, len, found, &mut raw, &mut read_bytes) {
+        return Err(MemberError::Corrupt);
+    }
+    let mut bytes = Vec::new();
+    let mut inflate = Decompress::new(false);
+    if !inflate_whole(
+        &mut inflate,
+        found.method,
+        &raw,
+        found.uncomp_size,
+        &mut bytes,
+        cap,
+    ) {
+        return Err(MemberError::Corrupt);
+    }
+    let guard = write_ephemeral(clean, &bytes, runtime_root)?;
+    Ok(ScopedOutcome::File(ms, guard))
 }
 
 /// Stage a `.zip` member into an ephemeral runtime file (`tmpfs` on Linux) that
@@ -156,8 +272,17 @@ pub fn scoped_member(
 ) -> Result<ScopedMember, MemberError> {
     let clean = clean_inner(inner).ok_or(MemberError::NotFound)?;
     let bytes = read_member(archive, clean, max_bytes)?;
+    write_ephemeral(clean, &bytes, runtime_root)
+}
+
+fn write_ephemeral(
+    clean: &str,
+    bytes: &[u8],
+    runtime_root: Option<&Path>,
+) -> Result<ScopedMember, MemberError> {
     let dir = runtime_base(runtime_root).join("ephemeral");
     ensure_private_dir(&dir).map_err(|_| MemberError::Io)?;
+    sweep_dead_ephemeral(&dir);
     let seq = NEXT_SEQ.fetch_add(1, Ordering::Relaxed);
     let pid = std::process::id();
     let file_name = match safe_ext(clean) {
@@ -165,7 +290,7 @@ pub fn scoped_member(
         None => format!("eph-{pid}-{seq}"),
     };
     let path = dir.join(file_name);
-    write_private(&path, &bytes).map_err(|_| MemberError::Io)?;
+    write_private(&path, bytes).map_err(|_| MemberError::Io)?;
     Ok(ScopedMember(path))
 }
 
@@ -219,8 +344,12 @@ pub fn purge_legacy_member_dirs(extra: &[&Path]) {
 }
 
 fn clean_inner(inner: &str) -> Option<&str> {
+    if inner.contains(['\\', '\0']) {
+        return None;
+    }
     let clean = inner.trim_matches('/');
-    (!clean.is_empty() && !clean.split('/').any(|s| s == "..")).then_some(clean)
+    (!clean.is_empty() && !clean.split('/').any(|s| s.is_empty() || s == "." || s == ".."))
+        .then_some(clean)
 }
 
 fn safe_ext(clean: &str) -> Option<&str> {
@@ -262,7 +391,48 @@ fn runtime_base(runtime_root: Option<&Path>) -> PathBuf {
     {
         return PathBuf::from(xdg).join("scour").join("zip-preview");
     }
-    std::env::temp_dir().join("scour-zip-preview")
+    #[cfg(unix)]
+    {
+        let uid = unsafe { libc::geteuid() };
+        std::env::temp_dir().join(format!("scour-zip-preview-{uid}"))
+    }
+    #[cfg(not(unix))]
+    {
+        std::env::temp_dir().join("scour-zip-preview")
+    }
+}
+
+fn sweep_dead_ephemeral(dir: &Path) {
+    static SWEPT: std::sync::OnceLock<()> = std::sync::OnceLock::new();
+    SWEPT.get_or_init(|| {
+        let Ok(rd) = std::fs::read_dir(dir) else {
+            return;
+        };
+        let me = std::process::id();
+        for e in rd.flatten() {
+            let name = e.file_name();
+            let s = name.to_string_lossy();
+            let Some(rest) = s.strip_prefix("eph-") else {
+                continue;
+            };
+            let Some((pid_str, _)) = rest.split_once('-') else {
+                continue;
+            };
+            let Ok(pid) = pid_str.parse::<u32>() else {
+                continue;
+            };
+            if pid == me {
+                continue;
+            }
+            #[cfg(unix)]
+            let alive = unsafe { libc::kill(pid as i32, 0) == 0 };
+            #[cfg(not(unix))]
+            let alive = false;
+            if !alive {
+                let _ = std::fs::remove_file(e.path());
+            }
+        }
+    });
 }
 
 fn clear_dir_files(dir: &Path) {
@@ -292,8 +462,35 @@ fn read_cd(file: &mut File, len: u64) -> Option<(Vec<u8>, Vec<Entry>)> {
         .then_some((cd, entries))
 }
 
-fn norm_name(raw: &[u8]) -> String {
-    String::from_utf8_lossy(raw).replace('\\', "/")
+fn norm_bytes(raw: &[u8]) -> (Vec<u8>, bool) {
+    let is_dir = raw.last().is_some_and(|&b| b == b'/' || b == b'\\');
+    let mut start = 0usize;
+    while start < raw.len() && (raw[start] == b'/' || raw[start] == b'\\') {
+        start += 1;
+    }
+    let mut end = raw.len();
+    while end > start && (raw[end - 1] == b'/' || raw[end - 1] == b'\\') {
+        end -= 1;
+    }
+    let out = raw[start..end]
+        .iter()
+        .map(|&b| if b == b'\\' { b'/' } else { b })
+        .collect();
+    (out, is_dir)
+}
+
+fn target_bytes(clean: &str) -> Vec<u8> {
+    let mut out = Vec::with_capacity(clean.len());
+    for c in clean.chars() {
+        let u = c as u32;
+        if (0xF780..=0xF7FF).contains(&u) {
+            out.push((u - 0xF700) as u8);
+        } else {
+            let mut buf = [0u8; 4];
+            out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
+        }
+    }
+    out
 }
 
 fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {

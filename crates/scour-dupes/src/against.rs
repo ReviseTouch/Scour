@@ -1,8 +1,8 @@
 //! One file held against the others of its size: the question a row asks,
 //! where [`find`](crate::find) asks it of a whole disk.
 
-use super::find::{EDGE, edges, identical, identity};
-use std::path::Path;
+use super::find::{EDGE, edges, identical, identity, regular_len};
+use std::path::{Path, PathBuf};
 
 /// What one file is to another of the same size.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,22 +53,28 @@ impl Verdict {
 /// first, where nearly every differing pair differs; the whole only for a pair
 /// whose ends agree and that the budget still covers, two files' worth.
 pub fn against(one: &str, others: &[String], budget: u64) -> (Vec<Verdict>, u64) {
+    let others_os: Vec<PathBuf> = others.iter().map(PathBuf::from).collect();
+    against_paths(Path::new(one), &others_os, budget)
+}
+
+/// [`against`] over native [`Path`] values so non-UTF-8 filenames compare cleanly.
+pub fn against_paths(one: &Path, others: &[PathBuf], budget: u64) -> (Vec<Verdict>, u64) {
     let all = |v| (vec![v; others.len()], 0);
-    let Ok(size) = std::fs::metadata(one).map(|m| m.len()) else {
+    let Ok(size) = regular_len(one) else {
         return all(Verdict::Unreadable);
     };
-    let me = identity(Path::new(one));
+    let me = identity(one);
     let mut read = 0u64;
     let mut mine = None;
     let mut out = Vec::with_capacity(others.len());
     for other in others {
-        let path = Path::new(other);
+        let path = other.as_path();
         if me.is_some() && identity(path) == me {
             out.push(Verdict::Linked);
             continue;
         }
-        match std::fs::metadata(path) {
-            Ok(m) if m.len() != size => {
+        match regular_len(path) {
+            Ok(len) if len != size => {
                 out.push(Verdict::Differs);
                 continue;
             }
@@ -85,7 +91,7 @@ pub fn against(one: &str, others: &[String], budget: u64) -> (Vec<Verdict>, u64)
         }
         let ours = match mine {
             Some(mark) => mark,
-            None => match edges(Path::new(one), size) {
+            None => match edges(one, size) {
                 Ok((mark, n)) => {
                     read += n;
                     mine = Some(mark);
@@ -117,7 +123,7 @@ pub fn against(one: &str, others: &[String], budget: u64) -> (Vec<Verdict>, u64)
             out.push(Verdict::Ends);
             continue;
         }
-        out.push(match identical(Path::new(one), path) {
+        out.push(match identical(one, path) {
             Ok(true) => Verdict::Same,
             Ok(false) => Verdict::Differs,
             Err(_) => Verdict::Unreadable,

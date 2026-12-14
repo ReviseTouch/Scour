@@ -5,7 +5,9 @@
 use scour_core::path::{split_archive_member, to_path};
 use scour_core::{Entry, EntryId, Error, Meta, Result};
 use scour_engine::Engine;
-use scour_extract::member::{MemberError, ScopedMember, scoped_member, stat_member};
+use scour_extract::member::{
+    MemberError, ScopedMember, ScopedOutcome, scoped_member_with_stat, stat_member,
+};
 
 /// Resolution of a virtual `.zip` member for `Request::Preview` or `Request::Flow`.
 pub enum Outcome {
@@ -29,6 +31,11 @@ pub fn scoped(engine: &Engine, max_bytes: u64, path: &str) -> Option<Result<Outc
 
 fn stat_fenced(engine: &Engine, full: &str, archive: &str, inner: &str) -> Result<Entry> {
     let arch_entry = engine.stat(archive)?;
+    if arch_entry.is_dir {
+        return Err(Error::NotFound {
+            path: full.to_owned(),
+        });
+    }
     let Ok(_as) = crate::as_owner::for_a_read() else {
         return Err(Error::PermissionDenied {
             path: full.to_owned(),
@@ -49,27 +56,25 @@ fn scoped_fenced(
     inner: &str,
 ) -> Result<Outcome> {
     let arch_entry = engine.stat(archive)?;
+    if arch_entry.is_dir {
+        return Err(Error::NotFound {
+            path: full.to_owned(),
+        });
+    }
     let Ok(_as) = crate::as_owner::for_a_read() else {
         return Err(Error::PermissionDenied {
             path: full.to_owned(),
         });
     };
     let arch_os = to_path(&arch_entry.path);
-    let ms = stat_member(&arch_os, inner).ok_or_else(|| Error::NotFound {
-        path: full.to_owned(),
-    })?;
-    let entry = build_entry(arch_entry, full, ms);
-    if entry.is_dir {
-        return Ok(Outcome::Dir);
-    }
-    if ms.uncomp_size > max_bytes {
-        return Ok(Outcome::TooLarge {
-            size: ms.uncomp_size,
-            limit: max_bytes,
-        });
-    }
-    match scoped_member(&arch_os, inner, max_bytes, None) {
-        Ok(guard) => Ok(Outcome::File(entry, guard)),
+    match scoped_member_with_stat(&arch_os, inner, max_bytes, None) {
+        Ok(ScopedOutcome::Dir(_)) => Ok(Outcome::Dir),
+        Ok(ScopedOutcome::File(ms, guard)) => {
+            Ok(Outcome::File(build_entry(arch_entry, full, ms), guard))
+        }
+        Err(MemberError::NotFound) => Err(Error::NotFound {
+            path: full.to_owned(),
+        }),
         Err(MemberError::TooLarge { size, limit }) => Ok(Outcome::TooLarge { size, limit }),
         Err(_) => Err(Error::unsupported("cannot unpack this archive entry for preview")),
     }

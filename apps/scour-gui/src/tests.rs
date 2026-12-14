@@ -220,9 +220,11 @@ fn the_rail_composes_with_the_text_rather_than_replacing_it() {
         rules_shown: Default::default(),
         exclude_off: Vec::new(),
         scope: String::new(),
-        hits: Vec::new(),
         revision: 0,
         down: false,
+        recover_on_status: false,
+        await_armed: false,
+        reconnecting: false,
         res: crate::resources::Panel::default(),
     };
     assert_eq!(full_query(&s), "rapor");
@@ -302,9 +304,11 @@ fn sorting_reuses_query_scoped_sidebar_and_count_work() {
         added_files: Vec::new(),
         exclude_off: Vec::new(),
         scope: String::new(),
-        hits: Vec::new(),
         revision: 0,
         down: false,
+        recover_on_status: false,
+        await_armed: false,
+        reconnecting: false,
         res: crate::resources::Panel::default(),
     };
 

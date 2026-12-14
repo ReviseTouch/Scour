@@ -98,10 +98,12 @@ pub fn look_near(
     offset: Option<u64>,
     line: Option<u64>,
 ) -> Look {
+    if offset.is_none() && line.is_none_or(|l| l <= 1) {
+        return look_at(path, is_dir);
+    }
     let mut look = look_at(path, is_dir);
     if look.shape == "text"
-        && (offset.is_some() || line.is_some_and(|l| l > 1))
-        && shape_of(path, is_dir) == Shape::Text
+        && !office::is_document(path)
         && let Ok(near) = crate::text_near(path, offset, line)
     {
         look.head = near.text;
@@ -115,42 +117,79 @@ pub fn look_near(
 
 /// Look at a file and say what can be shown of it.
 pub fn look_at(path: &std::path::Path, is_dir: bool) -> Look {
-    let shape = shape_of(path, is_dir);
+    if is_dir {
+        return Look {
+            shape: "none".to_owned(),
+            ..Look::default()
+        };
+    }
+    let known = scour_formats::of_path(path).and_then(drawn).or_else(|| {
+        office::is_office(path).then_some(if office::can_convert() {
+            Shape::Streamed("application/pdf")
+        } else {
+            Shape::Nothing
+        })
+    });
+    let Ok(mut file) = open_file(path) else {
+        let shape = known.unwrap_or(Shape::Nothing);
+        let (what, kind) = shape.shown();
+        return Look {
+            shape: what.to_owned(),
+            kind: kind.to_owned(),
+            ..Look::default()
+        };
+    };
+    let len = file.metadata().map(|m| m.len()).unwrap_or(0);
+    let mut sniff = Vec::with_capacity(SNIFF.min(len.max(1) as usize));
+    let _ = (&mut file).take(SNIFF as u64).read_to_end(&mut sniff);
+    let magic_head = sniff[..sniff.len().min(96)].to_vec();
+    let shape = known.unwrap_or_else(|| {
+        if encoding_of(&sniff).is_some() {
+            Shape::Text
+        } else {
+            Shape::Nothing
+        }
+    });
     let (what, kind) = shape.shown();
     let mut look = Look {
         shape: what.to_owned(),
         kind: kind.to_owned(),
-        len: len_of(path).unwrap_or(0),
-        magic_head: if is_dir { Vec::new() } else { read_magic_head(path) },
+        len,
+        magic_head,
         ..Look::default()
     };
-    if shape == Shape::Text
-        && let Ok((head, whole, len)) = text_head(path)
-    {
-        look.head = head;
-        look.cut = !whole;
-        look.len = len;
-    } else if office::is_document(path)
-        && let Ok(file) = open_file(path)
-        && let Some((head, cut)) = scour_extract::document_text(path, file, DOCUMENT_TEXT)
-    {
-        if shape == Shape::Nothing {
-            look.shape = "text".to_owned();
-            look.kind = "text/plain".to_owned();
+    if shape == Shape::Text {
+        let enc = encoding_of(&sniff).unwrap_or(Encoding::Utf8);
+        if len <= sniff.len() as u64 {
+            look.head = decode(&sniff, enc, true);
+            look.cut = false;
+        } else {
+            let cap = crate::read::TEXT_CAP;
+            let mut full = sniff;
+            full.reserve((cap.min(len) as usize).saturating_sub(full.len()));
+            if file
+                .take(cap.saturating_sub(full.len() as u64))
+                .read_to_end(&mut full)
+                .is_ok()
+            {
+                look.head = decode(&full, enc, true);
+                look.cut = len > cap;
+            }
         }
-        look.head = head;
-        look.cut = cut;
+    } else if office::is_document(path) {
+        use std::io::Seek as _;
+        if file.rewind().is_ok()
+            && let Some((head, cut)) = scour_extract::document_text(path, file, DOCUMENT_TEXT)
+        {
+            if shape == Shape::Nothing {
+                look.shape = "text".to_owned();
+                look.kind = "text/plain".to_owned();
+            }
+            look.head = head;
+            look.cut = cut;
+        }
     }
     look
-}
-
-fn read_magic_head(path: &std::path::Path) -> Vec<u8> {
-    let Ok(file) = open_file(path) else {
-        return Vec::new();
-    };
-    let mut buf = Vec::with_capacity(96);
-    let _ = file.take(96).read_to_end(&mut buf);
-    buf
 }
 
 /// A format a browser draws, by extension and not by content: the browser

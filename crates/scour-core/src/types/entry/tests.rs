@@ -172,6 +172,15 @@ fn every_kind_can_be_asked_for_by_its_own_token() {
         !Kind::OFFERED.contains(&Kind::Media),
         "retired, not offered"
     );
+    for (tr, expected) in [
+        ("çıktı", &[Kind::Build][..]),
+        ("ÇIKTI", &[Kind::Build][..]),
+        ("çalıştırılabilir", &[Kind::Exec][..]),
+        ("çıkartılabilir", &[Kind::Archive, Kind::Package][..]),
+    ] {
+        let folded = crate::text::DefaultFolder::of(tr);
+        assert_eq!(Kind::from_name(&folded), Some(expected), "{tr}");
+    }
 }
 
 #[test]

@@ -32,7 +32,7 @@ pub struct Drawing {
 }
 
 /// The most a gzipped metafile is let out to.
-const MOST_UNZIPPED: u64 = 256 << 20;
+const MOST_UNZIPPED: u64 = 64 << 20;
 
 /// An Enhanced Metafile: its header record, and the signature in it.
 pub fn is_emf(head: &[u8]) -> bool {
@@ -78,10 +78,10 @@ fn gunzip(bytes: &[u8]) -> Option<Vec<u8>> {
     use std::io::Read;
     let mut out = Vec::new();
     flate2::read::MultiGzDecoder::new(bytes)
-        .take(MOST_UNZIPPED)
+        .take(MOST_UNZIPPED + 1)
         .read_to_end(&mut out)
         .ok()?;
-    Some(out)
+    (out.len() as u64 <= MOST_UNZIPPED).then_some(out)
 }
 
 /// Little-endian reads that answer zero past the end: a short record reads

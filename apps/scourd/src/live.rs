@@ -166,6 +166,7 @@ impl Live {
         old.shutdown();
         let new = Arc::new(crate::wire::engine(
             &kept.config,
+            &kept.dir,
             Arc::clone(&self.index),
             &plan.sources,
             revision,
@@ -185,6 +186,7 @@ impl Live {
         let old = self.engine();
         let revision = old.status().revision + 1;
         old.shutdown();
+        let _ = std::fs::remove_file(kept.dir.join("zip-dirs.zst"));
         match self.index.clear() {
             Ok(gone) => scour_core::note!(
                 "scourd: the index was emptied ({gone} rows); walking every source again"
@@ -195,6 +197,7 @@ impl Live {
         }
         let new = Arc::new(crate::wire::engine(
             &kept.config,
+            &kept.dir,
             Arc::clone(&self.index),
             &plan.sources,
             revision,

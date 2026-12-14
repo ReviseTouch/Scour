@@ -62,7 +62,7 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
         Some(d) => Some(d),
         None => last_time(src)?,
     };
-    found.info.duration = secs.map(Duration::from_secs_f64);
+    found.info.duration = secs.and_then(|s| Duration::try_from_secs_f64(s).ok());
     Ok(())
 }
 

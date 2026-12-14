@@ -8,7 +8,6 @@ use crate::ids::digest;
 use crate::segment::Live;
 use scour_core::{Entry, Error, Result, SourceId};
 use std::path::Path;
-use std::time::Instant;
 
 /// How many entries may wait in memory before a segment is written.
 /// 100k is ~25 MB of `Entry` and leaves eleven segments after a million: a
@@ -370,7 +369,12 @@ impl NativeIndex {
         for e in newer {
             let d = digest(e.id.source, &e.path);
             match inner.staged_at.get(&d).copied() {
-                Some(i) if inner.staged[i].path == e.path => inner.staged[i] = e,
+                Some(i)
+                    if inner.staged[i].id.source == e.id.source
+                        && inner.staged[i].path == e.path =>
+                {
+                    inner.staged[i] = e
+                }
                 _ => {
                     inner.staged_at.insert(d, inner.staged.len());
                     inner.staged.push(e);
@@ -486,7 +490,14 @@ impl NativeIndex {
                     f.gone.extend(prefixes.iter().map(str::to_owned));
                 }
             }
+            let before = inner.staged.len();
             inner.staged.retain(|e| !prefixes.covers(&e.path));
+            if inner.staged.len() != before {
+                inner.staged_at.clear();
+                for (i, e) in inner.staged.iter().enumerate() {
+                    inner.staged_at.insert(digest(e.id.source, &e.path), i);
+                }
+            }
             inner.hidden_prefixes = prefixes;
         }
 
@@ -495,7 +506,11 @@ impl NativeIndex {
         // segment, where a binary search per path per segment spent most of a
         // hundred seconds on ten million entries.
         spare_unchanged(inner)?;
-        {
+        // **A buffer that emptied itself has nothing to flush.** On a rescan
+        // almost every entry leaves through `spare_unchanged` above; only kill
+        // existing rows when this flush will actually take their replacements.
+        let flushing_staged = !(discretionary && inner.staged.len() < MAX_STAGED);
+        if flushing_staged && !inner.staged.is_empty() {
             let Inner {
                 staged, segments, ..
             } = &mut *inner;
@@ -529,17 +544,11 @@ impl NativeIndex {
                 }
             }
         }
-        let t_kill = Instant::now();
-
-        // **A buffer that emptied itself has nothing to flush.** On a rescan
-        // almost every entry leaves through `spare_unchanged` above, and writing
-        // the rest turned an untouched disk into nine segments of two rows each.
-        let pending = if discretionary && inner.staged.len() < MAX_STAGED {
-            None
-        } else {
+        let pending = if flushing_staged {
             Self::take_staged(inner, durable)
+        } else {
+            None
         };
-        let _ = t_kill;
         // Copied, not written. The write is an `fsync` a segment and happens
         // once a second; doing it here held the index for 33 to 56 ms.
         for (i, live) in inner.segments.iter().enumerate() {

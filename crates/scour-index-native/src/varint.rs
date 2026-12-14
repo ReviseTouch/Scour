@@ -64,6 +64,7 @@ pub fn pack(out: &mut Vec<u8>, vals: &[i64], min: i64, bits: u32) {
 
 /// The `i`-th value of a packed block. Random access rather than bulk decode: a
 /// filter usually rejects a row on the first column it reads.
+#[inline]
 pub fn unpack_one(bytes: &[u8], min: i64, bits: u32, i: usize) -> i64 {
     if bits == 0 {
         return min;
@@ -71,6 +72,17 @@ pub fn unpack_one(bytes: &[u8], min: i64, bits: u32, i: usize) -> i64 {
     let start_bit = i * bits as usize;
     let start_byte = start_bit / 8;
     let offset = (start_bit % 8) as u32;
+    let mask = if bits >= 64 {
+        u64::MAX
+    } else {
+        (1u64 << bits) - 1
+    };
+    if offset + bits <= 64
+        && let Some(slice) = bytes.get(start_byte..start_byte + 8)
+    {
+        let word = u64::from_le_bytes(slice.try_into().unwrap());
+        return min.wrapping_add(((word >> offset) & mask) as i64);
+    }
     let mut acc: u128 = 0;
     // `bits` is at most 64, so with the offset this spans at most nine bytes.
     // A block cut short reads as zeroes rather than stopping the service.
@@ -83,18 +95,13 @@ pub fn unpack_one(bytes: &[u8], min: i64, bits: u32, i: usize) -> i64 {
     {
         acc |= u128::from(b) << (n * 8);
     }
-    let mask = if bits >= 64 {
-        u64::MAX
-    } else {
-        (1u64 << bits) - 1
-    };
     let raw = ((acc >> offset) as u64) & mask;
     min.wrapping_add(raw as i64)
 }
 
 /// Bytes a packed block of `n` values at `bits` each occupies. Not on any read
 /// path — a reader finds a block by its offset; the round-trip tests use it.
-#[allow(dead_code)]
+#[cfg(test)]
 pub fn packed_len(n: usize, bits: u32) -> usize {
     (n * bits as usize).div_ceil(8)
 }

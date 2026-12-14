@@ -60,3 +60,47 @@ pub(crate) fn find_on_path(name: &str) -> Option<std::path::PathBuf> {
             }
         })
 }
+
+/// Run a preview helper subprocess with a wall-clock timeout and bounded stdout,
+/// killing the child if it hangs or exceeds `max_stdout` bytes.
+pub(crate) fn run_bounded(
+    cmd: &mut std::process::Command,
+    timeout: std::time::Duration,
+    max_stdout: usize,
+) -> Option<Vec<u8>> {
+    use std::io::Read as _;
+    use std::process::Stdio;
+    cmd.stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null());
+    let mut child = cmd.spawn().ok()?;
+    let mut stdout = child.stdout.take()?;
+    let reader = std::thread::spawn(move || {
+        let mut buf = Vec::new();
+        let _ = (&mut stdout)
+            .take((max_stdout as u64).saturating_add(1))
+            .read_to_end(&mut buf);
+        buf
+    });
+    let deadline = std::time::Instant::now() + timeout;
+    let status = loop {
+        match child.try_wait() {
+            Ok(Some(st)) => break Some(st),
+            Ok(None) => {
+                if std::time::Instant::now() >= deadline {
+                    let _ = child.kill();
+                    let _ = child.wait();
+                    break None;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(10));
+            }
+            Err(_) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                break None;
+            }
+        }
+    };
+    let out = reader.join().ok()?;
+    (status?.success() && out.len() <= max_stdout).then_some(out)
+}

@@ -160,8 +160,11 @@ impl NativeIndex {
             });
         }
         let mut segments = Vec::with_capacity(meta.segments.len());
+        let mut sources = Vec::new();
         for s in &meta.segments {
-            segments.push(Live::open(dir, s.number, s.generation)?);
+            let live = Live::open(dir, s.number, s.generation)?;
+            live.collect_sources(&mut sources);
+            segments.push(live);
         }
         sweep_orphans(dir, &meta);
         let disk_bytes = std::sync::Arc::new(DirectoryBytes::new(dir));
@@ -170,6 +173,7 @@ impl NativeIndex {
             disk_bytes,
             inner: RwLock::new(Inner {
                 segments,
+                sources,
                 generation: meta.generation,
                 next_segment: meta.next_segment,
                 ..Inner::default()
@@ -309,7 +313,12 @@ impl Index for NativeIndex {
                     // `get`, not `[]`: the cost of being sure is nothing, and of
                     // being wrong a panic inside a write lock in a service.
                     match inner.staged_at.get(&d).copied() {
-                        Some(i) if inner.staged.get(i).is_some_and(|s| s.path == e.path) => {
+                        Some(i)
+                            if inner
+                                .staged
+                                .get(i)
+                                .is_some_and(|s| s.id.source == e.id.source && s.path == e.path) =>
+                        {
                             inner.staged[i] = e
                         }
                         _ => {
@@ -343,7 +352,7 @@ impl Index for NativeIndex {
         if std::env::var_os("SCOUR_SPARE_TRACE").is_some() {
             let n = report.seen().max(1);
             scour_core::note!(
-                "scourd: apply {n} kayit, {:.0?} ({:.2} us/kayit, sparing dahil)",
+                "scourd: apply {n} entries, {:.0?} ({:.2} us/entry, including sparing)",
                 began.elapsed(),
                 began.elapsed().as_secs_f64() * 1e6 / n as f64,
             );
@@ -559,6 +568,15 @@ impl Index for NativeIndex {
         for live in &self.inner.read().segments {
             live.release_pages();
         }
+        if let Some(mut inner) = self.inner.try_write() {
+            if inner.staged.is_empty() {
+                inner.staged.shrink_to_fit();
+                inner.staged_at.shrink_to_fit();
+            }
+            if inner.open.is_none() && inner.seen.is_empty() {
+                inner.seen.shrink_to_fit();
+            }
+        }
         // And the folder totals, 20 MB on this machine once anything was
         // ordered by size: rebuilt in a third of a second when next asked,
         // which an idle service can afford and a small machine cannot the
@@ -611,6 +629,58 @@ impl Index for NativeIndex {
             f(&seg.hit(row, name))
         })?;
         Ok(rows)
+    }
+
+    fn shared_sizes(
+        &self,
+        min_size: u64,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<HashMap<u64, u32>> {
+        let floor = min_size.min(i64::MAX as u64) as i64;
+        let inner = self.inner.read();
+        let mut counts: HashMap<u64, u32> = HashMap::new();
+        for live in &inner.segments {
+            let seg = live.view()?;
+            let doomed = Doomed::new(&seg, &inner.hidden_prefixes);
+            let rows = seg.rows();
+            for block in 0..rows.div_ceil(crate::columns::BLOCK) {
+                if block & 1023 == 0 && stop() {
+                    return Ok(HashMap::new());
+                }
+                if !seg.block_alive(block) {
+                    continue;
+                }
+                if let Some((_, hi)) = seg.cols.block_range(Field::Size, block)
+                    && hi < floor
+                {
+                    continue;
+                }
+                if let Some((lo, _)) = seg.cols.block_range(Field::IsDir, block)
+                    && lo > 0
+                {
+                    continue;
+                }
+                let from = block * crate::columns::BLOCK;
+                let to = (from + crate::columns::BLOCK).min(rows);
+                for row in from..to {
+                    if !seg.is_alive(row) {
+                        continue;
+                    }
+                    let size = seg.num_of(Field::Size, row);
+                    if size < floor || seg.num_of(Field::IsDir, row) != 0 {
+                        continue;
+                    }
+                    if !doomed.is_empty() && doomed.takes(&seg, row, seg.dir_id(row)) {
+                        continue;
+                    }
+                    let slot = counts.entry(size as u64).or_insert(0);
+                    *slot = slot.saturating_add(1);
+                }
+            }
+        }
+        counts.retain(|_, &mut n| n > 1);
+        counts.shrink_to_fit();
+        Ok(counts)
     }
 
     /// What each of these folders weighs and how many files it holds, from prefix

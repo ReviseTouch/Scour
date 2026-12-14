@@ -77,6 +77,7 @@ fields, never a bare string; `every_response_round_trips` guards it.
 | `coverage` | | `path` → what the index holds of that folder, which is what its `usage` did not weigh: `held` (inside an indexed root), else the `roots` at or below it; `scope`, the rule leaving the folder itself out; `inside`, the left-out folders found in it by name, each with its `rule` and whether an allow rule keeps it `partly`; `names`, the folder names left out at any depth. Asks the disk a `stat` a rule, which is why `usage` does not carry it |
 | `explain` | | `query`, `cursor` → the sentence, the coloured spans, completions — without running it |
 | `duplicates` | | `under`, `min_size`, `read_budget`, `top` → same-size groups and how many were **read** and proved identical |
+| `copies` | | `path`, `size`, `read` → the other indexed files sharing `size` (answered via `Index::shared_sizes` / `Index::scan`, fenced through `stat`), and with `read` whether each holds the same bytes |
 | `grep` | | `query`, `pattern` (in `text` mode supports `;`/`\|` OR, space AND, `!term` NOT, `"phrase"`, `~word` the word or one with as many mistakes as `fuzzy:` forgives a word that long, misspelt only where a word begins; `\~` or `"~"` is a tilde), `mode` (`text`/`regex`/`hex`, where `??` is any byte and a leading `^` the file's first byte), `exact_case`, `binary`, `markup` (a DOCX, XLSX, ODT or UDF searched as the XML it is, tags included, not as the text it shows), `sort`, `descending`, `offset`, `top`, `hits`, `read_budget`, `max_size`, `timeout_ms` → the files of the query that hold the pattern, in `sort` order, each with `meta`, `kind` and the lines it is on; what was left unread and why (`binary`, `too_big`, `unreadable`, `header_only` — pictures, sound, video, disk images, read only for `hex` — `no_reader` — PDF and legacy Office, until they have one — `locked`, `offline`: cloud placeholders and files on FUSE mounts that fetch from elsewhere (rclone, sshfs, cloud drives; not `fuseblk`), which reading would download, `no_text`: documents that opened and hold no text, and `broken`: documents that would not open); `rate_mib` caps how fast it reads, and past its first batch a reading runs at the lowest disk and CPU priority; `next`, the `offset` to go on from when it stopped short |
 | `sources`, `status`, `stats`, `syntax`, `places`, `rules` | | facts, never sentences; `status.asking` counts the disks waiting to be asked about |
 | `volumes` | | every disk `scour-volumes` finds, each with its state: `auto`, `chosen`, `configured`, `off`, `asking`, `later`, `manual`; a disk's `free` bytes are read when the answer is made, not when the disk was found |
@@ -158,7 +159,8 @@ One page and its JSON routes; no framework, no async runtime. **127.0.0.1
 only**, a token per run, `Origin` checked, `GET` reads and `POST` acts.
 `/api/open` runs executables through the index's own `stat` fence; `--no-run`
 reveals the folder instead, `--no-launch` removes launching routes (`/api/open`,
-`/api/pick-folder`), `--no-preview` removes `/api/preview` and `/api/grep`, and
+`/api/pick-folder`), `--no-preview` removes `/api/preview`, `/api/grep`, and
+content-reading comparisons on `/api/copies` and `/api/duplicates`, and
 `--no-thumbnails` removes `/api/thumb`. `maintain` is not routed.
 
 ### Window — `scour-gui`, terminal — `scour-tui`

@@ -115,7 +115,7 @@ const STRUCTURED_BINARY: &[&str] = &[
 /// facts beside its files — and the packages that are zips.
 #[rustfmt::skip]
 const ARCHIVES: &[&str] = &[
-    "deb", "udeb", "rpm", "cab", "msu", "iso", "txz", "tzst", "tlz", "taz", "cb7", "cbr",
+    "deb", "udeb", "rpm", "cab", "msu", "iso", "txz", "tzst", "tlz", "taz", "tbz", "tbz2", "cb7", "cbr",
 ];
 #[rustfmt::skip]
 const APP_ZIPS: &[&str] = &[
@@ -487,6 +487,7 @@ fn a_tar_packed_whole_is_known_by_its_name() {
         Some("tar")
     );
     assert_eq!(tar("linux-6.12.tar.XZ"), Some("tar"));
+    assert_eq!(tar("a.tar.bz2"), Some("tar"));
     assert_eq!(tar("a.tar.lz"), Some("tar"));
     // A module packed alone is no archive; nor is a name that is all suffix.
     assert_eq!(tar("/usr/lib/modules/6.12/kernel/ext4.ko.zst"), None);

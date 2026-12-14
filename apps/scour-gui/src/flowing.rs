@@ -13,6 +13,9 @@ use i_slint_common::styled_text::{FormattedSpan, Style, StyledTextParagraph};
 use scour_flow::{Align, Block, Flow, Locale, Marks, Para, Sheet};
 
 use crate::ui::{FlowCell, FlowRow, GridCellView, GridRowView, MainWindow};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static FLOW_GEN: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     /// The book on show, and how its numbers are punctuated: a tab picks a
@@ -103,6 +106,7 @@ pub fn show(w: &MainWindow, path: &str, flow: Flow, language: &str) {
 }
 
 fn draw(w: &MainWindow, path: &str, flow: Flow, language: &str) {
+    let generation = FLOW_GEN.fetch_add(1, Ordering::AcqRel) + 1;
     TEXT.with(|t| *t.borrow_mut() = flow.plain_text(&Locale::of(language)));
     DRAWN.with(|d| *d.borrow_mut() = path.to_owned());
     let marks = found_words(w);
@@ -186,9 +190,15 @@ fn draw(w: &MainWindow, path: &str, flow: Flow, language: &str) {
         .name("scour-flow-pictures".into())
         .spawn(move || {
             for (row, data) in pictures {
+                if FLOW_GEN.load(Ordering::Acquire) != generation {
+                    break;
+                }
                 let Some(buf) = decode(&data) else { continue };
                 let (weak, path) = (weak.clone(), path.clone());
                 let _ = slint::invoke_from_event_loop(move || {
+                    if FLOW_GEN.load(Ordering::Acquire) != generation {
+                        return;
+                    }
                     let Some(w) = weak.upgrade() else { return };
                     if w.get_peek_path().as_str() != path || !w.get_peek_flowing() {
                         return;
@@ -231,6 +241,7 @@ impl Card {
 
 /// Back to nothing: another file, or none.
 pub fn clear(w: &MainWindow) {
+    FLOW_GEN.fetch_add(1, Ordering::AcqRel);
     TEXT.with(|t| t.borrow_mut().clear());
     DRAWN.with(|d| d.borrow_mut().clear());
     if w.get_peek_flow_marks().row_count() > 0 {

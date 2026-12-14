@@ -40,6 +40,7 @@ fn filterable(test: &Test) -> Option<Vec<u8>> {
     match test {
         Test::NameHas(n) | Test::NameHasCased { folded: n, .. } => Some(n.folded().to_vec()),
         Test::NameHasMarked(m) => Some(m.folded.folded().to_vec()),
+        Test::NameEndsWith(s) if s.len() >= 3 => Some(s.to_vec()),
         // A name with extension `pdf` contains `.pdf`. One extension only: a list
         // would need the union of its lists, not the intersection.
         Test::Ext { list, .. } => match &list[..] {
@@ -179,6 +180,7 @@ impl Plan {
             matches!(
                 t,
                 Test::NameHas(_)
+                    | Test::NameEndsWith(_)
                     | Test::NameGlob(_)
                     | Test::Ext { .. }
                     | Test::PathIn(_)

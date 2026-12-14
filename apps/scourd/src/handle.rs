@@ -137,9 +137,12 @@ fn run(
                 took_us: began.elapsed().as_micros() as u64,
             }
         }
-        Request::Stat { path } => Response::Stat(match crate::member_preview::stat(engine, &path) {
-            Some(res) => res?,
-            None => engine.stat(&path)?,
+        Request::Stat { path } => Response::Stat(match engine.stat(&path) {
+            Ok(entry) => entry,
+            Err(err) => match crate::member_preview::stat(engine, &path) {
+                Some(res) => res?,
+                None => return Err(err),
+            },
         }),
         Request::Usage { path, top, query } => Response::Usage(engine.usage(&path, top, &query)?),
         Request::Coverage { path } => Response::Coverage(engine.coverage(&path)),
@@ -159,7 +162,12 @@ fn run(
             )?;
             duplicates_answer(r)
         }
-        Request::Copies { path, size, read } => copies_answer(engine.copies(&path, size, read)?),
+        Request::Copies { path, size, read } => {
+            if scour_core::path::split_archive_member(&path).is_none() {
+                let _ = engine.stat(&path)?;
+            }
+            copies_answer(engine.copies(&path, size, read)?)
+        }
         Request::Grep {
             query,
             pattern,

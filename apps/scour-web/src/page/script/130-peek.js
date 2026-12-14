@@ -122,7 +122,12 @@
 
   /* Each part of the folder a press that searches it, `~` for home: the same
      term "Search this folder" writes. */
-  function peekCrumbsOf(dir) {
+  function peekCrumbsOf(rawDir) {
+    const bang = rawDir ? rawDir.indexOf("!") : -1;
+    const diskFile = bang > 0 ? rawDir.slice(0, bang) : null;
+    const dir = diskFile
+      ? (diskFile.lastIndexOf("/") > 0 ? diskFile.slice(0, diskFile.lastIndexOf("/")) : "/")
+      : rawDir;
     const out = [];
     const part = (label, path) => {
       const b = document.createElement("button");
@@ -195,7 +200,7 @@
     const b = e.target.closest("button[data-act]");
     const f = PEEK.row;
     if (!b || !f) return;
-    const p = f.path + "/" + f.name;
+    const p = joinPath(f.path, f.name);
     if (b.dataset.act === "menu") {
       /* Not on to the page, whose every click shuts the menu. */
       e.stopPropagation();
@@ -721,7 +726,7 @@
         row.className = "new";
         const nm = document.createElement("span");
         nm.textContent = f.name;
-        nm.title = f.path + "/" + f.name;
+        nm.title = joinPath(f.path, f.name);
         const when = document.createElement("b");
         when.textContent = f.mtime ? ago(f.mtime) : "";
         row.append(nm, when);
@@ -805,7 +810,7 @@
   function drawPeek(f) {
     if (!PEEK.on || !f) return;
     if (SEL.size > 1) { peekMany(); return; }
-    const full = f.path + "/" + f.name;
+    const full = joinPath(f.path, f.name);
     if (full === PEEK.path) return;
     archiveFollow(full, false);
     PEEK.path = full;

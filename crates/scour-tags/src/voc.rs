@@ -62,7 +62,7 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
         Some(_) => "ADPCM",
     });
     if secs > 0.0 {
-        found.info.duration = Some(Duration::from_secs_f64(secs));
+        found.info.duration = Duration::try_from_secs_f64(secs).ok();
     }
     Ok(())
 }

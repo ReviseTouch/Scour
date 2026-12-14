@@ -74,6 +74,7 @@ pub fn build_sorted(pass: &mut dyn FnMut(&mut dyn FnMut(&Entry))) -> SegmentByte
         let name = e.name();
         tri.push_folded(names.push_and_fold(name));
     });
+    let (tri_dict, tri_post) = tri.finish();
     let (dir_bytes, remap) = dirs.finish();
     // `intern` hands out provisional numbers; the table is sorted when written.
     // Remapped in place — the path order below wants the final numbers.
@@ -119,7 +120,6 @@ pub fn build_sorted(pass: &mut dyn FnMut(&mut dyn FnMut(&Entry))) -> SegmentByte
     let (norder, order) = crate::name_order::build_reusing(rows, names.folded(), dir_of);
     let eorder = crate::extension_order::build(rows, names.spelled(), names.folded(), order);
 
-    let (tri_dict, tri_post) = tri.finish();
     // The block table is prepended in place, so finishing never holds a second
     // copy of the fold.
     let (spell, folded_bytes) = names.finish_both();

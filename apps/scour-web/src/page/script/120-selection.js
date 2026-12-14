@@ -96,7 +96,7 @@
     for (let i = lo; i <= hi; i++) {
       const f = LIST.rows.get(i);
       if (f) {
-        const p = f.path + "/" + f.name;
+        const p = joinPath(f.path, f.name);
         SEL.set(p, f);
         SEL_AT.set(p, i);
       }
@@ -273,7 +273,7 @@
       SEL.clear();
       SEL_AT.clear();
       for (const [idx, f] of LIST.rows) {
-        const p = f.path + "/" + f.name;
+        const p = joinPath(f.path, f.name);
         SEL.set(p, f);
         SEL_AT.set(p, idx);
       }

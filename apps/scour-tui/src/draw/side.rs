@@ -36,13 +36,18 @@ pub(super) fn head_of(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark:
         Some(look) => {
             // The content type and not the size: for a symlink the two disagree,
             // and the number that stands is the column's.
+            let shape_said = if look.shape == "too_large" {
+                app.say("too large to preview")
+            } else {
+                std::borrow::Cow::Borrowed(look.shape.as_str())
+            };
             lines.push(Line::from(vec![
                 Span::styled(
                     format!(" {}", look.kind),
                     Style::new().fg(theme.key()).add_modifier(Modifier::BOLD),
                 ),
                 Span::styled(
-                    format!("  ·  {}", look.shape),
+                    format!("  ·  {shape_said}"),
                     Style::new().fg(theme.ink_3()),
                 ),
             ]));

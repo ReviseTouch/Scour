@@ -62,7 +62,7 @@ impl<'a> Rollup<'a> {
         Rollup {
             req,
             now,
-            scope: req.path.trim_end_matches('/').to_owned(),
+            scope: scope_of(&req.path),
             own: HashMap::new(),
         }
     }
@@ -72,10 +72,7 @@ impl<'a> Rollup<'a> {
         if self.scope.is_empty() {
             return true;
         }
-        path == self.scope
-            || (path.len() > self.scope.len()
-                && path.starts_with(&self.scope)
-                && path.as_bytes()[self.scope.len()] == b'/')
+        path == self.scope || strictly_below(path, &self.scope)
     }
 
     /// Accumulate one segment's rows.
@@ -521,9 +518,12 @@ fn scope_of(path: &str) -> String {
 /// Is `path` **strictly** below `prefix`? Not [`scour_core::under`]: a rollup
 /// asks what a directory *contains*, so it is not one of its own children.
 fn strictly_below(path: &str, prefix: &str) -> bool {
+    if prefix.is_empty() {
+        return false;
+    }
     let p = prefix.trim_end_matches('/');
     if p.is_empty() {
-        return true;
+        return path.len() > 1 && path.starts_with('/');
     }
     path.len() > p.len() && path.starts_with(p) && path.as_bytes()[p.len()] == b'/'
 }

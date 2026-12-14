@@ -78,6 +78,10 @@ pub(super) fn api_openers(stream: &mut TcpStream, client: &Pool, req: &http::Req
         http::fail(stream, "400 Bad Request", "no path");
         return;
     };
+    if scour_core::path::split_archive_member(path).is_some() {
+        http::fail(stream, "400 Bad Request", "archive entries cannot be opened directly here");
+        return;
+    }
     if !matches!(
         call(
             client,
@@ -109,6 +113,10 @@ pub(super) fn api_open_with(stream: &mut TcpStream, client: &Pool, req: &http::R
         http::fail(stream, "400 Bad Request", "no path or no id");
         return;
     };
+    if scour_core::path::split_archive_member(path).is_some() {
+        http::fail(stream, "400 Bad Request", "archive entries cannot be opened directly here");
+        return;
+    }
     if !matches!(
         call(
             client,
@@ -146,6 +154,13 @@ pub(super) fn api_rename(stream: &mut TcpStream, client: &Pool, req: &http::Req)
         http::fail(stream, "400 Bad Request", "no path or no name");
         return;
     };
+    if scour_core::path::split_archive_member(path).is_some() {
+        http::json(
+            stream,
+            &serde_json::json!({ "refused": "cannot rename entries inside an archive" }),
+        );
+        return;
+    }
     if !matches!(
         call(
             client,
@@ -188,6 +203,10 @@ pub(super) fn api_trash(stream: &mut TcpStream, client: &Pool, req: &http::Req) 
     let mut gone = Vec::new();
     let mut refused = Vec::new();
     for path in &asked {
+        if scour_core::path::split_archive_member(path).is_some() {
+            refused.push(format!("{path}: inside an archive"));
+            continue;
+        }
         // In the index, or not ours.
         if !matches!(
             call(client, Request::Stat { path: path.clone() }),
@@ -258,6 +277,10 @@ pub(super) fn api_delete(stream: &mut TcpStream, client: &Pool, req: &http::Req)
     let (known, mut refused) = fenced(client, &asked);
     let mut gone = 0usize;
     for path in &known {
+        if scour_core::path::split_archive_member(path).is_some() {
+            refused.push(format!("{path}: inside an archive"));
+            continue;
+        }
         match scour_trash::erase(&scour_core::path::to_path(path)) {
             Ok(()) => gone += 1,
             Err(e) => refused.push(format!("{path}: {e}")),
@@ -280,8 +303,13 @@ pub(super) fn api_reveal(stream: &mut TcpStream, client: &Pool, req: &http::Req)
         return;
     }
     let (known, refused) = fenced(client, &asked);
-    let native: Vec<std::path::PathBuf> =
-        known.iter().map(|p| scour_core::path::to_path(p)).collect();
+    let native: Vec<std::path::PathBuf> = known
+        .iter()
+        .map(|p| {
+            let disk = scour_core::path::split_archive_member(p).map_or(p.as_str(), |(a, _)| a);
+            scour_core::path::to_path(disk)
+        })
+        .collect();
     let paths: Vec<&std::path::Path> = native.iter().map(std::path::PathBuf::as_path).collect();
     scour_openers::reveal(&paths);
     http::json(
@@ -316,7 +344,15 @@ pub(super) fn api_send(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
         http::fail(stream, "400 Bad Request", "no paths or no target");
         return;
     };
-    let (known, refused) = fenced(client, &asked);
+    let (mut known, mut refused) = fenced(client, &asked);
+    known.retain(|p| {
+        if scour_core::path::split_archive_member(p).is_some() {
+            refused.push(format!("{p}: inside an archive"));
+            false
+        } else {
+            true
+        }
+    });
     if known.is_empty() {
         http::json(stream, &serde_json::json!({ "error": refused.join("\n") }));
         return;
@@ -345,7 +381,15 @@ pub(super) fn api_send(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
 /// read on Linux. The tray is a window of its own, whose drag is real.
 pub(super) fn api_drag(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
     let asked = paths_in(req);
-    let (known, refused) = fenced(client, &asked);
+    let (mut known, mut refused) = fenced(client, &asked);
+    known.retain(|p| {
+        if scour_core::path::split_archive_member(p).is_some() {
+            refused.push(format!("{p}: inside an archive"));
+            false
+        } else {
+            true
+        }
+    });
     if known.is_empty() {
         http::json(stream, &serde_json::json!({ "error": refused.join("\n") }));
         return;
@@ -396,7 +440,72 @@ pub(super) fn api_open(stream: &mut TcpStream, client: &Pool, req: &http::Req, m
         }
     };
 
-    let native = scour_core::path::to_path(&entry.path);
+    let is_member = scour_core::path::split_archive_member(&entry.path);
+    let disk_native = match is_member {
+        Some((arch, _)) => scour_core::path::to_path(arch),
+        None => scour_core::path::to_path(&entry.path),
+    };
+    if req.param("what") == Some("folder") {
+        let p = disk_native.as_path();
+        scour_openers::reveal(&[p]);
+        http::json(
+            stream,
+            &serde_json::json!({ "opened": p.parent().unwrap_or(p).to_string_lossy() }),
+        );
+        return;
+    }
+    let runnable = !entry.is_dir && scour_core::runs_when_opened(entry.name(), entry.meta.mode);
+    if let Some((arch, inner)) = is_member {
+        if runnable || entry.is_dir {
+            let p = disk_native.as_path();
+            scour_openers::reveal(&[p]);
+            http::json(
+                stream,
+                &serde_json::json!({
+                    "opened": p.parent().unwrap_or(p).to_string_lossy(),
+                    "folder_instead": true,
+                }),
+            );
+            return;
+        }
+        let max_bytes = match call(client, Request::Settings {}) {
+            Ok(Response::Settings(s)) => s.zip_preview_max_bytes(),
+            _ => scour_extract::member::DEFAULT_PREVIEW_MAX,
+        }
+        .max(scour_extract::member::MAX_OPEN_BYTES);
+        let tag = format!("web-open-{}", std::process::id());
+        let staged = match scour_extract::member::stage_single_member(
+            &scour_core::path::to_path(arch),
+            inner,
+            max_bytes,
+            None,
+            &tag,
+        ) {
+            Ok(s) => s,
+            Err(scour_extract::member::MemberError::TooLarge { .. }) => {
+                http::fail(
+                    stream,
+                    "413 Content Too Large",
+                    "entry exceeds ZIP open size limit",
+                );
+                return;
+            }
+            Err(_) => {
+                http::fail(stream, "415 Unsupported Media Type", "cannot unpack entry");
+                return;
+            }
+        };
+        match scour_openers::open(staged.as_os_str()) {
+            Ok(_) => http::json(
+                stream,
+                &serde_json::json!({ "opened": staged.to_string_lossy() }),
+            ),
+            Err(e) => http::fail(stream, "500 Internal Server Error", &e.to_string()),
+        }
+        return;
+    }
+
+    let native = disk_native;
     let p = native.as_path();
 
     // The desktop's own quick-look: a viewer rather than the handler the

@@ -35,11 +35,7 @@ pub(super) fn peek(
 ) {
     if !w.get_peeking() {
         if !state.borrow().peek_path.is_empty() {
-            crate::copies::clear(w);
-            state.borrow_mut().peek_path.clear();
-            crate::archive_extract::clear_preview_slots();
-            crate::archive_view::follow(w, "");
-            media::offer(w, cat, "", "");
+            close(w, state, cat);
         }
         return;
     }
@@ -75,6 +71,7 @@ pub(super) fn peek(
             .unwrap_or_default()
     };
     let same_outer = w.get_peek_from_archive()
+        && scour_core::path::split_archive_member(&path).is_none()
         && scour_core::path::split_archive_member(&state.borrow().peek_path)
             .is_some_and(|(arch, _)| arch == path);
     if path == state.borrow().peek_path || same_outer {
@@ -218,9 +215,27 @@ pub(crate) fn restore_archive_head(
     head_of(w, cat, archive_path, false, ktoken);
     w.set_peek_from_archive(false);
     w.set_peek_opens(true);
+    FLOW_ASKED.with(|f| *f.borrow_mut() = None);
+    link.send(Ask::Peek {
+        path: archive_path.to_owned(),
+        at: None,
+        line: None,
+    });
     link.send(Ask::PeekFacts {
         path: archive_path.to_owned(),
     });
+}
+
+/// Tear down every active preview reader before unlinking staged temporary slots.
+pub(crate) fn close(w: &MainWindow, state: &Rc<RefCell<State>>, cat: &Catalogue) {
+    media::offer(w, cat, "", "");
+    crate::flowing::clear(w);
+    crate::copies::clear(w);
+    crate::archive_view::follow(w, "");
+    w.set_peek_from_archive(false);
+    state.borrow_mut().peek_path.clear();
+    blank(w);
+    crate::archive_extract::clear_preview_slots();
 }
 
 /// Once the hand rests on a row, the rows above and below it that are drawn
@@ -416,9 +431,10 @@ pub(super) fn reread(w: &MainWindow, link: &Link, ratio: f32, rail_px: f32) {
 /// file a content search shows, which the list does not hold.
 pub(super) fn head_of(w: &MainWindow, cat: &Catalogue, path: &str, is_dir: bool, ktoken: &str) {
     blank(w);
+    let disk = scour_core::path::split_archive_member(path).map_or(path, |(arch, _)| arch);
     w.set_peek_name(scour_ui::path::leaf(path).into());
     w.set_peek_path(path.into());
-    w.set_peek_crumbs(crumbs(w, scour_ui::path::folder(path)));
+    w.set_peek_crumbs(crumbs(w, scour_ui::path::folder(disk)));
     w.set_peek_acts(acts(cat, is_dir, false, 1));
     w.set_peek_ktoken(ktoken.into());
     w.set_peek_dir(is_dir);
@@ -432,6 +448,7 @@ pub(super) fn head_of(w: &MainWindow, cat: &Catalogue, path: &str, is_dir: bool,
 fn blank(w: &MainWindow) {
     LAST_ENTRY.with(|e| *e.borrow_mut() = None);
     LAST_FT.with(|f| *f.borrow_mut() = None);
+    crate::copies::clear(w);
     peek::clear(w);
     w.set_peek_ft_title(slint::SharedString::new());
     w.set_peek_ft_sub(slint::SharedString::new());

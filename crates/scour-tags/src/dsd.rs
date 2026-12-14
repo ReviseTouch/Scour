@@ -18,7 +18,7 @@ pub(crate) fn dsf<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::Re
     if let Some(n) = le64(&h, 64)
         && rate > 0
     {
-        found.info.duration = Some(Duration::from_secs_f64(n as f64 / f64::from(rate)));
+        found.info.duration = Duration::try_from_secs_f64(n as f64 / f64::from(rate)).ok();
     }
     if let Some(meta) = le64(&h, 20).filter(|&m| m > 0 && m < src.len) {
         id3::v2(src, meta, found)?;
@@ -83,7 +83,7 @@ pub(crate) fn dff<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::Re
         }
         _ => None,
     };
-    found.info.duration = secs.map(Duration::from_secs_f64);
+    found.info.duration = secs.and_then(|s| Duration::try_from_secs_f64(s).ok());
     Ok(())
 }
 

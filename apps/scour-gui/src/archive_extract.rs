@@ -44,18 +44,31 @@ pub(crate) fn preview_limit_bytes() -> u64 {
     PREVIEW_LIMIT_BYTES.load(Ordering::Relaxed)
 }
 
+fn slot_tag(base: &str) -> String {
+    format!("{base}-{}", std::process::id())
+}
+
+fn is_active(id: u64) -> bool {
+    slot()
+        .lock()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .is_some_and(|j| j.id == id)
+}
+
 pub(crate) fn init_cleanup() {
     purge_legacy_member_dirs(&[]);
-    clear_staged_members(None, None);
+    clear_all_staged();
 }
 
 pub(crate) fn clear_preview_slots() {
-    clear_staged_members(None, Some("peek"));
-    clear_staged_members(None, Some("media"));
+    clear_staged_members(None, Some(&slot_tag("peek")));
+    clear_staged_members(None, Some(&slot_tag("media")));
 }
 
 pub(crate) fn clear_all_staged() {
-    clear_staged_members(None, None);
+    clear_preview_slots();
+    clear_staged_members(None, Some(&slot_tag("open")));
 }
 
 /// Ephemeral file path for preview decoding; unlinks automatically when dropped.
@@ -73,7 +86,8 @@ pub(crate) fn scoped_preview_path(path: &str) -> Option<(PathBuf, Option<ScopedM
 pub(crate) fn staged_preview_path(path: &str, tag: &str) -> Option<PathBuf> {
     if let Some((archive, member)) = scour_core::path::split_archive_member(path) {
         let arch = scour_core::path::to_path(archive);
-        return stage_single_member(&arch, member, preview_limit_bytes(), None, tag).ok();
+        return stage_single_member(&arch, member, preview_limit_bytes(), None, &slot_tag(tag))
+            .ok();
     }
     Some(scour_core::path::to_path(path))
 }
@@ -83,7 +97,9 @@ pub(crate) fn staged_open_path(path: &str) -> PathBuf {
     if let Some((archive, member)) = scour_core::path::split_archive_member(path) {
         let arch = scour_core::path::to_path(archive);
         let limit = preview_limit_bytes().max(MAX_OPEN_BYTES);
-        if let Ok(staged) = stage_single_member(&arch, member, limit, None, "open") {
+        if let Ok(staged) =
+            stage_single_member(&arch, member, limit, None, &slot_tag("open"))
+        {
             return staged;
         }
     }
@@ -155,8 +171,8 @@ pub(crate) fn start(w: &MainWindow, cat: &Catalogue, archive_path: String, targe
     let job_id = next_id();
     {
         let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
-        if let Some(prev) = guard.take() {
-            prev.stop.store(true, Ordering::Release);
+        if guard.is_some() {
+            return;
         }
         *guard = Some(ActiveJob {
             id: job_id,
@@ -236,6 +252,9 @@ pub(crate) fn start(w: &MainWindow, cat: &Catalogue, archive_path: String, targe
                     };
                     let weak = weak.clone();
                     let _ = slint::invoke_from_event_loop(move || {
+                        if !is_active(job_id) {
+                            return;
+                        }
                         if let Some(w) = weak.upgrade()
                             && w.get_archive_extract_running()
                         {
@@ -247,9 +266,12 @@ pub(crate) fn start(w: &MainWindow, cat: &Catalogue, archive_path: String, targe
                 true
             });
 
-        clear_job(job_id);
+        let was_active = take_if_active(job_id);
         let into_str = into.to_string_lossy().into_owned();
         let _ = slint::invoke_from_event_loop(move || {
+            if !was_active {
+                return;
+            }
             let Some(w) = weak.upgrade() else { return };
             w.set_archive_extract_running(false);
             match outcome {
@@ -281,8 +303,14 @@ pub(crate) fn start(w: &MainWindow, cat: &Catalogue, archive_path: String, targe
 }
 
 fn clear_job(id: u64) {
+    let _ = take_if_active(id);
+}
+
+fn take_if_active(id: u64) -> bool {
     let mut guard = slot().lock().unwrap_or_else(|p| p.into_inner());
     if guard.as_ref().is_some_and(|j| j.id == id) {
         *guard = None;
+        return true;
     }
+    false
 }

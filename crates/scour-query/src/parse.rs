@@ -816,23 +816,8 @@ pub(crate) fn split_cmp(v: &str) -> (Cmp, &str) {
 
 /// `>1mb`, `<=500kb`, `=0`. Multipliers are binary, as file managers report them.
 fn parse_size(v: &str) -> Option<Match> {
-    let (cmp, rest) = split_cmp(v);
-    let rest = rest.trim();
-    let (num, mult) = if let Some(n) = rest.strip_suffix("tb") {
-        (n, 1024_i64.pow(4))
-    } else if let Some(n) = rest.strip_suffix("gb") {
-        (n, 1024_i64.pow(3))
-    } else if let Some(n) = rest.strip_suffix("mb") {
-        (n, 1024 * 1024)
-    } else if let Some(n) = rest.strip_suffix("kb") {
-        (n, 1024)
-    } else if let Some(n) = rest.strip_suffix('b') {
-        (n, 1)
-    } else {
-        (rest, 1)
-    };
-    let value: f64 = num.trim().parse().ok()?;
-    Some(Match::Size(cmp, (value * mult as f64) as i64))
+    let (cmp, _) = split_cmp(v);
+    Some(Match::Size(cmp, crate::fields::parse_size_value(v)?))
 }
 
 #[cfg(test)]

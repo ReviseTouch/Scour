@@ -29,6 +29,9 @@ fn same_row(a: &Row, b: &Row) -> bool {
         && a.has_sys_icon == b.has_sys_icon
         && a.sys_icon == b.sys_icon
         && a.runs == b.runs
+        && a.twins == b.twins
+        && a.found.row_count() == b.found.row_count()
+        && a.found.iter().zip(b.found.iter()).all(|(x, y)| x == y)
         && a.cells.row_count() == b.cells.row_count()
         && a.cells.iter().zip(b.cells.iter()).all(|(x, y)| x == y)
 }
@@ -676,9 +679,9 @@ pub struct Pick {
 impl Pick {
     /// The directory it sits in — what "open their folders" opens.
     pub fn folder(&self) -> &str {
-        // `.` where the shared one says nothing: this goes to a file manager,
-        // and an empty string is not somewhere to open.
-        match scour_ui::path::folder(&self.path) {
+        let disk = scour_core::path::split_archive_member(&self.path)
+            .map_or(self.path.as_str(), |(arch, _)| arch);
+        match scour_ui::path::folder(disk) {
             "" => ".",
             up => up,
         }
@@ -704,6 +707,8 @@ pub struct Rows {
     /// How many rows in hand nobody has looked for a picture for; zero lets the
     /// sweep skip a tick. May be too high, never too low: too low loses a picture.
     unlooked: Flag<usize>,
+    /// Whether the most recent [`Rows::put`] altered any row or the total length.
+    last_changed: Flag<bool>,
     notify: slint::ModelNotify,
     /// The list's slots, told of every change the view is told of.
     slots: RefCell<std::rc::Weak<Slots>>,
@@ -717,6 +722,7 @@ impl Default for Rows {
             want: Flag::new(None),
             resets: Flag::new(0),
             unlooked: Flag::new(0),
+            last_changed: Flag::new(false),
             notify: slint::ModelNotify::default(),
             slots: RefCell::new(std::rc::Weak::new()),
         }
@@ -740,6 +746,8 @@ impl Rows {
         let mut known: std::collections::HashMap<String, Pic> = std::collections::HashMap::new();
         let mut drawn: std::collections::HashMap<String, slint::Image> =
             std::collections::HashMap::new();
+        let mut picked_before: std::collections::HashSet<String> =
+            std::collections::HashSet::new();
         {
             let pages = self.pages.borrow();
             if pages.holds(page) {
@@ -748,6 +756,9 @@ impl Rows {
                     let path = kept.row.path.to_string();
                     if kept.pic == Pic::Shown {
                         drawn.insert(path.clone(), kept.row.thumb.clone());
+                    }
+                    if kept.row.picked {
+                        picked_before.insert(path.clone());
                     }
                     known.insert(path, kept.pic);
                     had += 1;
@@ -773,6 +784,9 @@ impl Rows {
                 {
                     row.thumb = image.clone();
                     row.shot = true;
+                }
+                if picked_before.contains(row.path.as_str()) {
+                    row.picked = true;
                 }
                 Kept {
                     bytes: bytes.get(i).copied().unwrap_or(0),
@@ -816,13 +830,23 @@ impl Rows {
                     differ.len(),
                     to - from
                 ));
+                self.last_changed.set(!differ.is_empty());
                 for row in differ {
                     self.changed(row);
                 }
             }
-            other => self.tell(other),
+            other => {
+                self.last_changed
+                    .set(!matches!(other, scour_page::Change::Nothing));
+                self.tell(other);
+            }
         }
         arrived
+    }
+
+    /// Whether the last [`Rows::put`] changed any row or the result's length.
+    pub fn changed_last(&self) -> bool {
+        self.last_changed.get()
     }
 
     /// One row is not what it was: the view and the slot showing it are told.
@@ -890,6 +914,12 @@ impl Rows {
     /// dropped: a stale page draws at once and is corrected when its answer lands.
     pub fn mark(&self, revision: u64) {
         self.pages.borrow_mut().mark(revision);
+    }
+
+    /// Keep held rows visible across a service restart while marking them stale.
+    pub fn invalidate(&self) {
+        self.pages.borrow_mut().invalidate();
+        self.want.set(None);
     }
 
     /// Take the arrival flags off the rows that are held — only those, never a

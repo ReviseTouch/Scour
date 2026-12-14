@@ -29,6 +29,7 @@ pub use ground::{Ground, readers};
 pub use near::Forgive;
 pub use order::Order;
 pub use pattern::{BadPattern, Letters, Needle, Pattern};
+pub use quiet::give_way;
 pub use read::open_local_file;
 pub use scan::{Enter, File, Options, Outcome, Scanner, Skip};
 pub use surefoot::Medium;

@@ -60,3 +60,28 @@ fn magic_bytes_identify_extensionless_files_and_flag_real_mismatches() {
     let png_magic = by_magic(b"\x89PNG\r\n\x1a\n", "en").expect("png magic");
     assert!(png_magic.name.to_uppercase().contains("PNG"), "{png_magic:?}");
 }
+
+#[test]
+fn exact_names_zip_containers_and_curated_formats_never_say_unknown() {
+    for exact in ["/src/Makefile", "/app/Dockerfile", "/proj/CMakeLists.txt"] {
+        let info = identify(exact, None, "tr").unwrap_or_else(|| panic!("missing exact name: {exact}"));
+        assert!(!info.name.is_empty() && !info.name.to_lowercase().contains("bilinmeyen"), "{exact}: {info:?}");
+    }
+    for zip_ext in [
+        "whl", "nupkg", "vsix", "ipa", "npz", "kra", "ora", "sketch", "fcstd", "xmind",
+        "procreate", "cbz", "kmz", "jar", "xpi", "3mf", "pt",
+    ] {
+        let path = format!("/tmp/sample.{zip_ext}");
+        let info = identify(&path, Some(b"PK\x03\x04\x14\x00"), "tr")
+            .unwrap_or_else(|| panic!("missing zip container ext: {zip_ext}"));
+        assert!(
+            !info.magic_mismatch,
+            ".{zip_ext} is a ZIP container and must not flag PK magic mismatch: {info:?}"
+        );
+        assert!(
+            !info.name.to_lowercase().contains("unknown")
+                && !info.name.to_lowercase().contains("bilinmeyen"),
+            ".{zip_ext} must not say Unknown: {info:?}"
+        );
+    }
+}

@@ -263,7 +263,7 @@ pub(crate) fn look(
     fresh: bool,
     sink: &dyn ChangeSink,
 ) -> Option<std::fs::Metadata> {
-    match std::fs::symlink_metadata(path) {
+    match std::fs::symlink_metadata(crate::path::to_path(path)) {
         Ok(md) => {
             sink.emit(Change::Upsert(crate::scan::entry_of(
                 id,

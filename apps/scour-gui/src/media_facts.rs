@@ -70,6 +70,12 @@ pub(crate) fn offer(w: &MainWindow, cat: &Catalogue, path: &str, kind: &str) {
     let _ = std::thread::Builder::new()
         .name("scour-tags".into())
         .spawn(move || {
+            if scour_core::path::split_archive_member(&path).is_some() {
+                std::thread::sleep(DWELL.saturating_sub(began.elapsed()));
+                if stop.load(Ordering::Relaxed) {
+                    return;
+                }
+            }
             let Some((native, _scoped)) = crate::archive_extract::scoped_preview_path(&path) else {
                 return;
             };

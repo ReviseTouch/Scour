@@ -221,8 +221,8 @@
       ? `<span class="mi" aria-hidden="true">${MENU_ICONS.weight}</span>`
       : `<span class="ico k-${GLYPHS.has(glyph) ? glyph : "file"}" aria-hidden="true"></span>`;
     return `<button class="facet${share > 0 ? " bar" : ""}" type="button"
-        data-term="${term}" aria-pressed="${on}">${fill}${ico}
-      <span class="nm">${label}</span><span class="ct">${count === null || count === undefined ? "" : fmt(count)}</span></button>`;
+        data-term="${escape_(term)}" aria-pressed="${on}">${fill}${ico}
+      <span class="nm">${escape_(label)}</span><span class="ct">${count === null || count === undefined ? "" : fmt(count)}</span></button>`;
   }
 
   /* By kind token, under the query with its `kind:` term taken out, so a row

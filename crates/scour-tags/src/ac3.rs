@@ -29,6 +29,8 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
         };
         rate.map(|r| (src.len / frame) as f64 * f64::from(blocks * 256) / f64::from(r))
     };
-    found.info.duration = secs.filter(|s| *s > 0.0).map(Duration::from_secs_f64);
+    found.info.duration = secs
+        .filter(|s| *s > 0.0)
+        .and_then(|s| Duration::try_from_secs_f64(s).ok());
     Ok(())
 }

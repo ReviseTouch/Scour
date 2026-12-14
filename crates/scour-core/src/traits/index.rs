@@ -128,4 +128,42 @@ pub trait Index: Send + Sync + Debug {
     fn usage(&self, _req: &UsageRequest) -> Result<UsageResponse> {
         Err(Error::unsupported("disk usage"))
     }
+
+    /// Sizes in bytes at or above `min_size` shared by at least two files, mapped to
+    /// how many files hold each size. Implementations should avoid decoding names.
+    fn shared_sizes(
+        &self,
+        min_size: u64,
+        stop: &dyn Fn() -> bool,
+    ) -> Result<std::collections::HashMap<u64, u32>> {
+        let mut counts = std::collections::HashMap::new();
+        let req = ScanRequest {
+            query: crate::types::Ast {
+                groups: vec![
+                    crate::types::Group {
+                        alts: vec![(false, crate::types::Match::IsDir(false))],
+                    },
+                    crate::types::Group {
+                        alts: vec![(
+                            false,
+                            crate::types::Match::Size(
+                                crate::types::Cmp::Ge,
+                                min_size.min(i64::MAX as u64) as i64,
+                            ),
+                        )],
+                    },
+                ],
+                ..Default::default()
+            },
+        };
+        self.scan(&req, &mut |hit| {
+            if !hit.is_dir && hit.meta.size >= 0 {
+                let slot = counts.entry(hit.meta.size as u64).or_insert(0u32);
+                *slot = slot.saturating_add(1);
+            }
+            !stop()
+        })?;
+        counts.retain(|_, n| *n > 1);
+        Ok(counts)
+    }
 }

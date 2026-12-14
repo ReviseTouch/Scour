@@ -103,6 +103,9 @@ fn extensions_of(seg: &Segment<'_>) -> (usize, Vec<(String, u64)>) {
             continue;
         }
         live += 1;
+        if seg.num_of(Field::IsDir, row as usize) != 0 {
+            continue;
+        }
         match &mut group {
             Some((_, n)) => *n += 1,
             None => group = Some((row, 1)),
@@ -125,6 +128,9 @@ impl Spelled {
     /// What [`scour_core::ext_of`] says of the row's spelling. Read off the
     /// fold where the spelling is as long: the rule is about bytes and a dot.
     fn ext<'a>(&mut self, seg: &Segment<'a>, row: usize) -> std::borrow::Cow<'a, str> {
+        if seg.num_of(Field::IsDir, row) != 0 {
+            return "".into();
+        }
         if let Some((folded, as_long)) = self.0.folded(&seg.names, row) {
             let ext = std::str::from_utf8(folded)
                 .map(scour_core::ext_str)

@@ -67,6 +67,7 @@ pub(super) fn show_tab(
     }
     w.set_lens_open(false);
     w.set_past_open(false);
+    w.set_peek_from_archive(false);
     w.set_sorted_by(key.name().into());
     w.set_sorted_down(descending);
     // Before the query: its change holds the tab, and reads the line again

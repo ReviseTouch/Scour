@@ -186,7 +186,7 @@ pub(super) fn spare_unchanged(inner: &mut Inner) -> Result<u64> {
     if std::env::var_os("SCOUR_SPARE_TRACE").is_some() {
         let n = drop_at.len().max(1);
         scour_core::note!(
-            "scourd: spare {spared} / {} across {} segments, {:.0?} ({:.2} us/kayit)",
+            "scourd: spare {spared} / {} across {} segments, {:.0?} ({:.2} us/entry)",
             drop_at.len(),
             inner.segments.len(),
             began.elapsed(),
@@ -534,7 +534,7 @@ impl NativeIndex {
         // files go after that: forgetting is the only part done now.
         self.forget_empty(&mut inner);
         if std::env::var_os("SCOUR_SPARE_TRACE").is_some() {
-            scour_core::note!("scourd: sweep {gone} satir sildi, {:.0?}", began.elapsed());
+            scour_core::note!("scourd: sweep removed {gone} rows, {:.0?}", began.elapsed());
         }
         // What a walk found that the watcher had not said: the rows it removed and
         // the ones it wrote. Twenty of each is enough to tell a miss from the

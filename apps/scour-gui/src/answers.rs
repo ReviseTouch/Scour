@@ -107,7 +107,6 @@ pub(super) fn search(cx: &Cx, got: Got) {
         state.borrow_mut().similar = offered.map(|s| s.query.clone()).unwrap_or_default();
         qwire::searched(w, &mut state.borrow_mut(), link, cat, r.total, r.capped);
         grep_ui::listed(w, &mut state.borrow_mut(), cat, r.total, r.capped);
-        qwire::narrow(w, state, link, cat, r.total);
     }
     let now = unix_now();
     let terms = terms_of(&state.borrow().query);
@@ -180,11 +179,15 @@ pub(super) fn search(cx: &Cx, got: Got) {
         && (offset as usize..offset as usize + n).contains(&first))
     .then(|| rows.path_at(first))
     .flatten();
-    let (any_fresh, total_len) = {
+    let (any_fresh, total_len, refresh_narrow) = {
         let mut s = state.borrow_mut();
         // A reading's answer is its own count, and the newest there is:
         // neither the rail nor an earlier count knows how far it has got.
-        if r.reading.is_some() {
+        if r.reading.is_some()
+            || !r.capped
+            || s.exact_count
+                .is_some_and(|c| c.query_revision != s.query_revision || r.total > c.total)
+        {
             s.exact_count = Some(ExactCount {
                 query_revision: s.query_revision,
                 total: r.total,
@@ -193,6 +196,7 @@ pub(super) fn search(cx: &Cx, got: Got) {
         }
         let counted = s
             .exact_count
+            .filter(|c| c.query_revision == s.query_revision)
             .map(|c| c.total)
             .unwrap_or(r.total)
             .min(i32::MAX as u64) as usize;
@@ -200,11 +204,23 @@ pub(super) fn search(cx: &Cx, got: Got) {
         // Carried by the answer: state may already name a later page.
         s.page_offset = offset;
         let arrived = rows.put(offset as usize / rows::SPAN, page, weights, total);
+        let query_now = s.query.clone();
+        let refresh_narrow = !is_rewind
+            && offset == 0
+            && s.qb
+                .invalidate_narrow_if_changed(&query_now, rows.changed_last(), r.total);
+        if refresh_narrow {
+            s.background_query = None;
+            s.count_query = None;
+        }
         // The tiles hold the same rows, and the result may be longer.
         lines.touched(offset as usize, offset as usize + n);
         lines.sync();
-        (arrived, total)
+        (arrived, total, refresh_narrow)
     };
+    if offset == 0 && (is_rewind || refresh_narrow) {
+        qwire::narrow(w, state, link, cat, r.total);
+    }
     picks.borrow_mut().refresh(rows);
 
     if let Some(path) = anchor
@@ -318,7 +334,6 @@ pub(super) fn search(cx: &Cx, got: Got) {
                 capped: false,
             });
         }
-        s.hits = r.hits;
         let query_revision = s.query_revision;
         let ask_background = s.start_background();
         (
@@ -707,6 +722,7 @@ pub(super) fn awake(cx: &Cx, got: Got) {
         unreachable!("apply sends only Awake here")
     };
     let Response::Status(st) = *reply else { return };
+    state.borrow_mut().await_armed = false;
     disks_moved(state, link, st.asking);
     newer_said(w, cat, &st);
     if w.get_panel() == "settings" && w.get_settings_section() == "index" {
@@ -717,24 +733,35 @@ pub(super) fn awake(cx: &Cx, got: Got) {
     // or the meter kept dividing by what the index held at start-up.
     w.set_scanning(scanning_note(cat, &st));
     state.borrow_mut().indexed = st.entries;
+    let refresh_now = |w: &MainWindow,
+                       state: &Rc<RefCell<State>>,
+                       link: &Rc<Link>,
+                       rows: &Rc<rows::Rows>,
+                       rev: u64| {
+        rows.mark(rev);
+        if rows.length() == 0 && !state.borrow().rewind && !state.borrow().search_out {
+            let limit = state.borrow().row_limit.max(20);
+            send_page(state, link, 0, limit);
+        } else {
+            follow(w, state, link, rows);
+        }
+    };
     // **A window nobody is using stops following.** Not "open" — *used*;
     // see [`AWAKE_FOR`], and `stir` undoes it within the frame.
     if state.borrow().stirred.elapsed() >= AWAKE_FOR {
-        {
+        let moved = {
             let mut s = state.borrow_mut();
             s.dozing = true;
-            s.revision = st.revision;
+            std::mem::replace(&mut s.revision, st.revision) != st.revision
+        };
+        if moved {
+            refresh_now(w, state, link, rows, st.revision);
         }
-        rows.mark(st.revision);
         let link = Rc::clone(link);
         let state = Rc::clone(state);
         slint::Timer::single_shot(DOZE_AGAIN, move || {
-            let (dozing, since) = {
-                let s = state.borrow();
-                (s.dozing, s.revision)
-            };
-            if dozing {
-                link.send(Ask::Await { since });
+            if state.borrow().dozing {
+                arm_await(&state, &link);
             }
         });
         return;
@@ -743,15 +770,15 @@ pub(super) fn awake(cx: &Cx, got: Got) {
         let mut s = state.borrow_mut();
         if st.revision == s.revision {
             // The timeout ran out rather than the index moving.
-            link.send(Ask::Await { since: s.revision });
+            drop(s);
+            arm_await(state, link);
             return;
         }
         s.revision = st.revision;
     }
     // **Marked, not thrown away**: the page being looked at is re-read at
     // once, the others when somebody looks at them.
-    rows.mark(state.borrow().revision);
-    follow(w, state, link, rows);
+    refresh_now(w, state, link, rows, st.revision);
     // A beat before waiting again: the service answers the instant its
     // index moves, and re-arming at once cost a quarter of a core. The
     // beat is the person's to choose — see `Settings::refresh_every`.
@@ -759,9 +786,7 @@ pub(super) fn awake(cx: &Cx, got: Got) {
     let link = Rc::clone(link);
     let state = Rc::clone(state);
     slint::Timer::single_shot(rest, move || {
-        link.send(Ask::Await {
-            since: state.borrow().revision,
-        });
+        arm_await(&state, &link);
     });
 }
 
@@ -769,6 +794,7 @@ pub(super) fn status(cx: &Cx, got: Got) {
     let Cx {
         w,
         state,
+        rows,
         cat,
         link,
         ..
@@ -779,14 +805,31 @@ pub(super) fn status(cx: &Cx, got: Got) {
     let Response::Status(st) = *reply else { return };
     disks_moved(state, link, st.asking);
     newer_said(w, cat, &st);
-    // The first revision, and the start of the long poll.
-    {
+    // The first revision, or recovery after a service restart, arms the long poll.
+    let (rearm, refresh_recovered) = {
         let mut s = state.borrow_mut();
         s.indexed = st.entries;
-        if s.revision == 0 {
+        s.down = false;
+        let recovering = std::mem::replace(&mut s.recover_on_status, false);
+        let rearm = !s.await_armed;
+        let refresh_recovered = recovering && !s.rewind;
+        if rearm || recovering {
             s.revision = st.revision;
-            link.send(Ask::Await { since: st.revision });
         }
+        (rearm, refresh_recovered)
+    };
+    if refresh_recovered {
+        rows.invalidate();
+        rows.mark(st.revision);
+        if rows.length() == 0 && !state.borrow().search_out {
+            let limit = state.borrow().row_limit.max(20);
+            send_page(state, link, 0, limit);
+        } else {
+            follow(w, state, link, rows);
+        }
+    }
+    if rearm {
+        arm_await(state, link);
     }
     let holding = format!(
         "{} {}  ·  {} {}  ·  {} {}",

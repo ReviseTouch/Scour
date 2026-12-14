@@ -29,7 +29,7 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
                     && rate > 0.0
                 {
                     let secs = f64::from(frames) / rate;
-                    found.info.duration = Some(Duration::from_secs_f64(secs));
+                    found.info.duration = Duration::try_from_secs_f64(secs).ok();
                 }
                 codec = Some(if compressed {
                     compression(d.get(18..22).unwrap_or_default())

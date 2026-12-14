@@ -578,6 +578,7 @@
     z-index: 30;
   }
   .hints.past { left: auto; right: 0; width: min(320px, 100%); max-height: 168px; }
+  @media (max-width: 720px) { .hints.past { max-height: 118px; } }
   .hints[hidden] { display: none; }
   .hints button {
     display: flex;

@@ -62,12 +62,18 @@ pub fn direct_thumbnail(fenced_path: &str) -> Option<Picture> {
 /// Is there one, without reading it? Asked once per row, so the page requests
 /// only the pictures that exist.
 pub fn has_thumbnail(path: &str, kind: scour_core::Kind) -> bool {
+    if scour_core::path::split_archive_member(path).is_some() {
+        return false;
+    }
     scour_thumbs::has(path, kind.token())
 }
 
 /// Nothing has made one — but could something be asked to? Zero I/O, so it is
 /// asked before [`has_thumbnail`]'s four `stat` calls.
 pub fn may_thumbnail(path: &str, kind: scour_core::Kind) -> bool {
+    if scour_core::path::split_archive_member(path).is_some() {
+        return false;
+    }
     let token = kind.token();
     scour_thumbs::may(path, token)
         || scour_thumbs::may_native(path, token)

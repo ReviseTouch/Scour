@@ -33,7 +33,7 @@ pub fn info(path: &Path) -> Option<DocInfo> {
 }
 
 fn own_info(path: &Path) -> Option<DocInfo> {
-    let mut f = BufReader::new(File::open(path).ok()?);
+    let mut f = BufReader::new(crate::open_file(path).ok()?);
     let mut head = [0u8; 16];
     f.read_exact(&mut head).ok()?;
     if &head[..8] != b"AT&TFORM" {
@@ -112,8 +112,12 @@ fn djvused_info(path: &Path) -> Option<DocInfo> {
     let bin = crate::find_on_path("djvused")?;
     let mut cmd = Command::new(bin);
     crate::office::no_window(&mut cmd);
-    let out = cmd.args(["-e", "n; select 1; size"]).arg(path).output().ok()?;
-    let text = String::from_utf8_lossy(&out.stdout);
+    let out = crate::run_bounded(
+        cmd.args(["-e", "n; select 1; size"]).arg(path),
+        std::time::Duration::from_secs(10),
+        1 << 20,
+    )?;
+    let text = String::from_utf8_lossy(&out);
     let mut lines = text.lines();
     let pages = lines.next()?.trim().parse::<u32>().ok().filter(|n| *n > 0)?;
     let number = |key: &str, line: &str| {
@@ -136,17 +140,15 @@ pub fn render_page(path: &Path, page: u32, width_px: u32) -> Option<PageImage> {
     let mut cmd = Command::new(bin);
     crate::office::no_window(&mut cmd);
     // Fitted into a box as wide as asked and far taller than any page.
-    let out = cmd
-        .arg("-format=ppm")
-        .arg(format!("-page={}", page.max(1)))
-        .arg(format!("-size={w}x{}", w * 16))
-        .arg(path)
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| crate::ppm::parse_p6(&out.stdout))
-        .flatten()
+    let out = crate::run_bounded(
+        cmd.arg("-format=ppm")
+            .arg(format!("-page={}", page.max(1)))
+            .arg(format!("-size={w}x{}", w * 16))
+            .arg(path),
+        std::time::Duration::from_secs(20),
+        64 << 20,
+    )?;
+    crate::ppm::parse_p6(&out)
 }
 
 #[cfg(test)]

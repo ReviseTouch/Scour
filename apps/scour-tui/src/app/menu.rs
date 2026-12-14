@@ -36,7 +36,11 @@ impl App {
                 let mut folders: Vec<&str> = self
                     .picked
                     .keys()
-                    .map(|p| scour_ui::path::folder(p))
+                    .map(|p| {
+                        let disk =
+                            scour_core::path::split_archive_member(p).map_or(p.as_str(), |(a, _)| a);
+                        scour_ui::path::folder(disk)
+                    })
                     .collect();
                 folders.sort_unstable();
                 folders.dedup();
@@ -45,7 +49,11 @@ impl App {
                 let native: Vec<std::path::PathBuf> = self
                     .picked
                     .keys()
-                    .map(|p| scour_core::path::to_path(p))
+                    .map(|p| {
+                        let disk =
+                            scour_core::path::split_archive_member(p).map_or(p.as_str(), |(a, _)| a);
+                        scour_core::path::to_path(disk)
+                    })
                     .collect();
                 let paths: Vec<&std::path::Path> =
                     native.iter().map(std::path::PathBuf::as_path).collect();
@@ -221,18 +229,32 @@ impl App {
 
         match line.id.as_str() {
             "open" => {
-                launch(&first);
+                let disk = scour_core::path::split_archive_member(&first)
+                    .map_or(first.as_str(), |(a, _)| a);
+                if scour_core::path::split_archive_member(&first).is_some() {
+                    scour_openers::reveal(&[scour_core::path::to_path(disk).as_path()]);
+                } else {
+                    launch(&first);
+                }
                 Want::Nothing
             }
             // The row itself, selected in its folder: opening the folder alone
             // did nothing to one already open, and showed nothing.
             "folder" => {
-                scour_openers::reveal(&[scour_core::path::to_path(&first).as_path()]);
+                let disk = scour_core::path::split_archive_member(&first)
+                    .map_or(first.as_str(), |(a, _)| a);
+                scour_openers::reveal(&[scour_core::path::to_path(disk).as_path()]);
                 Want::Nothing
             }
             "folders" => {
-                let native: Vec<std::path::PathBuf> =
-                    rows.iter().map(|p| scour_core::path::to_path(p)).collect();
+                let native: Vec<std::path::PathBuf> = rows
+                    .iter()
+                    .map(|p| {
+                        let disk =
+                            scour_core::path::split_archive_member(p).map_or(p.as_str(), |(a, _)| a);
+                        scour_core::path::to_path(disk)
+                    })
+                    .collect();
                 let paths: Vec<&std::path::Path> =
                     native.iter().map(std::path::PathBuf::as_path).collect();
                 scour_openers::reveal(&paths);
@@ -245,10 +267,10 @@ impl App {
 
             // The three that exist because there is an index.
             "search-here" => {
-                let scope = if is_dir {
-                    first.clone()
-                } else {
-                    folder(&first)
+                let scope = match scour_core::path::split_archive_member(&first) {
+                    Some((arch, _)) => folder(arch),
+                    None if is_dir => first.clone(),
+                    None => folder(&first),
                 };
                 self.query = format!("under:{scope}");
                 self.caret = self.query.len();
@@ -349,6 +371,17 @@ impl App {
                 }
                 self.panel = Panel::Openers;
                 self.panel_at = 0;
+                self.dirty = true;
+                Want::Nothing
+            }
+
+            "rename" | "trash" | "delete"
+                if rows
+                    .iter()
+                    .any(|p| scour_core::path::split_archive_member(p).is_some()) =>
+            {
+                self.panel = Panel::None;
+                self.note = self.say("not on disk").into_owned();
                 self.dirty = true;
                 Want::Nothing
             }

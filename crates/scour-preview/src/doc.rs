@@ -172,56 +172,62 @@ pub fn pdf_by_another_name(path: &Path) -> bool {
         .is_some_and(|e| e.eq_ignore_ascii_case("ai") || e.eq_ignore_ascii_case("ait"));
     let mut head = [0u8; 5];
     named
-        && std::fs::File::open(path)
+        && crate::open_file(path)
             .and_then(|mut f| f.read_exact(&mut head))
             .is_ok()
         && &head == b"%PDF-"
 }
 
+const INFO_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(10);
+const RENDER_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(20);
+const MAX_INFO_STDOUT: usize = 1 << 20;
+const MAX_PPM_STDOUT: usize = 64 << 20;
+
 fn inspect_via_pdfinfo(pdf: &Path) -> Option<DocInfo> {
     let bin = crate::find_on_path("pdfinfo")?;
     let mut cmd = Command::new(bin);
     crate::office::no_window(&mut cmd);
-    let out = cmd.arg(pdf).output().ok()?;
-    out.status
-        .success()
-        .then(|| parse_pdfinfo(&String::from_utf8_lossy(&out.stdout)))
-        .flatten()
+    let out = crate::run_bounded(cmd.arg(pdf), INFO_TIMEOUT, MAX_INFO_STDOUT)?;
+    parse_pdfinfo(&String::from_utf8_lossy(&out))
 }
 
 fn inspect_via_mutool(pdf: &Path) -> Option<DocInfo> {
     let bin = crate::find_on_path("mutool")?;
     let mut cmd = Command::new(bin);
     crate::office::no_window(&mut cmd);
-    let out = cmd.args(["info", "-M"]).arg(pdf).output().ok()?;
-    out.status
-        .success()
-        .then(|| parse_mutool_info(&String::from_utf8_lossy(&out.stdout)))
-        .flatten()
+    let out = crate::run_bounded(
+        cmd.args(["info", "-M"]).arg(pdf),
+        INFO_TIMEOUT,
+        MAX_INFO_STDOUT,
+    )?;
+    parse_mutool_info(&String::from_utf8_lossy(&out))
 }
 
 fn inspect_via_gs(pdf: &Path) -> Option<DocInfo> {
     let first = render_via_gs(pdf, 1, 240)?;
     let aspect = (first.height as f32 / first.width.max(1) as f32).clamp(0.25, 4.0);
-    // Count pages via Ghostscript's `pdfpagecount` without rendering them.
+    // Count pages via Ghostscript's `pdfpagecount` under `-dSAFER`.
     let bin = crate::find_on_path("gs")?;
+    let pdf_str = pdf.to_str()?;
+    let permit = format!("--permit-file-read={pdf_str}");
+    let pdf_arg = format!("-sPDFFile={pdf_str}");
     let mut cmd = Command::new(bin);
     crate::office::no_window(&mut cmd);
-    let out = cmd
-        .args(["-q", "-dNODISPLAY", "-dNOSAFER", "--permit-file-read="])
-        .arg(pdf)
-        .args(["-c", "(r) file runpdfbegin pdfpagecount = quit"])
-        .arg(pdf)
-        .output()
-        .ok();
+    let out = crate::run_bounded(
+        cmd.args([
+            "-q",
+            "-dNODISPLAY",
+            "-dSAFER",
+            permit.as_str(),
+            pdf_arg.as_str(),
+            "-c",
+            "PDFFile (r) file runpdfbegin pdfpagecount = quit",
+        ]),
+        INFO_TIMEOUT,
+        MAX_INFO_STDOUT,
+    );
     let pages = out
-        .filter(|o| o.status.success())
-        .and_then(|o| {
-            String::from_utf8_lossy(&o.stdout)
-                .trim()
-                .parse::<u32>()
-                .ok()
-        })
+        .and_then(|o| String::from_utf8_lossy(&o).trim().parse::<u32>().ok())
         .unwrap_or(1)
         .max(1);
     Some(DocInfo { pages, aspect })
@@ -279,16 +285,14 @@ fn render_via_pdftoppm(pdf: &Path, page: u32, width_px: u32) -> Option<PageImage
     let width_s = width_px.clamp(64, 2048).to_string();
     let mut cmd = Command::new(bin);
     crate::office::no_window(&mut cmd);
-    let out = cmd
-        .args(["-scale-to-x", &width_s, "-scale-to-y", "-1"])
-        .args(["-f", &page_s, "-l", &page_s])
-        .arg(pdf)
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| crate::ppm::parse_p6(&out.stdout))
-        .flatten()
+    let out = crate::run_bounded(
+        cmd.args(["-scale-to-x", &width_s, "-scale-to-y", "-1"])
+            .args(["-f", &page_s, "-l", &page_s])
+            .arg(pdf),
+        RENDER_TIMEOUT,
+        MAX_PPM_STDOUT,
+    )?;
+    crate::ppm::parse_p6(&out)
 }
 
 fn render_via_mutool(pdf: &Path, page: u32, width_px: u32) -> Option<PageImage> {
@@ -297,16 +301,14 @@ fn render_via_mutool(pdf: &Path, page: u32, width_px: u32) -> Option<PageImage> 
     let width_s = width_px.clamp(64, 2048).to_string();
     let mut cmd = Command::new(bin);
     crate::office::no_window(&mut cmd);
-    let out = cmd
-        .args(["draw", "-F", "ppm", "-w", &width_s, "-o", "-"])
-        .arg(pdf)
-        .arg(&page_s)
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| crate::ppm::parse_p6(&out.stdout))
-        .flatten()
+    let out = crate::run_bounded(
+        cmd.args(["draw", "-F", "ppm", "-w", &width_s, "-o", "-"])
+            .arg(pdf)
+            .arg(&page_s),
+        RENDER_TIMEOUT,
+        MAX_PPM_STDOUT,
+    )?;
+    crate::ppm::parse_p6(&out)
 }
 
 fn render_via_gs(pdf: &Path, page: u32, width_px: u32) -> Option<PageImage> {
@@ -319,21 +321,19 @@ fn render_via_gs(pdf: &Path, page: u32, width_px: u32) -> Option<PageImage> {
     let res = format!("-r{dpi}");
     let mut cmd = Command::new(bin);
     crate::office::no_window(&mut cmd);
-    let out = cmd
-        .args(["-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=ppmraw"])
-        .args([
-            first.as_str(),
-            last.as_str(),
-            res.as_str(),
-            "-sOutputFile=-",
-        ])
-        .arg(pdf)
-        .output()
-        .ok()?;
-    out.status
-        .success()
-        .then(|| crate::ppm::parse_p6(&out.stdout))
-        .flatten()
+    let out = crate::run_bounded(
+        cmd.args(["-q", "-dSAFER", "-dBATCH", "-dNOPAUSE", "-sDEVICE=ppmraw"])
+            .args([
+                first.as_str(),
+                last.as_str(),
+                res.as_str(),
+                "-sOutputFile=-",
+            ])
+            .arg(pdf),
+        RENDER_TIMEOUT,
+        MAX_PPM_STDOUT,
+    )?;
+    crate::ppm::parse_p6(&out)
 }
 
 #[cfg(test)]

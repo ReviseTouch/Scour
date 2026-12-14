@@ -1032,11 +1032,13 @@ fn open(app: &mut App, folder: bool) -> Want {
     let Some(hit) = app.here() else {
         return Want::Nothing;
     };
-    let native = scour_core::path::to_path(&hit.path);
+    let is_member = scour_core::path::split_archive_member(&hit.path);
+    let disk = is_member.map_or(hit.path.as_str(), |(arch, _)| arch);
+    let disk_native = scour_core::path::to_path(disk);
     let runs = !hit.is_dir && scour_core::runs_when_opened(hit.name(), hit.meta.mode);
     let name = hit.name().to_owned();
     if folder || runs {
-        scour_openers::reveal(&[native.as_path()]);
+        scour_openers::reveal(&[disk_native.as_path()]);
         if runs && !folder {
             app.note = app
                 .say("{name} is a program: shown in its folder, not run")
@@ -1045,7 +1047,11 @@ fn open(app: &mut App, folder: bool) -> Want {
         }
         return Want::Nothing;
     }
-    let _ = scour_openers::open(native.as_os_str());
+    if is_member.is_some() {
+        scour_openers::reveal(&[disk_native.as_path()]);
+        return Want::Nothing;
+    }
+    let _ = scour_openers::open(disk_native.as_os_str());
     Want::Nothing
 }
 

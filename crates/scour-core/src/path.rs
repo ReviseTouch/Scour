@@ -41,8 +41,10 @@ pub fn split_archive_member(path: &str) -> Option<(&str, &str)> {
         if can_preview_archive_members(archive) {
             let inner = &path[at + ARCHIVE_SEP.len()..];
             if inner.is_empty()
-                || inner.starts_with('/')
-                || inner.split('/').any(|seg| seg == "..")
+                || inner.contains(['\\', '\0'])
+                || inner
+                    .split('/')
+                    .any(|seg| seg.is_empty() || seg == "." || seg == "..")
             {
                 return None;
             }
@@ -259,6 +261,9 @@ mod tests {
         );
         assert_eq!(split_archive_member("/home/u/hey!/notes.txt"), None);
         assert_eq!(split_archive_member("/home/u/a.zip!/../etc/passwd"), None);
+        assert_eq!(split_archive_member("/home/u/a.zip!/a\\b.txt"), None);
+        assert_eq!(split_archive_member("/home/u/a.zip!/a//b.txt"), None);
+        assert_eq!(split_archive_member("/home/u/a.zip!/./b.txt"), None);
         assert_eq!(split_archive_member("/home/u/a.zip!/"), None);
         assert_eq!(
             split_archive_member("/home/u/app.apk!/AndroidManifest.xml"),

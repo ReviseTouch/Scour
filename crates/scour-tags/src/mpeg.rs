@@ -121,14 +121,14 @@ pub(crate) fn read<R: Read + Seek>(
             });
     // A counted length overrules a tag's; an estimate only fills a gap.
     match frames {
-        Some(n) if n > 0 => {
+        Some(n) if n > 0 && f.rate > 0 => {
             let secs = n as f64 * f.samples() as f64 / f64::from(f.rate);
-            found.info.duration = Some(Duration::from_secs_f64(secs));
+            found.info.duration = Duration::try_from_secs_f64(secs).ok();
         }
-        _ if found.info.duration.is_none() => {
+        _ if found.info.duration.is_none() && f.kbps > 0 => {
             let bytes = end.saturating_sub(at + off as u64);
             let secs = bytes as f64 * 8.0 / (f64::from(f.kbps) * 1000.0);
-            found.info.duration = Some(Duration::from_secs_f64(secs));
+            found.info.duration = Duration::try_from_secs_f64(secs).ok();
         }
         _ => {}
     }

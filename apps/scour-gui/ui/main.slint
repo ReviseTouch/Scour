@@ -3915,10 +3915,10 @@ export component MainWindow inherits Window {
                             if (self.marked < 0) { return; }
                             let top = (self.marked > 0 ? self.marked - 1 : 0) * Theme.row-height;
                             let bottom = min(self.marked + 2, root.apps.length) * Theme.row-height;
-                            if (top < 0px - self.viewport-y) {
-                                self.viewport-y = 0px - top;
-                            } else if (bottom > self.height - self.viewport-y) {
-                                self.viewport-y = self.height - bottom;
+                            if (top < 0px - self.content-y) {
+                                self.content-y = 0px - top;
+                            } else if (bottom > self.height - self.content-y) {
+                                self.content-y = self.height - bottom;
                             }
                         }
                         for a[i] in root.apps: app-row := Rectangle {
@@ -4008,13 +4008,13 @@ export component MainWindow inherits Window {
                     Rectangle {
                         y: 0px;
                         height: 18px;
-                        visible: apps-flick.viewport-y < 0px;
+                        visible: apps-flick.content-y < 0px;
                         background: @linear-gradient(180deg, Theme.ground 0%, Theme.ground.with-alpha(0) 100%);
                     }
                     Rectangle {
                         y: apps-flick.height - 18px;
                         height: 18px;
-                        visible: apps-flick.height - apps-flick.viewport-y < apps-flick.viewport-height - 1px;
+                        visible: apps-flick.height - apps-flick.content-y < apps-flick.content-height - 1px;
                         background: @linear-gradient(180deg, Theme.ground.with-alpha(0) 0%, Theme.ground 100%);
                     }
                     // And where in them the eight are, as the page's scroll
@@ -4023,10 +4023,10 @@ export component MainWindow inherits Window {
                         x: parent.width - 9px;
                         width: 6px;
                         border-radius: 3px;
-                        height: apps-flick.height * apps-flick.height / max(1px, apps-flick.viewport-height);
-                        y: (0px - apps-flick.viewport-y) * apps-flick.height / max(1px, apps-flick.viewport-height);
+                        height: apps-flick.height * apps-flick.height / max(1px, apps-flick.content-height);
+                        y: (0px - apps-flick.content-y) * apps-flick.height / max(1px, apps-flick.content-height);
                         background: Theme.line;
-                        visible: apps-flick.viewport-height > apps-flick.height + 1px;
+                        visible: apps-flick.content-height > apps-flick.height + 1px;
                     }
                     Rectangle {
                         y: parent.height - 1px;
@@ -4333,7 +4333,7 @@ export component MainWindow inherits Window {
                                             if (self.under && self.preferred-width > self.width) {
                                                 root.tip-owner = i * 32 + ci;
                                                 root.tip-mono = false;
-                                                root.tip-pending = c.pre + c.hit + c.post;
+                                                root.tip-pending = c.pre + c.hit + c.mid + c.hit2 + c.mid2 + c.hit3 + c.post;
                                                 root.tip-x = rowtouch.absolute-position.x + rowtouch.mouse-x + 14px;
                                                 root.tip-y = rowtouch.absolute-position.y + rowtouch.height + 2px;
                                                 if (root.tip-text != "") {
@@ -4718,7 +4718,7 @@ export component MainWindow inherits Window {
                                     width: max(0px, root.cw[ci] - (ci == 0 && root.iconed ? 42px : 0px));
                                     if h.id == "name": Text {
                                         width: parent.width;
-                                        text: gc.pre + gc.hit + gc.post + "  (" + gitem.count + ")";
+                                        text: gc.pre + gc.hit + gc.mid + gc.hit2 + gc.mid2 + gc.hit3 + gc.post + "  (" + gitem.count + ")";
                                         color: Theme.ink;
                                         font-family: Fonts.mono;
                                         font-size: 12.5px;
@@ -6473,7 +6473,7 @@ export component MainWindow inherits Window {
                                     color: Theme.ink-2;
                                     font-size: 11px;
                                     overflow: elide;
-                                    max-width: self.preferred-width;
+                                    max-width: min(self.preferred-width, 180px);
                                     horizontal-stretch: 0;
                                 }
                                 Text {

@@ -32,7 +32,7 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
     }
     if let Some(length) = walk.length.filter(|l| l.is_finite() && *l > 0.0) {
         let ns = length * walk.scale.unwrap_or(1_000_000) as f64;
-        found.info.duration = Some(Duration::from_secs_f64(ns / 1e9));
+        found.info.duration = Duration::try_from_secs_f64(ns / 1e9).ok();
     }
     Ok(())
 }

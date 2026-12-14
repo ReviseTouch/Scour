@@ -5730,6 +5730,7 @@ dependencies = [
 name = "scour-extract"
 version = "0.2.0-alpha.14"
 dependencies = [
+ "bzip2",
  "flate2",
  "icu_normalizer",
  "libc",

@@ -92,9 +92,10 @@ const SYSTEM_PLACES: &[&str] = &[
 pub fn volumes(mounts: &[Mount], probe: &dyn Probe) -> Vec<Volume> {
     let mut kept: Vec<&Mount> = Vec::new();
     for m in mounts.iter().filter(|m| is_disk(m)) {
-        if !kept
-            .iter()
-            .any(|k| k.source == m.source && within(&m.root, &k.root))
+        if m.at == "/"
+            || !kept
+                .iter()
+                .any(|k| k.source == m.source && within(&m.root, &k.root))
         {
             kept.push(m);
         }
@@ -134,7 +135,8 @@ fn is_disk(m: &Mount) -> bool {
 }
 
 fn volume(m: &Mount, probe: &dyn Probe) -> Volume {
-    let network = NETWORK.contains(&m.fs.as_str());
+    let network =
+        NETWORK.contains(&m.fs.as_str()) || m.fs == "fuse" || m.fs.starts_with("fuse.");
     let (uuid, label) = if network {
         (None, None)
     } else {

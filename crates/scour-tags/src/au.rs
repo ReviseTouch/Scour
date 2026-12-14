@@ -44,7 +44,7 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
     let per_second = u64::from(rate) * u64::from(channels) * bits;
     if per_second > 0 {
         let secs = data as f64 * 8.0 / per_second as f64;
-        found.info.duration = Some(Duration::from_secs_f64(secs));
+        found.info.duration = Duration::try_from_secs_f64(secs).ok();
     }
     Ok(())
 }

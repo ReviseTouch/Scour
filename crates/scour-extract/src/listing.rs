@@ -76,8 +76,16 @@ pub fn gunzip(packed: &[u8], most: u64) -> Result<Vec<u8>, String> {
 /// What the file at `path` holds, by what its name says it is: an array, a
 /// mailbox, a disk image or a package read by its own reader, anything else
 /// listed as an archive by its bytes.
+fn open_regular(path: &Path) -> Result<File, String> {
+    let md = std::fs::metadata(path).map_err(|e| e.to_string())?;
+    if !md.is_file() {
+        return Err("not a regular file".into());
+    }
+    File::open(path).map_err(|e| e.to_string())
+}
+
 pub fn listing_of(path: &Path) -> Result<Flow, String> {
-    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    let mut file = open_regular(path)?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     match format_of(path).map(|f| f.like) {
         Some("npy") => crate::array::npy(&file, len),
@@ -96,6 +104,9 @@ pub fn listing_of(path: &Path) -> Result<Flow, String> {
 /// document, a book, an application's package, whatever its name — or an
 /// archive the table says is listed here.
 pub fn opens(path: &Path) -> bool {
+    if !std::fs::metadata(path).is_ok_and(|m| m.is_file()) {
+        return false;
+    }
     let mut head = [0u8; 4];
     let zipped = File::open(path).is_ok_and(|mut f| {
         f.read_exact(&mut head).is_ok()
@@ -116,7 +127,7 @@ pub fn opens(path: &Path) -> bool {
 /// share. A zip by its bytes whatever its name; a package or a disc, its
 /// files without its facts.
 pub fn entries_of(path: &Path) -> Result<Flow, String> {
-    let mut file = File::open(path).map_err(|e| e.to_string())?;
+    let mut file = open_regular(path)?;
     let mut head = [0u8; 4];
     let zipped = file.read_exact(&mut head).is_ok()
         && (head.starts_with(b"PK") || &head == b"Cr24");
@@ -218,7 +229,7 @@ pub(crate) fn unpacked<'a>(mut r: impl BufRead + 'a) -> Result<Box<dyn Read + 'a
     } else if head.starts_with(b"LZIP") {
         Box::new(lzma_rust2::LzipReader::new(r))
     } else if head.starts_with(b"BZh") {
-        return Err("packed with bzip2, which is not read here".into());
+        Box::new(bzip2::bufread::MultiBzDecoder::new(r))
     } else {
         Box::new(r)
     };
@@ -842,12 +853,20 @@ mod tests {
             0x28, 0xb5, 0x2f, 0xfd, 0x04, 0x58, 0x31, 0x00, 0x00, 0x68, 0x65, 0x6c, 0x6c, 0x6f,
             0x0a, 0x53, 0x88, 0xbd, 0x91,
         ];
-        for packed in [XZ, ZSTD, b"hello\n"] {
+        let mut bz = Vec::new();
+        bzip2::read::BzEncoder::new(&b"hello\n"[..], bzip2::Compression::fast())
+            .read_to_end(&mut bz)
+            .unwrap();
+        for packed in [XZ, ZSTD, bz.as_slice(), b"hello\n"] {
             let mut out = Vec::new();
             unpacked(packed).unwrap().read_to_end(&mut out).unwrap();
             assert_eq!(out, b"hello\n");
         }
-        assert!(unpacked(&b"BZh91AY&SY"[..]).is_err());
+        let mut corrupt_bz = Vec::new();
+        assert!(unpacked(&b"BZh91AY&SYcorrupt"[..])
+            .unwrap()
+            .read_to_end(&mut corrupt_bz)
+            .is_err());
     }
 
     #[test]

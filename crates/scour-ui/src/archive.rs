@@ -61,6 +61,7 @@ struct Node {
 pub struct Archive {
     /// The archive itself first, then each entry after its folder.
     nodes: Vec<Node>,
+    by_path: HashMap<String, usize>,
     open: BTreeSet<String>,
     checked: BTreeSet<usize>,
     pub cursor: Option<String>,
@@ -137,6 +138,7 @@ impl Archive {
         }
         Archive {
             nodes,
+            by_path: at,
             open,
             checked: BTreeSet::new(),
             cursor: None,
@@ -150,16 +152,39 @@ impl Archive {
 
     /// The lines open folders show, in order.
     pub fn rows(&self) -> Vec<Row> {
+        let tallies = (!self.checked.is_empty()).then(|| self.tallies());
         let mut out = Vec::new();
-        self.push(0, 0, &mut out);
+        self.push(0, 0, tallies.as_deref(), &mut out);
         out
     }
 
-    fn push(&self, n: usize, depth: u32, out: &mut Vec<Row>) {
+    fn tallies(&self) -> Vec<(usize, usize)> {
+        let mut out = vec![(0, 0); self.nodes.len()];
+        for n in (0..self.nodes.len()).rev() {
+            let kids = &self.nodes[n].kids;
+            out[n] = if kids.is_empty() {
+                (usize::from(self.checked.contains(&n)), 1)
+            } else {
+                kids.iter().fold((0, 0), |(h, t), &k| {
+                    let (kh, kt) = out[k];
+                    (h + kh, t + kt)
+                })
+            };
+        }
+        out
+    }
+
+    fn push(
+        &self,
+        n: usize,
+        depth: u32,
+        tallies: Option<&[(usize, usize)]>,
+        out: &mut Vec<Row>,
+    ) {
         for &k in &self.nodes[n].kids {
             let node = &self.nodes[k];
             let open = node.folder && self.open.contains(&node.path);
-            let (hit, total) = self.leaf_tally(k);
+            let (hit, total) = tallies.map_or((0, 0), |t| t[k]);
             let checked = total > 0 && hit == total;
             let partial = hit > 0 && hit < total;
             out.push(Row {
@@ -177,20 +202,9 @@ impl Archive {
                 partial,
             });
             if open {
-                self.push(k, depth + 1, out);
+                self.push(k, depth + 1, tallies, out);
             }
         }
-    }
-
-    fn leaf_tally(&self, n: usize) -> (usize, usize) {
-        let kids = &self.nodes[n].kids;
-        if kids.is_empty() {
-            return (usize::from(self.checked.contains(&n)), 1);
-        }
-        kids.iter().fold((0, 0), |(h, t), &k| {
-            let (kh, kt) = self.leaf_tally(k);
-            (h + kh, t + kt)
-        })
     }
 
     fn collect_leaves(&self, n: usize, out: &mut Vec<usize>) {
@@ -206,7 +220,7 @@ impl Archive {
 
     /// Toggle checkbox state on a file or folder (selecting/clearing its subtree).
     pub fn toggle_check(&mut self, key: &str) -> bool {
-        let Some(n) = self.nodes.iter().position(|node| node.path == key) else {
+        let Some(&n) = self.by_path.get(key) else {
             return false;
         };
         if n == 0 {
@@ -249,24 +263,31 @@ impl Archive {
     }
 
     pub fn all_checked(&self) -> bool {
-        let (hit, total) = self.leaf_tally(0);
+        if self.checked.is_empty() {
+            return false;
+        }
+        let (hit, total) = self.tallies()[0];
         total > 0 && hit == total
     }
 
     /// Minimal set of selected folder/file archive paths covering the selection.
     pub fn selected_targets(&self) -> Vec<String> {
+        if self.checked.is_empty() {
+            return Vec::new();
+        }
+        let tallies = self.tallies();
         let mut out = Vec::new();
-        self.push_targets(0, &mut out);
+        self.push_targets(0, &tallies, &mut out);
         out
     }
 
-    fn push_targets(&self, n: usize, out: &mut Vec<String>) {
+    fn push_targets(&self, n: usize, tallies: &[(usize, usize)], out: &mut Vec<String>) {
         for &k in &self.nodes[n].kids {
-            let (hit, total) = self.leaf_tally(k);
+            let (hit, total) = tallies[k];
             if total > 0 && hit == total {
                 out.push(self.nodes[k].path.clone());
             } else if hit > 0 {
-                self.push_targets(k, out);
+                self.push_targets(k, tallies, out);
             }
         }
     }
@@ -274,9 +295,9 @@ impl Archive {
     /// A folder opened or closed; false for anything else.
     pub fn toggle(&mut self, key: &str) -> bool {
         let folder = self
-            .nodes
-            .iter()
-            .any(|n| n.folder && !n.kids.is_empty() && n.path == key);
+            .by_path
+            .get(key)
+            .is_some_and(|&n| self.nodes[n].folder && !self.nodes[n].kids.is_empty());
         if folder && !self.open.remove(key) {
             self.open.insert(key.to_owned());
         }
@@ -292,13 +313,17 @@ impl Archive {
     /// Open every ancestor folder of `key` and place the cursor on it.
     pub fn reveal(&mut self, key: &str) -> bool {
         let key = key.trim_matches(['/', '\\']);
-        if key.is_empty() || !self.nodes.iter().any(|n| n.path == key) {
+        if key.is_empty() || !self.by_path.contains_key(key) {
             return false;
         }
         let mut prefix = String::new();
         for part in key.split('/') {
             if !prefix.is_empty() {
-                if self.nodes.iter().any(|n| n.folder && n.path == prefix) {
+                if self
+                    .by_path
+                    .get(&prefix)
+                    .is_some_and(|&n| self.nodes[n].folder)
+                {
                     self.open.insert(prefix.clone());
                 }
                 prefix.push('/');

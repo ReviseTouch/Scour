@@ -101,6 +101,9 @@ pub(crate) fn note(
         return;
     };
     if let Some(seen) = paths.get_mut(path) {
+        seen.id = id;
+        seen.real_modes = real_modes;
+        seen.sink = Arc::clone(sink);
         seen.tier = 0;
         seen.next = now + TIERS[0];
         let (size, mtime) = shape(md);
@@ -149,8 +152,6 @@ pub(crate) fn forget(path: &str) {
 // Only the fanotify reader calls this, and that is Linux.
 #[cfg(target_os = "linux")]
 fn started() -> Option<&'static Arc<Shared>> {
-    static PROBE: OnceLock<()> = OnceLock::new();
-    let _ = &PROBE;
     // `shared()` starts the thread, so only touch it once something is on the list.
     if LIVE.load(Ordering::Relaxed) {
         Some(shared())
@@ -202,7 +203,7 @@ fn run(it: &Arc<Shared>) {
 
         for p in &due {
             // The lock is not held across the `stat` or the emit.
-            let md = std::fs::symlink_metadata(p);
+            let md = std::fs::symlink_metadata(crate::path::to_path(p));
             let Ok(mut paths) = it.paths.lock() else {
                 return;
             };

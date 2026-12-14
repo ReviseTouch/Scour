@@ -6,6 +6,7 @@ use super::*;
 pub(crate) fn wire(wiring: &Wiring) {
     let Wiring {
         window,
+        state,
         cat,
         rows,
         picks,
@@ -826,13 +827,15 @@ pub(crate) fn wire(wiring: &Wiring) {
     // The first frame is drawn at the desktop's scale; the zoom follows at once.
     {
         let weak = window.as_weak();
+        let state = Rc::clone(state);
+        let link = Rc::clone(link);
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(w) = weak.upgrade() {
                 apply_zoom(&w);
                 // A scale change takes the focus with it.
                 w.invoke_focus_query();
                 drag::prepare(&w);
-                frame::let_go_on_the_frame(w.window());
+                frame::let_go_on_the_frame(w.window(), move || stir(&state, &link));
             }
         });
     }

@@ -186,6 +186,9 @@ impl Engine {
         // Grouped by owner, because `recheck` is a source's method.
         let mut by_source: std::collections::BTreeMap<usize, Vec<String>> = Default::default();
         for path in paths {
+            if scour_core::path::split_archive_member(path).is_some() {
+                continue;
+            }
             if let Some(idx) = self.owner_of(path) {
                 by_source.entry(idx).or_default().push(path.clone());
             }

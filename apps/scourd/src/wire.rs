@@ -30,6 +30,7 @@ pub fn open(config: &Config) -> Result<Arc<dyn Index>> {
 /// loses its rows here, so the engine before this one must have stopped.
 pub fn engine(
     config: &Config,
+    state: &std::path::Path,
     index: Arc<dyn Index>,
     planned: &[crate::disks::Planned],
     first_revision: u64,
@@ -92,7 +93,7 @@ pub fn engine(
         sources,
         index,
         EngineOptions {
-            scan: scan_options(config),
+            scan: scan_options(config, state),
             commit_interval: Duration::from_millis(config.service.commit_interval_ms.max(50)),
             // Never shorter than the burst clock: `commit_interval` is a floor
             // on how often a segment is written at all.
@@ -118,9 +119,8 @@ pub fn engine(
     );
     // Whatever reads file contents reads as the person asking; see `preview`.
     engine.read_files_as(Arc::new(crate::as_owner::for_a_read));
-    let sdir = state_dir(config);
-    scour_extract::member::purge_legacy_member_dirs(&[&sdir.join("member-preview")]);
-    engine.cache_zips_in(sdir.join("zip-dirs.zst"));
+    scour_extract::member::purge_legacy_member_dirs(&[&state.join("member-preview")]);
+    engine.cache_zips_in(state.join("zip-dirs.zst"));
     if let Some(documents) = crate::documents::shared() {
         engine.read_documents_with(Arc::clone(documents) as Arc<dyn scour_grep::Texts>);
     }
@@ -295,10 +295,8 @@ fn data_dir(config: &Config) -> &std::path::Path {
 
 /// The configured exclusions, plus the platform's own — merged rather than
 /// replaced: adding one directory still leaves `/proc` skipped.
-fn scan_options(config: &Config) -> scour_core::ScanOptions {
-    // Read here rather than passed in: the walk is configured before `main.rs`
-    // opens the settings, and the two must read the same directory.
-    let added = scour_settings::Settings::load(&state_dir(config));
+fn scan_options(config: &Config, state: &std::path::Path) -> scour_core::ScanOptions {
+    let added = scour_settings::Settings::load(state);
     scan_options_with(config, &added)
 }
 

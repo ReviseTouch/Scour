@@ -134,7 +134,7 @@ impl Engine {
             ask.database_max_size = self.shared.largest_database.load(Ordering::Relaxed);
         }
         if let Some(only) = ast.in_zip_mode() {
-            let disk = if only || !crate::zips::has_non_scope_terms(&ast.without_in_zip()) {
+            let disk = if only {
                 crate::Grepped::default()
             } else {
                 let mut disk_ast = ast.without_in_zip();
@@ -163,6 +163,12 @@ impl Engine {
                 disk,
             );
         }
-        crate::grep::run(index, &roots, ast, CANDIDATES, &ask, enter, texts)
+        let mut plain_ast = ast;
+        if !ask.binary {
+            plain_ast.groups.push(scour_core::Group {
+                alts: vec![(true, scour_core::Match::Ext(vec!["zip".into()]))],
+            });
+        }
+        crate::grep::run(index, &roots, plain_ast, CANDIDATES, &ask, enter, texts)
     }
 }

@@ -55,7 +55,7 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
     if let Some(f) = frames
         && rate > 0.0
     {
-        found.info.duration = Some(Duration::from_secs_f64(f / rate));
+        found.info.duration = Duration::try_from_secs_f64(f / rate).ok();
     }
     Ok(())
 }

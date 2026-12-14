@@ -634,7 +634,7 @@
       const label = (th.dataset.label ||= th.textContent.replace(/[▾▴]\s*$/, "").trim());
       /* The window's chevrons, which every font draws: down is newest or
          largest first. */
-      th.innerHTML = label + (on ? ` <span class="arrow">${sortDesc ? CHEV_DOWN : CHEV_UP}</span>` : "");
+      th.innerHTML = escape_(label) + (on ? ` <span class="arrow">${sortDesc ? CHEV_DOWN : CHEV_UP}</span>` : "");
       if (grip) th.appendChild(grip);
     });
   }

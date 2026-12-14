@@ -9,7 +9,12 @@ use std::net::TcpStream;
 /// The contents of one file, if it is something a browser can draw. Fenced as
 /// `/api/open` is, so `..` needs no handling: a traversal that escapes the
 /// roots lands somewhere the index has never heard of.
-pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
+pub(super) fn api_preview(
+    stream: &mut TcpStream,
+    client: &Pool,
+    req: &http::Req,
+    pictures_allowed: bool,
+) {
     let Some(path) = req.param("path").filter(|p| !p.is_empty()) else {
         http::fail(stream, "400 Bad Request", "no path");
         return;
@@ -31,6 +36,49 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
             return;
         }
     };
+
+    // A packed file's every entry, for the preview's folder view: the rows of
+    // the service's listing, as `scour_ui::archive` takes them.
+    if req.param("archive") == Some("1") {
+        match call(
+            client,
+            Request::Flow {
+                path: entry.path.clone(),
+                archive: true,
+            },
+        ) {
+            Ok(Response::Flow(flow)) => http::json(stream, &entries_json(&flow)),
+            Ok(_) => http::fail(stream, "502 Bad Gateway", "unexpected reply"),
+            Err(e) => http::fail(stream, "415 Unsupported Media Type", &e),
+        }
+        return;
+    }
+
+    // A word processor's document, drawn by this program as a page of its own.
+    if req.param("flow") == Some("1") {
+        match call(
+            client,
+            Request::Flow {
+                path: entry.path.clone(),
+                archive: false,
+            },
+        ) {
+            Ok(Response::Flow(flow)) => {
+                let locale = scour_flow::Locale::of(req.param("lang").unwrap_or("en"));
+                // The search's finds in this file, a line each: marked in it.
+                let words: Vec<&str> = req
+                    .param("m")
+                    .map_or_else(Vec::new, |m| m.lines().collect());
+                let marks = scour_flow::Marks::new(&words);
+                if let Err(e) = send_flow(stream, &flow, &locale, &marks) {
+                    http::fail(stream, "500 Internal Server Error", &e.to_string());
+                }
+            }
+            Ok(_) => http::fail(stream, "502 Bad Gateway", "unexpected reply"),
+            Err(e) => http::fail(stream, "415 Unsupported Media Type", &e),
+        }
+        return;
+    }
 
     let mut _scoped = None;
     let native = match scour_core::path::split_archive_member(&entry.path) {
@@ -174,7 +222,8 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
             .flatten()
             .and_then(|c| std::fs::read(c).ok())
             .or_else(|| {
-                if !allow_thumb
+                if !pictures_allowed
+                    || !allow_thumb
                     || scour_thumbs::native::available()
                     || !scour_preview::picture::prefers_system(p)
                     || scour_thumbs::cache::failure(&entry.path).is_file()
@@ -287,49 +336,6 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
                 "filetype": filetype,
             }),
         );
-        return;
-    }
-
-    // A packed file's every entry, for the preview's folder view: the rows of
-    // the service's listing, as `scour_ui::archive` takes them.
-    if req.param("archive") == Some("1") {
-        match call(
-            client,
-            Request::Flow {
-                path: entry.path.clone(),
-                archive: true,
-            },
-        ) {
-            Ok(Response::Flow(flow)) => http::json(stream, &entries_json(&flow)),
-            Ok(_) => http::fail(stream, "502 Bad Gateway", "unexpected reply"),
-            Err(e) => http::fail(stream, "415 Unsupported Media Type", &e),
-        }
-        return;
-    }
-
-    // A word processor's document, drawn by this program as a page of its own.
-    if req.param("flow") == Some("1") {
-        match call(
-            client,
-            Request::Flow {
-                path: entry.path.clone(),
-                archive: false,
-            },
-        ) {
-            Ok(Response::Flow(flow)) => {
-                let locale = scour_flow::Locale::of(req.param("lang").unwrap_or("en"));
-                // The search's finds in this file, a line each: marked in it.
-                let words: Vec<&str> = req
-                    .param("m")
-                    .map_or_else(Vec::new, |m| m.lines().collect());
-                let marks = scour_flow::Marks::new(&words);
-                if let Err(e) = send_flow(stream, &flow, &locale, &marks) {
-                    http::fail(stream, "500 Internal Server Error", &e.to_string());
-                }
-            }
-            Ok(_) => http::fail(stream, "502 Bad Gateway", "unexpected reply"),
-            Err(e) => http::fail(stream, "415 Unsupported Media Type", &e),
-        }
         return;
     }
 

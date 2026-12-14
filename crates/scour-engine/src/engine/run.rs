@@ -441,6 +441,7 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
         // What publishing kept in memory, written down in one go. A failure keeps
         // it in memory and says so the way a failed commit does.
         if published && last_persist.elapsed() >= shared.opts.persist_every {
+            shared.zips.flush();
             match shared.index.commit() {
                 Ok(()) => {
                     published = false;
@@ -471,6 +472,8 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             shared.read_since_release.store(false, Ordering::Relaxed);
             *shared.prepared.write() = None;
             *shared.similar.lock() = None;
+            shared.twins.lock().release_memory();
+            shared.zips.release_memory();
             shared.index.release_memory();
         }
 
@@ -525,6 +528,8 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             // Which writes down whatever publishing kept in memory.
             *shared.prepared.write() = None;
             *shared.similar.lock() = None;
+            shared.twins.lock().release_memory();
+            shared.zips.release_memory();
             if shared.index.maintain(Maintenance::Idle).is_ok() {
                 published = false;
                 last_persist = Instant::now();
@@ -539,6 +544,7 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             break;
         }
     }
+    shared.zips.flush();
     let _ = shared.index.commit();
     shared.pending.store(0, Ordering::Relaxed);
 }

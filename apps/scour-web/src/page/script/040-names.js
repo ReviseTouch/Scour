@@ -1,14 +1,16 @@
   /* Whether a row has a picture arrives with it from one `stat`. Never
    * `loading="lazy"`: a browser will not start one for a page it thinks
    * nobody is looking at. */
+  const joinPath = (dir, name) => (!dir ? name : dir === "/" ? "/" + name : dir + "/" + name);
+
   const iconUrl = (f) =>
-    `/api/icon?t=${TOKEN}&p=${encodeURIComponent(f.path + "/" + f.name)}`;
+    `/api/icon?t=${TOKEN}&p=${encodeURIComponent(joinPath(f.path, f.name))}`;
 
   const SYSICON_MISS = new Set();
 
   function sysIconKey(f) {
     if (f.is_dir || f.ktoken === "folder") {
-      const full = (f.path + "/" + f.name).replace(/\/+$/, "");
+      const full = joinPath(f.path, f.name).replace(/\/+$/, "");
       if (HOME && full === HOME) return "place:home";
       if (HOME && f.path === HOME && f.name) return "home:" + f.name;
       return "folder";
@@ -375,9 +377,9 @@
   hintBox.addEventListener("mousedown", (e) => {
     // `mousedown`, not `click`: by `click` the input has lost focus and the
     // list has closed itself, so the click never lands.
+    e.preventDefault();
     const b = e.target.closest("button");
     if (!b) return;
-    e.preventDefault();
     if (b.dataset.clear) { clearHistory(); return; }
     acceptHint(+b.dataset.i);
   });

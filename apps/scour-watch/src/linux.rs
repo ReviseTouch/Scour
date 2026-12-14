@@ -136,6 +136,30 @@ fn superblocks() -> Vec<Sb> {
     out
 }
 
+/// The block device of the mount whose mountpoint is the longest ancestor of `path`.
+fn mount_source_for(path: &std::path::Path) -> Option<String> {
+    let text = std::fs::read_to_string("/proc/self/mountinfo").ok()?;
+    let mut best: Option<(usize, String)> = None;
+    for line in text.lines() {
+        let Some((left, right)) = line.split_once(" - ") else {
+            continue;
+        };
+        let Some(at_raw) = left.split_whitespace().nth(4) else {
+            continue;
+        };
+        let Some(source) = right.split_whitespace().nth(1) else {
+            continue;
+        };
+        let at = at_raw.replace("\\040", " ");
+        if path.starts_with(&at) {
+            let depth = at.len();
+            if best.as_ref().is_none_or(|(b, _)| depth >= *b) {
+                best = Some((depth, source.to_owned()));
+            }
+        }
+    }
+    best.map(|(_, s)| s)
+}
 /// Mount the superblock's own root somewhere, and return the path to unmount.
 /// Only btrfs needs it: a mark on a subvolume is refused with `EXDEV` because its
 /// fsid differs from the superblock's, and `subvolid=5` is that superblock's root.
@@ -265,6 +289,8 @@ fn restore_environment(acct: &Account) {
         let run = format!("/run/user/{uid}");
         if std::path::Path::new(&run).is_dir() {
             std::env::set_var("XDG_RUNTIME_DIR", &run);
+        } else {
+            std::env::remove_var("XDG_RUNTIME_DIR");
         }
         for k in ["SUDO_UID", "SUDO_GID", "SUDO_USER", "SUDO_COMMAND"] {
             std::env::remove_var(k);
@@ -435,19 +461,12 @@ pub(crate) fn main() -> ExitCode {
     // The filesystems those paths sit on, or all of them.
     let mut sbs = superblocks();
     if !wanted.is_empty() {
-        sbs.retain(|sb| {
-            wanted.iter().any(|w| {
-                std::fs::canonicalize(w)
-                    .ok()
-                    .and_then(|p| {
-                        let m = std::fs::metadata(&p).ok()?;
-                        let at = std::fs::metadata(&sb.at).ok()?;
-                        use std::os::unix::fs::MetadataExt;
-                        Some(m.dev() == at.dev() || p.starts_with(&sb.at))
-                    })
-                    .unwrap_or(false)
-            })
-        });
+        let wanted_sources: Vec<String> = wanted
+            .iter()
+            .filter_map(|w| std::fs::canonicalize(w).ok())
+            .filter_map(|p| mount_source_for(&p))
+            .collect();
+        sbs.retain(|sb| wanted_sources.iter().any(|src| src == &sb.source));
     }
 
     if sbs.is_empty() {

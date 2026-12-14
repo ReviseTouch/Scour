@@ -141,7 +141,7 @@ pub(super) fn directories_under(top: &str, rules: &Rules) -> Vec<(DirKey, Option
     let Ok(md) = std::fs::symlink_metadata(&start) else {
         return Vec::new();
     };
-    if !md.is_dir() || rules.excludes_path(top) {
+    if !md.is_dir() || (rules.excludes_path(top) && !rules.may_contain_allowed(top)) {
         return Vec::new();
     }
     let mut out = vec![(key(&md), start.parent().and_then(dir_key), top.to_owned())];
@@ -156,7 +156,7 @@ pub(super) fn directories_under(top: &str, rules: &Rules) -> Vec<(DirKey, Option
             }
             let p = e.path();
             let text = path::from_path(&p);
-            if rules.excludes_path(&text) {
+            if rules.excludes_path(&text) && !rules.may_contain_allowed(&text) {
                 continue;
             }
             // `DirEntry::metadata` does not follow a link, and a link is no directory here.
@@ -232,7 +232,7 @@ impl DirMap {
                     return Visit::Pass;
                 }
                 let text = path::from_path(found.path());
-                if rules.excludes_path(&text) {
+                if rules.excludes_path(&text) && !rules.may_contain_allowed(&text) {
                     // Pruned, not merely skipped: resolving what the scan discards is how a
                     // `cargo test` under a build tree took a query from 8 ms to 13 seconds.
                     return Visit::Prune;

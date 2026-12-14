@@ -40,18 +40,15 @@ const KIND_SPELLINGS: &[(&str, &[&str])] = &[
             "bin",
             "executable",
             "calistirilabilir",
-            "çalıştırılabilir",
+            "çaliştirilabilir",
         ],
     ),
     ("audio", &["ses", "muzik", "müzik"]),
     ("video", &["film"]),
-    ("build", &["derleme", "cikti", "çıktı"]),
+    ("build", &["derleme", "cikti", "çikti"]),
     ("data", &["veri"]),
-    (
-        "config",
-        &["conf", "settings", "ayar", "yapilandirma", "yapılandırma"],
-    ),
-    ("font", &["yazitipi", "yazıtipi"]),
+    ("config", &["conf", "settings", "ayar", "yapilandirma"]),
+    ("font", &["yazitipi"]),
     ("file", &["dosya"]),
 ];
 
@@ -70,11 +67,7 @@ pub fn kind_label(token: &str) -> Option<&'static str> {
 /// a kind by its token (`belge` is `doc`). One the service names several
 /// kinds by (`media`, `text`) stays as written.
 pub fn value_key(field: &str, value: &str) -> String {
-    let v: String = value
-        .chars()
-        .map(|c| if matches!(c, 'İ' | 'I') { 'i' } else { c })
-        .collect::<String>()
-        .to_lowercase();
+    let v = super::fold_key(value);
     match field {
         "ext" => v.trim_start_matches('.').to_string(),
         "kind" if !KINDS.contains(&v.as_str()) => KIND_SPELLINGS

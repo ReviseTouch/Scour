@@ -286,8 +286,13 @@ struct State {
     exclude_off: Vec<String>,
     /// The folder the report is weighing. Empty is everything indexed.
     scope: String,
-    hits: Vec<scour_core::Hit>,
     down: bool,
+    /// Set when the service drops so the next `Status` reply refreshes stale rows.
+    recover_on_status: bool,
+    /// Whether an `Await` request or its scheduled timer is currently active.
+    await_armed: bool,
+    /// Whether a periodic reconnect probe is running after a lost service.
+    reconnecting: bool,
     /// The index revision this window has seen; the long poll waits past it.
     revision: u64,
     /// A batch of pictures is out. One at a time: a batch is several processes.
@@ -599,9 +604,11 @@ fn main() -> Result<()> {
         rules_shown: Default::default(),
         exclude_off: Vec::new(),
         scope: String::new(),
-        hits: Vec::new(),
         revision: 0,
         down: false,
+        recover_on_status: false,
+        await_armed: false,
+        reconnecting: false,
         res: resources::Panel::default(),
     }));
 
@@ -1000,17 +1007,25 @@ fn apply(
             link.send(Ask::Remember { change });
             link.send(Ask::Texts);
         }
-        Got::Down(why) => {
-            let mut s = state.borrow_mut();
-            s.down = true;
-            s.search_out = false;
-            s.res.lost();
+        Got::Down { why, from_await } => {
+            {
+                let mut s = state.borrow_mut();
+                s.down = true;
+                s.recover_on_status = true;
+                s.search_out = false;
+                if from_await {
+                    s.await_armed = false;
+                }
+                s.res.lost();
+            }
+            copies::clear(w);
             rows.forget_asking();
             w.set_busy(false);
             said(
                 w,
                 format!("{} — {why}", cat.get("the service is not running")).into(),
             );
+            schedule_reconnect(state, link);
         }
         Got::Refused { revision, why } => {
             match revision {
@@ -1020,6 +1035,11 @@ fn apply(
                 ReplyRevision::Search(_) => return,
                 ReplyRevision::Grep(generation) => {
                     grep_ui::refused(w, &mut state.borrow_mut(), cat, generation, &why);
+                    return;
+                }
+                ReplyRevision::Await => {
+                    state.borrow_mut().await_armed = false;
+                    schedule_reconnect(state, link);
                     return;
                 }
                 ReplyRevision::Query(query_revision) => {
@@ -1037,17 +1057,25 @@ fn apply(
             said(w, why.into());
         }
         Got::Up => {
-            let again = {
+            let (was_down, again) = {
                 let mut s = state.borrow_mut();
-                s.down = false;
+                let was_down = std::mem::replace(&mut s.down, false);
                 // What the tree asked of the service that went away is asked again.
                 s.qb.folders.tree.forget();
+                if was_down {
+                    s.background_query = None;
+                    s.count_query = None;
+                }
                 // The question the service was not there for: nothing else
                 // fetches while its rewind is pending.
                 let again = s.rewind && !s.search_out;
                 s.search_out |= again;
-                again.then_some(s.row_limit)
+                (was_down, again.then_some(s.row_limit))
             };
+            if was_down {
+                rows.invalidate();
+                link.send(Ask::Status);
+            }
             if let Some(limit) = again {
                 send_search(state, link, 0, limit);
             }

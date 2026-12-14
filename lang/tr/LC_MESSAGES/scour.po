@@ -3889,3 +3889,13 @@ msgstr "okunmadı"
 
 msgid "and {n} more"
 msgstr "ve {n} tane daha"
+
+msgid "not on disk"
+msgstr "diskte değil"
+
+msgid "too large to preview"
+msgstr "önizlemek için çok büyük"
+
+msgid "cannot rename entries inside an archive"
+msgstr "arşiv içindeki öğeler yeniden adlandırılamaz"
+

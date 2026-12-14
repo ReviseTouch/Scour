@@ -221,7 +221,8 @@
       f.path, f.name, f.mtime, f.size, f.fresh || 0,
       f.is_dir ? 1 : 0, f.thumb ? 1 : 0, KEPT && KEPT.system_icons ? 1 : 0, f.ktoken || "", f.kind || "",
       f.ext || "", f.ctime || 0, f.atime || 0, f.perm || "",
-      f.user || "", f.group || "", f.disk || 0, f.items || 0,
+      f.user || "", f.group || "", f.disk || 0, f.items || 0, f.twins || 0,
+      f.zip ? f.zip[0] + "\u0002" + f.zip[1] : "",
       under ? under.disk : "", under ? under.files : "",
       f.found && f.found.length ? JSON.stringify(f.found[0]) : "",
     ].join("\u0001") : "";
@@ -245,7 +246,7 @@
       }
       return;
     }
-    const full = f.path + "/" + f.name;
+    const full = joinPath(f.path, f.name);
     // The preview panel wants the row, not the path: it already holds every
     // fact the panel shows.
     tr.__row = f;

@@ -39,14 +39,25 @@ pub fn right_press(at: slint::LogicalPosition) -> bool {
 }
 
 /// Attach once. The frame's part is a no-op off Wayland, where the release
-/// is not lost; the right press is everywhere's.
-pub fn let_go_on_the_frame(w: &slint::Window) {
+/// is not lost; the right press and focus wake are everywhere's.
+pub fn let_go_on_the_frame(w: &slint::Window, on_wake: impl Fn() + 'static) {
     // Asked at the first event rather than here: the winit window may not
     // exist yet when this is attached.
     let wayland: Cell<Option<bool>> = Cell::new(None);
     let held = Rc::new(Cell::new(false));
     let at = Rc::new(Cell::new(slint::LogicalPosition::default()));
     w.on_winit_window_event(move |w, event| {
+        if matches!(
+            event,
+            WindowEvent::Focused(true)
+                | WindowEvent::CursorEntered { .. }
+                | WindowEvent::MouseInput {
+                    state: ElementState::Pressed,
+                    ..
+                }
+        ) {
+            on_wake();
+        }
         // Windows' own motion preference is read again on focus, after this
         // filter; less motion is asked for once Slint has done that.
         #[cfg(windows)]

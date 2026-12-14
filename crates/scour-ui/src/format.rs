@@ -165,7 +165,7 @@ fn civil(z: i64) -> (i64, i64, i64) {
 /// Which of the six age bands a moment falls in: 0 is today, 5 is over a year.
 /// One function, so a row in a terminal and the same row in a window match.
 pub fn band(now: i64, mtime: i64) -> usize {
-    match now - mtime {
+    match now.saturating_sub(mtime) {
         a if a < DAY => 0,
         a if a < 7 * DAY => 1,
         a if a < 30 * DAY => 2,

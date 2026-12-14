@@ -155,10 +155,29 @@ where
     }
 }
 
+/// Size of `path` only when it is a regular non-symlink file (never a FIFO or device).
+pub(super) fn regular_len(path: &Path) -> std::io::Result<u64> {
+    let md = std::fs::symlink_metadata(path)?;
+    if !md.file_type().is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    Ok(md.len())
+}
+
+/// Open `path` only when `symlink_metadata` proves it is a regular file (never a symlink or FIFO).
+fn open_regular(path: &Path) -> std::io::Result<File> {
+    let _ = regular_len(path)?;
+    let f = File::open(path)?;
+    if !f.metadata()?.file_type().is_file() {
+        return Err(std::io::Error::other("not a regular file"));
+    }
+    Ok(f)
+}
+
 /// One number from the first and last four kilobytes, and how much was read. A
 /// file shorter than two edges is read once and whole.
 pub(super) fn edges(path: &Path, size: u64) -> std::io::Result<(u64, u64)> {
-    let mut f = File::open(path)?;
+    let mut f = open_regular(path)?;
     let mut h = Fnv::new();
     // The size goes into the mark, so a short read cannot collide two lengths.
     h.write(&size.to_le_bytes());
@@ -234,7 +253,7 @@ pub(super) fn identical(a: &Path, b: &Path) -> std::io::Result<bool> {
     if a == b {
         return Ok(true);
     }
-    let (mut fa, mut fb) = (File::open(a)?, File::open(b)?);
+    let (mut fa, mut fb) = (open_regular(a)?, open_regular(b)?);
     let (mut ba, mut bb) = (vec![0u8; CHUNK], vec![0u8; CHUNK]);
     loop {
         let na = read_full(&mut fa, &mut ba)?;

@@ -1282,6 +1282,7 @@ fn every_rendered_row_fact_invalidates_the_live_row_cache() {
         "f.group",
         "f.disk",
         "f.items",
+        "f.twins",
         "under.disk",
         "under.files",
     ] {

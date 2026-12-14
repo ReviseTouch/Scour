@@ -37,7 +37,7 @@ tiff          = "0.11"
 image         = { version = "=0.25.10", default-features = false, features = [
     "png", "jpeg", "bmp", "ico", "tiff", "tga", "qoi", "dds", "hdr", "exr", "pnm", "ff",
 ] }
-resvg         = { version = "=0.49.0", default-features = false, features = ["text", "raster-images", "svgz"] }
+resvg         = { version = "=0.49.0", default-features = false, features = ["text", "raster-images"] }
 # `fs`: what lets an SVG's `<text>` find the system's fonts. `memmap`: a face
 # is read by mapping its file, not by reading all of it for each line of text
 # — twenty megabytes a line for a Chinese face, a second for a metafile's

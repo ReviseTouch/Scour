@@ -13,10 +13,13 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 
 use flate2::Decompress;
 use parking_lot::Mutex;
-use scour_core::{FoundLine, Hit, ext_of};
+use scour_core::{Hit, ext_of};
 use scour_extract::zip::{Entry, read_raw};
 use scour_extract::{document_bytes_text, inflate_whole, reads_document};
-use scour_grep::{Budget, Doc, DocText, Enter, Expr, Ground, Options, Texts, open_local_file};
+use scour_grep::{
+    Budget, Doc, DocText, Enter, Expr, Ground, Hit as GrepHit, Options, Texts, give_way,
+    open_local_file,
+};
 
 const MAX_DOC_BYTES: usize = 32 << 20;
 
@@ -71,8 +74,17 @@ fn classify_member(c: &Candidate, options: &Options) -> (String, ReaderKind) {
     (ext, ReaderKind::Stream)
 }
 
+fn doc_stamp(c: &Candidate) -> i64 {
+    c.hit
+        .meta
+        .mtime
+        .saturating_mul(1_000_000_000)
+        ^ ((c.comp_size.wrapping_mul(0x9E37_79B9_7F4A_7C15)) as i64)
+        ^ (c.local_offset as i64)
+}
+
 /// Scan `candidates` for `expr`, returning `(settled_prefix, matched_rows)` in
-/// the exact shape `scour-engine`'s streaming content reader expects.
+/// the exact shape `scour-engine`'s streaming content reader and grep expect.
 #[allow(clippy::too_many_arguments)]
 pub fn scan_candidates(
     expr: &Expr,
@@ -82,11 +94,8 @@ pub fn scan_candidates(
     texts: Option<Arc<dyn Texts>>,
     budget: &Budget,
     candidates: &[Candidate],
-) -> (usize, Vec<(usize, Vec<FoundLine>)>) {
-    if candidates.is_empty() {
-        return (0, Vec::new());
-    }
-    if budget.exhausted() {
+) -> (usize, Vec<(usize, Vec<GrepHit>)>) {
+    if candidates.is_empty() || budget.exhausted() {
         return (0, Vec::new());
     }
 
@@ -94,7 +103,7 @@ pub fn scan_candidates(
         .iter()
         .map(|c| classify_member(c, options))
         .collect();
-    let results: Vec<Mutex<Option<Vec<FoundLine>>>> =
+    let results: Vec<Mutex<Option<Vec<GrepHit>>>> =
         (0..candidates.len()).map(|_| Mutex::new(None)).collect();
     let mut unreached = vec![false; candidates.len()];
 
@@ -120,7 +129,7 @@ pub fn scan_candidates(
                 Doc {
                     path: Path::new(&c.hit.path),
                     size: c.uncomp_size,
-                    mtime: c.hit.meta.mtime.saturating_mul(1_000_000_000),
+                    mtime: doc_stamp(c),
                     extension: &classified[idx].0,
                 }
             })
@@ -129,8 +138,11 @@ pub fn scan_candidates(
             let idx = doc_indices[k];
             match kept {
                 Some(DocText::Words(words)) => {
-                    if let Some(hits) = expr.match_words(&words, options) {
-                        *results[idx].lock() = Some(to_found(hits, options.hits_per_file));
+                    if let Some(mut hits) = expr.match_words(&words, options) {
+                        if options.hits_per_file > 0 {
+                            hits.truncate(options.hits_per_file);
+                        }
+                        *results[idx].lock() = Some(hits);
                     }
                 }
                 Some(DocText::NoText | DocText::Broken) => {}
@@ -168,11 +180,14 @@ pub fn scan_candidates(
                 let classified_ref = &classified;
                 let next_ref = &next_group;
                 s.spawn(move || {
-                    let _quiet = if options.quiet {
-                        enter.as_ref().map(|f| f())
-                    } else {
-                        None
+                    let _as = match enter.as_ref().map(|f| f()) {
+                        Some(Ok(guard)) => guard,
+                        Some(Err(())) => return,
+                        None => None,
                     };
+                    if options.quiet {
+                        give_way();
+                    }
                     let mut worker = Worker::default();
                     loop {
                         let g = next_ref.fetch_add(1, Ordering::Relaxed);
@@ -243,7 +258,7 @@ impl Worker {
         ground: &Ground,
         texts: Option<&dyn Texts>,
         budget: &Budget,
-        results: &[Mutex<Option<Vec<FoundLine>>>],
+        results: &[Mutex<Option<Vec<GrepHit>>>],
         unreached: &Mutex<&mut Vec<bool>>,
     ) {
         if budget.exhausted() {
@@ -315,7 +330,7 @@ impl Worker {
                         let doc = Doc {
                             path: Path::new(&c.hit.path),
                             size: c.uncomp_size,
-                            mtime: c.hit.meta.mtime.saturating_mul(1_000_000_000),
+                            mtime: doc_stamp(c),
                             extension: ext,
                         };
                         t.keep(&doc, &doc_text);
@@ -342,7 +357,7 @@ impl Worker {
                     let doc = Doc {
                         path: Path::new(&c.hit.path),
                         size: c.uncomp_size,
-                        mtime: c.hit.meta.mtime.saturating_mul(1_000_000_000),
+                        mtime: doc_stamp(c),
                         extension: ext,
                     };
                     match t.read(&doc, &self.doc_buf) {
@@ -351,25 +366,12 @@ impl Worker {
                     }
                 }
             };
-            if let Some(hits) = hits {
-                *results[idx].lock() = Some(to_found(hits, options.hits_per_file));
+            if let Some(mut hits) = hits {
+                if options.hits_per_file > 0 {
+                    hits.truncate(options.hits_per_file);
+                }
+                *results[idx].lock() = Some(hits);
             }
         }
     }
-}
-
-fn to_found(hits: Vec<scour_grep::Hit>, cap: usize) -> Vec<FoundLine> {
-    let mut out: Vec<FoundLine> = hits
-        .into_iter()
-        .map(|h| FoundLine {
-            line: h.line,
-            text: h.text,
-            at: h.at,
-            marks: h.marks,
-        })
-        .collect();
-    if cap > 0 {
-        out.truncate(cap);
-    }
-    out
 }

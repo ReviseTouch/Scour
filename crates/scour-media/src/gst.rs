@@ -196,10 +196,6 @@ fn api() -> Option<&'static Api> {
     .as_ref()
 }
 
-pub(crate) fn available() -> bool {
-    api().is_some()
-}
-
 pub(crate) fn install(detail: &str) -> bool {
     let Some(pb) = api().and_then(|a| a.missing.as_ref()) else {
         return false;

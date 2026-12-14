@@ -162,6 +162,10 @@ impl WatchHandle for Skipping {
         self.inner.retune(&own(opts, &self.roots, &self.skip));
     }
 
+    fn caught_up(&self) -> bool {
+        self.inner.caught_up()
+    }
+
     fn stop(self: Box<Self>) {
         self.inner.stop();
     }

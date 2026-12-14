@@ -72,10 +72,12 @@ impl Table {
                 .filter_map(|r| r.cells.row_data(ci))
                 // The name is held in three parts around the match.
                 .map(|x| {
-                    [&x.text, &x.pre, &x.hit, &x.post]
-                        .iter()
-                        .map(|t| t.chars().count())
-                        .sum::<usize>()
+                    [
+                        &x.text, &x.pre, &x.hit, &x.mid, &x.hit2, &x.mid2, &x.hit3, &x.post,
+                    ]
+                    .iter()
+                    .map(|t| t.chars().count())
+                    .sum::<usize>()
                 })
                 .max();
             let Some(chars) = widest else { continue };

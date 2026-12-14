@@ -2,7 +2,7 @@
 //! Never runs unless the query positively contains `zip:` or `inzip:`.
 
 use std::collections::HashMap;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 use scour_core::path::split_archive_member;
 use scour_core::{
@@ -15,18 +15,8 @@ use scour_zipcache::{Candidate, MemberEval, ZipCache, ZipFile, compare_hits, sca
 const MAX_ZIPS_SCANNED: u32 = 16_384;
 const MAX_MERGED_DISK: u32 = 65_536;
 
-/// Whether `disk_ast` (after stripping positive `InZip` terms) carries any
-/// narrowing predicate beyond folder scopes (`under:` / `parent:`).
-pub(crate) fn has_non_scope_terms(disk_ast: &Ast) -> bool {
-    disk_ast.groups.iter().any(|g| {
-        g.alts
-            .iter()
-            .any(|(neg, m)| *neg || !matches!(m, Match::Under(_) | Match::ParentIs(_)))
-    })
-}
-
-/// Ask the main index for real `.zip` files in scope of `ast`.
-pub(crate) fn find_zip_files(index: &dyn Index, ast: &Ast) -> Result<Vec<ZipFile>> {
+/// Ask the main index for real `.zip` files in scope of `ast`, returning `(files, capped)`.
+pub(crate) fn find_zip_files(index: &dyn Index, ast: &Ast) -> Result<(Vec<ZipFile>, bool)> {
     let mut groups = vec![
         Group {
             alts: vec![(false, Match::IsDir(false))],
@@ -72,16 +62,43 @@ pub(crate) fn find_zip_files(index: &dyn Index, ast: &Ast) -> Result<Vec<ZipFile
             count_cap: MAX_ZIPS_SCANNED,
         },
     })?;
-    Ok(res
-        .hits
-        .into_iter()
-        .map(|h| ZipFile {
-            source: h.id.source,
-            path: h.path,
-            size: h.meta.size.max(0) as u64,
-            mtime: h.meta.mtime,
-        })
-        .collect())
+    let capped = res.capped;
+    Ok((
+        res.hits
+            .into_iter()
+            .map(|h| ZipFile {
+                source: h.id.source,
+                path: h.path,
+                size: h.meta.size.max(0) as u64,
+                mtime: h.meta.mtime,
+            })
+            .collect(),
+        capped,
+    ))
+}
+
+/// Stream matching `.zip` member hits for `Engine::export` without materializing all rows.
+pub(crate) fn for_each_member_hit(
+    index: &dyn Index,
+    roots: &[String],
+    zips: &ZipCache,
+    ast: &Ast,
+    mut f: impl FnMut(&Hit) -> bool,
+) -> Result<()> {
+    let eval = MemberEval::compile(ast)?;
+    let ground = Ground::probe(roots.iter().map(|r| scour_core::path::to_path(r)));
+    let (zip_files, _) = find_zip_files(index, ast)?;
+    let loaded = zips.load_many(&zip_files, &ground);
+    for (zf, cz) in &loaded {
+        for m in &cz.members {
+            if let Some(hit) = eval.test(zf, cz, m)
+                && !f(&hit)
+            {
+                return Ok(());
+            }
+        }
+    }
+    Ok(())
 }
 
 /// Evaluate metadata-only `zip:` / `inzip:` search and merge with disk rows when appropriate.
@@ -98,9 +115,8 @@ pub(crate) fn search_metadata(
 ) -> Result<SearchResponse> {
     let eval = MemberEval::compile(ast)?;
     let ground = Ground::probe(roots.iter().map(|r| scour_core::path::to_path(r)));
-    let zip_files = find_zip_files(index, ast)?;
+    let (zip_files, zips_capped) = find_zip_files(index, ast)?;
     let loaded = zips.load_many(&zip_files, &ground);
-    zips.flush();
 
     let mut rows_visited = 0u64;
     let mut zip_hits = Vec::new();
@@ -114,7 +130,7 @@ pub(crate) fn search_metadata(
     }
 
     let disk_ast = ast.without_in_zip();
-    let include_disk = !only && has_non_scope_terms(&disk_ast);
+    let include_disk = !only;
     let need = (page.offset as usize).saturating_add(page.limit as usize);
 
     let (mut all, total, capped) = if include_disk {
@@ -135,13 +151,14 @@ pub(crate) fn search_metadata(
         })?;
         rows_visited += disk_res.rows_visited;
         let total = disk_res.total.saturating_add(zip_hits.len() as u64);
-        let capped = disk_res.capped || (page.limit > 0 && need as u32 > MAX_MERGED_DISK);
+        let capped =
+            zips_capped || disk_res.capped || (page.limit > 0 && need as u32 > MAX_MERGED_DISK);
         let mut combined = disk_res.hits;
         combined.extend(zip_hits);
         (combined, total, capped)
     } else {
         let total = zip_hits.len() as u64;
-        (zip_hits, total, false)
+        (zip_hits, total, zips_capped)
     };
 
     if page.limit == 0 {
@@ -156,10 +173,13 @@ pub(crate) fn search_metadata(
     all.sort_unstable_by(|a, b| compare_hits(a, b, sort, descending));
     let from = (page.offset as usize).min(all.len());
     let to = need.min(all.len());
-    let hits = all[from..to].to_vec();
-    let rows_built = hits.len() as u64;
+    all.truncate(to);
+    if from > 0 {
+        all.drain(..from);
+    }
+    let rows_built = all.len() as u64;
     Ok(SearchResponse {
-        hits,
+        hits: all,
         total,
         capped,
         rows_visited,
@@ -178,9 +198,8 @@ pub(crate) fn zip_candidates(
     descending: bool,
 ) -> Result<Vec<Candidate>> {
     let eval = MemberEval::compile(rest_ast)?;
-    let zip_files = find_zip_files(index, rest_ast)?;
+    let (zip_files, _) = find_zip_files(index, rest_ast)?;
     let loaded = zips.load_many(&zip_files, ground);
-    zips.flush();
 
     let mut out = Vec::new();
     for (zf, cz) in &loaded {
@@ -218,9 +237,8 @@ pub(crate) fn fold_facets(
 ) -> Result<()> {
     let eval = MemberEval::compile(ast)?;
     let ground = Ground::probe(roots.iter().map(|r| scour_core::path::to_path(r)));
-    let zip_files = find_zip_files(index, ast)?;
+    let (zip_files, zips_capped) = find_zip_files(index, ast)?;
     let loaded = zips.load_many(&zip_files, &ground);
-    zips.flush();
 
     let mut hits = Vec::new();
     for (zf, cz) in &loaded {
@@ -230,11 +248,12 @@ pub(crate) fn fold_facets(
             }
         }
     }
-    if only || !has_non_scope_terms(&ast.without_in_zip()) {
+    if only {
         base.total = 0;
         base.capped = false;
         base.groups = empty_groups(by);
     }
+    base.capped |= zips_capped;
     let now = scour_query::now_secs();
     base.total = base.total.saturating_add(hits.len() as u64);
     for group in &mut base.groups {
@@ -370,12 +389,16 @@ pub(crate) fn grep_members(
     let started = Instant::now();
     let ground = Ground::probe(roots.iter().map(|r| scour_core::path::to_path(r)));
     let candidates = zip_candidates(index, &ground, zips, query, ask.sort, ask.descending)?;
-    if only || !has_non_scope_terms(&query.without_in_zip()) {
+    if only {
         base = crate::Grepped::default();
     }
     base.candidates = base.candidates.saturating_add(candidates.len() as u64);
     let want = ask.top as usize;
-    if candidates.is_empty() || (want > 0 && base.files.len() >= want) {
+    let start = (ask.offset as usize).min(candidates.len());
+    if start >= candidates.len() || (want > 0 && base.files.len() >= want) {
+        if start < candidates.len() {
+            base.next = Some(base.next.unwrap_or(ask.offset));
+        }
         base.took_us += started.elapsed().as_micros() as u64;
         return Ok(base);
     }
@@ -391,7 +414,7 @@ pub(crate) fn grep_members(
         at: 0,
         expected: e.to_string(),
     })?;
-    let options = Options {
+    let mut options = Options {
         binary: ask.binary,
         markup: ask.markup,
         hits_per_file: ask.hits.max(1) as usize,
@@ -399,46 +422,88 @@ pub(crate) fn grep_members(
         quiet: ask.background,
         ..Options::default()
     };
-    let until = (!ask.timeout.is_zero()).then(|| Instant::now() + ask.timeout);
-    let mut budget = Budget::new(ask.read_budget, until);
+    let prior_elapsed = Duration::from_micros(base.took_us);
+    let until = if ask.timeout.is_zero() {
+        None
+    } else {
+        Some(Instant::now() + ask.timeout.saturating_sub(prior_elapsed))
+    };
+    let rem_budget = if ask.read_budget == 0 {
+        0
+    } else {
+        ask.read_budget.saturating_sub(base.read).max(1)
+    };
+    let mut budget = if ask.read_budget > 0 && base.read >= ask.read_budget {
+        let b = Budget::new(1, until);
+        b.stop();
+        b
+    } else {
+        Budget::new(rem_budget, until)
+    };
     if ask.rate > 0 {
         budget = budget.paced(ask.rate);
     }
-    let start = (ask.offset as usize).min(candidates.len());
-    let (settled, found) = scan_candidates(
-        &expr,
-        &options,
-        &ground,
-        enter,
-        texts,
-        &budget,
-        &candidates[start..],
-    );
-    base.scanned = base.scanned.saturating_add(settled as u64);
-    base.read = base.read.saturating_add(budget.spent());
-    for (rel_idx, lines) in found {
-        if want > 0 && base.files.len() >= want {
+    let mut at = start;
+    while at < candidates.len() {
+        if (want > 0 && base.files.len() >= want) || budget.exhausted() {
             break;
         }
-        let c = &candidates[start + rel_idx];
-        let hits = lines
-            .into_iter()
-            .map(|fl| scour_grep::Hit {
-                offset: 0,
-                line: fl.line,
-                text: fl.text,
-                at: fl.at,
-                marks: fl.marks,
-                text_len: None,
-            })
-            .collect();
-        base.files.push(crate::GreppedFile {
-            path: c.hit.path.clone(),
-            meta: c.hit.meta,
-            kind: c.hit.kind,
-            hits,
-            more: false,
-        });
+        let step_end = (at + 512).min(candidates.len());
+        options.quiet = ask.background || base.scanned > 0;
+        let (settled, found) = scan_candidates(
+            &expr,
+            &options,
+            &ground,
+            enter.clone(),
+            texts.clone(),
+            &budget,
+            &candidates[at..step_end],
+        );
+        if settled == 0 {
+            break;
+        }
+        let mut consumed = settled;
+        for (rel_idx, hits) in found {
+            if want > 0 && base.files.len() >= want {
+                consumed = rel_idx;
+                break;
+            }
+            let c = &candidates[at + rel_idx];
+            base.files.push(crate::GreppedFile {
+                path: c.hit.path.clone(),
+                meta: c.hit.meta,
+                kind: c.hit.kind,
+                hits,
+                more: false,
+            });
+        }
+        at += consumed;
+        base.scanned = base.scanned.saturating_add(consumed as u64);
+        if consumed < step_end - (at - consumed) {
+            break;
+        }
+    }
+    base.read = base.read.saturating_add(budget.spent());
+    if !only && base.files.len() > 1 {
+        let to_hit = |f: &crate::GreppedFile| Hit {
+            id: EntryId::inode(scour_core::SourceId(0), 0, 0),
+            path: f.path.clone(),
+            is_dir: false,
+            kind: f.kind,
+            meta: f.meta,
+            under: None,
+            found: Vec::new(),
+            twins: 0,
+        };
+        base.files
+            .sort_by(|a, b| compare_hits(&to_hit(a), &to_hit(b), ask.sort, ask.descending));
+        if want > 0 && base.files.len() > want {
+            base.files.truncate(want);
+        }
+    }
+    if at < candidates.len() {
+        let zip_next = u32::try_from(at).unwrap_or(u32::MAX);
+        base.next = Some(base.next.map_or(zip_next, |n| n.max(zip_next)));
     }
     let _ = EntryId::path_hash;
     base.took_us += started.elapsed().as_micros() as u64;

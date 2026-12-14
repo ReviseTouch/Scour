@@ -480,3 +480,29 @@ fn failed_system_thumbnails_fall_back_immediately_for_direct_images() {
     assert_eq!(pages.at(2).unwrap().pic, Pic::Nothing);
     assert_eq!(pages.at(3).unwrap().pic, Pic::Unknown);
 }
+
+#[test]
+fn in_place_update_and_service_restart_invalidation_are_detected() {
+    let rows = Rows::default();
+    rows.asking(0, 15);
+    rows.put(0, named(&["/a/report.pdf"]), Vec::new(), 1);
+    assert!(rows.changed_last(), "initial load changed length");
+
+    rows.asking(0, 16);
+    rows.put(0, named(&["/a/report.pdf"]), Vec::new(), 1);
+    assert!(!rows.changed_last(), "identical refetch changes nothing");
+
+    let mut modified = named(&["/a/report.pdf"]);
+    modified[0].age = 1;
+    rows.asking(0, 17);
+    rows.put(0, modified, Vec::new(), 1);
+    assert!(rows.changed_last(), "in-place edit marks page changed");
+
+    rows.invalidate();
+    rows.mark(0);
+    assert_eq!(
+        rows.next_page(0, 20, false, true),
+        Some(0),
+        "restarted service at revision 0 triggers refetch"
+    );
+}

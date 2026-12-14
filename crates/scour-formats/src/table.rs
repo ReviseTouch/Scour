@@ -532,6 +532,8 @@ pub static FORMATS: &[Format] = &[
     f("sxd").direct().binary(),
     f("tar").flows(),
     f("taz").like("tar").flows().binary(),
+    f("tbz").like("tar").flows().binary(),
+    f("tbz2").like("tar").flows().binary(),
     f("tcx").like("gpx").flows().text_only(),
     f("template").direct(),
     // LaTeX, read, not typeset: its sections, words, lists, tables, math as written.

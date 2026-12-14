@@ -570,16 +570,34 @@ pub fn wire(
         });
     }
     {
-        let state = Rc::clone(state);
+        let (weak, state, cat) = (window.as_weak(), Rc::clone(state), Rc::clone(cat));
         window.on_grep_opened(move |fi| {
-            let path = state
+            let found = state
                 .borrow()
                 .grep
                 .files
                 .get(fi.max(0) as usize)
-                .map(|f| f.path.clone());
-            if let Some(p) = path {
-                let _ = scour_openers::open(std::ffi::OsStr::new(&p));
+                .map(|f| (f.path.clone(), f.meta.mode));
+            let Some((p, mode)) = found else { return };
+            let runs = scour_core::runs_when_opened(scour_ui::path::leaf(&p), mode);
+            if runs {
+                scour_openers::reveal(&[
+                    crate::archive_extract::disk_container_path(&p).as_path()
+                ]);
+                if let Some(w) = weak.upgrade() {
+                    let name = scour_ui::path::leaf(&p);
+                    crate::told(
+                        &w,
+                        crate::t(
+                            &cat.borrow(),
+                            "{name} is a program: shown in its folder, not run",
+                        )
+                        .replace("{name}", name)
+                        .into(),
+                    );
+                }
+            } else {
+                crate::open(&p);
             }
         });
     }

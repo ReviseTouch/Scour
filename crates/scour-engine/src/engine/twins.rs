@@ -4,7 +4,7 @@
 //! two of them hold the same bytes is [`Engine::copies`], asked of one file.
 
 use super::*;
-use scour_core::{Page, ScanRequest, SearchRequest, SearchResponse, SortKey};
+use scour_core::{Cmp, Group, Match, Page, SearchRequest, SearchResponse, SortKey};
 use std::collections::HashMap;
 
 /// How long a count stands once the index has moved. Making it is a walk of
@@ -34,6 +34,14 @@ pub(super) struct Twins {
     making: bool,
 }
 
+impl Twins {
+    pub(super) fn release_memory(&mut self) {
+        if !self.making {
+            self.shared = Arc::default();
+            self.made = None;
+        }
+    }
+}
 /// What a file is to the others of its size.
 #[derive(Debug, Clone, Default)]
 pub struct Copies {
@@ -71,6 +79,9 @@ impl Engine {
     /// Each file on this page told how many share its size, from the count as
     /// it stands; a count made again, behind the answer, when it has gone stale.
     pub(super) fn count_twins(&self, res: &mut SearchResponse) {
+        if res.hits.is_empty() {
+            return;
+        }
         let mut twins = self.shared.twins.lock();
         let floor = twins.floor;
         if floor == 0 {
@@ -111,9 +122,26 @@ impl Engine {
     /// it, read as the person asking. `size` is what the index said; a file
     /// that has changed since is said to differ.
     pub fn copies(&self, path: &str, size: u64, read: bool) -> Result<Copies> {
+        if scour_core::path::split_archive_member(path).is_some() {
+            return Ok(Copies {
+                size,
+                ..Copies::default()
+            });
+        }
         self.shared.reading();
+        let target_size = size.min(i64::MAX as u64) as i64;
         let found = self.shared.index.search(&SearchRequest {
-            query: scour_query::parse(&format!("file: size:={size}")),
+            query: scour_core::Ast {
+                groups: vec![
+                    Group {
+                        alts: vec![(false, Match::IsDir(false))],
+                    },
+                    Group {
+                        alts: vec![(false, Match::Size(Cmp::Eq, target_size))],
+                    },
+                ],
+                ..Default::default()
+            },
             sort: SortKey::Path,
             descending: false,
             page: Page {
@@ -123,6 +151,9 @@ impl Engine {
             },
         })?;
         let mine = found.hits.iter().any(|h| h.path == path);
+        if !mine {
+            let _ = self.stat(path)?;
+        }
         let mut others: Vec<String> = found
             .hits
             .into_iter()
@@ -133,6 +164,11 @@ impl Engine {
         let total = found.total.saturating_sub(u64::from(mine));
         let (verdicts, bytes) = if read && !others.is_empty() {
             let enter = self.shared.enter.read().clone();
+            let one_os = scour_core::path::to_path(path);
+            let others_os: Vec<std::path::PathBuf> = others
+                .iter()
+                .map(|p| scour_core::path::to_path(p))
+                .collect();
             std::thread::scope(|s| {
                 s.spawn(|| {
                     // Held until the thread ends: the reading is the asker's.
@@ -143,7 +179,7 @@ impl Engine {
                         Some(Ok(held)) => held,
                         None => None,
                     };
-                    scour_dupes::against(path, &others, COPIES_BUDGET)
+                    scour_dupes::against_paths(&one_os, &others_os, COPIES_BUDGET)
                 })
                 .join()
                 .unwrap_or_else(|_| (vec![scour_dupes::Verdict::Unreadable; others.len()], 0))
@@ -164,25 +200,20 @@ impl Engine {
 /// Count the sizes of every file over the floor, and keep those held by more
 /// than one. The rows on screen are asked again only if that changed something.
 fn make_twins(shared: &Shared, floor: u64) {
+    shared.reading();
     let before = shared.revision.load(Ordering::Acquire);
-    let mut all: HashMap<u64, u32> = HashMap::new();
-    let request = ScanRequest {
-        query: scour_query::parse(&format!("file: size:>={floor}")),
-    };
-    let walked = shared.index.scan(&request, &mut |hit| {
-        if !hit.is_dir && hit.meta.size >= 0 {
-            *all.entry(hit.meta.size as u64).or_default() += 1;
-        }
-        !shared.stop.load(Ordering::Relaxed)
-    });
-    all.retain(|_, n| *n > 1);
+    let walked = shared
+        .index
+        .shared_sizes(floor, &|| shared.stop.load(Ordering::Relaxed));
     let mut twins = shared.twins.lock();
     twins.making = false;
     if twins.floor != floor {
         return;
     }
     let mut seen = before;
-    if walked.is_ok() && *twins.shared != all {
+    if let Ok(all) = walked
+        && *twins.shared != all
+    {
         twins.shared = Arc::new(all);
         shared.touched();
         // Its own bump is not a change to count again for; anybody else's is.

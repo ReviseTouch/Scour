@@ -83,6 +83,7 @@ impl CachedZip {
 pub struct ZipCache {
     entries: RwLock<HashMap<String, Arc<CachedZip>>>,
     backing: RwLock<Option<PathBuf>>,
+    loaded: AtomicBool,
     dirty: AtomicBool,
 }
 
@@ -91,15 +92,30 @@ impl ZipCache {
         Self::default()
     }
 
-    /// Attach a persistent snapshot file (`zip-dirs.zst`), loading any saved entries.
+    /// Attach a persistent snapshot file (`zip-dirs.zst`); entries load lazily on first `zip:` query.
     pub fn attach(&self, file: PathBuf) {
+        *self.backing.write() = Some(file);
+        self.loaded.store(false, Ordering::Release);
+    }
+
+    fn ensure_loaded(&self) {
+        if self.loaded.load(Ordering::Acquire) {
+            return;
+        }
+        let Some(file) = self.backing.read().clone() else {
+            self.loaded.store(true, Ordering::Release);
+            return;
+        };
+        let mut map = self.entries.write();
+        if self.loaded.load(Ordering::Acquire) {
+            return;
+        }
         if let Ok(loaded) = crate::persist::load(&file) {
-            let mut map = self.entries.write();
             for (k, v) in loaded {
                 map.entry(k).or_insert_with(|| Arc::new(v));
             }
         }
-        *self.backing.write() = Some(file);
+        self.loaded.store(true, Ordering::Release);
     }
 
     /// Persist dirty directory entries atomically to disk.
@@ -117,8 +133,20 @@ impl ZipCache {
         }
     }
 
+    /// Flush dirty entries and release in-memory directory arenas until the next `zip:` query.
+    pub fn release_memory(&self) {
+        self.flush();
+        if self.backing.read().is_some() {
+            let mut map = self.entries.write();
+            map.clear();
+            map.shrink_to_fit();
+            self.loaded.store(false, Ordering::Release);
+        }
+    }
+
     pub fn clear(&self) {
         self.entries.write().clear();
+        self.loaded.store(true, Ordering::Release);
         self.dirty.store(true, Ordering::Release);
         self.flush();
     }
@@ -133,6 +161,7 @@ impl ZipCache {
 
     /// Return cached directory if `(size, mtime)` still match, otherwise read once.
     pub fn get_or_load(&self, zf: &ZipFile, ground: &Ground) -> Option<Arc<CachedZip>> {
+        self.ensure_loaded();
         if let Some(hit) = self
             .entries
             .read()
@@ -165,6 +194,7 @@ impl ZipCache {
         zips: &[ZipFile],
         ground: &Ground,
     ) -> Vec<(ZipFile, Arc<CachedZip>)> {
+        self.ensure_loaded();
         let mut out: Vec<Option<Arc<CachedZip>>> = vec![None; zips.len()];
         let mut misses = Vec::new();
         {

@@ -1061,18 +1061,30 @@ fn vhdx<'a>(file: &'a File, len: u64, facts: &mut Facts) -> Result<(Image<'a>, b
             bytes(logical)
         },
     ));
-    let chunk = ((1u64 << 23) * logical / block).max(1);
+    let chunk = ((1u64 << 23).saturating_mul(logical) / block).max(1);
     let payload = size.div_ceil(block);
-    let mut table = vec![0u8; ((payload + payload / chunk + 1) * 8).min(MOST_READ) as usize];
+    let bat_bytes = payload
+        .saturating_add(payload / chunk)
+        .saturating_add(1)
+        .saturating_mul(8)
+        .min(MOST_READ) as usize;
+    let mut table = vec![0u8; bat_bytes];
     if read_at(file, bat, &mut table) || {
         table.truncate((len.saturating_sub(bat)) as usize);
         read_at(file, bat, &mut table)
     } {
-        let used = (0..payload)
-            .map(|n| le64(&table, ((n + n / chunk) * 8) as usize))
-            .filter(|e| matches!(e & 7, 6 | 7))
-            .count() as u64;
-        facts.push(("Allocated", share(used * block, size)));
+        let max_entries = (table.len() / 8) as u64;
+        let mut used = 0u64;
+        for n in 0..payload {
+            let idx = n.saturating_add(n / chunk);
+            if idx >= max_entries {
+                break;
+            }
+            if matches!(le64(&table, (idx * 8) as usize) & 7, 6 | 7) {
+                used += 1;
+            }
+        }
+        facts.push(("Allocated", share(used.saturating_mul(block), size)));
     }
     let made = utf16(&creator, false);
     if !made.is_empty() {

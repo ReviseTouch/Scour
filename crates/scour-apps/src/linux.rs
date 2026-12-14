@@ -157,11 +157,8 @@ pub(crate) fn start(how: &Start, id: &str) -> std::io::Result<()> {
         .stdout(Stdio::null())
         .stderr(Stdio::null())
         .process_group(0);
-    match cwd.or_else(|| std::env::var_os("HOME").map(PathBuf::from)) {
-        Some(dir) => {
-            command.current_dir(dir);
-        }
-        None => {}
+    if let Some(dir) = cwd.or_else(|| std::env::var_os("HOME").map(PathBuf::from)) {
+        command.current_dir(dir);
     }
     let mut child = command.spawn()?;
     // Reaped when it ends, so a window kept open all day collects no zombies.

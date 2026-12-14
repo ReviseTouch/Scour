@@ -362,8 +362,8 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         "/api/pick-folder" => {
             http::fail(&mut stream, "403 Forbidden", "opening is off (--no-launch)")
         }
-        "/api/dupes" => api_dupes(&mut stream, client, &req),
-        "/api/copies" => dupes::api_copies(&mut stream, client, &req),
+        "/api/dupes" => api_dupes(&mut stream, client, &req, doing.preview),
+        "/api/copies" => dupes::api_copies(&mut stream, client, &req, doing.preview),
         "/api/status" => api_status(&mut stream, client),
         "/api/icon" => api_icon(&mut stream, client, &req, doing.pictures),
         "/api/sysicon" => api_sysicon(&mut stream, &req),
@@ -376,7 +376,7 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         ),
         "/api/wait" => api_wait(&mut stream, addr, &req),
         "/api/explain" => api_explain(&mut stream, client, &req),
-        "/api/preview" if doing.preview => api_preview(&mut stream, client, &req),
+        "/api/preview" if doing.preview => api_preview(&mut stream, client, &req, doing.pictures),
         "/api/preview" => http::fail(
             &mut stream,
             "403 Forbidden",
@@ -404,7 +404,7 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         "/api/openers" => api_openers(&mut stream, client, &req),
         "/api/open-with" if doing.launch => api_open_with(&mut stream, client, &req),
         "/api/open-with" => http::fail(&mut stream, "403 Forbidden", "launching is off"),
-        "/api/duplicates" => dupes::api_duplicates(&mut stream, client, &req),
+        "/api/duplicates" => dupes::api_duplicates(&mut stream, client, &req, doing.preview),
         "/api/hotkey" => hotkey::api_hotkey(&mut stream, client, &req),
         _ => http::fail(&mut stream, "404 Not Found", "no such route"),
     }
