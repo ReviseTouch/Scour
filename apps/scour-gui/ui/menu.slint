@@ -121,7 +121,7 @@ export component RowMenu inherits Rectangle {
                 padding-bottom: 4px;
 
                 for s in root.menu-strip: Rectangle {
-                    height: 56px;
+                    height: 66px;
                     horizontal-stretch: 1;
                     border-radius: 6px;
                     background: !press.has-hover ? transparent
@@ -130,7 +130,7 @@ export component RowMenu inherits Rectangle {
 
                     VerticalLayout {
                         alignment: center;
-                        spacing: 5px;
+                        spacing: 3px;
                         HorizontalLayout {
                             alignment: center;
                             MenuIcon {
@@ -146,6 +146,15 @@ export component RowMenu inherits Rectangle {
                             color: !press.has-hover ? Theme.ink-2
                                 : s.careful ? Theme.danger : Theme.ink;
                             font-size: 11.5px;
+                            horizontal-alignment: center;
+                            overflow: elide;
+                        }
+                        // Its key under it, quieter still; a line kept even
+                        // when it has none, so the labels stand level.
+                        Text {
+                            text: s.key;
+                            color: Theme.ink-3;
+                            font-size: 10.5px;
                             horizontal-alignment: center;
                             overflow: elide;
                         }

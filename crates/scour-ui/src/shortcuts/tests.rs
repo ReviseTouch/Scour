@@ -281,3 +281,19 @@ fn a_key_reads_back_from_the_desktops_spelling() {
         assert_eq!(from_desktop(desktop), table);
     }
 }
+
+#[test]
+fn a_tip_is_what_is_left_to_press_with_the_held_key() {
+    let none = Custom::new();
+    assert_eq!(tip(Face::Window, &none, "grep", "ctrl"), "G");
+    assert_eq!(tip(Face::Window, &none, "grep-swap", "ctrl"), "⇧G");
+    assert_eq!(tip(Face::Window, &none, "details", "alt"), "P");
+    assert_eq!(tip(Face::Window, &none, "details", "ctrl"), "");
+    // Ctrl+Alt+C is neither Ctrl's alone nor Alt's alone.
+    assert_eq!(tip(Face::Window, &none, "copy-folder", "ctrl"), "");
+    assert_eq!(tip(Face::Window, &none, "copy-folder", "alt"), "");
+    let mut moved = Custom::new();
+    moved.insert("grep".into(), "Alt+I".into());
+    assert_eq!(tip(Face::Window, &moved, "grep", "ctrl"), "");
+    assert_eq!(tip(Face::Window, &moved, "grep", "alt"), "I");
+}

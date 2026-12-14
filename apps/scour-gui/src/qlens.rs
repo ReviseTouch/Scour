@@ -28,6 +28,8 @@ pub struct Item {
     pub group: String,
     pub wait: bool,
     pub launch: bool,
+    /// The key that adds this launcher line from anywhere, as it stands.
+    pub chord: String,
     /// A disk tile of the place lens, by its index in `Open::tiles`.
     pub tile: Option<usize>,
     /// A launcher line: its field, its capsule's picture, the letters that
@@ -488,6 +490,9 @@ fn items(o: &mut Open, q: &str, env: &Env) -> Vec<Item> {
                         field: s.field,
                         icon: s.icon,
                         key: s.key,
+                        chord: lens::shortcut_of(s.field)
+                            .map(|id| crate::wiring::keys::menu_key(id, ""))
+                            .unwrap_or_default(),
                         held: s.held,
                         ..it(tr(&s.choice.label), &tr(&s.choice.hint), s.choice.term)
                     }

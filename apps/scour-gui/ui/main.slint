@@ -28,7 +28,7 @@ import { ArchiveLine, ArchiveWords, ArchiveExplorer } from "archive-parts.slint"
 export { ArchiveLine, ArchiveWords }
 import { HeldPanel, HeldLine, SortLine, MemLine, RunLine, ResourcePanel } from "resources.slint";
 export { HeldPanel, HeldLine, SortLine, MemLine, RunLine }
-import { Shade, PeekButton, PeekIcon, PeekRail, FacetRow, Clip, Caret, Tones, Strip, Heading, Note, Tool, TextTool, SearchTabChip, Push, FaceRow, RuleRow, DiskRow, PairButton, Head, Marked, MenuIcon, KindIcon, FileBadge, ExtCorner, NavRow, Choice, SettingRow, Card, SectionHead, Field, CalArrow, CalCell } from "widgets.slint";
+import { Shade, PeekButton, PeekIcon, PeekRail, FacetRow, Clip, Caret, Tones, Strip, Heading, Note, Tool, KeyTip, TextTool, SearchTabChip, Push, FaceRow, RuleRow, DiskRow, PairButton, Head, Marked, MenuIcon, KindIcon, FileBadge, ExtCorner, NavRow, Choice, SettingRow, Card, SectionHead, Field, CalArrow, CalCell } from "widgets.slint";
 export { Clip }
 
 export component MainWindow inherits Window {
@@ -863,6 +863,11 @@ export component MainWindow inherits Window {
     /// The line of `scour_ui::shortcuts` a press is, as the keys stand now:
     /// the key's text, then Ctrl, Alt, Shift. Empty for none.
     pure callback key-act(string, bool, bool, bool) -> string;
+    /// `ctrl` or `alt` while one alone has been held a moment, else empty:
+    /// the things it opens wear their key.
+    in-out property <string> key-held;
+    /// What is left to press for a line of the table with that key held.
+    pure callback key-tip(string, string) -> string;
     /// The screen of keys: a press for the line waiting for one (its id,
     /// then as above); true once it is settled. And a line, or with an empty
     /// id every line, back to the table.
@@ -1550,6 +1555,10 @@ export component MainWindow inherits Window {
                         on: i == root.tab-active;
                         closable: root.tab-labels.length > 1;
                         action-label: root.tab-labels.length > 1 ? root.word-tab-close : root.word-tab-reset;
+                        // Ctrl+1 … 8 that tab, 9 the last.
+                        tip: root.key-held != "ctrl" ? ""
+                            : i < 8 ? "\{i + 1}"
+                            : i == root.tab-labels.length - 1 ? "9" : "";
                         picked => { root.tab-picked(i); }
                         closed => { root.tab-closed(i); }
                         reset => { root.tab-reset(); }
@@ -1577,6 +1586,11 @@ export component MainWindow inherits Window {
                         plus-touch := TouchArea {
                             mouse-cursor: pointer;
                             clicked => { root.tab-new(); }
+                        }
+                        KeyTip {
+                            x: parent.width - self.width + 4px;
+                            y: -4px;
+                            text: root.key-tip("tab-new", root.key-held);
                         }
                     }
                 }
@@ -1677,6 +1691,7 @@ export component MainWindow inherits Window {
                             height: 24px;
                             icon: @image-url("icons/tools/settings.svg");
                             has-icon: true;
+                            tip: root.key-tip("settings", root.key-held);
                             on: root.disk-question != "";
                             clicked => { root.tool-clicked("settings"); }
                         }
@@ -1690,6 +1705,7 @@ export component MainWindow inherits Window {
                             height: 28px;
                             icon: @image-url("icons/tools/peek.svg");
                             has-icon: true;
+                            tip: root.key-tip("details", root.key-held);
                             on: root.peeking;
                             clicked => { root.peek-toggled(); }
                         }
@@ -1762,6 +1778,11 @@ export component MainWindow inherits Window {
                         grep-hit := TouchArea {
                             mouse-cursor: pointer;
                             clicked => { root.grep-toggled(); }
+                        }
+                        KeyTip {
+                            x: parent.width - self.width + 4px;
+                            y: -4px;
+                            text: root.key-tip("grep", root.key-held);
                         }
                     }
                 }
@@ -2869,6 +2890,7 @@ export component MainWindow inherits Window {
                             height: 26px;
                             icon: @image-url("icons/tools/history.svg");
                             has-icon: true;
+                            tip: root.key-tip("past", root.key-held);
                             on: root.past-open;
                             clicked => {
                                 input.focus();
@@ -3308,6 +3330,11 @@ export component MainWindow inherits Window {
                             }
                         }
                     }
+                    KeyTip {
+                        x: parent.width - self.width + 4px;
+                        y: -4px;
+                        text: root.key-tip("add-filter", root.key-held);
+                    }
                 }
                 }
             }
@@ -3333,6 +3360,7 @@ export component MainWindow inherits Window {
                                 height: 24px;
                                 icon: @image-url("icons/tools/rail.svg");
                                 has-icon: true;
+                                tip: root.key-tip("sidebar", root.key-held);
                                 on: root.rail-shown;
                                 clicked => {
                                     root.rail-shown = !root.rail-shown;
@@ -4107,6 +4135,7 @@ export component MainWindow inherits Window {
                             w: root.cw[i];
                             sorted-by: root.sorted-by;
                             sorted-down: root.sorted-down;
+                            tip: root.key-held == "alt" && h.nth > 0 ? "\{h.nth}" : "";
                             dragged(c, d) => { root.column-dragged(c, d); }
                             reset(c) => { root.column-reset(c); }
                             clicked(k) => { root.sort-by(k); }
@@ -7090,6 +7119,12 @@ export component MainWindow inherits Window {
                                                     vertical-alignment: center;
                                                 }
                                             }
+                                        }
+                                        if row.chord != "": Text {
+                                            text: row.chord;
+                                            color: Theme.ink-3;
+                                            font-size: 11px;
+                                            vertical-alignment: center;
                                         }
                                         Text {
                                             width: 34px;

@@ -246,6 +246,29 @@ export component Note inherits Text {
 // on a click outside, and does not move what is under it.
 // One of the window's own controls. Square, 18px, and the same shape as the
 // view switch beside it: something done to the window, not to what it shows.
+// The key that does a thing, over its corner while Ctrl or Alt is held:
+// what is left to press, the held key not said. Nothing while empty.
+export component KeyTip inherits Rectangle {
+    in property <string> text;
+    visible: root.text != "";
+    width: max(16px, label.preferred-width + 8px);
+    height: 16px;
+    border-radius: 4px;
+    // The ink and the panel swapped: read at a glance over anything, in
+    // either scheme, with no colour of its own.
+    background: Theme.ink;
+    label := Text {
+        width: parent.width;
+        height: parent.height;
+        text: root.text;
+        color: Theme.panel;
+        font-size: 10.5px;
+        font-weight: 600;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+}
+
 export component Tool inherits Rectangle {
     in property <string> glyph;
     /// Drawn instead of the glyph when given: a symbol is only as good as the
@@ -254,6 +277,8 @@ export component Tool inherits Rectangle {
     in property <bool> has-icon: false;
     in property <bool> on;
     in property <length> glyph-size: 14px;
+    /// What the held key leaves to press for it, over its corner.
+    in property <string> tip;
     out property <bool> hover: touch.has-hover;
     callback clicked();
 
@@ -287,6 +312,11 @@ export component Tool inherits Rectangle {
         height: 16px;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
+    }
+    KeyTip {
+        x: parent.width - self.width + 4px;
+        y: -4px;
+        text: root.tip;
     }
 }
 
@@ -324,6 +354,7 @@ export component SearchTabChip inherits Rectangle {
     /// False for the only tab: its button resets instead of closing.
     in property <bool> closable: true;
     in property <string> action-label;
+    in property <string> tip;
     callback picked();
     callback closed();
     callback reset();
@@ -399,6 +430,11 @@ export component SearchTabChip inherits Rectangle {
                 }
             }
         }
+    }
+    KeyTip {
+        x: 4px;
+        y: -4px;
+        text: root.tip;
     }
 }
 
@@ -767,6 +803,7 @@ export component Head inherits Rectangle {
     in property <bool> align-right;
     /// The rightmost heading, which has no line after it.
     in property <bool> last;
+    in property <string> tip;
     callback clicked(string);
 
     // A width, not a stretch: every row and this heading share one number.
@@ -826,6 +863,15 @@ export component Head inherits Rectangle {
                 : @image-url("icons/tools/chevron-up.svg");
             colorize: Theme.ink-2;
         }
+    }
+    // After the name, past the sort's arrow; before it when right-aligned.
+    KeyTip {
+        property <length> name-w: min(head-text.preferred-width, parent.width - 12px)
+            + (root.sorted-by == root.sort ? 14px : 0px);
+        x: root.align-right ? max(0px, parent.width - self.name-w - self.width - 6px)
+            : min(self.name-w + 6px, parent.width - self.width);
+        y: (parent.height - self.height) / 2;
+        text: root.tip;
     }
 }
 

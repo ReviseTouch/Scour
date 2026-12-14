@@ -167,6 +167,12 @@ pub(crate) fn wire(wiring: &Wiring) {
             .unwrap_or("")
             .into()
     });
+    window.on_key_tip(|id, held| {
+        CUSTOM
+            .with(|c| shortcuts::tip(Face::Window, &c.borrow(), &id, &held))
+            .into()
+    });
+    watch_held(window);
     // A press on the screen of keys, for the line waiting for one. True when
     // it is settled, either way; a modifier alone keeps it waiting.
     {
@@ -225,6 +231,83 @@ pub(crate) fn wire(wiring: &Wiring) {
         });
     }
 }
+
+/// Ctrl or Alt held alone for a moment puts the keys over what they open. A
+/// press of anything else with it puts them away until it is let go: a chord
+/// typed at speed never shows them. A lost focus puts them away too, as the
+/// release then goes to another window.
+fn watch_held(window: &MainWindow) {
+    use i_slint_backend_winit::winit::event::{ElementState, WindowEvent};
+    use i_slint_backend_winit::winit::keyboard::{Key, NamedKey};
+    let weak = window.as_weak();
+    let timer = slint::Timer::default();
+    let pending: std::cell::Cell<&'static str> = std::cell::Cell::new("");
+    let spent = std::cell::Cell::new(false);
+    crate::frame::on_key_event(move |event| {
+        let Some(w) = weak.upgrade() else { return };
+        let put_away = || {
+            timer.stop();
+            pending.set("");
+            if !w.get_key_held().is_empty() {
+                w.set_key_held(slint::SharedString::new());
+            }
+        };
+        match event {
+            WindowEvent::ModifiersChanged(m) => {
+                let m = m.state();
+                let held = match (m.control_key(), m.alt_key(), m.super_key()) {
+                    (true, false, false) => "ctrl",
+                    (false, true, false) => "alt",
+                    _ => "",
+                };
+                if held.is_empty() {
+                    spent.set(false);
+                    put_away();
+                } else if !spent.get() && pending.get() != held {
+                    put_away();
+                    pending.set(held);
+                    let weak = weak.clone();
+                    timer.start(
+                        slint::TimerMode::SingleShot,
+                        std::time::Duration::from_millis(HOLD_MS),
+                        move || {
+                            if let Some(w) = weak.upgrade() {
+                                w.set_key_held(held.into());
+                            }
+                        },
+                    );
+                }
+            }
+            WindowEvent::KeyboardInput { event: k, .. }
+                if k.state == ElementState::Pressed
+                    && !matches!(
+                        k.logical_key,
+                        Key::Named(
+                            NamedKey::Control
+                                | NamedKey::Alt
+                                | NamedKey::AltGraph
+                                | NamedKey::Shift
+                                | NamedKey::Super
+                                | NamedKey::Meta
+                        )
+                    ) =>
+            {
+                if !pending.get().is_empty() {
+                    spent.set(true);
+                }
+                put_away();
+            }
+            WindowEvent::Focused(false) => {
+                spent.set(false);
+                put_away();
+            }
+            _ => {}
+        }
+    });
+}
+
+/// How long Ctrl or Alt is held before the keys show.
+const HOLD_MS: u64 = 400;
 
 #[cfg(test)]
 mod tests {

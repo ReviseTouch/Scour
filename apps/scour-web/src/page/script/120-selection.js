@@ -440,7 +440,7 @@
     if (strip.length) {
       html += '<div class="mstrip">' + strip.map((it) =>
         `<button type="button" data-act="${it.id}" class="w-${it.weight}" title="${label(it.msgid)}">` +
-        `${icon(it.icon)}${escape_(T(it.short))}</button>`).join("") + "</div>";
+        `${icon(it.icon)}${escape_(T(it.short))}<small class="mskey">${escape_(menuKey(it.id, it.key))}</small></button>`).join("") + "</div>";
     }
     html += '<div class="mline"></div>';
     let last = null;

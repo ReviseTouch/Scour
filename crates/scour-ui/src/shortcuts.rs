@@ -436,6 +436,27 @@ pub fn menu_key(face: Face, custom: &Custom, id: &str, printed: &'static str) ->
     }
 }
 
+/// The little tag over a thing while Ctrl or Alt is held: what is left to
+/// press of the line's first key that holds that modifier and not the other,
+/// `Shift` written `⇧`; empty when no key of the line starts so. `held` is
+/// `ctrl` or `alt`.
+pub fn tip(face: Face, custom: &Custom, id: &str, held: &str) -> String {
+    let Some(s) = find(id) else {
+        return String::new();
+    };
+    let (want, not) = match held {
+        "ctrl" => ("Ctrl+", "Alt+"),
+        "alt" => ("Alt+", "Ctrl+"),
+        _ => return String::new(),
+    };
+    alternatives(&effective(face, custom, s))
+        .find_map(|k| {
+            let rest = k.strip_prefix(want)?;
+            (!rest.starts_with(not)).then(|| rest.replace("Shift+", "⇧"))
+        })
+        .unwrap_or_default()
+}
+
 /// A key's name, the way the table writes it: `Ctrl`, `Alt`, `Shift` in that
 /// order, then the key. A letter is upper case; a sign is the sign itself,
 /// and the Shift that made it is not said (`Ctrl+/`, on any layout).

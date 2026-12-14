@@ -184,14 +184,25 @@ pub(super) fn set_heads(window: &MainWindow, table: &Table, cat: &Catalogue) {
 
 /// The same, without a window — which is what makes the wiring testable.
 pub(super) fn heads_of(table: &Table, cat: &Catalogue) -> Vec<HeadInfo> {
+    let mut sorting = 0;
     table
         .shown
         .iter()
-        .map(|c| HeadInfo {
-            id: c.id.into(),
-            label: t(cat, c.msgid),
-            sort: c.sort.into(),
-            right: c.align == scour_ui::Align::End,
+        .map(|c| {
+            // Counted as Alt+1 … 9 counts them, over the ones that sort.
+            let nth = if c.sort.is_empty() {
+                0
+            } else {
+                sorting += 1;
+                if sorting <= 9 { sorting } else { 0 }
+            };
+            HeadInfo {
+                id: c.id.into(),
+                label: t(cat, c.msgid),
+                sort: c.sort.into(),
+                right: c.align == scour_ui::Align::End,
+                nth,
+            }
         })
         .collect()
 }

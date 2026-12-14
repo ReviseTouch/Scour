@@ -445,6 +445,12 @@ pub(crate) fn wire(wiring: &Wiring) {
         window.invoke_tool_clicked(which.as_str().into());
     }
 
+    // `SCOUR_GUI_HELD=ctrl` or `alt`: the keys over what they open, as a held
+    // modifier shows them; a synthetic press never reaches the watch.
+    if let Ok(held) = std::env::var("SCOUR_GUI_HELD") {
+        window.set_key_held(held.as_str().into());
+    }
+
     if let Ok(q) = std::env::var("SCOUR_GUI_QUERY") {
         // Set, then tell once: both produced "rapor", "erapor", "emrapor".
         window.set_query(q.as_str().into());

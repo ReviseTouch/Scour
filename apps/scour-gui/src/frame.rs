@@ -20,10 +20,13 @@ use i_slint_backend_winit::winit::event::{ElementState, MouseButton, WindowEvent
 use i_slint_backend_winit::{EventResult, WinitWindowAccessor};
 
 type RightPress = Box<dyn Fn(slint::LogicalPosition) -> bool>;
+type KeyWatch = Box<dyn Fn(&WindowEvent)>;
 
 thread_local! {
     /// Who takes a right press before Slint does, and says whether it did.
     static RIGHT: RefCell<Option<RightPress>> = const { RefCell::new(None) };
+    /// Who watches the modifiers go down and up, and the window's focus.
+    static KEYS: RefCell<Option<KeyWatch>> = const { RefCell::new(None) };
 }
 
 /// Take a right press, at its place, before the item under it can: a
@@ -31,6 +34,12 @@ thread_local! {
 /// never open over it. `taken` says whether the press was its.
 pub fn on_right_press(taken: impl Fn(slint::LogicalPosition) -> bool + 'static) {
     RIGHT.with(|r| *r.borrow_mut() = Some(Box::new(taken)));
+}
+
+/// Be told of the modifiers, the presses and a lost focus before Slint is:
+/// what Ctrl or Alt held alone is, whatever has the focus.
+pub fn on_key_event(watch: impl Fn(&WindowEvent) + 'static) {
+    KEYS.with(|k| *k.borrow_mut() = Some(Box::new(watch)));
 }
 
 /// A right press here: whether it was taken. A synthetic press asks too.
@@ -47,6 +56,18 @@ pub fn let_go_on_the_frame(w: &slint::Window, on_wake: impl Fn() + 'static) {
     let held = Rc::new(Cell::new(false));
     let at = Rc::new(Cell::new(slint::LogicalPosition::default()));
     w.on_winit_window_event(move |w, event| {
+        if matches!(
+            event,
+            WindowEvent::ModifiersChanged(_)
+                | WindowEvent::KeyboardInput { .. }
+                | WindowEvent::Focused(false)
+        ) {
+            KEYS.with(|k| {
+                if let Some(watch) = k.borrow().as_ref() {
+                    watch(event);
+                }
+            });
+        }
         if matches!(
             event,
             WindowEvent::Focused(true)

@@ -54,6 +54,9 @@ export struct HeadInfo {
     // What `sort:` this heading asks for. Empty means it cannot be sorted by.
     sort: string,
     right: bool,
+    // Its place among the headings that sort, from 1: Alt and it sorts.
+    // 0 when it does not sort or is past 9.
+    nth: int,
 }
 
 /// One place a `content:` query found its text in a file: the line's number
@@ -673,6 +676,8 @@ export struct LensRow {
     // the query already holds one.
     icon: string,
     key: string,
+    // The table's key that adds it from anywhere; empty where none does.
+    chord: string,
     held: bool,
 }
 

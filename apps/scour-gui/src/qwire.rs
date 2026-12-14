@@ -348,6 +348,7 @@ fn show_lens(w: &MainWindow, qb: &mut QueryBar, cat: &Catalogue) {
             stays: i.stays || i.dir.is_some(),
             icon: i.icon.into(),
             key: i.key.as_str().into(),
+            chord: i.chord.as_str().into(),
             held: i.held,
         })
         .collect();
@@ -365,6 +366,9 @@ fn show_lens(w: &MainWindow, qb: &mut QueryBar, cat: &Catalogue) {
     w.set_lens_foot(o.foot.as_str().into());
     w.set_lens_said(if counted {
         cat.get("results it would leave").as_ref().into()
+    } else if o.kind == lens::Lens::Launch {
+        // The key that opens this list, where the numbers would stand.
+        crate::wiring::keys::menu_key("add-filter", "").into()
     } else {
         slint::SharedString::new()
     });

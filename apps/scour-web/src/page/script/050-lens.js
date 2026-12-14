@@ -304,7 +304,9 @@
       placeDraw();
     } else if (LENS.kind === "launch") {
       LENS.sel = Math.max(0, Math.min(LENS.sel, LENS.items.length - 1));
-      lensBox.innerHTML = '<div class="lhead"><b>' + escape_(LENS.title) + "</b></div>" +
+      /* The key that opens this list, where the numbers would stand. */
+      lensBox.innerHTML = '<div class="lhead"><b>' + escape_(LENS.title) + "</b><span>" +
+        escape_(menuKey("add-filter", "")) + "</span></div>" +
         launchHtml(LENS.items, LENS.sel) + '<div class="lfoot">' + escape_(LENS.foot) + "</div>";
     } else {
       const its = LENS.items;

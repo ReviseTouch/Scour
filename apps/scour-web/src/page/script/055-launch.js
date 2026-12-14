@@ -4,6 +4,8 @@
    * already holds one. Kept alike with the Rust by hand. */
   const LAUNCH_HEADINGS = { narrow: "Narrow", how: "How it searches" };
   /* A picture's name, and the field whose capsule draws it. */
+  /* The table's line that adds a field from anywhere, `lens::shortcut_of`. */
+  const LAUNCH_SHORTCUT = { ext: "add-ext" };
   const LAUNCH_ART = { folder: "under", clock: "dm", shapes: "kind", ext: "ext", size: "size", approx: "fuzzy", read: "content", archive: "zip" };
 
   /* The launcher field a term is of: `parent:` is the place, `empty:` the size (`lens::filter_of`). */
@@ -68,5 +70,6 @@
       '<span class="ic">' + (FIELD_ART[LAUNCH_ART[it.icon]] || "") + "</span>" +
       '<span class="l"><span class="nm">' + escape_(it.label) + '</span><span class="ab">' + escape_(it.hint) + "</span></span>" +
       '<span class="in">' + (it.held ? escape_(T("in the query")) : "") + "</span>" +
+      '<span class="kc">' + escape_(LAUNCH_SHORTCUT[it.field] ? menuKey(LAUNCH_SHORTCUT[it.field], "") : "") + "</span>" +
       '<span class="k">' + escape_(it.key) + "</span></div>").join("");
   }
