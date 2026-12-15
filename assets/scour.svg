@@ -1,45 +1,21 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="128" height="128">
   <!--
     Scour.
 
-    Not a magnifying glass. Everything's icon is one, half the utilities on a
-    desktop are one, and a lens says "look closely at one thing", which is the
-    opposite of what this does: it reads the whole disk at once.
-
-    So the mark is the oldest way of writing "every file there is": *.* It sits
-    on the one row of a list that has stopped under the eye, lit in the amber
-    the application marks a match with, while the rows above and below it roll
-    away. Seen from across the room the two stars and the dot are a face,
-    which is no accident and no harm.
-
-    The stars are thick and the row is wide so that at sixteen pixels there is
-    still an amber bar with two dark marks in it.
+    Not a magnifying glass: a lens says "look closely at one thing", and this
+    reads the whole disk at once. The mark is the oldest way of writing "every
+    file there is", *.* cut down to what is left when the first star is taken
+    for granted: a small dot and a large star. Two tones, so it survives 16
+    pixels and a single-colour print.
   -->
-  <defs>
-    <linearGradient id="ground" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="0" y2="128">
-      <stop offset="0" stop-color="#3b3b42"/>
-      <stop offset="1" stop-color="#19191c"/>
-    </linearGradient>
-    <linearGradient id="mark" gradientUnits="userSpaceOnUse" x1="0" y1="34" x2="0" y2="94">
-      <stop offset="0" stop-color="#ffbe3d"/>
-      <stop offset="1" stop-color="#fba316"/>
-    </linearGradient>
-  </defs>
-  <rect width="128" height="128" rx="28" fill="url(#ground)"/>
-  <rect x="29" y="6.5" width="70" height="5" rx="2.5" fill="#66666c"/>
-  <rect x="23" y="15.5" width="82" height="9" rx="4.5" fill="#9a9aa0"/>
-  <rect x="23" y="103.5" width="82" height="9" rx="4.5" fill="#9a9aa0"/>
-  <rect x="29" y="116.5" width="70" height="5" rx="2.5" fill="#66666c"/>
-  <rect x="10" y="34" width="108" height="60" rx="17" fill="url(#mark)"/>
-  <g stroke="#1b1b1e" stroke-width="9.5" stroke-linecap="round">
-  <path d="M35.00 46.00L35.00 80.00"/>
-  <path d="M49.72 54.50L20.28 71.50"/>
-  <path d="M49.72 71.50L20.28 54.50"/>
+  <rect width="512" height="512" rx="116" fill="#0b0c0e"/>
+  <g stroke="#f5f3ee" stroke-width="60">
+  <line x1="281" y1="240" x2="281.0" y2="74.0"/>
+  <line x1="281" y1="240" x2="424.8" y2="157.0"/>
+  <line x1="281" y1="240" x2="424.8" y2="323.0"/>
+  <line x1="281" y1="240" x2="281.0" y2="406.0"/>
+  <line x1="281" y1="240" x2="137.2" y2="323.0"/>
+  <line x1="281" y1="240" x2="137.2" y2="157.0"/>
   </g>
-  <g stroke="#1b1b1e" stroke-width="9.5" stroke-linecap="round">
-  <path d="M93.00 46.00L93.00 80.00"/>
-  <path d="M107.72 54.50L78.28 71.50"/>
-  <path d="M107.72 71.50L78.28 54.50"/>
-  </g>
-  <circle cx="64" cy="76.94" r="6.4" fill="#1b1b1e"/>
+  <circle cx="101" cy="402" r="34" fill="#f5f3ee"/>
 </svg>
