@@ -3,7 +3,7 @@
 # Hasan'ın evi bu görünümde yoktur; servisine ve ayarına dokunulmaz.
 S=/var/tmp/st
 B=(bwrap --dev-bind / / --tmpfs /home --bind $S/alex /home/alex --ro-bind /home/hasan/.local/bin /home/hasan/.local/bin
-   env -i PATH="$PATH" HOME=/home/alex XDG_RUNTIME_DIR=$S/run SCOUR_LANG=en LANG=en_US.UTF-8 TZ=UTC)
+   env -i PATH="$PATH" HOME=/home/alex XDG_RUNTIME_DIR=$S/run SCOUR_LANG=${DIL:-en} LANG=${YEREL:-en_US.UTF-8} TZ=UTC)
 mkdir -p $S/run $S/index; chmod 700 $S/run
 if ! [ -S $S/run/s.sock ] || ! kill -0 $(cat $S/scourd.pid 2>/dev/null) 2>/dev/null; then
   setsid "${B[@]}" /home/hasan/.local/bin/scourd --config $S/config.toml --socket $S/run/s.sock >$S/scourd.log 2>&1 &
