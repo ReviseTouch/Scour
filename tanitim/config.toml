@@ -1,0 +1,17 @@
+[index]
+dir = "/var/tmp/st/index"
+
+[ui]
+language = "en"
+
+[[source]]
+name = "home"
+kind = "local"
+roots = ["/home/alex"]
+watch = false
+
+[[source]]
+name = "system"
+kind = "local"
+roots = ["/usr"]
+watch = false
