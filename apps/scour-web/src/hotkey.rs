@@ -373,8 +373,13 @@ printf '%s\n' "${line#*=}"
     #[test]
     fn a_tool_that_refuses_comes_back_as_a_bad_gateway() {
         let _spawning = one_at_a_time();
+        // A Mac has no `/bin/false`; a Linux without merged `/usr` no other.
+        let refuses = ["/usr/bin/false", "/bin/false"]
+            .into_iter()
+            .find(|p| std::path::Path::new(p).exists())
+            .unwrap();
         let hk = Hotkey::new(Tools {
-            gsettings: Some("/bin/false".into()),
+            gsettings: Some(refuses.into()),
             gnome_keys: true,
             ..Tools::default()
         });

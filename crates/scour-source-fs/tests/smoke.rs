@@ -251,7 +251,7 @@ fn capabilities_describe_this_platform_honestly() {
         !caps.contains(Caps::CONTENT),
         "nothing here can open a file, so nothing here may claim it can"
     );
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         assert!(
             !caps.contains(Caps::RECURSIVE_WATCH),
@@ -506,7 +506,10 @@ fn a_source_told_not_to_watch_says_it_cannot() {
     assert!(!s.caps().contains(Caps::WATCH));
     assert!(!s.caps().contains(Caps::RECURSIVE_WATCH));
     // And what is left says something about the filesystem rather than about this
-    // source: /tmp is case sensitive here, measured rather than assumed.
+    // source: whether /tmp is case sensitive, measured rather than assumed. It
+    // is on Linux; a Mac's is not, unless its disk was made so.
+    assert_eq!(s.caps().difference(Caps::CASE_SENSITIVE), Caps::empty());
+    #[cfg(target_os = "linux")]
     assert_eq!(s.caps(), Caps::CASE_SENSITIVE);
 }
 
@@ -640,7 +643,9 @@ fn stat_cannot_be_walked_out_of_the_source() {
 }
 
 #[test]
-#[cfg(unix)]
+// A Mac's APFS refuses a name that is not UTF-8 (`EILSEQ`): there, such files
+// cannot be made, and so cannot collide.
+#[cfg(all(unix, not(target_os = "macos")))]
 fn two_files_whose_names_are_not_utf8_are_two_entries() {
     // **Two files on disk used to become one row**: every invalid byte decoded to the
     // same replacement character, so `same-\xfe` and `same-\xff` took one path.

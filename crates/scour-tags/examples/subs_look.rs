@@ -5,12 +5,15 @@ use std::time::Instant;
 
 /// The file's pages dropped from the cache, so the next read is the disk's.
 fn cold(path: &str) {
-    #[cfg(unix)]
+    #[cfg(target_os = "linux")]
     if let Ok(f) = std::fs::File::open(path) {
         use std::os::fd::AsRawFd;
         // SAFETY: an open descriptor, the whole file, advice only.
         unsafe { libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) };
     }
+    // A Mac has no such advice: the second read is warm there too.
+    #[cfg(not(target_os = "linux"))]
+    let _ = path;
 }
 
 fn main() {
