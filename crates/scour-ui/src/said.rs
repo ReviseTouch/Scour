@@ -46,6 +46,36 @@ pub fn reading_said(running: bool, done: bool) -> &'static str {
     }
 }
 
+/// What a `content:` reading passed over that may hold the words, said after
+/// the files it read. Not text and media are left out: no word is read there.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Unread {
+    pub too_big: u64,
+    pub unreadable: u64,
+    pub no_reader: u64,
+    pub locked: u64,
+    pub offline: u64,
+    pub no_text: u64,
+    pub broken: u64,
+}
+
+impl Unread {
+    /// Each count above zero with its msgid, which takes `{n}`.
+    pub fn said(&self) -> impl Iterator<Item = (u64, &'static str)> {
+        [
+            (self.too_big, "{n} too large"),
+            (self.unreadable, "{n} unreadable"),
+            (self.no_reader, "{n} documents not read"),
+            (self.locked, "{n} locked"),
+            (self.offline, "{n} not downloaded"),
+            (self.no_text, "{n} without text"),
+            (self.broken, "{n} would not open"),
+        ]
+        .into_iter()
+        .filter(|(n, _)| *n > 0)
+    }
+}
+
 /// Words people write as operators that this language does not read as ones:
 /// `a or b` looks for three words, and nothing in the colouring says so.
 pub const MISTAKEN: [&str; 6] = ["or", "and", "not", "ve", "veya", "değil"];

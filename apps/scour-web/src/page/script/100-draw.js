@@ -24,6 +24,24 @@
     paused: "stopped half-way: {n} files read",
     done: "{n} files read",
   };
+  /* What it passed over that may hold the words, as `scour_ui::Unread` says it. */
+  const UNREAD_SAID = [
+    ["too_big", "{n} too large"],
+    ["unreadable", "{n} unreadable"],
+    ["no_reader", "{n} documents not read"],
+    ["locked", "{n} locked"],
+    ["offline", "{n} not downloaded"],
+    ["no_text", "{n} without text"],
+    ["broken", "{n} would not open"],
+  ];
+  function readingSaid(reading) {
+    let said = T(READ_SAID[reading.stage], { n: fmt(reading.files) });
+    const unread = reading.unread || {};
+    for (const [key, msgid] of UNREAD_SAID) {
+      if (unread[key]) said += " · " + T(msgid, { n: fmt(unread[key]) });
+    }
+    return said;
+  }
   function drawCost(us, rowsVisited) {
     if (us !== undefined) LAST_COST = { us, rowsVisited };
     if (!LAST_COST) return;
@@ -31,7 +49,7 @@
     document.getElementById("ms").textContent = MS.format(LAST_COST.us / 1000) + " ms";
     const rows = document.getElementById("rows");
     rows.textContent = READING
-      ? T(READ_SAID[READING.stage], { n: fmt(READING.files) })
+      ? readingSaid(READING)
       : T("{n} rows read", { n: fmt(LAST_COST.rowsVisited) });
     rows.classList.toggle("reading", !!READING && READING.stage === "running");
     document.getElementById("read-on").hidden = !READING || READING.stage !== "paused";

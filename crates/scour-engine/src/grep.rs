@@ -190,7 +190,7 @@ fn read(
     top: u32,
     out: &mut Grepped,
 ) -> Option<u32> {
-    let (places, files) = files_of(rows);
+    let (places, files) = files_of(rows.iter().enumerate());
     for (k, outcome) in expr
         .scan(options, ground, enter, texts, &files, budget)
         .into_iter()
@@ -230,10 +230,11 @@ fn read(
 
 /// The files among these rows, and the row each came from: directories are
 /// in an answer and not in a reading.
-pub(crate) fn files_of(rows: &[scour_core::Hit]) -> (Vec<u32>, Vec<File>) {
+pub(crate) fn files_of<'a>(
+    rows: impl IntoIterator<Item = (usize, &'a scour_core::Hit)>,
+) -> (Vec<u32>, Vec<File>) {
     let mut seen = std::collections::HashSet::new();
-    rows.iter()
-        .enumerate()
+    rows.into_iter()
         // A link is read through its target, which is a row of its own; and
         // no file is read twice in one reading.
         .filter(|(_, hit)| !hit.is_dir && !is_link(hit.meta.mode) && seen.insert(&hit.id))
@@ -296,7 +297,7 @@ mod tests {
             row(4, "/a/disk.iso", Kind::Package, 0o100644),
             row(5, "/a/pack.zip", Kind::Archive, 0o100644),
         ];
-        let (places, files) = files_of(&rows);
+        let (places, files) = files_of(rows.iter().enumerate());
         assert_eq!(places, [0, 3, 4, 5]);
         let classes: Vec<_> = files.iter().map(|f| f.class).collect();
         assert_eq!(

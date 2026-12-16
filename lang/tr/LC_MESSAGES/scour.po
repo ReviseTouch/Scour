@@ -2831,6 +2831,9 @@ msgstr "{n} ikili atlandı"
 msgid "{n} too large"
 msgstr "{n} çok büyük"
 
+msgid "{n} unreadable"
+msgstr "{n} okunamadı"
+
 msgid "{n} media skipped"
 msgstr "{n} medya atlandı"
 

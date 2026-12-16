@@ -21,7 +21,7 @@ pub use prefix::{PrefixSet, under};
 pub use search::{
     AGE_BANDS, ApplyReport, DirUsage, Facet, FacetBy, FacetGroup, FacetRequest, FacetResponse,
     FoundLine, Hit, IndexStats, MaintReport, Maintenance, PAGE_ROWS, Page, Reading, ReadingStage,
-    ScanRequest, SearchRequest, SearchResponse, Similar, SortKey, Subtree, UsageRequest,
+    ScanRequest, SearchRequest, SearchResponse, Similar, SortKey, Subtree, Unread, UsageRequest,
     UsageResponse,
 };
 pub use source::{Caps, ScanOptions, ScanReport, SourceInfo, SourceKind};

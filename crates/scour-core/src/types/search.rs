@@ -293,6 +293,66 @@ pub struct Reading {
     /// Files opened and read.
     pub files: u64,
     pub stage: ReadingStage,
+    /// Candidates not read for their words, and why.
+    #[serde(default, skip_serializing_if = "Unread::is_empty")]
+    pub unread: Unread,
+}
+
+/// Files a reading passed over, by why: a file not read is not a file
+/// without the words.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Unread {
+    /// Larger than the bound a person chose (`content_max_mb`).
+    pub too_big: u64,
+    /// Refused or failed when opened.
+    pub unreadable: u64,
+    /// A PDF or legacy Office document, with no document reader installed.
+    pub no_reader: u64,
+    /// Held open by a program that shares it with nobody (Windows).
+    pub locked: u64,
+    /// A cloud placeholder or a file on a fetching FUSE mount.
+    pub offline: u64,
+    /// A document that opened and holds no text: a scan.
+    pub no_text: u64,
+    /// A document that would not open: damaged, encrypted or misnamed.
+    pub broken: u64,
+    /// Not text, so no word is read in it.
+    pub binary: u64,
+    /// A picture, a sound, a video or a disk image.
+    pub media: u64,
+}
+
+impl Unread {
+    pub fn is_empty(&self) -> bool {
+        *self == Unread::default()
+    }
+
+    /// The candidates that may hold the words and were not read for them:
+    /// everything but `binary` and `media`.
+    pub fn may_hold(&self) -> u64 {
+        self.too_big
+            + self.unreadable
+            + self.no_reader
+            + self.locked
+            + self.offline
+            + self.no_text
+            + self.broken
+    }
+}
+
+impl std::ops::AddAssign for Unread {
+    fn add_assign(&mut self, other: Unread) {
+        self.too_big += other.too_big;
+        self.unreadable += other.unreadable;
+        self.no_reader += other.no_reader;
+        self.locked += other.locked;
+        self.offline += other.offline;
+        self.no_text += other.no_text;
+        self.broken += other.broken;
+        self.binary += other.binary;
+        self.media += other.media;
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

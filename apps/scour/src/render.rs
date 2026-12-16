@@ -27,6 +27,32 @@ fn t(msgid: &str) -> String {
     catalogue().get(msgid).into_owned()
 }
 
+/// How far a `content:` reading got, and what it passed over that may hold
+/// the words: a file not read is not a file without them.
+fn reading_said(reading: scour_core::Reading) -> String {
+    use scour_core::ReadingStage::{Done, Running};
+    let mut said = t(scour_ui::reading_said(
+        reading.stage == Running,
+        reading.stage == Done,
+    ))
+    .replace("{n}", &reading.files.to_string());
+    let u = reading.unread;
+    let unread = scour_ui::Unread {
+        too_big: u.too_big,
+        unreadable: u.unreadable,
+        no_reader: u.no_reader,
+        locked: u.locked,
+        offline: u.offline,
+        no_text: u.no_text,
+        broken: u.broken,
+    };
+    for (n, msgid) in unread.said() {
+        said.push_str(" · ");
+        said.push_str(&t(msgid).replace("{n}", &n.to_string()));
+    }
+    said
+}
+
 /// A label, padded so the column lines up whatever language it is in.
 fn label(msgid: &str) -> String {
     // Twelve columns and a space: `değiştirilme` is exactly twelve characters,
@@ -147,6 +173,9 @@ pub fn human(reply: &Response, echo: Option<&str>) -> Result<()> {
                     String::new()
                 }
             );
+            if let Some(reading) = r.reading {
+                eprintln!("{}", reading_said(reading));
+            }
             complain(&r.misread, echo);
             if let Some(similar) = &r.similar {
                 eprintln!(

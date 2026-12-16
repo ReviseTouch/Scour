@@ -359,12 +359,26 @@ pub(super) fn counts(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: 
     // A query that reads files: how far, and the keys that move it.
     if let Some(reading) = app.reading {
         use scour_core::ReadingStage::{Done, Paused, Running};
-        let said = app
+        let mut said = app
             .say(scour_ui::reading_said(
                 reading.stage == Running,
                 reading.stage == Done,
             ))
             .replace("{n}", &format::grouped(reading.files, mark.0));
+        let u = reading.unread;
+        let unread = scour_ui::Unread {
+            too_big: u.too_big,
+            unreadable: u.unreadable,
+            no_reader: u.no_reader,
+            locked: u.locked,
+            offline: u.offline,
+            no_text: u.no_text,
+            broken: u.broken,
+        };
+        for (n, msgid) in unread.said() {
+            said.push_str(" · ");
+            said.push_str(&app.say(msgid).replace("{n}", &format::grouped(n, mark.0)));
+        }
         let keys = match reading.stage {
             Running => String::new(),
             Paused => format!(

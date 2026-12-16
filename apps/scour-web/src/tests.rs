@@ -168,6 +168,28 @@ fn the_page_and_the_shared_list_agree_on_the_mistaken_words() {
     );
 }
 
+/// And on what a reading passed over: the same words, in the same order.
+#[test]
+fn the_page_and_the_shared_list_agree_on_what_a_reading_passed_over() {
+    let at = PAGE
+        .find("const UNREAD_SAID = [")
+        .expect("page.html has no UNREAD_SAID");
+    let body = &PAGE[at..];
+    let body = &body[..body.find("];").expect("UNREAD_SAID does not end")];
+    let every = scour_ui::Unread {
+        too_big: 1,
+        unreadable: 1,
+        no_reader: 1,
+        locked: 1,
+        offline: 1,
+        no_text: 1,
+        broken: 1,
+    };
+    let page: Vec<&str> = body.lines().filter_map(|l| l.split('"').nth(3)).collect();
+    let shared: Vec<&str> = every.said().map(|(_, msgid)| msgid).collect();
+    assert_eq!(page, shared);
+}
+
 /// The icon beside the name and on the tab is the desktop's, decoded back
 /// to the same bytes: a `+` or a raw `#` in a data URL breaks the picture.
 #[test]

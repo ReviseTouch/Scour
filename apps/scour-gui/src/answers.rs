@@ -404,12 +404,7 @@ pub(super) fn search(cx: &Cx, got: Got) {
         ),
         format!("{:.2} ms", r.took_us as f64 / 1000.0),
         match r.reading {
-            Some(reading) => cat
-                .get(scour_ui::reading_said(
-                    reading.stage == scour_core::ReadingStage::Running,
-                    reading.stage == scour_core::ReadingStage::Done,
-                ))
-                .replace("{n}", &grouped(reading.files)),
+            Some(reading) => reading_said(cat, reading),
             None => format!("{} {}", grouped(r.rows_visited), cat.get("rows read")),
         },
     );
@@ -419,6 +414,32 @@ pub(super) fn search(cx: &Cx, got: Got) {
         Some(scour_core::ReadingStage::Paused) => 2,
         Some(scour_core::ReadingStage::Done) => 3,
     });
+}
+
+/// How far a `content:` reading got, and what it passed over that may hold
+/// the words.
+fn reading_said(cat: &Catalogue, reading: scour_core::Reading) -> String {
+    let mut said = cat
+        .get(scour_ui::reading_said(
+            reading.stage == scour_core::ReadingStage::Running,
+            reading.stage == scour_core::ReadingStage::Done,
+        ))
+        .replace("{n}", &grouped(reading.files));
+    let u = reading.unread;
+    let unread = scour_ui::Unread {
+        too_big: u.too_big,
+        unreadable: u.unreadable,
+        no_reader: u.no_reader,
+        locked: u.locked,
+        offline: u.offline,
+        no_text: u.no_text,
+        broken: u.broken,
+    };
+    for (n, msgid) in unread.said() {
+        said.push_str(" · ");
+        said.push_str(&cat.get(msgid).replace("{n}", &grouped(n)));
+    }
+    said
 }
 
 pub(super) fn count(cx: &Cx, got: Got) {

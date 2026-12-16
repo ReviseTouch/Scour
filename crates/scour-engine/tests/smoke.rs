@@ -2506,6 +2506,160 @@ fn a_content_term_is_answered_by_reading_the_files_the_rest_names() {
     assert_eq!((n, csv.lines().count()), (0, 1), "{csv}");
 }
 
+/// The index moving under a finished reading has it done again: a file
+/// changed, added or removed is answered as it now is, and a file that did
+/// not change is not opened again.
+#[test]
+fn a_reading_follows_the_index_and_opens_only_what_changed() {
+    let files = tempfile::tempdir().expect("temp");
+    let put = |i: usize, body: &str, mtime: i64| {
+        let path = files.path().join(format!("f{i:02}.txt"));
+        std::fs::write(&path, body).expect("write");
+        let mut entry = row(&path.to_string_lossy());
+        entry.meta.size = body.len() as i64;
+        entry.meta.mtime = mtime;
+        entry
+    };
+    // Even files hold the needle: 0, 2 … 18.
+    let entries: Vec<Entry> = (0..20)
+        .map(|i| {
+            let body = if i % 2 == 0 { "a İĞNE b\n" } else { "a b\n" };
+            put(i, body, 1_000 + i as i64)
+        })
+        .collect();
+    let dir = tempfile::tempdir().expect("temp");
+    let index = Arc::new(NativeIndex::open_or_create(dir.path()).expect("index"));
+    let source = MemSource::new(entries);
+    // Nobody waits on the revision here, so an upsert would wait out the idle clock.
+    let opts = EngineOptions {
+        commit_interval: Duration::from_millis(50),
+        commit_idle: Duration::from_millis(50),
+        ..Default::default()
+    };
+    let f = Fixture {
+        engine: Engine::new(vec![source.clone()], index, opts),
+        source,
+        _dir: dir,
+    };
+    assert_eq!(f.engine.start_watching().expect("watch"), 1);
+    f.engine.rescan(None).expect("rescan");
+    settle(&f, |f| count(f, "ext:txt") == 20);
+    let ask = || {
+        f.engine
+            .search("content:iğne", SortKey::Path, false, Page::new(0, 50))
+            .expect("search")
+    };
+    let names = |hits: &[scour_core::Hit]| -> Vec<String> {
+        hits.iter()
+            .map(|h| h.path.rsplit('/').next().unwrap_or_default().to_owned())
+            .collect()
+    };
+    settle(&f, |_| !ask().capped);
+    let first = ask();
+    assert_eq!(first.total, 10);
+    assert_eq!(first.reading.expect("a reading").files, 20);
+
+    // f00 still holds the needle but can no longer be opened: read again,
+    // it would be lost and counted as unreadable.
+    let locked = files.path().join("f00.txt");
+    std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o000))
+        .expect("chmod");
+    let opens = std::fs::read(&locked).is_ok();
+    // f02 loses it, f01 gains it, f04 goes, f20 comes.
+    let changed = [
+        put(2, "a b c\n", 2_000_000_000),
+        put(1, "a İĞNE b c\n", 2_000_000_000),
+        put(20, "İĞNE\n", 2_000_000_000),
+    ];
+    for entry in changed {
+        f.source.changed(Change::Upsert(entry));
+    }
+    let gone = files.path().join("f04.txt");
+    std::fs::remove_file(&gone).expect("remove");
+    f.source.changed(Change::RemoveSubtree {
+        path: gone.to_string_lossy().into_owned(),
+    });
+
+    let want = [
+        "f00.txt", "f01.txt", "f06.txt", "f08.txt", "f10.txt", "f12.txt", "f14.txt", "f16.txt",
+        "f18.txt", "f20.txt",
+    ];
+    settle(&f, |_| names(&ask().hits) == want);
+    let again = ask();
+    assert_eq!(names(&again.hits), want, "not read again");
+    assert_eq!((again.total, again.capped), (10, false));
+    let read = again.reading.expect("a reading");
+    assert_eq!((read.files, read.stage), (20, ReadingStage::Done));
+    if !opens {
+        assert_eq!(
+            read.unread.unreadable, 0,
+            "an unchanged file was opened again"
+        );
+    }
+    let lines = &again.hits[1].found;
+    assert_eq!(lines.len(), 1, "f01's line is the new one: {lines:?}");
+    assert_eq!(lines[0].text.trim_end(), "a İĞNE b c");
+    std::fs::set_permissions(&locked, std::os::unix::fs::PermissionsExt::from_mode(0o644))
+        .expect("chmod back");
+}
+
+/// What a reading passes over is counted by why, beside what it read: a
+/// file too large to read is not a file without the words.
+#[test]
+fn a_reading_says_what_it_did_not_read() {
+    let files = tempfile::tempdir().expect("temp");
+    let entries: Vec<Entry> = [("small.txt", 16usize), ("big.txt", 3 << 20)]
+        .iter()
+        .enumerate()
+        .map(|(i, (name, size))| {
+            let path = files.path().join(name);
+            let mut body = b"needle ".to_vec();
+            body.resize(*size, b'x');
+            std::fs::write(&path, &body).expect("write");
+            let mut entry = row(&path.to_string_lossy());
+            entry.meta.size = body.len() as i64;
+            entry.meta.mtime = 1_000 + i as i64;
+            entry
+        })
+        .collect();
+    let dir = tempfile::tempdir().expect("temp");
+    let index = Arc::new(NativeIndex::open_or_create(dir.path()).expect("index"));
+    let source = MemSource::new(entries);
+    let f = Fixture {
+        engine: Engine::new(
+            vec![source.clone()],
+            index,
+            EngineOptions {
+                commit_interval: Duration::from_millis(50),
+                ..Default::default()
+            },
+        ),
+        source,
+        _dir: dir,
+    };
+    f.engine.rescan(None).expect("rescan");
+    settle(&f, |f| count(f, "ext:txt") == 2);
+    f.engine.read_files_up_to(1 << 20);
+    let ask = || {
+        f.engine
+            .search("content:needle", SortKey::Modified, true, Page::new(0, 50))
+            .expect("search")
+    };
+    settle(&f, |_| !ask().capped);
+    let found = ask();
+    assert_eq!(found.total, 1);
+    let read = found.reading.expect("a reading");
+    assert_eq!(read.files, 2);
+    assert_eq!(
+        read.unread,
+        scour_core::Unread {
+            too_big: 1,
+            ..Default::default()
+        }
+    );
+    assert_eq!(read.unread.may_hold(), 1);
+}
+
 /// A walked engine over one source with these roots and rows.
 fn rooted(roots: &[&str], paths: &[&str]) -> Fixture {
     let dir = tempfile::tempdir().expect("temp");
