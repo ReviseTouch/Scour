@@ -3,10 +3,17 @@
 //! file is not copying its path: a file manager pastes a file only for
 //! `text/uri-list`, and GNOME's Files also wants `x-special/gnome-copied-files`.
 //! On Wayland `wl-copy` holds the selection while alive, so it is not waited on.
+//! A Mac is the exception: its pasteboard is asked directly (see `mac`), since
+//! `pbcopy` takes text alone and reads it in whatever encoding the locale says.
 
+#[cfg(not(target_os = "macos"))]
 use std::io::Write;
 use std::path::Path;
+#[cfg(not(target_os = "macos"))]
 use std::process::{Command, Stdio};
+
+#[cfg(target_os = "macos")]
+mod mac;
 
 #[derive(Debug)]
 pub enum Error {
@@ -29,6 +36,7 @@ impl std::fmt::Display for Error {
 
 impl std::error::Error for Error {}
 
+#[cfg(not(target_os = "macos"))]
 /// One way of talking to the clipboard, and how to ask it for a MIME type.
 struct Helper {
     program: &'static str,
@@ -40,6 +48,7 @@ struct Helper {
 
 /// In the order they are tried: Wayland first, since `wl-copy` under X11 fails
 /// immediately; `xclip` before `xsel`, since only it can be told a MIME type.
+#[cfg(not(target_os = "macos"))]
 const HELPERS: &[Helper] = &[
     Helper {
         program: "wl-copy",
@@ -63,23 +72,38 @@ const HELPERS: &[Helper] = &[
 /// Is there anything on this machine that can do it? For a menu that would rather
 /// leave an item out than fail after the press.
 pub fn available() -> bool {
+    #[cfg(target_os = "macos")]
+    return true;
+    #[cfg(not(target_os = "macos"))]
     HELPERS.iter().any(|h| found(h.program))
 }
 
 /// Put text on the clipboard.
 pub fn text(s: &str) -> Result<(), Error> {
+    #[cfg(target_os = "macos")]
+    return mac::text(s);
+    #[cfg(not(target_os = "macos"))]
     for h in HELPERS {
         if !found(h.program) {
             continue;
         }
         return feed(h.program, h.plain, &[], s.as_bytes());
     }
+    #[cfg(not(target_os = "macos"))]
     Err(Error::NoHelper)
 }
 
 /// Put files on the clipboard, so that a file manager pastes the files. Not the
 /// same as putting their paths on it as text.
 pub fn files(paths: &[&Path]) -> Result<(), Error> {
+    #[cfg(target_os = "macos")]
+    return mac::files(paths);
+    #[cfg(not(target_os = "macos"))]
+    files_by_helper(paths)
+}
+
+#[cfg(not(target_os = "macos"))]
+fn files_by_helper(paths: &[&Path]) -> Result<(), Error> {
     let uris: Vec<String> = paths.iter().map(|p| uri(p)).collect();
     let list = uris.join("\r\n");
 
@@ -102,6 +126,7 @@ pub fn files(paths: &[&Path]) -> Result<(), Error> {
     Err(Error::NoHelper)
 }
 
+#[cfg(not(target_os = "macos"))]
 fn feed(program: &str, args: &[&str], subst: &[&str], body: &[u8]) -> Result<(), Error> {
     let mut command = Command::new(program);
     let mut fill = subst.iter();
@@ -128,6 +153,7 @@ fn feed(program: &str, args: &[&str], subst: &[&str], body: &[u8]) -> Result<(),
     Ok(())
 }
 
+#[cfg(any(test, not(target_os = "macos")))]
 /// `file:///home/a%20b/notes.txt` — the form a file manager expects. RFC 3986
 /// percent-encoding, with `/` left literal so a stray paste is still readable.
 fn uri(path: &Path) -> String {
@@ -143,6 +169,7 @@ fn uri(path: &Path) -> String {
     out
 }
 
+#[cfg(not(target_os = "macos"))]
 /// Is this program on `PATH`? Read directly rather than through `which`: spawning
 /// a process to learn whether a process exists is the cost being avoided.
 fn found(program: &str) -> bool {
@@ -179,6 +206,7 @@ mod tests {
     /// A `typed` list that lost its `{}` would send those two characters as the
     /// MIME type.
     #[test]
+    #[cfg(not(target_os = "macos"))]
     fn a_helper_that_can_name_a_type_has_somewhere_to_put_it() {
         for h in HELPERS {
             assert!(!h.plain.is_empty(), "{} has no plain arguments", h.program);
@@ -197,6 +225,7 @@ mod tests {
     }
 
     #[test]
+    #[cfg(not(target_os = "macos"))]
     fn a_program_that_is_not_installed_is_not_found() {
         assert!(!found("scour-a-program-nobody-has"));
         // Something every machine running these tests has.
