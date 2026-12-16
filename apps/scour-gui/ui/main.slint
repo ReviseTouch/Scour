@@ -1366,6 +1366,15 @@ export component MainWindow inherits Window {
     /// False past `scour_ui::OPEN_FOLDERS_MOST` folders.
     in property <bool> pick-folders-ok: true;
     property <bool> sel-shown: root.picked > 0 && root.tab != "report" && root.panel == "";
+    /// The strip's top edge: 28px tall, on the 28px status bar.
+    property <length> sel-top: root.height - 56px + Theme.hair;
+    /// How much of the list's foot the strip covers, and 4px: what the keys
+    /// keep a row out of and the list is longer by. None where something
+    /// stands between the list and the status bar (the key's offer), which
+    /// the strip covers instead. `selection::row_geometry` reads it.
+    out property <length> foot-clear: root.sel-shown
+        ? max(0px, list.absolute-position.y + list.height - root.sel-top + 4px)
+        : 0px;
     /// A row was picked: which, whether to add to the selection, and whether
     /// to take the run from the last one picked.
     callback pick(int, bool, bool);
@@ -2541,8 +2550,8 @@ export component MainWindow inherits Window {
                             root.selected = clamp(root.selected + (e.text == Key.DownArrow ? 1 : -1), 0, root.rows.length - 1);
                             root.navigated(root.selected);
                             root.pick(root.selected, false, true);
-                            if ((root.selected + 1) * Theme.row-height + list.content-y > list.visible-height) {
-                                list.content-y = list.visible-height - (root.selected + 1) * Theme.row-height;
+                            if ((root.selected + 1) * Theme.row-height + list.content-y > list.visible-height - root.foot-clear) {
+                                list.content-y = list.visible-height - root.foot-clear - (root.selected + 1) * Theme.row-height;
                             }
                             if (root.selected * Theme.row-height + list.content-y < 0px) {
                                 list.content-y = 0px - root.selected * Theme.row-height;
@@ -2553,8 +2562,8 @@ export component MainWindow inherits Window {
                             root.selected = min(root.selected + 1, root.rows.length - 1);
                             root.navigated(root.selected);
                             if ((root.selected + 1) * Theme.row-height + list.content-y
-                                > list.visible-height) {
-                                list.content-y = list.visible-height
+                                > list.visible-height - root.foot-clear) {
+                                list.content-y = list.visible-height - root.foot-clear
                                     - (root.selected + 1) * Theme.row-height;
                             }
                             return accept;
@@ -2575,7 +2584,7 @@ export component MainWindow inherits Window {
                                 root.rows.length - 1);
                             root.navigated(root.selected);
                             list.content-y = min(0px,
-                                -(root.selected * Theme.row-height) + list.visible-height / 2);
+                                -(root.selected * Theme.row-height) + (list.visible-height - root.foot-clear) / 2);
                             return accept;
                         }
                         if (e.text == Key.Home || e.text == Key.End) {
@@ -2583,7 +2592,7 @@ export component MainWindow inherits Window {
                             root.navigated(root.selected);
                             list.content-y = e.text == Key.Home
                                 ? 0px
-                                : min(0px, list.visible-height - root.rows.length * Theme.row-height);
+                                : min(0px, list.visible-height - root.foot-clear - root.rows.length * Theme.row-height);
                             return accept;
                         }
                         // The keys the menu says, where the field does not need
@@ -4183,9 +4192,8 @@ export component MainWindow inherits Window {
                     // The length is the whole result, so the scrollbar is too;
                     // with the selection strip over its foot, that much more,
                     // or the last rows could never be scrolled out from under
-                    // it. 32px: `selection::row_geometry`'s clearance.
-                    content-height: root.rows.length * Theme.row-height
-                        + (root.sel-shown ? 32px : 0px);
+                    // it. `foot-clear` says how much.
+                    content-height: root.rows.length * Theme.row-height + root.foot-clear;
                     content-width: max(self.visible-width, root.row-w);
                     // The slots' origin, at the first row they cover. Inside it a
                     // slot is at most a screen down: positions a million rows
@@ -6625,7 +6633,7 @@ export component MainWindow inherits Window {
         // like a browser's link preview: never hides the status line.
         if root.sel-shown: Rectangle {
             x: -Theme.hair;
-            y: parent.height - 28px - self.height + Theme.hair;
+            y: root.sel-top;
             width: min(sel-line.preferred-width, max(180px, parent.width - root.peek-w - 12px));
             height: 28px;
             background: Theme.dark ? Theme.panel-2 : Theme.panel;

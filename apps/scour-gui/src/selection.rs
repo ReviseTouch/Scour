@@ -58,7 +58,7 @@ pub(super) fn row_geometry(w: &MainWindow, row: usize, bar: bool) -> (f32, f32, 
         (row, w.global::<Theme>().get_row_height())
     };
     let down = w.get_view_down().max(0.0);
-    let clearance = if bar { 32.0 } else { 0.0 };
+    let clearance = if bar { w.get_foot_clear() } else { 0.0 };
     let vis = (w.get_list_shown() - clearance).max(line_h);
     (line as f32 * line_h, line_h, down, vis)
 }
