@@ -255,6 +255,8 @@ pub fn decode_bytes(bytes: &[u8]) -> Option<PageImage> {
 pub fn draw(path: &Path, side: u32) -> Option<PageImage> {
     let r = reader_of(path)?;
     let side = side.clamp(16, 4096);
+    // Not HDR or OpenEXR: the system draws them into eight bits and clips the
+    // light, so a bright sky came out white on a Mac; the codec here maps it.
     #[cfg(any(windows, target_os = "macos"))]
     if matches!(
         r,
@@ -263,12 +265,7 @@ pub fn draw(path: &Path, side: u32) -> Option<PageImage> {
             | Reader::Jpeg2000
             | Reader::Psd
             | Reader::Decoded(
-                ImageFormat::Tiff
-                    | ImageFormat::Dds
-                    | ImageFormat::Hdr
-                    | ImageFormat::OpenExr
-                    | ImageFormat::Bmp
-                    | ImageFormat::Tga
+                ImageFormat::Tiff | ImageFormat::Dds | ImageFormat::Bmp | ImageFormat::Tga
             )
     ) && draws_this(path)
         && let Some(sys) = system::decode(path, side)
