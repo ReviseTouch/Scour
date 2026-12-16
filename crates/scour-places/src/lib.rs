@@ -46,9 +46,26 @@ fn user_dirs(home: &str) -> String {
     if home.is_empty() {
         return String::new();
     }
+    #[cfg(target_os = "macos")]
+    return MAC_DIRS.to_owned();
+    #[cfg(not(target_os = "macos"))]
     std::fs::read_to_string(std::path::Path::new(home).join(".config/user-dirs.dirs"))
         .unwrap_or_default()
 }
+
+/// A Mac's own folders, written as `user-dirs.dirs` would write them. There is
+/// no such file there: the names on disk are fixed and English, and Finder
+/// shows each in the owner's language.
+#[cfg(any(test, target_os = "macos"))]
+const MAC_DIRS: &str = "\
+XDG_DESKTOP_DIR=\"$HOME/Desktop\"
+XDG_DOCUMENTS_DIR=\"$HOME/Documents\"
+XDG_DOWNLOAD_DIR=\"$HOME/Downloads\"
+XDG_MUSIC_DIR=\"$HOME/Music\"
+XDG_PICTURES_DIR=\"$HOME/Pictures\"
+XDG_VIDEOS_DIR=\"$HOME/Movies\"
+XDG_PUBLICSHARE_DIR=\"$HOME/Public\"
+";
 
 fn read_mounts() -> String {
     std::fs::read_to_string("/proc/self/mounts").unwrap_or_default()
@@ -178,6 +195,28 @@ mod tests {
                 },
             ],
             "sorted by the name the desktop uses; the home itself is not a shortcut"
+        );
+    }
+
+    #[test]
+    fn a_mac_has_its_folders_and_its_downloads_without_a_file() {
+        let p = places_of("/Users/u", MAC_DIRS, |_| true);
+        let labels: Vec<&str> = p.iter().map(|p| p.label.as_str()).collect();
+        assert_eq!(
+            labels,
+            [
+                "Desktop",
+                "Documents",
+                "Downloads",
+                "Movies",
+                "Music",
+                "Pictures",
+                "Public"
+            ]
+        );
+        assert_eq!(
+            download_dir("/Users/u", MAC_DIRS).as_deref(),
+            Some("/Users/u/Downloads")
         );
     }
 
