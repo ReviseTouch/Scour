@@ -18,7 +18,8 @@ değildir.
 > **Alfa sürüm.** Scour bir Linux makinesinde, 4,8 milyon kayıtlık bir
 > indeksle günlük kullanımdadır; ölçümler oradan alınmıştır. Windows derlemesi
 > tek bir makinede başlatılmıştır, bunun dışında test edilmemiştir. macOS
-> derlenir, çalıştırılmamıştır. İndeks biçimi sürümler arasında değişebilir.
+> bir Mac'te kaynaktan çalıştırılmıştır. İndeks biçimi sürümler arasında
+> değişebilir.
 
 ```
 $ scour "ext:rs size:>10kb dm:7d"
@@ -164,8 +165,18 @@ menüsüne bir girdi, o klasörü de PATH'e. Pencere bir kez Windows ile birlikt
 başlasın mı diye sorar. Varsayılan olarak bütün sabit sürücüler indekslenir.
 Birkaç Windows makinesinde ve Wine altında çalıştırılmıştır; ağ ve FAT32
 birimleri denenmemiştir, USN günlüğü okuyucusu yoktur, ilk tarama her sürücüyü
-yürür. **macOS** derlenir, çalıştırılmamıştır. Bir CI işi üç hedefin de
-derlendiğini denetler.
+yürür.
+
+**macOS.** Henüz sürüm paketi yoktur. Kaynaktan derleyin (aşağıda), ardından
+`packaging/macos/make-app.sh` `Scour.app`'i `~/Applications`'a koyar; komut
+satırı araçları onun içinde, `Scour.app/Contents/MacOS`'tadır. Bir Apple
+silicon Mac'te çalıştırılmıştır. Varsayılan olarak ev klasörü indekslenir.
+macOS Masaüstü, Belgeler ve İndirilenler için birer kez sorar; cevap verilene
+kadar tarama bekler. Kendinden imzalı bir derleme macOS için yeni bir
+programdır, her yeniden derlemeden sonra yine sorar. Scour henüz oturum
+açılışında başlamaz.
+
+Bir CI işi üç hedefin de derlendiğini denetler.
 
 ### Kaynaktan
 

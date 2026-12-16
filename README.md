@@ -17,8 +17,8 @@ Rust and depends on no external search engine or database.
 > **Alpha release.** Scour is in daily use on one Linux machine, against an
 > index of 4.8 million entries, and its measurements come from there. The
 > Windows build has been started on one machine and is otherwise untested.
-> macOS compiles and has not been run. The index format may change between
-> releases.
+> macOS has been run on one Mac, from source. The index format may change
+> between releases.
 
 ```
 $ scour "ext:rs size:>10kb dm:7d"
@@ -170,8 +170,17 @@ a Start menu entry, and that folder on PATH. The window asks once whether to
 start Scour with Windows. Every fixed drive is indexed by default. It has been
 run on a few Windows machines and under Wine; network and FAT32 volumes have
 not been tried, and there is no USN journal reader, so the first scan walks
-each drive. **macOS** compiles and has
-not been run. A CI job checks that all three targets compile.
+each drive.
+
+**macOS.** There is no release package yet. Build from source (below), then
+`packaging/macos/make-app.sh` puts `Scour.app` in `~/Applications`; the
+command line tools are inside it, in `Scour.app/Contents/MacOS`. It has been
+run on one Apple silicon Mac. The home folder is indexed by default. macOS
+asks once each for Desktop, Documents and Downloads, and until that is
+answered the scan waits; a build signed ad hoc is a new program to macOS, so
+it asks again after every rebuild. Scour does not start at login yet.
+
+A CI job checks that all three targets compile.
 
 ### From source
 
