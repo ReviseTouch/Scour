@@ -237,11 +237,11 @@ fn load_special_dirs() -> HashMap<String, &'static str> {
 fn resolve_uncached(key: &str, px: u32) -> Option<SystemIcon> {
     #[cfg(any(windows, target_os = "macos"))]
     {
-        return crate::sysicon_os::resolve(key, px).map(|p| SystemIcon::Rgba {
+        crate::sysicon_os::resolve(key, px).map(|p| SystemIcon::Rgba {
             width: p.width,
             height: p.height,
             rgba: Arc::from(p.rgba),
-        });
+        })
     }
     #[cfg(all(unix, not(target_os = "macos")))]
     {

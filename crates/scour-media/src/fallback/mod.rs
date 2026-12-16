@@ -48,6 +48,8 @@ pub fn first_frame(path: &Path, side: u32) -> Option<Frame> {
 }
 
 /// Whether the pure-Rust fallback recognizes a decodable video stream in `path`.
+/// Asked only where GStreamer is the player: the others have their own.
+#[cfg(all(unix, not(target_vendor = "apple")))]
 pub(crate) fn can_decode_video(path: &Path) -> bool {
     Demuxer::open(path).is_some_and(|d| d.video.is_some())
 }
