@@ -577,8 +577,8 @@ fn parse_perm(v: &str) -> Option<Match> {
     }
 }
 
-/// `user:` and `group:` — a number, or a name looked up in `/etc/passwd` on the
-/// machine that owns the files.
+/// `user:` and `group:` — a number, or a name looked up in the account database
+/// of the machine that owns the files.
 fn resolve_owner(field: scour_core::NumField, raw: &str) -> Option<Match> {
     let name = raw.trim();
     if name.is_empty() {
@@ -588,23 +588,79 @@ fn resolve_owner(field: scour_core::NumField, raw: &str) -> Option<Match> {
         return Some(Match::Num(field, Cmp::Eq, n));
     }
     #[cfg(unix)]
-    {
-        let file = if field == scour_core::NumField::Uid {
-            "/etc/passwd"
-        } else {
-            "/etc/group"
-        };
-        let text = std::fs::read_to_string(file).ok()?;
-        for line in text.lines() {
-            let mut parts = line.split(':');
-            if parts.next() == Some(name)
-                && let Some(id) = parts.nth(1).and_then(|s| s.parse::<i64>().ok())
-            {
-                return Some(Match::Num(field, Cmp::Eq, id));
+    let id = if field == scour_core::NumField::Uid {
+        account::user(name)
+    } else {
+        account::group(name)
+    };
+    #[cfg(not(unix))]
+    let id: Option<u32> = None;
+    id.map(|id| Match::Num(field, Cmp::Eq, i64::from(id)))
+}
+
+/// A name in the system's own account database, through the C library:
+/// `/etc/passwd` and `/etc/group` on Linux, and whatever else NSS is told to
+/// ask; on a Mac the directory service, where every person's own account is —
+/// its `/etc/passwd` lists only the system's, and has no group called `root`.
+#[cfg(unix)]
+mod account {
+    use std::ffi::CString;
+
+    /// Large enough for nearly every entry; a group with many members asks for
+    /// more, and gets it.
+    const FIRST: usize = 4096;
+    const MOST: usize = 1 << 20;
+
+    pub(super) fn user(name: &str) -> Option<u32> {
+        let name = CString::new(name).ok()?;
+        let mut buf = vec![0 as libc::c_char; FIRST];
+        loop {
+            // SAFETY: a zeroed struct of pointers and numbers, filled in by the call.
+            let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+            let mut found: *mut libc::passwd = std::ptr::null_mut();
+            // SAFETY: every pointer is to a live local, the buffer's length is
+            // its own, and the strings it fills stay in that buffer.
+            let rc = unsafe {
+                libc::getpwnam_r(
+                    name.as_ptr(),
+                    &mut entry,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut found,
+                )
+            };
+            if rc == libc::ERANGE && buf.len() < MOST {
+                buf.resize(buf.len() * 4, 0);
+                continue;
             }
+            return (rc == 0 && !found.is_null()).then_some(entry.pw_uid);
         }
     }
-    None
+
+    pub(super) fn group(name: &str) -> Option<u32> {
+        let name = CString::new(name).ok()?;
+        let mut buf = vec![0 as libc::c_char; FIRST];
+        loop {
+            // SAFETY: as in `user`.
+            let mut entry: libc::group = unsafe { std::mem::zeroed() };
+            let mut found: *mut libc::group = std::ptr::null_mut();
+            // SAFETY: as in `user`.
+            let rc = unsafe {
+                libc::getgrnam_r(
+                    name.as_ptr(),
+                    &mut entry,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut found,
+                )
+            };
+            if rc == libc::ERANGE && buf.len() < MOST {
+                buf.resize(buf.len() * 4, 0);
+                continue;
+            }
+            return (rc == 0 && !found.is_null()).then_some(entry.gr_gid);
+        }
+    }
 }
 
 fn name_match(text: &str) -> Match {

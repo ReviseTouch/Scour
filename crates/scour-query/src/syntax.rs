@@ -100,8 +100,9 @@ is never applied for you, and **nothing narrows it**: every name is read.
 the filesystem **made** it, and it is the only one that can tell a symlink
 from what it points at.
 
-Names are resolved on the machine holding the index, from `/etc/passwd` and
-`/etc/group`, because that is where the answer to "who is `root`" lives.
+Names are resolved on the machine holding the index, from its own accounts —
+`/etc/passwd` and `/etc/group`, or a Mac's directory service — because that is
+where the answer to "who is `root`" lives.
 
 **The permission bits are only as true as the filesystem.** A mount that
 supplies them — NTFS, the FAT family — has them withheld at index time rather

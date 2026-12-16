@@ -1138,7 +1138,93 @@ pub fn owner_name(which: Owner, id: i64) -> String {
         Owner::User => USERS.get_or_init(|| table("/etc/passwd")),
         Owner::Group => GROUPS.get_or_init(|| table("/etc/group")),
     };
-    map.get(&id).cloned().unwrap_or_else(|| id.to_string())
+    if let Some(name) = map.get(&id) {
+        return name.clone();
+    }
+    #[cfg(unix)]
+    if let Some(name) = account::asked(which, id) {
+        return name;
+    }
+    id.to_string()
+}
+
+/// An id the files do not name, asked of the C library: on a Mac every
+/// person's own account is in the directory service and none is in
+/// `/etc/passwd`, and on Linux NSS may know of more than the file. Each id is
+/// asked once, and so is each that has no name.
+#[cfg(unix)]
+mod account {
+    use std::collections::HashMap;
+    use std::ffi::CStr;
+    use std::sync::Mutex;
+
+    use super::Owner;
+
+    const FIRST: usize = 4096;
+    const MOST: usize = 1 << 20;
+
+    pub(super) fn asked(which: Owner, id: i64) -> Option<String> {
+        static ASKED: Mutex<Option<HashMap<(bool, i64), Option<String>>>> = Mutex::new(None);
+        let key = (which == Owner::User, id);
+        let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        let asked = asked.get_or_insert_with(HashMap::new);
+        if let Some(known) = asked.get(&key) {
+            return known.clone();
+        }
+        let name = u32::try_from(id).ok().and_then(|id| match which {
+            Owner::User => user(id),
+            Owner::Group => group(id),
+        });
+        asked.insert(key, name.clone());
+        name
+    }
+
+    fn user(id: u32) -> Option<String> {
+        let mut buf = vec![0 as libc::c_char; FIRST];
+        loop {
+            // SAFETY: a zeroed struct of pointers and numbers, filled in by the call.
+            let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+            let mut found: *mut libc::passwd = std::ptr::null_mut();
+            // SAFETY: every pointer is to a live local and the buffer's length
+            // is its own; the name it fills stays in that buffer.
+            let rc = unsafe {
+                libc::getpwuid_r(id, &mut entry, buf.as_mut_ptr(), buf.len(), &mut found)
+            };
+            if rc == libc::ERANGE && buf.len() < MOST {
+                buf.resize(buf.len() * 4, 0);
+                continue;
+            }
+            if rc != 0 || found.is_null() || entry.pw_name.is_null() {
+                return None;
+            }
+            // SAFETY: a NUL-terminated string inside `buf`, which is alive.
+            let name = unsafe { CStr::from_ptr(entry.pw_name) };
+            return Some(name.to_string_lossy().into_owned());
+        }
+    }
+
+    fn group(id: u32) -> Option<String> {
+        let mut buf = vec![0 as libc::c_char; FIRST];
+        loop {
+            // SAFETY: as in `user`.
+            let mut entry: libc::group = unsafe { std::mem::zeroed() };
+            let mut found: *mut libc::group = std::ptr::null_mut();
+            // SAFETY: as in `user`.
+            let rc = unsafe {
+                libc::getgrgid_r(id, &mut entry, buf.as_mut_ptr(), buf.len(), &mut found)
+            };
+            if rc == libc::ERANGE && buf.len() < MOST {
+                buf.resize(buf.len() * 4, 0);
+                continue;
+            }
+            if rc != 0 || found.is_null() || entry.gr_name.is_null() {
+                return None;
+            }
+            // SAFETY: as in `user`.
+            let name = unsafe { CStr::from_ptr(entry.gr_name) };
+            return Some(name.to_string_lossy().into_owned());
+        }
+    }
 }
 
 /// Permission bits in `drwxr-xr-x` form. Empty when `mode` is zero.

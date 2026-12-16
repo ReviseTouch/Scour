@@ -14,5 +14,9 @@ workspace = true
 [dependencies]
 scour-core = { workspace = true }
 
+# `user:` and `group:` by name: the account database, through the C library.
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
 [dev-dependencies]
 serde_json = { workspace = true }

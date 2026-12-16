@@ -433,3 +433,38 @@ fn app_is_the_program_files_of_this_system() {
     );
     assert_eq!(parse_at("uygulama:", 0).groups, parse_at(want, 0).groups);
 }
+
+/// `user:` and `group:` by name ask the system's own accounts: on a Mac the
+/// person's account is in the directory service, not in `/etc/passwd`, and
+/// group 0 is called `wheel`.
+#[cfg(unix)]
+#[test]
+fn an_owner_is_found_by_name_in_the_systems_accounts() {
+    use scour_core::NumField;
+    let num = |q: &str| match &parse_at(q, 0).groups[..] {
+        [g] => match &g.alts[..] {
+            [(_, Match::Num(field, Cmp::Eq, n))] => Some((*field, *n)),
+            _ => None,
+        },
+        _ => None,
+    };
+    assert_eq!(num("user:root"), Some((NumField::Uid, 0)));
+    let zero = if cfg!(target_os = "macos") {
+        "wheel"
+    } else {
+        "root"
+    };
+    assert_eq!(num(&format!("group:{zero}")), Some((NumField::Gid, 0)));
+    assert_eq!(num("user:1234"), Some((NumField::Uid, 1234)));
+    // Nobody is called that, so it is no field at all.
+    assert_eq!(num("user:no-such-account-here"), None);
+    // Whoever runs the test, wherever their account is kept.
+    // SAFETY: no arguments, no failure.
+    let me = i64::from(unsafe { libc::getuid() });
+    if let Some(name) = std::env::var("USER")
+        .ok()
+        .filter(|n| !n.is_empty() && n != "root")
+    {
+        assert_eq!(num(&format!("user:{name}")), Some((NumField::Uid, me)));
+    }
+}

@@ -5657,6 +5657,7 @@ name = "scour-core"
 version = "0.2.0-alpha.14"
 dependencies = [
  "bitflags 2.13.1",
+ "libc",
  "serde",
  "serde_json",
 ]
@@ -6031,6 +6032,7 @@ version = "0.2.0-alpha.14"
 name = "scour-query"
 version = "0.2.0-alpha.14"
 dependencies = [
+ "libc",
  "scour-core",
  "serde_json",
 ]

@@ -220,7 +220,12 @@ pub const FIELDS: &[Field] = &[
         aliases: &[],
         takes: Takes::Text,
         about: "owned by this group, by name or by number",
-        example: "group:root",
+        // Group 0 is `wheel` on a Mac, and there is no `root` there.
+        example: if cfg!(target_os = "macos") {
+            "group:wheel"
+        } else {
+            "group:root"
+        },
     },
     Field {
         name: "depth",

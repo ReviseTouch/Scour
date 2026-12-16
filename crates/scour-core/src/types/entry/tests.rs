@@ -237,3 +237,20 @@ fn path_hash_is_stable_and_spread() {
     assert_ne!(a, EntryId::path_hash(SourceId(1), "/home/u/b.txt"));
     assert_ne!(a, EntryId::path_hash(SourceId(2), "/home/u/a.txt"));
 }
+
+/// An owner's name where the files hold none: on a Mac the person's own
+/// account, which is in the directory service and not in `/etc/passwd`.
+#[cfg(unix)]
+#[test]
+fn the_owner_of_ones_own_files_has_a_name() {
+    // SAFETY: no arguments, no failure.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    for (which, id) in [(Owner::User, uid), (Owner::Group, gid)] {
+        let name = owner_name(which, i64::from(id));
+        assert_ne!(name, id.to_string(), "{which:?} {id} answered as a number");
+    }
+    assert_eq!(owner_name(Owner::User, 0), "root");
+    // No account has it, so it answers as itself, and asks once.
+    assert_eq!(owner_name(Owner::User, 3_999_999_999), "3999999999");
+    assert_eq!(owner_name(Owner::User, 3_999_999_999), "3999999999");
+}
