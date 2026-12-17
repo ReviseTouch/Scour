@@ -92,7 +92,7 @@ fn a_key_pressed_is_told_what_it_costs_in_the_readers_words() {
 /// Every msgid this row can show, in every language that is translated.
 #[test]
 fn the_keyboard_row_has_a_word_in_every_translated_language() {
-    const SAID: [&str; 23] = [
+    const SAID: [&str; 25] = [
         "Keyboard shortcut",
         "not bound",
         "Bind",
@@ -102,6 +102,8 @@ fn the_keyboard_row_has_a_word_in_every_translated_language() {
         "It takes effect after the next login.",
         "Open Scour from anywhere: bind Super+F",
         "Bind Super+F",
+        "Open Scour with its key from the moment you log in: start Scour at login?",
+        "Start at login",
         "Not now",
         "This desktop cannot be bound from here. Bind a key of your choice to:",
         "no key given",

@@ -141,6 +141,7 @@ export component SettingsPage inherits Rectangle {
     in property <string> set-autostart;
     in property <string> set-autostart-note;
     in property <[string]> grid-labels;
+    in property <bool> autostart-offered;
     in property <bool> autostart-on;
     callback autostart-picked(bool);
     in property <string> set-language;
@@ -597,6 +598,20 @@ export component SettingsPage inherits Rectangle {
                                 // A service starts with Windows anyway.
                                 if !root.service-active: Rectangle { height: Theme.hair; background: Theme.line; }
                                 if !root.service-active: SettingRow {
+                                    label: root.set-autostart;
+                                    note: root.set-autostart-note;
+                                    Choice {
+                                        labels: root.grid-labels;
+                                        values: ["on", "off"];
+                                        value: root.autostart-on ? "on" : "off";
+                                        picked(v) => { root.autostart-picked(v == "on"); }
+                                    }
+                                }
+                            }
+                            // A Mac has no service to move into: only the
+                            // starting at login, which also holds its key.
+                            if root.autostart-offered && !root.service-offered: Card {
+                                SettingRow {
                                     label: root.set-autostart;
                                     note: root.set-autostart-note;
                                     Choice {

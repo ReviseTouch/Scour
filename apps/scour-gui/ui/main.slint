@@ -1206,6 +1206,8 @@ export component MainWindow inherits Window {
     callback service-switch();
     /// Windows, outside the service: whether the session's scourd starts with
     /// Windows, through the account's Run key. See `autostart`.
+    /// Windows and a Mac: whether starting at login is offered at all.
+    in property <bool> autostart-offered;
     in property <bool> autostart-on;
     in property <string> set-autostart;
     in property <string> set-autostart-note;
@@ -7331,6 +7333,7 @@ export component MainWindow inherits Window {
         set-autostart: root.set-autostart;
         set-autostart-note: root.set-autostart-note;
         grid-labels: root.grid-labels;
+        autostart-offered: root.autostart-offered;
         autostart-on: root.autostart-on;
         autostart-picked(a0) => { root.autostart-picked(a0); }
         set-language: root.set-language;

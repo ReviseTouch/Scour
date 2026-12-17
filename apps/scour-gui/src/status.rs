@@ -56,17 +56,27 @@ pub(super) fn said(w: &MainWindow, sentence: slint::SharedString) {
     w.set_meter(sentence);
 }
 
-/// The Windows service row: what runs the index now, and the way to the other.
+/// The Windows service row: what runs the index now, and the way to the other;
+/// and starting at login, which on a Mac is the whole of it.
 pub(super) fn draw_service(w: &MainWindow, cat: &Catalogue) {
     w.set_service_offered(service_mode::OFFERED);
     let active = service_mode::active();
     w.set_service_active(active);
+    w.set_autostart_offered(autostart::OFFERED);
     w.set_autostart_on(autostart::is_on());
-    w.set_set_autostart(t(cat, "Start with Windows"));
-    w.set_set_autostart_note(t(
-        cat,
-        "Without the service: the index is kept current from the moment you sign in.",
-    ));
+    if service_mode::OFFERED {
+        w.set_set_autostart(t(cat, "Start with Windows"));
+        w.set_set_autostart_note(t(
+            cat,
+            "Without the service: the index is kept current from the moment you sign in.",
+        ));
+    } else {
+        w.set_set_autostart(t(cat, "Start at login"));
+        w.set_set_autostart_note(t(
+            cat,
+            "The index is kept current from the moment you log in, and the key opens Scour before it has been opened.",
+        ));
+    }
     if active {
         w.set_service_state(t(cat, "Running as the Scour service"));
         w.set_service_note(t(

@@ -2144,6 +2144,15 @@ msgstr "Yalnız Windows ile başlat"
 msgid "Without the service: the index is kept current from the moment you sign in."
 msgstr "Hizmet olmadan: oturum açtığınız andan itibaren indeks güncel tutulur."
 
+msgid "Start at login"
+msgstr "Oturum açılınca başlat"
+
+msgid "The index is kept current from the moment you log in, and the key opens Scour before it has been opened."
+msgstr "Oturum açtığınız andan itibaren indeks güncel tutulur; kısayol Scour hiç açılmadan da onu açar."
+
+msgid "Open Scour with its key from the moment you log in: start Scour at login?"
+msgstr "Kısayol oturum açar açmaz Scour'u açsın: Scour oturum açılınca başlasın mı?"
+
 msgid "Row lines"
 msgstr "Yatay çizgiler"
 
