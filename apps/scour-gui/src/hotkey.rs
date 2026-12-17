@@ -110,7 +110,7 @@ pub fn words(w: &MainWindow, cat: &Catalogue) {
     // On Windows the first-run line asks the other thing worth asking once:
     // nothing here can bind a key there, and a service that starts with the
     // system is what keeps the index current between windows. On a Mac the
-    // key is bound already, and held by a service only a window starts.
+    // key is bound already, and held by the window, which has to be running.
     if crate::service_mode::OFFERED {
         // The service first: it is the faster index and the one that never
         // misses a change. Starting with Windows is the way without rights.

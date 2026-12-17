@@ -77,6 +77,8 @@ mod qtime;
 mod qtype;
 mod qwire;
 mod report;
+#[cfg(target_os = "macos")]
+mod resident;
 mod resource_gauges;
 mod resource_lines;
 mod resources;
@@ -369,6 +371,10 @@ struct Args {
     // the Run key says at login on Windows. See `autostart`.
     #[arg(long, hide = true)]
     start_service: bool,
+    // A Mac: start out of sight and stay, holding the key that shows the
+    // window — what Scour's login agent runs. See `resident`.
+    #[arg(long, hide = true)]
+    background: bool,
     // Hold the key that opens Scour, and nothing else: what the Run key starts
     // at login on Windows. See `keys`.
     #[arg(long, hide = true)]
@@ -429,7 +435,12 @@ fn main() -> Result<()> {
     let config = scour_config::Config::load_or_default().0;
     // A window from a desktop entry has nowhere for standard error to go.
     crash_log(&config.state_dir());
-    still_caret();
+    let quiet = cfg!(target_os = "macos") && args.background;
+    #[cfg(target_os = "macos")]
+    if quiet {
+        wait_turn(&args.socket.clone().unwrap_or_else(|| config.socket()));
+    }
+    still_caret(quiet);
     // Not the one window: the page and the terminal open one per drag, and it
     // needs no service.
     if !args.drag.is_empty() {
@@ -946,6 +957,18 @@ fn main() -> Result<()> {
     let _marking = keys::mark_when_shown(&window);
     #[cfg(windows)]
     keys::ensure_listener();
+    // A Mac's window stays once opened, and closing it hides it: the key that
+    // opens it is held by it. Out of sight from the start, at login.
+    #[cfg(target_os = "macos")]
+    {
+        let _held = resident::keep(&window, quiet);
+        if !quiet {
+            window.show().context("the window could not be shown")?;
+        }
+        slint::run_event_loop_until_quit().context("the event loop failed")?;
+        let _ = window.hide();
+    }
+    #[cfg(not(target_os = "macos"))]
     window.run().context("the event loop failed")?;
     archive_extract::clear_all_staged();
     #[cfg(unix)]

@@ -174,9 +174,11 @@ silicon Mac'te çalıştırılmıştır. Varsayılan olarak ev klasörü indeksl
 macOS Masaüstü, Belgeler, İndirilenler ve fotoğraf arşivi için birer kez
 sorar; o arada geri kalanı indekslenir, bunlar da cevap verilince. Kendinden
 imzalı bir derleme macOS için yeni bir programdır, her yeniden derlemeden
-sonra yine sorar. Pencere bir kez Scour oturum açılınca başlasın mı diye
-sorar; kısayolun (⌘⇧F) yeniden başlatmadan sonra da çalışmasını sağlayan
-budur. Ayarlar'da anahtarı vardır.
+sonra yine sorar. Kısayolu (⌘⇧F) pencere tutar ve pencere bir kez
+açıldıktan sonra çalışmaya devam eder: kapatınca gizlenir, kısayol onu anında
+geri getirir. Pencere bir kez Scour oturum açılınca başlasın mı diye sorar;
+başlarsa görünmeden başlar ve hep çalışır tutulur, kısayol oturum açar açmaz
+çalışır. Ayarlar'da anahtarı vardır.
 
 Bir CI işi üç hedefin de derlendiğini denetler.
 

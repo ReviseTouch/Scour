@@ -2147,8 +2147,8 @@ msgstr "Hizmet olmadan: oturum açtığınız andan itibaren indeks güncel tutu
 msgid "Start at login"
 msgstr "Oturum açılınca başlat"
 
-msgid "The index is kept current from the moment you log in, and the key opens Scour before it has been opened."
-msgstr "Oturum açtığınız andan itibaren indeks güncel tutulur; kısayol Scour hiç açılmadan da onu açar."
+msgid "Scour runs out of sight from the moment you log in, so its key opens it at once."
+msgstr "Scour oturum açtığınız andan itibaren arka planda çalışır; kısayolu onu anında açar."
 
 msgid "Open Scour with its key from the moment you log in: start Scour at login?"
 msgstr "Kısayol oturum açar açmaz Scour'u açsın: Scour oturum açılınca başlasın mı?"

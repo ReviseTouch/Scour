@@ -179,8 +179,10 @@ run on one Apple silicon Mac. The home folder is indexed by default. macOS
 asks once each for Desktop, Documents, Downloads and the photo library; the
 rest is indexed meanwhile, and each of those once it is answered. A build
 signed ad hoc is a new program to macOS, so it asks again after every
-rebuild. The window offers once to start Scour at login, which is also what
-keeps the key (⌘⇧F) working after a restart; Settings has the switch.
+rebuild. The key (⌘⇧F) is held by the window, which stays running once
+opened: closing it hides it, and the key brings it back at once. The window
+offers once to start Scour at login, out of sight and kept running from then
+on, so the key works from the moment you log in; Settings has the switch.
 
 A CI job checks that all three targets compile.
 

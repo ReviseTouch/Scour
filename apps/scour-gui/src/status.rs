@@ -74,7 +74,7 @@ pub(super) fn draw_service(w: &MainWindow, cat: &Catalogue) {
         w.set_set_autostart(t(cat, "Start at login"));
         w.set_set_autostart_note(t(
             cat,
-            "The index is kept current from the moment you log in, and the key opens Scour before it has been opened.",
+            "Scour runs out of sight from the moment you log in, so its key opens it at once.",
         ));
     }
     if active {

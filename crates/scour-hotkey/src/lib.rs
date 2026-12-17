@@ -32,6 +32,6 @@ pub use hotkey::{Applies, Error, Hotkey, Status, WINDOWS_DEFAULT, WINDOWS_REFUSE
 pub use kept::{MAC_DEFAULT, MAC_REFUSED};
 pub use key::{Key, KeyError, Modifier, WinKey};
 #[cfg(target_os = "macos")]
-pub use mac::listen;
+pub use mac::Held;
 #[cfg(windows)]
 pub use windows::{listen, listening, stop_listening};
