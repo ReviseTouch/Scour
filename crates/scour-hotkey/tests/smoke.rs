@@ -450,12 +450,23 @@ fn a_mac_keeps_its_key_in_a_file_and_comes_with_one() {
     assert_eq!(key("cmd+shift+f").mac(), Some((0x03, 0x0100 | 0x0200)));
     assert_eq!(key("ctrl+alt+space").mac(), Some((0x31, 0x1000 | 0x0800)));
     assert_eq!(key("super+F12").mac(), Some((0x6f, 0x0100)));
+    // A mark has no code of its own: the layout in use says which key makes it.
+    assert_eq!(key("ctrl+\"").mac(), None);
+    assert_eq!(key("ctrl+\"").mac_char(), Some((0x1000, '"')));
+    assert_eq!(key("ctrl+quotedbl").mac_char(), Some((0x1000, '"')));
+    assert_eq!(key("cmd+shift+f").mac_char(), None);
+    assert_eq!(key("shift+\"").mac_char(), None);
 
     assert_eq!(mac.bind(&key("ctrl+alt+s")), Ok(Applies::Now));
     assert_eq!(mac.status(), Ok(Status::Bound(key("ctrl+alt+s"))));
     assert_eq!(std::fs::read_to_string(&file).expect("kept"), "ctrl+alt+s");
-    // Shift alone would take a capital letter from every program.
-    for refused in ["shift+f", "f", "cmd+."] {
+    // The key left of 1 on a Turkish keyboard, as on Linux and Windows.
+    assert_eq!(mac.bind(&key("ctrl+\"")), Ok(Applies::Now));
+    assert_eq!(mac.status(), Ok(Status::Bound(key("ctrl+\""))));
+    assert_eq!(mac.bind(&key("ctrl+alt+s")), Ok(Applies::Now));
+    // Shift alone would take a capital letter from every program; a letter
+    // outside ASCII has no key every layout agrees on.
+    for refused in ["shift+f", "f", "cmd+é"] {
         assert_eq!(
             mac.bind(&key(refused)),
             Err(Error::Refused(scour_hotkey::MAC_REFUSED)),

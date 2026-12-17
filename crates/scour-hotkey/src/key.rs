@@ -409,23 +409,23 @@ impl Key {
         }
         let key = match self.codes() {
             Some((vk, _, _)) => WinKey::Code(vk),
-            None => {
-                // `"` as typed, or `quotedbl` as GNOME spells it.
-                let mut chars = self.key.chars();
-                let c = match (chars.next(), chars.next()) {
-                    (Some(c), None) => Some(c),
-                    _ => NAMED
-                        .iter()
-                        .find(|(_, sym)| *sym == self.key)
-                        .map(|&(c, _)| c),
-                };
-                match c {
-                    Some(c) if c.is_ascii_punctuation() => WinKey::Char(c),
-                    _ => return None,
-                }
-            }
+            None => WinKey::Char(self.punctuation()?),
         };
         Some((mods, key))
+    }
+
+    /// The key as a punctuation mark: `"` as typed, or `quotedbl` as GNOME
+    /// spells it. Which key makes it is the keyboard layout's to say.
+    fn punctuation(&self) -> Option<char> {
+        let mut chars = self.key.chars();
+        let c = match (chars.next(), chars.next()) {
+            (Some(c), None) => Some(c),
+            _ => NAMED
+                .iter()
+                .find(|(_, sym)| *sym == self.key)
+                .map(|&(c, _)| c),
+        };
+        c.filter(char::is_ascii_punctuation)
     }
 
     /// Whether Scour can hold this key on Windows, one way or the other.
@@ -460,6 +460,30 @@ impl Key {
     /// for a key with no code of its own.
     pub fn mac(&self) -> Option<(u32, u32)> {
         let (_, _, code) = self.codes()?;
+        let mods = self.mac_mods();
+        (mods & !MAC_SHIFT != 0).then_some((code, mods))
+    }
+
+    /// A Mac's hot key for a punctuation mark, `ctrl+"` — the key left of 1
+    /// on a Turkish keyboard, as on Linux and Windows: Carbon's modifiers and
+    /// the character. A hot key is registered by key code, and which key
+    /// makes `"`, with which shift, is the keyboard layout's to say; the
+    /// listener asks it. `None` as for [`Key::mac`].
+    pub fn mac_char(&self) -> Option<(u32, char)> {
+        if self.codes().is_some() {
+            return None;
+        }
+        let c = self.punctuation()?;
+        let mods = self.mac_mods();
+        (mods & !MAC_SHIFT != 0).then_some((mods, c))
+    }
+
+    /// Whether a Mac can hold this key at all: by its code, or as a mark.
+    pub fn mac_holdable(&self) -> bool {
+        self.mac().is_some() || self.mac_char().is_some()
+    }
+
+    fn mac_mods(&self) -> u32 {
         let mut mods = 0;
         for m in &self.mods {
             mods |= match m {
@@ -469,7 +493,7 @@ impl Key {
                 Modifier::Shift => MAC_SHIFT,
             };
         }
-        (mods & !MAC_SHIFT != 0).then_some((code, mods))
+        mods
     }
 }
 

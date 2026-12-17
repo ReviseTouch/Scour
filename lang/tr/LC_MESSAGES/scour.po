@@ -1548,8 +1548,8 @@ msgstr "örneğin {a} ya da {b}"
 msgid "On Windows the key is Ctrl, Alt or Shift, or the Windows key alone, with a letter, a digit, a punctuation key, a function key or a named key."
 msgstr "Windows'ta tuş, Ctrl, Alt ya da Shift ile, ya da yalnız Windows tuşuyla birlikte bir harf, rakam, noktalama tuşu, işlev tuşu ya da adlı bir tuştur."
 
-msgid "A key here needs Command, Control or Option with it, and has to be a letter, a digit, a function key or a named key such as space."
-msgstr "Buradaki tuş Command, Control ya da Option ile birlikte olmalı; bir harf, rakam, işlev tuşu ya da space gibi adlı bir tuş olmalı."
+msgid "A key here needs Command, Control or Option with it, and has to be a letter, a digit, a punctuation mark, a function key or a named key such as space."
+msgstr "Buradaki tuş Command, Control ya da Option ile birlikte olmalı; bir harf, rakam, noktalama tuşu, işlev tuşu ya da space gibi adlı bir tuş olmalı."
 
 msgid "Keyboard shortcut"
 msgstr "Klavye kısayolu"
