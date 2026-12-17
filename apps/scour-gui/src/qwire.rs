@@ -149,7 +149,7 @@ pub fn place_term(path: &str) -> String {
 }
 
 fn with_env<R>(cat: &Catalogue, places: &[(String, String)], f: impl FnOnce(&Env) -> R) -> R {
-    let tr = |m: &str| cat.get(m).into_owned();
+    let tr = |m: &str| crate::worded(cat, m);
     let home = home();
     f(&Env {
         tr: &tr,

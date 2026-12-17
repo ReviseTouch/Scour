@@ -3707,12 +3707,21 @@ msgstr "Bu tuş değiştirilemeyen bir işe ayrılmış"
 msgid "The browser keeps that key for itself"
 msgstr "Tarayıcı bu tuşu kendine ayırıyor"
 
+msgid "macOS keeps that key for itself"
+msgstr "macOS bu tuşu kendine ayırıyor"
+
+msgid "On a Mac, Option with a letter types a character; hold ⌘ with it"
+msgstr "Mac'te Option bir harfle birlikte karakter yazar; ⌘ ile birlikte basın"
+
 msgid "That line cannot be changed"
 msgstr "Bu satırın tuşu değiştirilemez"
 
 # The key that opens Scour from anywhere, pressed into its field.
 msgid "A key alone types everywhere; hold Super, Ctrl or Alt with it"
 msgstr "Tek başına bir tuş her yerde yazar; Super, Ctrl ya da Alt ile birlikte basın"
+
+msgid "A key alone types everywhere; hold ⌘, ⌃ or ⌥ with it"
+msgstr "Tek başına bir tuş her yerde yazar; ⌘, ⌃ ya da ⌥ ile birlikte basın"
 
 msgid "{key} is used by nearly every program; as the key that opens Scour, no program would get it"
 msgstr "{key} neredeyse her programda kullanılıyor; Scour'u açan tuş olursa hiçbir program onu alamaz"

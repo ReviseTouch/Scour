@@ -210,7 +210,14 @@ pub fn wire(w: &MainWindow, link: &Rc<Link>, cat: &Rc<RefCell<Rc<Catalogue>>>) {
             let cat = cat.borrow().clone();
             let custom = crate::wiring::keys::custom();
             let given = shortcuts::given(Face::Window, &custom, sup, ctrl, alt, shift, &name);
-            let key = Key::parse(&spelling(sup, ctrl, alt, shift, &name));
+            // Slint hands a Mac's ⌘ over as Ctrl and its ⌃ as Super; the
+            // desktop's key names them as macOS does.
+            let (command, control) = if shortcuts::ON_MAC {
+                (ctrl, sup)
+            } else {
+                (sup, ctrl)
+            };
+            let key = Key::parse(&spelling(command, control, alt, shift, &name));
             DESK.with(|d| {
                 let mut d = d.borrow_mut();
                 d.nudge_error.clear();

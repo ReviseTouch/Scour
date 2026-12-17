@@ -92,9 +92,10 @@ pub(crate) fn custom() -> Custom {
     CUSTOM.with(|c| c.borrow().clone())
 }
 
-/// What a menu item prints beside itself in this window.
+/// What a menu item prints beside itself in this window, as the window shows
+/// keys.
 pub(crate) fn menu_key(id: &str, printed: &'static str) -> String {
-    CUSTOM.with(|c| shortcuts::menu_key(Face::Window, &c.borrow(), id, printed))
+    shortcuts::shown(&CUSTOM.with(|c| shortcuts::menu_key(Face::Window, &c.borrow(), id, printed)))
 }
 
 /// The screen of keys, as it stands, in the catalogue's words.
@@ -110,7 +111,7 @@ pub(crate) fn draw(w: &MainWindow, cat: &Catalogue) {
                 t(cat, r.heading)
             },
             id: r.id.into(),
-            keys: r.keys.into(),
+            keys: shortcuts::shown(&r.keys).into(),
             what: t(cat, r.msgid),
             fixed: r.fixed,
             changed: r.changed,
@@ -118,6 +119,7 @@ pub(crate) fn draw(w: &MainWindow, cat: &Catalogue) {
         .collect();
     w.set_key_lines(ModelRc::new(VecModel::from(lines)));
     w.set_keys_moved(moved);
+    w.set_tab_new_key(menu_key("tab-new", "").into());
     w.set_keys_said(t(cat, "Shortcuts"));
     w.set_keys_note(t(
         cat,
@@ -168,8 +170,7 @@ pub(crate) fn wire(wiring: &Wiring) {
             .into()
     });
     window.on_key_tip(|id, held| {
-        CUSTOM
-            .with(|c| shortcuts::tip(Face::Window, &c.borrow(), &id, &held))
+        shortcuts::shown(&CUSTOM.with(|c| shortcuts::tip(Face::Window, &c.borrow(), &id, &held)))
             .into()
     });
     watch_held(window);
@@ -191,11 +192,12 @@ pub(crate) fn wire(wiring: &Wiring) {
                 let mut c = c.borrow_mut();
                 shortcuts::bind(Face::Window, &mut c, &id, &chord)
             });
+            let shown = shortcuts::shown(&chord);
             let told = match said {
-                Err(why) => (format!("{chord}: {}", t(&cat, why)), true),
+                Err(why) => (format!("{shown}: {}", t(&cat, why)), true),
                 Ok(Some(other)) => (
                     t(&cat, "{key} was “{what}”; that line has it no more")
-                        .replace("{key}", &chord)
+                        .replace("{key}", &shown)
                         .replace("{what}", &t(&cat, other.msgid)),
                     false,
                 ),
@@ -235,7 +237,7 @@ pub(crate) fn wire(wiring: &Wiring) {
 /// Ctrl or Alt held alone for a moment puts the keys over what they open. A
 /// press of anything else with it puts them away until it is let go: a chord
 /// typed at speed never shows them. A lost focus puts them away too, as the
-/// release then goes to another window.
+/// release then goes to another window. On a Mac the window's Ctrl is ⌘.
 fn watch_held(window: &MainWindow) {
     use i_slint_backend_winit::winit::event::{ElementState, WindowEvent};
     use i_slint_backend_winit::winit::keyboard::{Key, NamedKey};
@@ -255,7 +257,12 @@ fn watch_held(window: &MainWindow) {
         match event {
             WindowEvent::ModifiersChanged(m) => {
                 let m = m.state();
-                let held = match (m.control_key(), m.alt_key(), m.super_key()) {
+                let (ctrl, other) = if shortcuts::ON_MAC {
+                    (m.super_key(), m.control_key())
+                } else {
+                    (m.control_key(), m.super_key())
+                };
+                let held = match (ctrl, m.alt_key(), other) {
                     (true, false, false) => "ctrl",
                     (false, true, false) => "alt",
                     _ => "",
@@ -361,6 +368,7 @@ mod tests {
                     Key::F10,
                     Key::F11,
                     Key::Delete,
+                    Key::Backspace,
                     Key::Return,
                     Key::Tab,
                     Key::PageUp,
@@ -368,13 +376,15 @@ mod tests {
                     Key::LeftArrow,
                     Key::RightArrow,
                     Key::DownArrow,
+                    Key::UpArrow,
                     Key::Menu,
                 ]
                 .map(text),
             )
             .collect();
+        let mac = |s: &shortcuts::Shortcut| s.keys_on(Face::Window, true);
         for s in shortcuts::KEYS.iter().filter(|s| !s.fixed) {
-            for k in shortcuts::alternatives(s.window) {
+            for k in shortcuts::alternatives(s.window).chain(shortcuts::alternatives(mac(s))) {
                 let found = pressable.iter().any(|p| {
                     [false, true].iter().any(|&ctrl| {
                         [false, true].iter().any(|&alt| {

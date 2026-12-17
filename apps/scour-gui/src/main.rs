@@ -185,7 +185,18 @@ fn copies_choice(kept: &scour_settings::Settings) -> String {
 
 /// A catalogue lookup, converted once to Slint's own string type.
 fn t(cat: &Catalogue, msgid: &str) -> slint::SharedString {
-    cat.get(msgid).as_ref().into()
+    worded(cat, msgid).into()
+}
+
+/// A catalogue string as this window says it: on a Mac, the keys it names in
+/// the Mac's signs, as its keys are ⌘'s and ⌥'s.
+pub(crate) fn worded(cat: &Catalogue, msgid: &str) -> String {
+    let text = cat.get(msgid);
+    if scour_ui::shortcuts::ON_MAC {
+        scour_ui::shortcuts::mac_words(&text)
+    } else {
+        text.into_owned()
+    }
 }
 
 /// How long after a keystroke the search goes out. Zero: a search costs 2 ms, so
@@ -469,6 +480,7 @@ fn main() -> Result<()> {
         &language(&kept, &config),
     ))));
     let window = MainWindow::new().context("the window could not be created")?;
+    window.set_mac(scour_ui::shortcuts::ON_MAC);
     still_motion();
     // `scour`, the desktop entry's own name: that is how a Wayland desktop
     // finds the icon and the menu entry for a window. **After `new`, before

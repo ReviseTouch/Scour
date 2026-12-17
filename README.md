@@ -183,6 +183,10 @@ rebuild. The key (⌘⇧F) is held by the window, which stays running once
 opened: closing it hides it, and the key brings it back at once. The window
 offers once to start Scour at login, out of sight and kept running from then
 on, so the key works from the moment you log in; Settings has the switch.
+The window's keys are a Mac's: ⌘ where Linux and Windows have Ctrl, the Mac's
+signs on screen, and other keys where macOS keeps one for itself (⌘Space,
+⌘H, ⌘Tab, F11) or a Mac does it another way (⌥← word by word, ⌘↑ the folder
+above, ⌘⌫ to the trash); F1 lists them.
 
 A CI job checks that all three targets compile.
 

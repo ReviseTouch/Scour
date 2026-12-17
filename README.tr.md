@@ -178,7 +178,10 @@ sonra yine sorar. Kısayolu (⌘⇧F) pencere tutar ve pencere bir kez
 açıldıktan sonra çalışmaya devam eder: kapatınca gizlenir, kısayol onu anında
 geri getirir. Pencere bir kez Scour oturum açılınca başlasın mı diye sorar;
 başlarsa görünmeden başlar ve hep çalışır tutulur, kısayol oturum açar açmaz
-çalışır. Ayarlar'da anahtarı vardır.
+çalışır. Ayarlar'da anahtarı vardır. Pencerenin tuşları Mac tuşlarıdır: Linux
+ve Windows'taki Ctrl yerine ⌘, ekranda Mac işaretleri; macOS'un kendine
+ayırdığı (⌘Boşluk, ⌘H, ⌘Tab, F11) ya da Mac'in başka türlü yaptığı yerde
+(⌥← kelime kelime, ⌘↑ üst klasör, ⌘⌫ çöpe) başka tuşlar; F1 hepsini gösterir.
 
 Bir CI işi üç hedefin de derlendiğini denetler.
 

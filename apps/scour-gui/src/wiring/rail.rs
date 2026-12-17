@@ -106,7 +106,7 @@ pub(crate) fn wire(wiring: &Wiring) {
             let item = |id: &str, msgid: &str, key: &str, rule: bool| MenuItem {
                 id: format!("text:{id}").into(),
                 label: t(&cat, msgid),
-                key: key.into(),
+                key: scour_ui::shortcuts::shown(key).into(),
                 rule,
                 ..Default::default()
             };
@@ -1200,7 +1200,7 @@ fn open_peek_menu(w: &MainWindow, cat: &Catalogue, x: f32, y: f32) -> bool {
     let item = |id: &str, msgid: &str, key: &str, off: bool| MenuItem {
         id: format!("peek:{id}").into(),
         label: t(cat, msgid),
-        key: key.into(),
+        key: scour_ui::shortcuts::shown(key).into(),
         off,
         ..Default::default()
     };

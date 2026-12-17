@@ -1,5 +1,6 @@
 use super::*;
 
+#[cfg(not(target_os = "macos"))]
 fn english() -> Catalogue {
     Catalogue::for_language("en")
 }
@@ -33,6 +34,7 @@ fn the_first_run_line_is_offered_once_and_only_where_it_can_be_taken() {
 }
 
 #[test]
+#[cfg(not(target_os = "macos"))] // a Mac shows keys in its signs: `desktop_label_on`
 fn the_row_says_the_state_as_the_table_writes_keys() {
     let cat = english();
     let bound = Ok(Status::Bound(Key::parse("Ctrl+Alt+S").expect("key")));
@@ -92,7 +94,7 @@ fn a_key_pressed_is_told_what_it_costs_in_the_readers_words() {
 /// Every msgid this row can show, in every language that is translated.
 #[test]
 fn the_keyboard_row_has_a_word_in_every_translated_language() {
-    const SAID: [&str; 25] = [
+    const SAID: [&str; 26] = [
         "Keyboard shortcut",
         "not bound",
         "Bind",
@@ -111,6 +113,7 @@ fn the_keyboard_row_has_a_word_in_every_translated_language() {
         "modifiers alone are not a key",
         "press the key…",
         shortcuts::GIVEN_ALONE,
+        shortcuts::GIVEN_ALONE_MAC,
         shortcuts::GIVEN_EVERYWHERE,
         shortcuts::GIVEN_INSIDE,
         shortcuts::GIVEN_UNSEEN,
@@ -142,6 +145,7 @@ fn the_keyboard_row_has_a_word_in_every_translated_language() {
 }
 
 #[test]
+#[cfg(not(target_os = "macos"))] // a Mac shows keys in its signs: `desktop_label_on`
 fn a_press_is_spelt_for_the_desktop_and_shown_as_the_table() {
     let key = Key::parse(&spelling(true, false, false, false, "f")).expect("key");
     assert_eq!(key.gnome(), "<Super>f");

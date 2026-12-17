@@ -490,6 +490,8 @@ fn every_line_of_the_screen_of_keys_has_a_word_in_every_translated_language() {
             "That key types or moves in the query; hold Ctrl or Alt with it",
             "That key is kept for something that cannot move",
             "The browser keeps that key for itself",
+            "macOS keeps that key for itself",
+            "On a Mac, Option with a letter types a character; hold ⌘ with it",
             "That line cannot be changed",
         ]) {
             assert!(c.has(msgid), "{} has no word for {msgid:?}", c.locale());
