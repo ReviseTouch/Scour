@@ -121,7 +121,11 @@ impl<'a> Autostart<'a> {
                 return Outcome::Failed(format!("{} could not be started: {e}", exe.display()));
             }
         };
-        self.wait_for(&mut child)
+        let outcome = self.wait_for(&mut child);
+        // Waited for on a thread of its own, however long it runs: a service
+        // stopped while this face stays open was left a zombie under it.
+        std::thread::spawn(move || child.wait());
+        outcome
     }
 
     /// Poll the socket, noticing on the way if the child we started gave up.
