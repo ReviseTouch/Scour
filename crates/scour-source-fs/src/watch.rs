@@ -85,11 +85,45 @@ pub fn start(
         return crate::share::start(&source, walk_as, rules, sink);
     }
 
+    // A place still asking is walked when its answer comes: nothing under it
+    // was looked at, by the walk or by this.
+    let asking = source.asking().cloned();
+    let heard: Option<Arc<crate::consent::Heard>> = asking.as_ref().map(|a| {
+        let sink = Arc::clone(&sink);
+        let roots = roots.clone();
+        let heard: Arc<crate::consent::Heard> = Arc::new(move |place: &std::path::Path| {
+            for r in &roots {
+                let walk = if place.starts_with(r) {
+                    place
+                } else if r.starts_with(place) {
+                    r.as_path()
+                } else {
+                    continue;
+                };
+                sink.emit(Change::Rescan {
+                    path: path::from_path(walk),
+                });
+            }
+        });
+        a.on_answer(&heard);
+        heard
+    });
+
     let handler = {
         let sink = Arc::clone(&sink);
         let rules = Arc::clone(&rules);
         move |res: notify::Result<Event>| match res {
-            Ok(event) => {
+            Ok(mut event) => {
+                // Not even a `stat` there: it waits for the answer, and every
+                // event after it waits too.
+                if let Some(a) = &asking
+                    && event.paths.iter().any(|p| a.holds(p))
+                {
+                    event.paths.retain(|p| !a.holds(p));
+                    if event.paths.is_empty() {
+                        return;
+                    }
+                }
                 // Copied, not held: filtering under the lock queues events behind a `retune`.
                 let held = match rules.read() {
                     Ok(r) => Arc::clone(&r),
@@ -158,6 +192,7 @@ pub fn start(
         skipped: std::sync::Mutex::new(skipped),
         follow_symlinks: opts.follow_symlinks,
         rules,
+        _heard: heard,
     }))
 }
 
@@ -383,6 +418,9 @@ struct FsWatch {
     follow_symlinks: bool,
     /// Shared with the event handler, so [`WatchHandle::retune`] can replace the filter in place.
     rules: SharedRules,
+    /// Kept so the answer to a place's question reaches this watcher, and only
+    /// while it runs.
+    _heard: Option<Arc<crate::consent::Heard>>,
 }
 
 #[cfg(not(target_os = "linux"))]

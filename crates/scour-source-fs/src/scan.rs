@@ -85,6 +85,8 @@ pub struct FsSource {
     journal_dir: Option<PathBuf>,
     /// The physical disk under the first root; see [`crate::fs::disk_of`].
     disk: Option<String>,
+    /// The places a Mac asks about first; see [`crate::consent`].
+    asking: Option<std::sync::Arc<crate::consent::Asking>>,
 }
 
 /// An identity a walker thread takes before it reads anything: a service on
@@ -134,6 +136,7 @@ impl FsSource {
             walk_as: None,
             journal_dir: None,
             disk,
+            asking: crate::consent::system(),
         }
     }
 
@@ -220,6 +223,20 @@ impl FsSource {
     pub fn with_walk_as(mut self, walk_as: Option<WalkAs>) -> Self {
         self.walk_as = walk_as;
         self
+    }
+
+    #[cfg(test)]
+    pub(crate) fn with_asking(
+        mut self,
+        asking: Option<std::sync::Arc<crate::consent::Asking>>,
+    ) -> Self {
+        self.asking = asking;
+        self
+    }
+
+    #[cfg_attr(target_os = "linux", allow(dead_code))]
+    pub(crate) fn asking(&self) -> Option<&std::sync::Arc<crate::consent::Asking>> {
+        self.asking.as_ref()
     }
 
     pub fn with_patience(mut self, least: std::time::Duration) -> Self {
@@ -346,12 +363,30 @@ impl Source for FsSource {
         let started = Instant::now();
         let opts = &*crate::skip::own(opts, &self.roots, &self.skip);
         let rules = Rules::from_options(opts);
-        let roots: Vec<PathBuf> = match &opts.subtree {
+        let mut roots: Vec<PathBuf> = match &opts.subtree {
             Some(s) => vec![path::to_path(s)],
             None => self.roots.clone(),
         };
         if roots.is_empty() {
             return Ok(ScanReport::default());
+        }
+        // Before anything reads a root: even its `stat` waits for the answer.
+        let mut blind: Vec<String> = Vec::new();
+        if let Some(asking) = &self.asking {
+            roots.retain(|r| {
+                let held = asking.holds(r);
+                if held {
+                    blind.push(path::from_path(r));
+                }
+                !held
+            });
+            if roots.is_empty() {
+                return Ok(ScanReport {
+                    took_ms: started.elapsed().as_millis() as u64,
+                    blind,
+                    ..ScanReport::default()
+                });
+            }
         }
         // This thread looks at the roots before and after the walk: as the
         // same person the walker threads read them as, or a share the walk
@@ -442,9 +477,11 @@ impl Source for FsSource {
         let want_meta = !opts.skip_metadata;
         let real_modes = self.traits.real_modes;
         let rules = &rules;
+        let asking = self.asking.as_ref();
+        // Places gone around, from the reading threads.
+        let waiting = std::sync::Mutex::new(Vec::<String>::new());
 
         let (mut entries, mut dirs, mut unreadable, mut lasting) = (0u64, 0u64, 0u64, 0u64);
-        let mut blind: Vec<String> = Vec::new();
         let mut too_blind = false;
 
         // The visitor runs on the reading threads and the sink is drained on
@@ -474,13 +511,19 @@ impl Source for FsSource {
                 } else {
                     None
                 };
-                Visit::Take(entry_of(
-                    src_id,
-                    &normalised,
-                    md.as_ref(),
-                    is_dir,
-                    real_modes,
-                ))
+                let entry = entry_of(src_id, &normalised, md.as_ref(), is_dir, real_modes);
+                // Its own `stat` is the parent's to give; what is inside waits.
+                if is_dir
+                    && let Some(asking) = asking
+                    && asking.is_place(found.path())
+                    && !asking.ready(found.path())
+                {
+                    if let Ok(mut w) = waiting.lock() {
+                        w.push(normalised);
+                    }
+                    return Visit::TakeShallow(entry);
+                }
+                Visit::Take(entry)
             },
             |event| {
                 match event {
@@ -513,6 +556,10 @@ impl Source for FsSource {
                 ControlFlow::Continue(())
             },
         );
+
+        // Spared like a refusal, and not counted as one: the answer walks them,
+        // so a retry has nothing to find.
+        blind.extend(waiting.into_inner().unwrap_or_default());
 
         // Asked again: a device number that is not the one the walk started on means
         // the walk was about something else.
@@ -552,6 +599,13 @@ impl Source for FsSource {
     /// `fresh`, because a path that has become a directory is a subtree.
     fn recheck(&self, paths: &[String], sink: &dyn scour_core::ChangeSink) -> usize {
         for path in paths {
+            if self
+                .asking
+                .as_ref()
+                .is_some_and(|a| a.holds(&path::to_path(path)))
+            {
+                continue;
+            }
             crate::watch::look(self.id, self.traits.real_modes, path, true, sink);
         }
         paths.len()
@@ -670,5 +724,68 @@ mod tests {
         std::fs::remove_dir(&d).unwrap();
         assert_eq!(made_up, [0o100644, 0o040755, 0o120644]);
         assert_eq!(real_link & 0o170000, 0o120000);
+    }
+
+    /// A walk goes around a place whose question nobody has answered, spares
+    /// it, and goes in once it is answered.
+    #[test]
+    fn a_place_still_asking_is_taken_not_entered_until_it_is_answered() {
+        use crate::consent::tests::Gate;
+        use scour_core::{Entry, EntrySink, Flow, ScanOptions, Source, SourceId};
+        use std::sync::Arc;
+
+        #[derive(Default)]
+        struct Collect(Vec<String>);
+        impl EntrySink for Collect {
+            fn push(&mut self, e: Entry) -> Flow {
+                self.0.push(e.path);
+                Flow::Continue
+            }
+        }
+        let d = tempfile::tempdir().unwrap();
+        let root = d.path().to_path_buf();
+        std::fs::create_dir_all(root.join("held/sub")).unwrap();
+        std::fs::create_dir_all(root.join("open")).unwrap();
+        for f in ["held/a.txt", "held/sub/b.txt", "open/c.txt"] {
+            std::fs::write(root.join(f), "x").unwrap();
+        }
+        let gate = Arc::new(Gate::default());
+        let asking = Gate::asking(&gate, vec![root.join("held")]);
+        let src = super::FsSource::new(SourceId(1), "t", vec![root.clone()])
+            .with_asking(Some(Arc::clone(&asking)));
+        let at = |p: &str| super::path::from_path(&root.join(p));
+        let walk = |subtree: Option<String>| {
+            let mut sink = Collect::default();
+            let opts = ScanOptions {
+                subtree,
+                ..ScanOptions::default()
+            };
+            let report = src.scan(&opts, &mut sink).unwrap();
+            (sink.0, report)
+        };
+
+        let began = std::time::Instant::now();
+        let (seen, report) = walk(None);
+        assert!(began.elapsed() < std::time::Duration::from_secs(10));
+        assert!(seen.contains(&at("held")) && seen.contains(&at("open/c.txt")));
+        assert!(!seen.contains(&at("held/a.txt")));
+        assert_eq!(report.blind, vec![at("held")]);
+        assert_eq!(report.vouched, vec![super::path::from_path(&root)]);
+        assert_eq!(report.unreadable, 0);
+
+        // A walk of something inside reads nothing and vouches for nothing.
+        let (seen, report) = walk(Some(at("held/sub")));
+        assert!(seen.is_empty());
+        assert!(report.vouched.is_empty());
+        assert_eq!(report.blind, vec![at("held/sub")]);
+
+        gate.open();
+        let until = std::time::Instant::now() + std::time::Duration::from_secs(5);
+        while !asking.ready(&root.join("held")) && std::time::Instant::now() < until {
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let (seen, report) = walk(None);
+        assert!(seen.contains(&at("held/a.txt")) && seen.contains(&at("held/sub/b.txt")));
+        assert!(report.blind.is_empty());
     }
 }

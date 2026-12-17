@@ -4,6 +4,8 @@
 //! `fanotify`, macOS's `getattrlistbulk` — goes behind this same `Source` trait.
 //! Walking rather than reading volume metadata costs minutes on a first scan.
 
+/// The places a Mac asks the person about before they may be read.
+mod consent;
 /// One mark a filesystem instead of one watch a directory. Linux only, and only
 /// when a privileged helper has handed the descriptor over.
 #[cfg(target_os = "linux")]
