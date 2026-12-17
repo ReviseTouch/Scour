@@ -48,6 +48,9 @@ pub fn keep(w: &MainWindow, quiet: bool) -> slint::Timer {
 /// After Carbon's handler has returned: a window shown inside it would be
 /// shown in the middle of an event AppKit is still handing out.
 fn pressed() {
+    // One line a press: a key that does nothing is otherwise a silence
+    // nobody can tell from a key never pressed.
+    eprintln!("scour-gui: the key was pressed");
     let _ = slint::invoke_from_event_loop(|| {
         if let Some(w) = window() {
             crate::start::present(&w);
