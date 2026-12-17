@@ -123,3 +123,60 @@ fn a_path_that_cannot_be_read_is_not_a_path_that_is_gone() {
         vec![Change::RemoveSubtree { path: missing }]
     );
 }
+
+/// A sink that takes nothing until it is let go, as an engine busy elsewhere.
+#[derive(Debug, Default)]
+struct Held {
+    open: PlMutex<bool>,
+    turned: std::sync::Condvar,
+    got: PlMutex<Vec<Change>>,
+}
+
+impl ChangeSink for Held {
+    fn emit(&self, change: Change) {
+        let mut open = self.open.lock().expect("the gate");
+        while !*open {
+            open = self.turned.wait(open).expect("the gate");
+        }
+        self.got.lock().expect("the changes").push(change);
+    }
+}
+
+#[test]
+fn the_watchers_thread_never_waits_for_the_engine_and_what_it_drops_is_walked_again() {
+    let engine = Arc::new(Held::default());
+    let relay = relay(
+        Arc::clone(&engine) as Arc<dyn ChangeSink>,
+        vec![std::path::PathBuf::from("/home/a")],
+    )
+    .expect("the relay");
+    let began = std::time::Instant::now();
+    for i in 0..RELAYED + 100 {
+        relay.emit(Change::Rescan {
+            path: format!("/home/a/{i}"),
+        });
+    }
+    assert!(
+        began.elapsed() < std::time::Duration::from_secs(5),
+        "the watcher's thread waited for an engine that takes nothing"
+    );
+    *engine.open.lock().expect("the gate") = true;
+    engine.turned.notify_all();
+    drop(relay);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+    loop {
+        let got = engine.got.lock().expect("the changes");
+        if got
+            .iter()
+            .any(|c| matches!(c, Change::Rescan { path } if path == "/home/a"))
+        {
+            break;
+        }
+        drop(got);
+        assert!(
+            std::time::Instant::now() < deadline,
+            "nothing asked for the roots again"
+        );
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+}

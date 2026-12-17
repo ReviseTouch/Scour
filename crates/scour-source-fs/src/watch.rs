@@ -7,14 +7,14 @@
 use std::sync::Arc;
 #[cfg(not(target_os = "linux"))]
 use std::sync::RwLock;
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(test, not(target_os = "linux")))]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(not(target_os = "linux"))]
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use scour_core::{Change, ChangeSink, Error, Result, ScanOptions, WatchHandle};
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(test, not(target_os = "linux")))]
 use crate::path;
 #[cfg(not(target_os = "linux"))]
 use crate::rules::Rules;
@@ -110,7 +110,11 @@ pub fn start(
     });
 
     let handler = {
-        let sink = Arc::clone(&sink);
+        let sink: Arc<dyn ChangeSink> = Arc::new(relay(Arc::clone(&sink), roots.clone()).map_err(
+            |e| Error::Io {
+                detail: format!("cannot start a watcher: {e}"),
+            },
+        )?);
         let rules = Arc::clone(&rules);
         move |res: notify::Result<Event>| match res {
             Ok(mut event) => {
@@ -194,6 +198,58 @@ pub fn start(
         rules,
         _heard: heard,
     }))
+}
+
+/// How many changes wait between the watcher's thread and the engine.
+#[cfg(any(test, not(target_os = "linux")))]
+const RELAYED: usize = 65_536;
+
+/// Between the watcher's thread and the engine, which may be slow to take a
+/// change: its queue is bounded, so a busy filesystem slows the watcher
+/// rather than queueing all of itself. **Not the watcher's own thread**:
+/// `notify`'s FSEvents backend restarts its stream to watch one more path and
+/// waits, spinning, until that thread is idle, and the engine is what asks
+/// for the path. A thread blocked handing the engine a change while the
+/// engine waited for it to be idle was a full core for two hours on a Mac
+/// (2026-12-17). Changes that do not fit are lost, and the roots walked again.
+#[cfg(any(test, not(target_os = "linux")))]
+#[derive(Debug)]
+struct Relay {
+    queue: std::sync::mpsc::SyncSender<Change>,
+    lost: Arc<AtomicBool>,
+}
+
+#[cfg(any(test, not(target_os = "linux")))]
+impl ChangeSink for Relay {
+    fn emit(&self, change: Change) {
+        if self.queue.try_send(change).is_err() {
+            self.lost.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// A relay into `sink`, for a watcher of `roots`. Its thread ends with the
+/// last [`Relay`], which the watcher's handler holds.
+#[cfg(any(test, not(target_os = "linux")))]
+fn relay(sink: Arc<dyn ChangeSink>, roots: Vec<std::path::PathBuf>) -> std::io::Result<Relay> {
+    let (queue, taken) = std::sync::mpsc::sync_channel::<Change>(RELAYED);
+    let lost = Arc::new(AtomicBool::new(false));
+    let missed = Arc::clone(&lost);
+    std::thread::Builder::new()
+        .name("scour-relay".into())
+        .spawn(move || {
+            for change in taken {
+                sink.emit(change);
+                if missed.swap(false, Ordering::Relaxed) {
+                    for r in &roots {
+                        sink.emit(Change::Rescan {
+                            path: path::from_path(r),
+                        });
+                    }
+                }
+            }
+        })?;
+    Ok(Relay { queue, lost })
 }
 
 /// How far down to keep splitting a refused directory.
