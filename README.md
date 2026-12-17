@@ -176,9 +176,10 @@ each drive.
 `packaging/macos/make-app.sh` puts `Scour.app` in `~/Applications`; the
 command line tools are inside it, in `Scour.app/Contents/MacOS`. It has been
 run on one Apple silicon Mac. The home folder is indexed by default. macOS
-asks once each for Desktop, Documents and Downloads, and until that is
-answered the scan waits; a build signed ad hoc is a new program to macOS, so
-it asks again after every rebuild. Scour does not start at login yet.
+asks once each for Desktop, Documents, Downloads and the photo library; the
+rest is indexed meanwhile, and each of those once it is answered. A build
+signed ad hoc is a new program to macOS, so it asks again after every
+rebuild. Scour does not start at login yet.
 
 A CI job checks that all three targets compile.
 

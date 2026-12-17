@@ -171,9 +171,10 @@ yürür.
 `packaging/macos/make-app.sh` `Scour.app`'i `~/Applications`'a koyar; komut
 satırı araçları onun içinde, `Scour.app/Contents/MacOS`'tadır. Bir Apple
 silicon Mac'te çalıştırılmıştır. Varsayılan olarak ev klasörü indekslenir.
-macOS Masaüstü, Belgeler ve İndirilenler için birer kez sorar; cevap verilene
-kadar tarama bekler. Kendinden imzalı bir derleme macOS için yeni bir
-programdır, her yeniden derlemeden sonra yine sorar. Scour henüz oturum
+macOS Masaüstü, Belgeler, İndirilenler ve fotoğraf arşivi için birer kez
+sorar; o arada geri kalanı indekslenir, bunlar da cevap verilince. Kendinden
+imzalı bir derleme macOS için yeni bir programdır, her yeniden derlemeden
+sonra yine sorar. Scour henüz oturum
 açılışında başlamaz.
 
 Bir CI işi üç hedefin de derlendiğini denetler.

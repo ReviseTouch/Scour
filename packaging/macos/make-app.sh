@@ -17,9 +17,10 @@
 # ~/Library/Application Support/scour. A running service is told to stop, so
 # the next face starts the new one.
 #
-# **macOS asks for each protected folder** — Desktop, Documents, Downloads —
-# the first time the service walks into it, and the walk waits for the
-# answer. Signed ad hoc, the answer belongs to this build: a rebuild asks again.
+# **macOS asks for each protected folder** — Desktop, Documents, Downloads,
+# the photo library — the first time the service walks into it; the walk
+# goes on around it and walks it when answered. Signed ad hoc, the answer
+# belongs to this build: a rebuild asks again.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
@@ -28,7 +29,7 @@ from=
 while [ $# -gt 0 ]; do
     case "$1" in
         --from) from=$2; shift 2 ;;
-        -h|--help) sed -n '2,19p' "$0" | sed 's/^# \{0,1\}//'; exit 0 ;;
+        -h|--help) sed -n '2,/^set -eu$/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
         -*) echo "make-app.sh: unknown option $1" >&2; exit 2 ;;
         *) break ;;
     esac
