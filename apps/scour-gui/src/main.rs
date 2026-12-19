@@ -713,8 +713,8 @@ fn main() -> Result<()> {
     window.set_texts_on(!kept.texts_off);
     window.set_texts_ahead_on(kept.texts_ahead);
     window.set_check_updates_on(!kept.updates_off);
-    // Windows' title bar says "Scour" beside the icon already.
-    window.set_mark_shown(!cfg!(windows));
+    // Windows and macOS already name the app in their own chrome.
+    window.set_mark_shown(!cfg!(any(windows, target_os = "macos")));
     window.set_texts_max_choice(kept.texts_max_mb.to_string().into());
     window.set_content_max_choice(kept.content_max_mb.to_string().into());
     window.set_database_max_choice(kept.database_max_mb.to_string().into());

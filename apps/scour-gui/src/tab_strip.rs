@@ -31,6 +31,11 @@ pub(super) fn draw_tabs(w: &MainWindow, tabs: &tabs::Tabs, cat: &Catalogue) {
         .into_iter()
         .zip(tabs.list())
         .map(|(name, tab)| {
+            let name = if w.get_mac() {
+                compact_title(name)
+            } else {
+                name
+            };
             let key = scour_core::SortKey::named(&tab.sort).unwrap_or_default();
             let down = tab.descending.unwrap_or_else(|| key.starts_descending());
             if key == scour_core::SortKey::Modified && down {
@@ -46,6 +51,21 @@ pub(super) fn draw_tabs(w: &MainWindow, tabs: &tabs::Tabs, cat: &Catalogue) {
         .collect();
     w.set_tab_labels(ModelRc::new(VecModel::from(labels)));
     w.set_tab_active(i32::try_from(tabs.active()).unwrap_or(0));
+}
+
+/// Keep the end of a long query visible when several tabs share a path prefix.
+fn compact_title(name: String) -> String {
+    let mut chars = name.char_indices();
+    let Some((start, _)) = chars.nth(7) else {
+        return name;
+    };
+    let Some((end, _)) = chars.nth_back(13) else {
+        return name;
+    };
+    if chars.next().is_none() {
+        return name;
+    }
+    format!("{}…{}", &name[..start], &name[end..])
 }
 
 /// Bring a tab's query, order and content line onto the window, and search
@@ -99,4 +119,13 @@ pub(super) fn keep_tabs(link: &Link, tabs: &tabs::Tabs) {
             ..Default::default()
         },
     });
+}
+
+#[test]
+fn long_tab_titles_keep_both_ends_on_character_boundaries() {
+    let short = "kind:image";
+    assert_eq!(compact_title(short.into()), short);
+    let title = compact_title("under:/Users/Ömer/Belgeler/Ölçüm📁".into());
+    assert!(title.starts_with("under:/…"));
+    assert!(title.ends_with("/Ölçüm📁"));
 }
