@@ -391,6 +391,27 @@ msgstr "Sonuç kümesinin tarih dağılımı, her tuşta yeniden çiziliyor. Bir
 msgid "Query"
 msgstr "Sorgu"
 
+msgid "Desktop"
+msgstr "Masaüstü"
+
+msgid "Documents"
+msgstr "Belgeler"
+
+msgid "Downloads"
+msgstr "İndirilenler"
+
+msgid "Movies"
+msgstr "Filmler"
+
+msgid "Music"
+msgstr "Müzik"
+
+msgid "Pictures folder"
+msgstr "Resimler"
+
+msgid "Public"
+msgstr "Ortak"
+
 msgid "Search by name or type : for filters"
 msgstr "Ada göre ara veya filtreler için : yaz"
 

@@ -7,6 +7,8 @@ import { Cell, HeadInfo, Found, PlaceLeft, PlaceCrumb, PlaceDir, GrepItem, Row, 
 // One row of the rail: an icon, a word, a count, and a bar under them showing
 // what share of the matching set it is. Under, because a narrow rail has no lane.
 export component FacetRow inherits Rectangle {
+    in property <bool> mac;
+    border-radius: root.mac ? 7px : 0px;
     in property <string> label;
     in property <string> count;
     in property <float> share;
@@ -16,7 +18,7 @@ export component FacetRow inherits Rectangle {
     in property <string> icon;
     callback clicked();
 
-    height: 24px;
+    height: root.mac ? 30px : 24px;
     // Tinted and keeping its ink: in the light scheme the tint alone is too
     // close to the hover to tell apart.
     background: root.on ? Theme.selection : touch.has-hover ? Theme.hover : transparent;
@@ -24,7 +26,7 @@ export component FacetRow inherits Rectangle {
     // Inset two pixels top and bottom, at full strength: half an opacity over
     // `line` is invisible in both schemes.
     // A hairline under the row, not a block behind it: the share is a hint.
-    if root.share > 0: Rectangle {
+    if !root.mac && root.share > 0: Rectangle {
         x: 12px;
         y: parent.height - 3px;
         height: 2px;
@@ -47,10 +49,12 @@ export component FacetRow inherits Rectangle {
         VerticalLayout {
             alignment: center;
             Image {
-                width: 14px;
-                height: 14px;
-                colorize: root.on ? Theme.ink : Theme.ink-3;
-                source: root.icon == "folder" || root.icon == "place" ? @image-url("icons/folder.svg")
+                width: root.mac ? 17px : 14px;
+                height: self.width;
+                colorize: root.mac ? Theme.q-key : root.on ? Theme.ink : Theme.ink-3;
+                source: root.icon == "desktop" ? @image-url("icons/desktop.svg")
+                    : root.icon == "downloads" ? @image-url("icons/downloads.svg")
+                    : root.icon == "folder" || root.icon == "place" ? @image-url("icons/folder.svg")
                     : root.icon == "doc" ? @image-url("icons/doc.svg")
                     : root.icon == "code" ? @image-url("icons/code.svg")
                     : root.icon == "image" ? @image-url("icons/image.svg")
@@ -71,8 +75,8 @@ export component FacetRow inherits Rectangle {
 
         Text {
             text: root.label;
-            color: root.on ? Theme.ink : Theme.ink-2;
-            font-size: 12.5px;
+            color: root.mac || root.on ? Theme.ink : Theme.ink-2;
+            font-size: root.mac ? 13.5px : 12.5px;
             vertical-alignment: center;
             overflow: elide;
             horizontal-stretch: 1;

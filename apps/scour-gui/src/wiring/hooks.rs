@@ -13,6 +13,9 @@ pub(crate) fn wire(wiring: &Wiring) {
         link,
         ..
     } = *wiring;
+    if std::env::var_os("SCOUR_GUI_SIDEBAR").is_some() {
+        window.set_rail_shown(true);
+    }
     if let Ok(scheme) = std::env::var("SCOUR_GUI_SCHEME") {
         window.global::<Theme>().set_chosen(scheme.into());
     }

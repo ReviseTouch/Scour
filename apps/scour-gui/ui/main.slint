@@ -90,6 +90,9 @@ export component MainWindow inherits Window {
     in property <length> lens-x;
     /// One line of the query: tall enough that a capsule is easy to hit.
     out property <length> q-pitch: 36px;
+    private property <bool> show-strip: !root.mac || root.fix-said != "" || root.reading-warn
+        || (!root.apps-alone && (root.chips.length > 0 || root.reading != ""));
+    private property <length> field-height: root.mac && root.height >= 520px ? 62px : 46px;
     // The line under the field that searches inside the files, when open.
     out property <length> q-inside: root.grep-open ? 36px : 0px;
     /// One character of the query's face, for Rust to place things with.
@@ -620,7 +623,7 @@ export component MainWindow inherits Window {
     /// The sidebar's width, which the header's mark matches so the field
     /// starts where the list does.
     // Put away, the rail leaves nothing: Settings → List brings it back.
-    out property <length> rail-w: root.rail-shown ? 180px : 0px;
+    out property <length> rail-w: root.rail-shown ? (root.mac ? clamp(root.width * 0.16, 180px, 236px) : 180px) : 0px;
     /// The rail and the time ribbon, each put away or brought back by a person;
     /// kept in the shared settings.
     in-out property <bool> rail-shown: false;
@@ -1542,6 +1545,22 @@ export component MainWindow inherits Window {
                 padding-left: 12px;
                 padding-right: 6px;
                 spacing: 2px;
+                if root.mac && root.tab != "report": VerticalLayout {
+                    alignment: center;
+                    padding-right: 10px;
+                    Tool {
+                        width: 26px;
+                        height: 24px;
+                        icon: @image-url("icons/tools/rail.svg");
+                        has-icon: true;
+                        tip: root.key-tip("sidebar", root.key-held);
+                        on: root.rail-shown;
+                        clicked => {
+                            root.rail-shown = !root.rail-shown;
+                            root.panes-changed();
+                        }
+                    }
+                }
                 // The mark at the start of the strip: the desktop's icon and
                 // the name. The query line below is left to the query.
                 if root.mark-shown: HorizontalLayout {
@@ -1737,11 +1756,9 @@ export component MainWindow inherits Window {
         // #9560 puts editable text out of scope), so the colours are a second
         // layer under a transparent input.
         Rectangle {
-            // 16px above the box, 12px below, the box 26px of 20px monospace.
-            // Taller when the query is read back — see `reading`.
             // The bar, a line taller for each line the query wraps onto, and
-            // the narrowing line under it, which is always there.
-            height: (root.q-shown - 1) * root.q-pitch + 100px + root.q-inside;
+            // the narrowing line when it has choices.
+            height: (root.q-shown - 1) * root.q-pitch + root.field-height + (root.show-strip ? 54px : 20px) + root.q-inside;
             background: Theme.ground;
 
             // The line between the query and what is under it. A plain rule:
@@ -1757,7 +1774,7 @@ export component MainWindow inherits Window {
 
             HorizontalLayout {
                 // The box's own height, so the line under it moves nothing.
-                height: 66px + (root.q-shown - 1) * root.q-pitch + root.q-inside;
+                height: root.field-height + 20px + (root.q-shown - 1) * root.q-pitch + root.q-inside;
                 padding-left: 12px;
                 padding-right: 12px;
                 padding-top: 10px;
@@ -1773,10 +1790,10 @@ export component MainWindow inherits Window {
                 // when pointed at or open: two 46 px boxes either side of the
                 // field were heavier than the field (29 November, the owner).
                 Rectangle {
-                    width: root.rail-shown ? max(34px, root.rail-w + 1px - 10px) : 34px;
+                    width: root.rail-shown && !root.mac ? max(34px, root.rail-w + 1px - 10px) : 34px;
                     grep-button := Rectangle {
                         x: 0px;
-                        y: 6px;
+                        y: (root.field-height - self.height) / 2;
                         width: 34px;
                         height: 34px;
                         border-radius: 7px;
@@ -1822,19 +1839,23 @@ export component MainWindow inherits Window {
                     // Nothing else reaches past it — lines past the third are
                     // not drawn, and the text never scrolls sideways.
                     clip: false;
-                    height: 46px + (root.q-shown - 1) * root.q-pitch;
-                    background: Theme.panel;
-                    border-top-left-radius: 8px;
-                    border-top-right-radius: 8px;
-                    border-bottom-left-radius: root.grep-open ? 0px : 8px;
-                    border-bottom-right-radius: root.grep-open ? 0px : 8px;
+                    height: root.field-height + (root.q-shown - 1) * root.q-pitch;
+                    property <length> corner: root.mac ? 16px : 8px;
+                    background: root.mac && !Theme.dark ? #ffffff : Theme.panel;
+                    drop-shadow-blur: root.mac ? 9px : 0px;
+                    drop-shadow-offset-y: root.mac ? 2px : 0px;
+                    drop-shadow-color: root.mac ? #00000018 : transparent;
+                    border-top-left-radius: field.corner;
+                    border-top-right-radius: field.corner;
+                    border-bottom-left-radius: root.grep-open ? 0px : field.corner;
+                    border-bottom-right-radius: root.grep-open ? 0px : field.corner;
                     border-width: Theme.hair;
-                    border-color: input.has-focus ? Theme.focus : Theme.line;
+                    border-color: input.has-focus ? (root.mac ? Theme.focus.with-alpha(0.58) : Theme.focus) : Theme.line;
                     // One number for every layer: the runs, the capsules, the
                     // caret and a press are all placed from it.
                     // Past the scope chip, which stands at the start of the
                     // first line; the lines under it start as far in.
-                    property <length> pad: scope-chip.x + scope-chip.width + 8px;
+                    property <length> pad: scope-chip.x + scope-chip.width + (root.mac ? 14px : 8px);
                     // What a line holds: the width less the padding.
                     property <length> room: max(0px, field.width - field.pad - 9px - field.tools);
                     // Kept for the two buttons at the line's end whether they
@@ -2191,7 +2212,7 @@ export component MainWindow inherits Window {
                         color: Theme.ink-3;
                         opacity: root.mac ? 0.95 : 0.52;
                         font-family: root.mac ? root.default-font-family : Fonts.mono;
-                        font-size: 16px;
+                        font-size: root.mac ? 21px : 16px;
                         font-weight: 400;
                         vertical-alignment: center;
                         overflow: elide;
@@ -2748,8 +2769,16 @@ export component MainWindow inherits Window {
 
                     // Over the presses that place the caret: a press on it opens
                     // the place lens, as the launcher's Location line does.
+                    if root.mac: Image {
+                        x: 15px;
+                        y: field.top + (root.q-pitch - self.height) / 2;
+                        width: 26px;
+                        height: self.width;
+                        source: @image-url("icons/tools/search.svg");
+                        colorize: input.has-focus ? Theme.q-key : Theme.ink-2;
+                    }
                     scope-chip := ScopeChip {
-                        x: 6px;
+                        x: root.mac ? 49px : 6px;
                         y: field.top + (root.q-pitch - self.height) / 2;
                         dots: root.where-dots;
                         low: root.where-dots-low;
@@ -3324,7 +3353,7 @@ export component MainWindow inherits Window {
                 width: 34px;
                 filter-button := Rectangle {
                     x: 0px;
-                    y: 6px;
+                    y: (root.field-height - self.height) / 2;
                     height: 34px;
                     width: 34px;
                     border-radius: 7px;
@@ -3358,9 +3387,8 @@ export component MainWindow inherits Window {
                 }
             }
 
-                // Under the bar, always one line: what would narrow the list on
-                // the left; on the right what is being read and how it is shown.
-                Rectangle {
+                // Suggestions or the service's reading of the query.
+                if root.show-strip: Rectangle {
                     height: 34px;
                     Rectangle {
                         y: 0px;
@@ -3369,9 +3397,7 @@ export component MainWindow inherits Window {
                     }
                     HorizontalLayout {
                         spacing: 0px;
-                        // In the window's own corner: the rail on the left put
-                        // out and back, as » in the other corner opens the list.
-                        VerticalLayout {
+                        if !root.mac: VerticalLayout {
                             alignment: center;
                             padding-left: 8px;
                             Tool {
@@ -3838,8 +3864,8 @@ export component MainWindow inherits Window {
                     height: self.preferred-height;
                     padding-top: 8px;
                     padding-bottom: 12px;
-                    padding-left: 0px;
-                    padding-right: 0px;
+                    padding-left: root.mac ? 8px : 0px;
+                    padding-right: root.mac ? 8px : 0px;
                     spacing: 1px;
                     alignment: start;
 
@@ -3853,7 +3879,7 @@ export component MainWindow inherits Window {
                             text: root.scope-heading;
                             color: Theme.ink-3;
                             font-size: 12px;
-                            font-weight: 500;
+                            font-weight: root.mac ? 600 : 500;
                             overflow: elide;
                             height: 18px;
                             horizontal-stretch: 1;
@@ -3863,7 +3889,8 @@ export component MainWindow inherits Window {
                     Rectangle { height: 8px; }
 
                     for sc[i] in root.scopes: FacetRow {
-                        icon: "place";
+                        mac: root.mac;
+                        icon: sc.icon;
                         label: sc.label;
                         count: sc.count;
                         share: sc.share;
@@ -3882,7 +3909,7 @@ export component MainWindow inherits Window {
                             text: root.scope-label;
                             color: Theme.ink-3;
                             font-size: 12px;
-                            font-weight: 500;
+                            font-weight: root.mac ? 600 : 500;
                             overflow: elide;
                             height: 18px;
                         }
@@ -3891,6 +3918,7 @@ export component MainWindow inherits Window {
                     Rectangle { height: 8px; }
 
                     for f[i] in root.facets: FacetRow {
+                        mac: root.mac;
                         icon: f.icon;
                         label: f.label;
                         count: f.count;
@@ -3910,7 +3938,7 @@ export component MainWindow inherits Window {
                             text: root.size-heading;
                             color: Theme.ink-3;
                             font-size: 12px;
-                            font-weight: 500;
+                            font-weight: root.mac ? 600 : 500;
                             overflow: elide;
                             height: 18px;
                         }
@@ -3919,6 +3947,7 @@ export component MainWindow inherits Window {
                     Rectangle { height: 8px; }
 
                     for sz[i] in root.sizes: FacetRow {
+                        mac: root.mac;
                         icon: "size";
                         label: sz.label;
                         count: sz.count;
@@ -5523,7 +5552,7 @@ export component MainWindow inherits Window {
                             Text {
                                 text: root.peek-name;
                                 color: Theme.ink;
-                                font-size: 12.5px;
+                                font-size: root.mac ? 15px : 12.5px;
                                 font-weight: 600;
                                 wrap: word-wrap;
                                 overflow: elide;
