@@ -349,6 +349,7 @@ export component TextTool inherits Rectangle {
 /// One search tab on the strip: its query as its name, a × while in front or
 /// hovered (closing when there are several, resetting when it is the only tab).
 export component SearchTabChip inherits Rectangle {
+    in property <bool> mac;
     in property <string> label;
     in property <bool> on;
     /// False for the only tab: its button resets instead of closing.
@@ -366,9 +367,9 @@ export component SearchTabChip inherits Rectangle {
     // No frames: the tab in front is the panel's own colour with a bar
     // under it, the others a wash under the hand.
     border-radius: 7px;
-    background: root.on ? Theme.panel : touch.has-hover ? Theme.panel-2 : transparent;
+    background: root.on ? (root.mac ? Theme.panel-2 : Theme.panel) : touch.has-hover ? Theme.panel-2 : transparent;
 
-    if root.on: Rectangle {
+    if root.on && !root.mac: Rectangle {
         x: 8px;
         y: parent.height - 3px;
         width: parent.width - 16px;

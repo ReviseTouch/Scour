@@ -391,6 +391,9 @@ msgstr "Sonuç kümesinin tarih dağılımı, her tuşta yeniden çiziliyor. Bir
 msgid "Query"
 msgstr "Sorgu"
 
+msgid "Search by name or type : for filters"
+msgstr "Ada göre ara veya filtreler için : yaz"
+
 # The field names in it are grammar and are not translated; only the words
 # around them are.
 msgid "file name  ·  ext:pdf  ·  kind:image dm:7d  ·  size:>10mb"

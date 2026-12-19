@@ -411,6 +411,12 @@ struct Args {
     drag: Vec<String>,
 }
 
+const SEARCH_HINT: &str = if cfg!(target_os = "macos") {
+    "Search by name or type : for filters"
+} else {
+    "file name  ·  ext:pdf  ·  kind:image dm:7d  ·  size:>10mb"
+};
+
 fn main() -> Result<()> {
     // `--version` and `--help` answer and leave, before any socket or window.
     let args = <Args as clap::Parser>::parse();
@@ -665,10 +671,7 @@ fn main() -> Result<()> {
     window.set_rules_added(ModelRc::from(rules[0].clone()));
     window.set_rules_config(ModelRc::from(rules[1].clone()));
     window.set_rules_builtin(ModelRc::from(rules[2].clone()));
-    window.set_hint(t(
-        &cat.borrow(),
-        "file name  ·  ext:pdf  ·  kind:image dm:7d  ·  size:>10mb",
-    ));
+    window.set_hint(t(&cat.borrow(), SEARCH_HINT));
     said(&window, t(&cat.borrow(), "connecting…"));
     // `""` is "whatever the desktop says", as in the config file.
     window.set_language(language(&kept, &config).as_str().into());
@@ -1115,10 +1118,7 @@ fn apply(
             if let Some(limit) = again {
                 send_search(state, link, 0, limit);
             }
-            w.set_hint(t(
-                cat,
-                "file name  ·  ext:pdf  ·  kind:image dm:7d  ·  size:>10mb",
-            ));
+            w.set_hint(t(cat, SEARCH_HINT));
         }
         // The empty list is right: there is nothing to show until a service
         // answers. Only the line under it changes.

@@ -892,7 +892,33 @@ fn show_chips(w: &MainWindow, qb: &QueryBar, _cat: &Catalogue) {
             icon: (*group).into(),
         })
         .collect();
-    w.set_chips(ModelRc::new(VecModel::from(chips)));
+    let quick = w.get_mac().then(|| quick_chips(&chips));
+    let all = ModelRc::new(VecModel::from(chips));
+    w.set_quick_chips(quick.map_or_else(|| all.clone(), |v| ModelRc::new(VecModel::from(v))));
+    w.set_chips(all);
+}
+
+/// Keep the first three choices per group on the Mac toolbar. All retains counts.
+fn quick_chips(chips: &[crate::Facet]) -> Vec<crate::Facet> {
+    chips
+        .chunk_by(|a, b| a.icon == b.icon)
+        .flat_map(|group| group.iter().take(3).cloned())
+        .collect()
+}
+
+#[test]
+fn quick_choices_keep_group_order() {
+    let chips: Vec<_> = ["kind", "kind", "kind", "kind", "ext"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, icon)| crate::Facet {
+            icon: icon.into(),
+            share: i as f32,
+            ..Default::default()
+        })
+        .collect();
+    let ids: Vec<_> = quick_chips(&chips).iter().map(|c| c.share).collect();
+    assert_eq!(ids, [0., 1., 2., 4.]);
 }
 
 /// A press on a chip: the term goes in, in place of one of the same field;
