@@ -103,6 +103,29 @@ pub fn measure_title(w: &MainWindow) {
     });
 }
 
+/// A double press on the title bar does what the person chose in System
+/// Settings (Desktop & Dock, "Double-click a window's title bar to"): zoom,
+/// minimise, or nothing. Zoom when nothing was ever chosen, as AppKit does.
+pub fn title_double_clicked(w: &MainWindow) {
+    use objc2_foundation::{NSString, NSUserDefaults};
+
+    with_view(w, |view| {
+        let Some(win) = view.window() else { return };
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let action = defaults
+            .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
+            .map(|s| s.to_string());
+        // Before the menu had three choices, a switch said "minimise".
+        let minimise = defaults.boolForKey(&NSString::from_str("AppleMiniaturizeOnDoubleClick"));
+        match action.as_deref() {
+            Some("None") => {}
+            Some("Minimize") => win.performMiniaturize(None),
+            None if minimise => win.performMiniaturize(None),
+            _ => win.performZoom(None),
+        }
+    });
+}
+
 /// Scour out of hiding and in front, as a press of its key asks.
 pub fn bring_forward() {
     let Some(mtm) = MainThreadMarker::new() else {

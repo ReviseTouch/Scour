@@ -412,7 +412,7 @@ msgstr "Resimler"
 msgid "Public"
 msgstr "Ortak"
 
-msgid "Search by name or type : for filters"
+msgid "Search by name, or type : for filters"
 msgstr "Ada göre ara veya filtreler için : yaz"
 
 # The field names in it are grammar and are not translated; only the words

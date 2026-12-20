@@ -412,7 +412,7 @@ struct Args {
 }
 
 const SEARCH_HINT: &str = if cfg!(target_os = "macos") {
-    "Search by name or type : for filters"
+    "Search by name, or type : for filters"
 } else {
     "file name  ·  ext:pdf  ·  kind:image dm:7d  ·  size:>10mb"
 };
@@ -984,6 +984,12 @@ fn main() -> Result<()> {
     #[cfg(target_os = "macos")]
     {
         let _held = resident::keep(&window, quiet);
+        let weak = window.as_weak();
+        window.on_title_double_clicked(move || {
+            if let Some(w) = weak.upgrade() {
+                resident::title_double_clicked(&w);
+            }
+        });
         if !quiet {
             window.show().context("the window could not be shown")?;
             resident::measure_title(&window);

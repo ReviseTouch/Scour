@@ -275,6 +275,9 @@ export component KeyTip inherits Rectangle {
 
 export component Tool inherits Rectangle {
     in property <bool> glass;
+    /// Off, it stays where it is, dimmed: a toolbar whose members come and go
+    /// moves the others under the pointer.
+    in property <bool> enabled: true;
     in property <string> glyph;
     /// Drawn instead of the glyph when given: a symbol is only as good as the
     /// fonts of the machine, and Windows' have none of these.
@@ -293,12 +296,14 @@ export component Tool inherits Rectangle {
     width: 28px;
     height: 28px;
     border-radius: root.glass ? self.height / 2 : 7px;
-    background: root.glass ? (touch.pressed ? Theme.ink.with-alpha(0.18)
-        : touch.has-hover ? Theme.ink.with-alpha(0.10) : root.on ? Theme.glass : transparent)
+    background: root.glass ? (touch.pressed ? Theme.control-press
+        : touch.has-hover ? Theme.control-hover : root.on ? Theme.glass : transparent)
         : root.on && touch.has-hover ? Theme.line
         : root.on || touch.has-hover ? Theme.panel-2 : transparent;
 
+    opacity: root.enabled ? 1 : 0.45;
     touch := TouchArea {
+        enabled: root.enabled;
         clicked => { root.clicked(); }
     }
 
@@ -315,7 +320,7 @@ export component Tool inherits Rectangle {
     if root.has-icon: Image {
         source: root.icon;
         colorize: root.on ? Theme.q-key : touch.has-hover ? Theme.ink : Theme.ink-2;
-        width: root.glass ? 19px : 16px;
+        width: root.glass ? 17px : 16px;
         height: self.width;
         x: (parent.width - self.width) / 2;
         y: (parent.height - self.height) / 2;
@@ -373,10 +378,13 @@ export component SearchTabChip inherits Rectangle {
     preferred-width: name.preferred-width + 48px;
     // No frames: the tab in front is the panel's own colour with a bar
     // under it, the others a wash under the hand.
+    // On a Mac the tab in front is a capsule with an edge: white on the white
+    // bar it was not there at all.
     border-radius: root.mac ? 14px : 7px;
     border-width: root.mac && root.on ? Theme.hair : 0px;
     border-color: Theme.rim;
-    background: root.on ? (root.mac ? Theme.glass : Theme.panel) : touch.has-hover ? Theme.panel-2 : transparent;
+    background: root.mac ? (root.on ? Theme.control : touch.has-hover ? Theme.control-hover : transparent)
+        : root.on ? Theme.panel : touch.has-hover ? Theme.panel-2 : transparent;
 
     if root.on && !root.mac: Rectangle {
         x: 8px;
@@ -404,7 +412,8 @@ export component SearchTabChip inherits Rectangle {
         name := Text {
             text: root.label;
             color: root.on ? Theme.ink : Theme.ink-2;
-            font-weight: root.on ? 600 : 400;
+            // A weight that follows the state re-measures the name each time.
+            font-weight: root.mac ? 500 : root.on ? 600 : 400;
             font-size: 12.5px;
             vertical-alignment: center;
             overflow: elide;
@@ -417,7 +426,7 @@ export component SearchTabChip inherits Rectangle {
                 height: 20px;
                 border-radius: 5px;
                 background: x-touch.has-hover ? Theme.line : transparent;
-                opacity: (!root.mac && root.on) || touch.has-hover || x-touch.has-hover ? 1 : 0;
+                opacity: (root.on && (!root.mac || root.closable)) || touch.has-hover || x-touch.has-hover ? 1 : 0;
                 accessible-role: button;
                 accessible-label: root.action-label;
                 x-touch := TouchArea {
@@ -854,7 +863,7 @@ export component Head inherits Rectangle {
             text: root.text;
             color: root.sorted-by == root.sort ? Theme.ink-2 : Theme.ink-3;
             font-size: root.mac ? 12px : 11.5px;
-            font-weight: root.mac && root.sorted-by == root.sort ? 600 : 500;
+            font-weight: 500;
             horizontal-alignment: root.align-right ? right : left;
             vertical-alignment: center;
             overflow: elide;
@@ -897,6 +906,9 @@ export component Marked inherits Rectangle {
     in property <string> hit3;
     in property <string> post;
     in property <brush> colour: Theme.ink;
+    // What matched: dark on its wash, white on a selected (accent) row, where
+    // the dark ink measured 3.0:1 against the rest of the name's 5.5:1.
+    in property <brush> hit-colour: Theme.mark-ink;
     // A name is drawn in the face's own type; a line out of a file in the
     // monospace it was written in.
     in property <bool> mono: true;
@@ -950,7 +962,7 @@ export component Marked inherits Rectangle {
         t1 := Text {
             width: parent.width;
             text: root.hit;
-            color: Theme.mark-ink;
+            color: root.hit-colour;
             font-family: root.mono ? Fonts.mono : "";
             font-size: root.size;
             font-weight: root.weight;
@@ -981,7 +993,7 @@ export component Marked inherits Rectangle {
         t3 := Text {
             width: parent.width;
             text: root.hit2;
-            color: Theme.mark-ink;
+            color: root.hit-colour;
             font-family: root.mono ? Fonts.mono : "";
             font-size: root.size;
             font-weight: root.weight;
@@ -1012,7 +1024,7 @@ export component Marked inherits Rectangle {
         t5 := Text {
             width: parent.width;
             text: root.hit3;
-            color: Theme.mark-ink;
+            color: root.hit-colour;
             font-family: root.mono ? Fonts.mono : "";
             font-size: root.size;
             font-weight: root.weight;
@@ -1214,17 +1226,19 @@ export component Choice inherits Rectangle {
     callback picked(string);
     height: 32px;
     border-radius: root.glass ? self.height / 2 : 7px;
-    border-width: root.glass ? 0px : Theme.hair;
-    border-color: Theme.line;
-    background: root.glass ? #00000012 : Theme.dark ? Theme.ground : Theme.panel-2;
+    border-width: Theme.hair;
+    border-color: root.glass ? Theme.rim : Theme.line;
+    // The same track as every other control group: a literal wash here sank
+    // below the dark ground beside raised groups (1.03:1).
+    background: root.glass ? Theme.control : Theme.dark ? Theme.ground : Theme.panel-2;
 
     HorizontalLayout {
-        padding: 2px;
+        padding: root.glass ? 3px : 2px;
         spacing: 2px;
         for l[i] in root.labels: Rectangle {
             border-radius: root.glass ? self.height / 2 : 5px;
             background: root.values[i] == root.value ? (root.glass ? Theme.glass : Theme.dark ? Theme.line : Theme.panel)
-                : seg-hit.has-hover ? Theme.hover : transparent;
+                : seg-hit.has-hover ? (root.glass ? Theme.control-hover : Theme.hover) : transparent;
             min-width: seg-label.preferred-width + 22px;
             seg-label := Text {
                 text: l;

@@ -64,10 +64,12 @@ export component GrepInk inherits Rectangle {
         height: 24px;
         border-radius: 6px;
         property <bool> writing: c.live && root.focused;
-        border-width: self.writing ? 2px : 1px;
+        // A Mac: the field round it already says where the keyboard is; a
+        // second, heavier ring inside it read as two focuses.
+        border-width: self.writing && !root.mac ? 2px : 1px;
         property <brush> ring: c.not ? Theme.cap-neg-ring : root.mac ? Theme.cap-ring : Theme.cap-read-ring;
         background: c.not ? Theme.cap-neg : root.mac ? Theme.cap : Theme.cap-read;
-        border-color: self.writing ? Theme.focus : i == root.hov ? Theme.ink-3 : self.ring;
+        border-color: self.writing && !root.mac ? Theme.focus : i == root.hov ? Theme.ink-3 : self.ring;
         if c.hw > 0: Rectangle {
             x: 0px;
             width: c.hw;

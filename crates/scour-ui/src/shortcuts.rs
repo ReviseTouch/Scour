@@ -850,10 +850,12 @@ fn marks(ctrl: bool, alt: bool, shift: bool) -> String {
         .collect()
 }
 
-/// A key's name as a Mac's keyboard and menus write it.
+/// A key's name as a Mac's keyboard and menus write it. Return is ⏎, not
+/// the menus' ↩: the window's face has no ↩ (nor ↵), and a menu showed a
+/// lone ⌘ beside "Open its folder" (20 December).
 fn mac_key(key: &str) -> &str {
     match key {
-        "Enter" => "↩",
+        "Enter" => "⏎",
         "Backspace" => "⌫",
         "Delete" => "⌦",
         "Tab" => "⇥",
