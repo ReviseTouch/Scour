@@ -16,6 +16,22 @@ pub(crate) fn wire(wiring: &Wiring) {
     if std::env::var_os("SCOUR_GUI_SIDEBAR").is_some() {
         window.set_rail_shown(true);
     }
+    // `SCOUR_GUI_KEY_WINDOW=1`: drawn as the window in front, for a picture of
+    // the accent states. A Mac does not bring a program started from behind
+    // to the front, so a harness's window is otherwise always the one behind.
+    if std::env::var_os("SCOUR_GUI_KEY_WINDOW").is_some() {
+        let weak = window.as_weak();
+        let t = Box::leak(Box::new(slint::Timer::default()));
+        t.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(200),
+            move || {
+                if let Some(w) = weak.upgrade() {
+                    w.set_key_window(true);
+                }
+            },
+        );
+    }
     if let Ok(scheme) = std::env::var("SCOUR_GUI_SCHEME") {
         window.global::<Theme>().set_chosen(scheme.into());
     }

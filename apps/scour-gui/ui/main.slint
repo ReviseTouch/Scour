@@ -101,6 +101,11 @@ export component MainWindow inherits Window {
     private property <length> sidebar-width: root.unified-search && root.tab != "report"
         && root.disk-question == "" ? root.rail-w : 0px;
     private property <length> field-height: root.mac && root.height >= 520px ? 54px : 46px;
+    // A Mac toolbar's two sizes: in the band beside the field, and in the
+    // strip over it, which is the traffic lights' line (centre 17 of 34) —
+    // 36 px groups there sat 4 px under the window's top edge.
+    private property <length> bar: root.unified-search ? Theme.bar-h : 28px;
+    private property <length> bar-in: root.unified-search ? Theme.bar-inner : 24px;
     // The line under the field that searches inside the files, when open.
     private property <length> inside-gap: root.mac && root.grep-open ? 7px : 0px;
     out property <length> q-inside: root.grep-open ? (root.mac ? 44px : 36px) + root.inside-gap : 0px;
@@ -1566,7 +1571,7 @@ export component MainWindow inherits Window {
         // The toolbar shares the first search line on wide Mac windows.
         // Keep the new-tab button reachable even when the single tab is hidden.
         title-slot := Rectangle {
-            height: root.unified-search ? 0px : root.mac ? 44px : 36px;
+            height: root.unified-search ? 0px : root.mac ? 34px : 36px;
             Rectangle {
             y: 0px;
             height: root.unified-search ? root.field-height + 20px : parent.height;
@@ -1677,7 +1682,7 @@ export component MainWindow inherits Window {
                         alignment: center;
                         Choice {
                             glass: root.mac;
-                            height: root.mac ? Theme.bar-h : 24px;
+                            height: root.mac ? root.bar : 24px;
                             horizontal-stretch: 0;
                             labels: [root.tab-search, root.tab-report];
                             values: ["search", "report"];
@@ -1700,11 +1705,11 @@ export component MainWindow inherits Window {
                     }
                     Rectangle {
                         width: !root.mac ? (root.tab == "report" ? 24px : 102px)
-                            : root.unified-search && root.tabs-on ? 112px : 76px;
+                            : root.unified-search && root.tabs-on ? 3 * root.bar-in + 22px : 2 * root.bar-in + 16px;
                         // A track with an edge, as every group: no shadow, which
                         // the software renderer may not draw.
                         if root.mac: Rectangle {
-                            height: Theme.bar-h;
+                            height: root.bar;
                             y: (parent.height - self.height) / 2;
                             border-radius: self.height / 2;
                             background: Theme.control;
@@ -1719,8 +1724,8 @@ export component MainWindow inherits Window {
                         alignment: center;
                         Tool {
                             glass: true;
-                            width: 30px;
-                            height: 30px;
+                            width: root.bar-in;
+                            height: root.bar-in;
                             has-icon: true;
                             icon: @image-url("icons/tools/plus.svg");
                             tip: root.key-tip("tab-new", root.key-held);
@@ -1736,8 +1741,8 @@ export component MainWindow inherits Window {
                         view-button := Tool {
                             glass: root.mac;
                             enabled: root.tab != "report";
-                            width: 30px;
-                            height: root.mac ? Theme.bar-inner : 26px;
+                            width: root.mac ? root.bar-in : 30px;
+                            height: root.mac ? root.bar-in : 26px;
                             has-icon: true;
                             icon: root.view-mode == "icons" ? @image-url("icons/tools/icons.svg")
                                 : root.view-mode == "large" ? @image-url("icons/tools/large.svg")
@@ -1796,8 +1801,8 @@ export component MainWindow inherits Window {
                         alignment: center;
                         Tool {
                             glass: root.mac;
-                            width: root.mac ? 30px : 24px;
-                            height: root.mac ? 30px : 24px;
+                            width: root.mac ? root.bar-in : 24px;
+                            height: root.mac ? root.bar-in : 24px;
                             icon: @image-url("icons/tools/settings.svg");
                             has-icon: true;
                             tip: root.key-tip("settings", root.key-held);
@@ -1821,19 +1826,19 @@ export component MainWindow inherits Window {
                     }
                     // The two pane switches stay put even as the search field grows.
                     if root.mac: Rectangle {
-                        width: 76px;
+                        width: 2 * root.bar-in + 16px;
                         Rectangle {
                             y: (parent.height - self.height) / 2;
-                            height: Theme.bar-h;
+                            height: root.bar;
                             border-radius: self.height / 2;
                             background: Theme.control;
                             border-color: Theme.rim;
                             border-width: Theme.hair;
                             for side in [0, 1]: Tool {
-                                x: 5px + side * 36px;
-                                y: 3px;
-                                width: Theme.bar-inner;
-                                height: Theme.bar-inner;
+                                x: 5px + side * (root.bar-in + 6px);
+                                y: (root.bar - root.bar-in) / 2;
+                                width: root.bar-in;
+                                height: root.bar-in;
                                 glass: true;
                                 enabled: root.tab != "report";
                                 has-icon: true;
@@ -1980,7 +1985,11 @@ export component MainWindow inherits Window {
                     border-bottom-left-radius: root.grep-open && !root.mac ? 0px : field.corner;
                     border-bottom-right-radius: root.grep-open && !root.mac ? 0px : field.corner;
                     border-width: Theme.hair;
-                    border-color: input.has-focus ? Theme.focus : root.mac ? Theme.rim : Theme.line;
+                    // A Mac: the ring only while the window is the key one, in
+                    // the selection's blue — at full strength in a window in the
+                    // back it said "type here" to a window that would not hear.
+                    border-color: !root.mac ? (input.has-focus ? Theme.focus : Theme.line)
+                        : input.has-focus && root.key-window ? Theme.finder-selection.with-alpha(0.75) : Theme.rim;
                     // One number for every layer: the runs, the capsules, the
                     // caret and a press are all placed from it.
                     // On Mac the scope sits at the trailing edge, so changing
@@ -3100,7 +3109,7 @@ export component MainWindow inherits Window {
                     border-bottom-left-radius: root.mac ? 22px : 8px;
                     border-bottom-right-radius: root.mac ? 22px : 8px;
                     border-width: Theme.hair;
-                    border-color: root.mac ? (grep-input.has-focus ? Theme.focus : Theme.rim)
+                    border-color: root.mac ? (grep-input.has-focus && root.key-window ? Theme.finder-selection.with-alpha(0.75) : Theme.rim)
                         : grep-input.has-focus ? Theme.q-bad : Theme.cap-read-ring;
                     clip: true;
 
@@ -3498,12 +3507,12 @@ export component MainWindow inherits Window {
                 // One way into the filters, the same list `:` opens: where,
                 // when, what kind, how big, a letter off, inside the file.
                 Rectangle {
-                width: 34px;
+                width: root.mac ? Theme.bar-h : 34px;
                 filter-button := Rectangle {
                     x: 0px;
                     y: (root.field-height - self.height) / 2;
-                    height: 34px;
-                    width: 34px;
+                    height: root.mac ? Theme.bar-h : 34px;
+                    width: self.height;
                     border-radius: root.mac ? self.height / 2 : 7px;
                     border-width: Theme.hair;
                     border-color: root.mac ? Theme.rim : filter-hit.has-hover ? Theme.line : transparent;
@@ -5710,6 +5719,9 @@ export component MainWindow inherits Window {
             border-width: root.peek-full || root.mac ? Theme.hair : 0px;
             border-radius: root.mac ? Theme.island-radius : 0px;
             border-color: root.mac ? Theme.rim : Theme.line;
+            drop-shadow-blur: root.mac ? Theme.island-blur : 0px;
+            drop-shadow-offset-y: root.mac ? 2px : 0px;
+            drop-shadow-color: root.mac ? Theme.island-shade : transparent;
 
             Rectangle {
                 x: 0;
@@ -6204,8 +6216,9 @@ export component MainWindow inherits Window {
                         // The island's own tone on a Mac: white ran past its edge.
                         background: root.mac ? transparent : Theme.panel;
                         VerticalLayout {
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            // The header's edge on a Mac: its white hid a 6 px step.
+                            padding-left: root.mac ? 20px : 14px;
+                            padding-right: root.mac ? 20px : 14px;
                             padding-top: 12px;
                             padding-bottom: 12px;
                             spacing: 2px;
@@ -6912,15 +6925,19 @@ export component MainWindow inherits Window {
 
         // What is selected, flush on top of the status bar at the left edge
         // like a browser's link preview: never hides the status line.
+        // A Mac: at the list's edge, not over the sidebar's island.
         if root.sel-shown: Rectangle {
-            x: -Theme.hair;
+            property <length> from: root.mac
+                ? (root.sidebar-width > 0px ? root.sidebar-width : root.rail-shown ? root.rail-w : 0px) : 0px;
+            x: self.from - Theme.hair;
             y: root.sel-top;
-            width: min(sel-line.preferred-width, max(180px, parent.width - root.peek-w - 12px));
+            width: min(sel-line.preferred-width, max(180px, parent.width - self.from - root.peek-w - 12px));
             height: 28px;
             background: Theme.dark ? Theme.panel-2 : Theme.panel;
             border-width: Theme.hair;
-            border-color: Theme.line;
+            border-color: root.mac ? Theme.rim : Theme.line;
             border-top-right-radius: 6px;
+            border-top-left-radius: self.from > 0px ? 6px : 0px;
             drop-shadow-blur: 10px;
             drop-shadow-offset-y: -2px;
             drop-shadow-color: #0000001a;
