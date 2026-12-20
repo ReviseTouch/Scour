@@ -62,24 +62,34 @@ fn window() -> Option<MainWindow> {
     WINDOW.with(|cell| cell.borrow().as_ref().and_then(slint::Weak::upgrade))
 }
 
-/// AppKit positions its traffic lights in points, independent of Scour's zoom.
-pub fn measure_title(w: &MainWindow) {
+pub(crate) fn with_view<T>(
+    w: &MainWindow,
+    f: impl FnOnce(&objc2_app_kit::NSView) -> T,
+) -> Option<T> {
     use i_slint_backend_winit::WinitWindowAccessor;
     use i_slint_backend_winit::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
-    use objc2_app_kit::{NSView, NSWindowButton};
+    use objc2_app_kit::NSView;
 
-    if !w.get_unified_title() || MainThreadMarker::new().is_none() {
-        return;
-    }
+    MainThreadMarker::new()?;
     w.window().with_winit_window(|native| {
-        let Ok(handle) = native.window_handle() else {
-            return;
-        };
+        let handle = native.window_handle().ok()?;
         let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
-            return;
+            return None;
         };
         // SAFETY: the main thread borrows winit's NSView only while the handle lives.
         let view = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
+        Some(f(view))
+    })?
+}
+
+/// AppKit positions its traffic lights in points, independent of Scour's zoom.
+pub fn measure_title(w: &MainWindow) {
+    use objc2_app_kit::NSWindowButton;
+
+    if !w.get_unified_title() {
+        return;
+    }
+    with_view(w, |view| {
         let Some(win) = view.window() else { return };
         let Some(button) = win.standardWindowButton(NSWindowButton::ZoomButton) else {
             return;

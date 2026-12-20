@@ -160,6 +160,17 @@ pub(super) fn export(window: &MainWindow, addr: &str, cat: &Catalogue) {
 /// Save what the window actually looks like, then leave: the compositor will not
 /// hand a screenshot to a terminal. `SCOUR_GUI_SNAP=/path/to.ppm`, plain PPM.
 pub(super) fn snapshot(window: &MainWindow, path: &str) {
+    #[cfg(target_os = "macos")]
+    if let Ok(file) = std::env::var("SCOUR_GUI_FRAME_PNG") {
+        match crate::resident::with_view(window, native_frame).flatten() {
+            Some(data) => {
+                if let Err(e) = std::fs::write(&file, data) {
+                    eprintln!("gui: {file} could not be written: {e}");
+                }
+            }
+            None => eprintln!("gui: the native frame could not be captured"),
+        }
+    }
     let Ok(buf) = window.window().take_snapshot() else {
         eprintln!("gui: the window could not be captured");
         return;
@@ -173,4 +184,46 @@ pub(super) fn snapshot(window: &MainWindow, path: &str) {
         Ok(()) => eprintln!("gui: {w}x{h} written to {path}"),
         Err(e) => eprintln!("gui: {path} could not be written: {e}"),
     }
+}
+
+/// Capture the window's own AppKit frame, including the controls outside Slint.
+#[cfg(target_os = "macos")]
+fn native_frame(view: &objc2_app_kit::NSView) -> Option<Vec<u8>> {
+    use objc2_app_kit::{NSBitmapImageFileType, NSWindowButton};
+    use objc2_foundation::{NSDictionary, NSPoint};
+
+    let win = view.window()?;
+    let mut frame = win.contentView()?;
+    // SAFETY: the retained window owns the view hierarchy on this main thread.
+    while let Some(parent) = unsafe { frame.superview() } {
+        frame = parent;
+    }
+    for (name, kind) in [
+        ("close", NSWindowButton::CloseButton),
+        ("minimize", NSWindowButton::MiniaturizeButton),
+        ("zoom", NSWindowButton::ZoomButton),
+    ] {
+        let button = win.standardWindowButton(kind)?;
+        let rect = button.convertRect_toView(button.bounds(), Some(&frame));
+        let center = NSPoint::new(
+            rect.origin.x + rect.size.width / 2.,
+            rect.origin.y + rect.size.height / 2.,
+        );
+        let hit = frame
+            .hitTest(center)
+            .is_some_and(|v| v.isDescendantOf(&button));
+        let visible = !button.isHiddenOrHasHiddenAncestor() && button.alphaValue() > 0.;
+        eprintln!(
+            "gui: {name} visible={visible} enabled={} hit={hit} {rect:?}",
+            button.isEnabled()
+        );
+    }
+    let bounds = frame.bounds();
+    let bitmap = frame.bitmapImageRepForCachingDisplayInRect(bounds)?;
+    frame.cacheDisplayInRect_toBitmapImageRep(bounds, &bitmap);
+    // SAFETY: no format-specific options are supplied.
+    let png = unsafe {
+        bitmap.representationUsingType_properties(NSBitmapImageFileType::PNG, &NSDictionary::new())
+    }?;
+    Some(png.to_vec())
 }
