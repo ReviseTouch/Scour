@@ -677,6 +677,7 @@ export component MainWindow inherits Window {
     in property <string> set-ribbon-note;
     callback panes-changed();
     in property <string> word-show-rail;
+    in property <string> word-hide-rail;
     in property <string> word-show-ribbon;
     // One gap between each pair of headings, and one more before the picker.
     // Counted, because how many columns there are is a choice.
@@ -1580,24 +1581,6 @@ export component MainWindow inherits Window {
                 padding-left: root.unified-title ? root.title-inset : 12px;
                 padding-right: root.mac ? 12px : 6px;
                 spacing: 2px;
-                if root.mac && root.tab != "report": VerticalLayout {
-                    alignment: center;
-                    padding-bottom: root.unified-search ? root.field-height - 24px : 0px;
-                    padding-right: 10px;
-                    Tool {
-                        glass: root.mac;
-                        width: root.mac ? 30px : 26px;
-                        height: root.mac ? 30px : 24px;
-                        icon: @image-url("icons/tools/rail.svg");
-                        has-icon: true;
-                        tip: root.key-tip("sidebar", root.key-held);
-                        on: root.rail-shown;
-                        clicked => {
-                            root.rail-shown = !root.rail-shown;
-                            root.panes-changed();
-                        }
-                    }
-                }
                 // The mark at the start of the strip: the desktop's icon and
                 // the name. The query line below is left to the query.
                 if root.mark-shown: HorizontalLayout {
@@ -1620,9 +1603,7 @@ export component MainWindow inherits Window {
                         vertical-alignment: center;
                     }
                 }
-                if root.tabs-on && root.tab != "report": HorizontalLayout {
-                spacing: 2px;
-                if !root.unified-search: HorizontalLayout {
+                if root.tabs-on && root.tab != "report" && !root.unified-search: HorizontalLayout {
                 spacing: 2px;
                 for label[i] in root.tab-labels: VerticalLayout {
                     alignment: center;
@@ -1641,11 +1622,9 @@ export component MainWindow inherits Window {
                         reset => { root.tab-reset(); }
                     }
                 }
-                }
                 // A new tab, where the next one will stand.
                 VerticalLayout {
                     alignment: center;
-                    padding-bottom: root.unified-search ? root.field-height - 24px : 0px;
                     padding-left: 4px;
                     // Drawn as a tab not in front is, its + a picture so it
                     // stands in the middle whatever the font.
@@ -1707,7 +1686,8 @@ export component MainWindow inherits Window {
                         }
                     }
                     Rectangle {
-                        width: root.tab == "report" ? (root.mac ? 40px : 24px) : (root.mac ? 112px : 102px);
+                        width: root.tab == "report" ? (root.mac ? 40px : 24px)
+                            : !root.mac ? 102px : root.unified-search && root.tabs-on ? 112px : 76px;
                         if root.mac: Rectangle {
                             height: 36px;
                             y: (parent.height - self.height) / 2;
@@ -1723,6 +1703,18 @@ export component MainWindow inherits Window {
                         padding-left: root.mac ? 5px : 0px;
                         padding-right: root.mac ? 5px : 0px;
                         spacing: root.mac ? 6px : 8px;
+                    if root.unified-search && root.tabs-on: VerticalLayout {
+                        alignment: center;
+                        Tool {
+                            glass: true;
+                            width: 30px;
+                            height: 30px;
+                            has-icon: true;
+                            icon: @image-url("icons/tools/plus.svg");
+                            tip: root.key-tip("tab-new", root.key-held);
+                            clicked => { root.tab-new(); }
+                        }
+                    }
                     // How the list is shown: the one chosen, as one button;
                     // pressed, the three to pick from.
                     if root.tab != "report": VerticalLayout {
@@ -1798,14 +1790,11 @@ export component MainWindow inherits Window {
                             clicked => { root.tool-clicked("settings"); }
                         }
                     }
-                    // The preview beside the list, at the right edge it opens
-                    // on: its picture, as the rail's is at the left.
-                    if root.tab != "report": VerticalLayout {
+                    if !root.mac && root.tab != "report": VerticalLayout {
                         alignment: center;
                         Tool {
-                            glass: root.mac;
-                            width: root.mac ? 30px : 32px;
-                            height: root.mac ? 30px : 28px;
+                            width: 32px;
+                            height: 28px;
                             icon: @image-url("icons/tools/peek.svg");
                             has-icon: true;
                             tip: root.key-tip("details", root.key-held);
@@ -1813,6 +1802,61 @@ export component MainWindow inherits Window {
                             clicked => { root.peek-toggled(); }
                         }
                     }
+                        }
+                    }
+                    // The two pane switches stay put even as the search field grows.
+                    if root.mac && root.tab != "report": Rectangle {
+                        width: 76px;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            height: 36px;
+                            border-radius: 18px;
+                            background: Theme.control;
+                            border-color: Theme.rim;
+                            border-width: Theme.hair;
+                            drop-shadow-blur: 5px;
+                            drop-shadow-color: #00000012;
+                            drop-shadow-offset-y: 1px;
+                            for side in [0, 1]: Tool {
+                                x: 5px + side * 36px;
+                                y: 3px;
+                                width: 30px;
+                                height: 30px;
+                                glass: true;
+                                has-icon: true;
+                                icon: side == 0 ? @image-url("icons/tools/sidebar-left.svg")
+                                    : @image-url("icons/tools/sidebar-right.svg");
+                                tip: root.key-tip(side == 0 ? "sidebar" : "details", root.key-held);
+                                on: side == 0 ? root.rail-shown : root.peeking;
+                                accessible-role: button;
+                                accessible-label: side == 0
+                                    ? (root.rail-shown ? root.word-hide-rail : root.word-show-rail)
+                                    : root.word-peek;
+                                accessible-action-default => { self.clicked(); }
+                                clicked => {
+                                    root.tip-pending = "";
+                                    root.tip-text = "";
+                                    if (side == 0) {
+                                        root.rail-shown = !root.rail-shown;
+                                        root.panes-changed();
+                                    } else {
+                                        root.peek-toggled();
+                                    }
+                                }
+                                changed hover => {
+                                    if (self.hover) {
+                                        root.tip-owner = -10 - side;
+                                        root.tip-mono = false;
+                                        root.tip-pending = self.accessible-label;
+                                        root.tip-x = self.absolute-position.x;
+                                        root.tip-y = self.absolute-position.y + self.height + 6px;
+                                    } else if (root.tip-owner == -10 - side) {
+                                        root.tip-owner = -1;
+                                        root.tip-pending = "";
+                                        root.tip-text = "";
+                                    }
+                                }
+                            }
                         }
                     }
                 }
@@ -1844,7 +1888,7 @@ export component MainWindow inherits Window {
                 // The box's own height, so the line under it moves nothing.
                 height: root.field-height + 20px + (root.q-shown - 1) * root.q-pitch + root.q-inside;
                 padding-left: root.unified-search
-                    ? max(root.sidebar-width, root.title-inset + 86px) + 10px : root.sidebar-width + 12px;
+                    ? max(root.sidebar-width, root.title-inset) + 10px : root.sidebar-width + 12px;
                 padding-right: root.unified-search ? main-tools.width + 16px : 12px;
                 padding-top: 10px;
                 padding-bottom: 10px;

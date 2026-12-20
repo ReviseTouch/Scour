@@ -54,6 +54,7 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         "What is running, and what it holds.",
     ]));
     w.set_word_show_rail(t(cat, "Show the sidebar"));
+    w.set_word_hide_rail(t(cat, "Hide the sidebar"));
     w.set_word_rail_filters(t(cat, "Filter"));
     w.set_word_rail_folders(t(cat, "Folders"));
     w.set_tree_none(t(cat, "Nothing is indexed yet."));
