@@ -47,6 +47,7 @@ export struct GrepRow {
 }
 
 export component GrepInk inherits Rectangle {
+    in property <bool> mac;
     in property <[GrepRun]> runs;
     in property <[GrepCap]> caps;
     in property <[GrepBit]> bits;
@@ -64,8 +65,8 @@ export component GrepInk inherits Rectangle {
         border-radius: 6px;
         property <bool> writing: c.live && root.focused;
         border-width: self.writing ? 2px : 1px;
-        property <brush> ring: c.not ? Theme.cap-neg-ring : Theme.cap-read-ring;
-        background: c.not ? Theme.cap-neg : Theme.cap-read;
+        property <brush> ring: c.not ? Theme.cap-neg-ring : root.mac ? Theme.cap-ring : Theme.cap-read-ring;
+        background: c.not ? Theme.cap-neg : root.mac ? Theme.cap : Theme.cap-read;
         border-color: self.writing ? Theme.focus : i == root.hov ? Theme.ink-3 : self.ring;
         if c.hw > 0: Rectangle {
             x: 0px;
@@ -84,7 +85,7 @@ export component GrepInk inherits Rectangle {
             x: 6px;
             height: parent.height;
             text: c.head;
-            color: c.not ? Theme.q-not : Theme.q-bad;
+            color: c.not ? Theme.q-not : root.mac ? Theme.q-key : Theme.q-bad;
             font-family: Fonts.mono;
             font-size: 10.5px;
             font-weight: 600;
