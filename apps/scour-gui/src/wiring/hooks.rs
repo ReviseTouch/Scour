@@ -844,7 +844,7 @@ pub(crate) fn wire(wiring: &Wiring) {
                 // A scale change takes the focus with it.
                 w.invoke_focus_query();
                 drag::prepare(&w);
-                frame::let_go_on_the_frame(w.window(), move || stir(&state, &link));
+                frame::let_go_on_the_frame(&w, move || stir(&state, &link));
             }
         });
     }

@@ -85,7 +85,8 @@ pub(super) fn wayland_found_again() {
 ///
 /// `quiet`: a Mac's window started out of sight, at login, does not take the
 /// keyboard from whatever is in front, as winit would have it do.
-pub(super) fn still_caret(quiet: bool) {
+/// Returns whether the main toolbar extends into the native title bar.
+pub(super) fn still_caret(quiet: bool, main_window: bool) -> bool {
     use slint::PlatformError;
     use slint::platform::{Clipboard, EventLoopProxy, Platform, WindowAdapter};
 
@@ -141,7 +142,7 @@ pub(super) fn still_caret(quiet: bool) {
         "" | "winit" => None,
         other => match other.strip_prefix("winit-") {
             Some(renderer) => Some(renderer),
-            None => return,
+            None => return false,
         },
     };
     let mut builder = i_slint_backend_winit::Backend::builder();
@@ -155,11 +156,24 @@ pub(super) fn still_caret(quiet: bool) {
         events.with_activate_ignoring_other_apps(false);
         builder = builder.with_event_loop_builder(events);
     }
-    #[cfg(not(target_os = "macos"))]
-    let _ = quiet;
-    if let Ok(backend) = builder.build() {
-        let _ = slint::platform::set_platform(Box::new(Still(backend)));
+    #[cfg(target_os = "macos")]
+    if main_window {
+        use i_slint_backend_winit::winit::platform::macos::WindowAttributesExtMacOS;
+        builder = builder.with_window_attributes_hook(|attrs| {
+            attrs
+                .with_fullsize_content_view(true)
+                .with_titlebar_transparent(true)
+                .with_title_hidden(true)
+        });
     }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (quiet, main_window);
+    let Ok(backend) = builder.build() else {
+        return false;
+    };
+    slint::platform::set_platform(Box::new(Still(backend))).is_ok()
+        && cfg!(target_os = "macos")
+        && main_window
 }
 
 /// Nothing in Scour moves by itself, and since Slint 1.17 a wheel notch is a

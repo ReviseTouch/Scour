@@ -92,7 +92,7 @@ export component MainWindow inherits Window {
     out property <length> q-pitch: 36px;
     private property <bool> show-strip: !root.mac || root.fix-said != "" || root.reading-warn
         || (!root.apps-alone && (root.chips.length > 0 || root.reading != ""));
-    private property <length> field-height: root.mac && root.height >= 520px ? 62px : 46px;
+    private property <length> field-height: root.mac && root.height >= 520px ? 54px : 46px;
     // The line under the field that searches inside the files, when open.
     out property <length> q-inside: root.grep-open ? 36px : 0px;
     /// One character of the query's face, for Rust to place things with.
@@ -1432,6 +1432,10 @@ export component MainWindow inherits Window {
     // ⌥⌘ and a digit, as Option and a digit types a character.
     in property <bool> mac;
     in property <bool> blur-panels;
+    in property <bool> unified-title;
+    in property <length> controls-end: 74px;
+    in property <length> title-inset: 86px;
+    in property <bool> key-window: true;
     // The key in force that opens a tab, as the window shows keys.
     in property <string> tab-new-key: "Ctrl+T";
     in property <string> set-tabs;
@@ -1534,7 +1538,7 @@ export component MainWindow inherits Window {
         // was never found (17 November). One tab has no ×. On its right what
         // the list is and how it is shown, and the window's own two buttons.
         Rectangle {
-            height: root.mac ? 42px : 36px;
+            height: root.mac ? 40px : 36px;
             background: root.mac ? Theme.toolbar : Theme.ground;
 
             Rectangle {
@@ -1542,20 +1546,24 @@ export component MainWindow inherits Window {
                 height: 1px;
                 background: root.mac ? transparent : Theme.line;
             }
-            // Under the tabs: a double-click on the empty strip opens one.
-            TouchArea {
-                double-clicked => { root.tab-new(); }
+            WindowMoveArea {
+                enabled: root.unified-title;
+                TouchArea {
+                    double-clicked => { root.tab-new(); }
+                }
             }
             HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 6px;
+                // Leave the native close, minimise and zoom controls uncovered.
+                padding-left: root.unified-title ? root.title-inset : 12px;
+                padding-right: root.mac ? 12px : 6px;
                 spacing: 2px;
                 if root.mac && root.tab != "report": VerticalLayout {
                     alignment: center;
                     padding-right: 10px;
                     Tool {
-                        width: 26px;
-                        height: 24px;
+                        glass: root.mac;
+                        width: root.mac ? 30px : 26px;
+                        height: root.mac ? 30px : 24px;
                         icon: @image-url("icons/tools/rail.svg");
                         has-icon: true;
                         tip: root.key-tip("sidebar", root.key-held);
@@ -1616,7 +1624,7 @@ export component MainWindow inherits Window {
                     Rectangle {
                         width: 28px;
                         height: 28px;
-                        border-radius: 7px;
+                        border-radius: root.mac ? 14px : 7px;
                         background: plus-touch.has-hover ? Theme.panel-2 : transparent;
                         Image {
                             width: 14px;
@@ -1675,8 +1683,9 @@ export component MainWindow inherits Window {
                     if root.tab != "report": VerticalLayout {
                         alignment: center;
                         view-button := Tool {
+                            glass: root.mac;
                             width: 30px;
-                            height: 26px;
+                            height: root.mac ? 30px : 26px;
                             has-icon: true;
                             icon: root.view-mode == "icons" ? @image-url("icons/tools/icons.svg")
                                 : root.view-mode == "large" ? @image-url("icons/tools/large.svg")
@@ -1686,11 +1695,11 @@ export component MainWindow inherits Window {
                         view-list := PopupWindow {
                             x: (view-button.width - 100px) / 2;
                             y: view-button.height + 4px;
-                            width: 100px;
-                            height: 36px;
+                            width: root.mac ? 108px : 100px;
+                            height: root.mac ? 38px : 36px;
                             Rectangle {
                                 background: Theme.panel;
-                                border-radius: 8px;
+                                border-radius: root.mac ? 19px : 8px;
                                 border-width: Theme.hair;
                                 border-color: Theme.line;
                                 drop-shadow-blur: 12px;
@@ -1700,24 +1709,27 @@ export component MainWindow inherits Window {
                                     padding: 4px;
                                     spacing: 4px;
                                     Tool {
-                                        width: 28px;
-                                        height: 28px;
+                                        glass: root.mac;
+                                        width: root.mac ? 30px : 28px;
+                                        height: root.mac ? 30px : 28px;
                                         icon: @image-url("icons/tools/detail.svg");
                                         has-icon: true;
                                         on: root.view-mode == "detail";
                                         clicked => { root.view-clicked("detail"); view-list.close(); }
                                     }
                                     Tool {
-                                        width: 28px;
-                                        height: 28px;
+                                        glass: root.mac;
+                                        width: root.mac ? 30px : 28px;
+                                        height: root.mac ? 30px : 28px;
                                         icon: @image-url("icons/tools/icons.svg");
                                         has-icon: true;
                                         on: root.view-mode == "icons";
                                         clicked => { root.view-clicked("icons"); view-list.close(); }
                                     }
                                     Tool {
-                                        width: 28px;
-                                        height: 28px;
+                                        glass: root.mac;
+                                        width: root.mac ? 30px : 28px;
+                                        height: root.mac ? 30px : 28px;
                                         icon: @image-url("icons/tools/large.svg");
                                         has-icon: true;
                                         on: root.view-mode == "large";
@@ -1731,8 +1743,9 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         alignment: center;
                         Tool {
-                            width: 24px;
-                            height: 24px;
+                            glass: root.mac;
+                            width: root.mac ? 30px : 24px;
+                            height: root.mac ? 30px : 24px;
                             icon: @image-url("icons/tools/settings.svg");
                             has-icon: true;
                             tip: root.key-tip("settings", root.key-held);
@@ -1745,8 +1758,9 @@ export component MainWindow inherits Window {
                     if root.tab != "report": VerticalLayout {
                         alignment: center;
                         Tool {
-                            width: 32px;
-                            height: 28px;
+                            glass: root.mac;
+                            width: root.mac ? 30px : 32px;
+                            height: root.mac ? 30px : 28px;
                             icon: @image-url("icons/tools/peek.svg");
                             has-icon: true;
                             tip: root.key-tip("details", root.key-held);
@@ -1802,10 +1816,10 @@ export component MainWindow inherits Window {
                         y: (root.field-height - self.height) / 2;
                         width: 34px;
                         height: 34px;
-                        border-radius: 7px;
+                        border-radius: root.mac ? 17px : 7px;
                         border-width: Theme.hair;
                         border-color: root.grep-open ? Theme.cap-ring : grep-hit.has-hover ? Theme.line : transparent;
-                        background: root.grep-open ? Theme.cap : grep-hit.has-hover ? Theme.hover : transparent;
+                        background: root.grep-open ? Theme.cap : grep-hit.has-hover ? Theme.hover : root.mac ? Theme.glass : transparent;
                         accessible-role: button;
                         accessible-label: root.word-grep-button;
                         accessible-action-default => { root.grep-toggled(); }
@@ -2020,8 +2034,8 @@ export component MainWindow inherits Window {
                             y: 6px;
                             height: parent.height - 12px;
                             border-radius: 5px;
-                            background: Theme.panel;
-                            border-width: b.kind == 4 ? (input.has-focus ? 1.5px : 0px) : 1px;
+                            background: root.mac && b.kind == 0 && !b.struck ? transparent : Theme.panel;
+                            border-width: b.kind == 4 ? (input.has-focus ? 1.5px : 0px) : root.mac && !b.struck ? 0px : 1px;
                             border-color: b.kind == 4 ? Theme.focus : b.struck ? Theme.cap-neg-ring : Theme.cap-ring;
                         }
                         if b.kind == 1: Text {
@@ -3364,10 +3378,10 @@ export component MainWindow inherits Window {
                     y: (root.field-height - self.height) / 2;
                     height: 34px;
                     width: 34px;
-                    border-radius: 7px;
+                    border-radius: root.mac ? 17px : 7px;
                     border-width: Theme.hair;
                     border-color: filter-hit.has-hover ? Theme.line : transparent;
-                    background: filter-hit.has-hover ? Theme.hover : transparent;
+                    background: filter-hit.has-hover ? Theme.hover : root.mac ? Theme.glass : transparent;
                     // One picture, the filters' own; `:` and the list say the rest.
                     Image {
                         width: 18px;
@@ -3423,7 +3437,7 @@ export component MainWindow inherits Window {
                         }
                         HorizontalLayout {
                             horizontal-stretch: 1;
-                            padding-left: 8px;
+                            padding-left: root.mac ? 16px : 8px;
                             padding-right: 12px;
                             spacing: 8px;
                         if root.fix-said != "": Rectangle {
@@ -3504,8 +3518,8 @@ export component MainWindow inherits Window {
                                     Rectangle {
                                         x: parent.lead-w;
                                         width: parent.width - parent.lead-w;
-                                        border-radius: 6px;
-                                        background: root.mac ? (chip-touch.has-hover ? Theme.hover : Theme.panel-2)
+                                        border-radius: root.mac ? 11px : 6px;
+                                        background: root.mac ? (chip-touch.has-hover ? Theme.hover : Theme.glass)
                                             : chip-touch.has-hover ? Theme.panel-2 : transparent;
                                         chip-text := Text {
                                             x: 8px;
@@ -3559,14 +3573,13 @@ export component MainWindow inherits Window {
                             more := Rectangle {
                                 width: more-word.preferred-width + 34px;
                                 height: 22px;
-                                border-radius: 6px;
-                                // Opaque, the row's own ground: the chips run on under it.
-                                background: more-hit.has-hover ? Theme.panel-2 : Theme.ground;
+                                border-radius: root.mac ? 11px : 6px;
+                                background: more-hit.has-hover ? Theme.panel-2 : root.mac ? Theme.glass : Theme.ground;
                                 accessible-role: button;
                                 accessible-label: root.word-narrow-all;
                                 accessible-action-default => { more-list.show(); }
                                 // Drawn after the chips, so over their end.
-                                Rectangle {
+                                if !root.mac: Rectangle {
                                     x: -28px;
                                     width: 28px;
                                     background: @linear-gradient(90deg, Theme.ground.with-alpha(0) 0%, Theme.ground 100%);
@@ -4198,6 +4211,7 @@ export component MainWindow inherits Window {
                         spacing: 8px;
 
                         for h[i] in root.heads: Head {
+                            mac: root.mac;
                             which: h.id;
                             text: h.label;
                             sort: h.sort;
@@ -4269,6 +4283,8 @@ export component MainWindow inherits Window {
                         for slot in root.slots: slot-box := Rectangle {
                             property <int> i: slot.i;
                             property <Row> here: slot.row;
+                            property <bool> highlighted: root.mac && root.key-window
+                                && (here.picked || i == root.selected);
                             property <bool> path-hovered: false;
                             // Over a size's `×N`, which a press opens.
                             property <bool> note-hovered: false;
@@ -4284,7 +4300,8 @@ export component MainWindow inherits Window {
                                 x: root.mac ? 4px : 0px;
                                 width: parent.width - 2 * self.x;
                                 border-radius: root.mac ? 6px : 0px;
-                                background: (here.picked || i == root.selected) ? Theme.selection
+                                background: slot-box.highlighted ? Theme.finder-selection
+                                    : (here.picked || i == root.selected) ? (root.mac ? Theme.ink.with-alpha(0.14) : Theme.selection)
                                     : rowtouch.has-hover ? Theme.hover
                                     : root.mac && Math.mod(i, 2) == 1 ? Theme.ink.with-alpha(0.035)
                                     : transparent;
@@ -4319,7 +4336,7 @@ export component MainWindow inherits Window {
                             // "more selected", which is not a thing.
                             // Shown, not built: a slot is never rebuilt, see `pool`.
                             Rectangle {
-                                visible: i == root.selected && !here.picked;
+                                visible: i == root.selected && !here.picked && !root.mac;
                                 x: root.mac ? 4px : 0px;
                                 width: parent.width - 2 * self.x;
                                 border-radius: root.mac ? 6px : 0px;
@@ -4391,7 +4408,7 @@ export component MainWindow inherits Window {
                                     width: 44px;
                                     height: parent.height;
                                     text: here.found.length > 0 ? here.found[0].line : "";
-                                    color: Theme.ink-3;
+                                    color: slot-box.highlighted ? #ffffff : Theme.ink-3;
                                     font-family: Fonts.mono;
                                     font-size: 11.5px;
                                     vertical-alignment: center;
@@ -4407,7 +4424,7 @@ export component MainWindow inherits Window {
                                     mid2: here.found.length > 0 ? here.found[0].mid2 : "";
                                     hit3: here.found.length > 0 ? here.found[0].hit3 : "";
                                     post: here.found.length > 0 ? here.found[0].post : "";
-                                    colour: Theme.ink-2;
+                                    colour: slot-box.highlighted ? #ffffff : Theme.ink-2;
                                 }
                             }
 
@@ -4443,12 +4460,12 @@ export component MainWindow inherits Window {
                                             x: min(15px, parent.width - self.width);
                                             y: 10px;
                                             ext: here.ext;
-                                            tint: here.tint;
+                                            tint: slot-box.highlighted ? #ffffff : here.tint;
                                         }
                                     }
                                     if !(root.system-icons && here.has-sys-icon): FileBadge {
                                         ktoken: here.ktoken;
-                                        tint: here.tint;
+                                        tint: slot-box.highlighted ? #ffffff : here.tint;
                                         ext: root.mac ? "" : here.ext;
                                     }
                                 }
@@ -4473,10 +4490,10 @@ export component MainWindow inherits Window {
                                         mid2: c.mid2;
                                         hit3: c.hit3;
                                         post: c.post;
-                                        colour: Theme.ink;
+                                        colour: slot-box.highlighted ? #ffffff : Theme.ink;
                                         mono: false;
                                         size: 14px;
-                                        weight: 500;
+                                        weight: root.mac && !slot-box.highlighted ? 400 : 500;
                                         width: parent.width;
                                         property <bool> under: rowtouch.has-hover
                                             && rowtouch.mouse-x >= root.cx[ci]
@@ -4558,7 +4575,7 @@ export component MainWindow inherits Window {
                                                         width: max(0px, parent.width - 10px);
                                                         height: parent.height;
                                                         text: c.pre;
-                                                        color: Theme.q-bad;
+                                                        color: slot-box.highlighted ? #ffffff : Theme.q-bad;
                                                         font-family: Fonts.mono;
                                                         font-size: 12px;
                                                         font-weight: 600;
@@ -4570,7 +4587,7 @@ export component MainWindow inherits Window {
                                             if c.mid != "": Text {
                                                 height: parent.height;
                                                 text: c.mid;
-                                                color: rowtouch.has-hover ? Theme.ink-2 : Theme.ink-3;
+                                                color: slot-box.highlighted ? #ffffff : rowtouch.has-hover ? Theme.ink-2 : Theme.ink-3;
                                                 font-family: Fonts.mono;
                                                 font-size: 12px;
                                                 vertical-alignment: center;
@@ -4580,7 +4597,7 @@ export component MainWindow inherits Window {
                                                 min-width: 0px;
                                                 height: parent.height;
                                                 text: c.post;
-                                                color: cell-box.under ? Theme.q-key
+                                                color: slot-box.highlighted ? #ffffff : cell-box.under ? Theme.q-key
                                                      : rowtouch.has-hover ? Theme.q-key.with-alpha(0.88)
                                                      : Theme.ink-2;
                                                 font-family: Fonts.mono;
@@ -4597,7 +4614,8 @@ export component MainWindow inherits Window {
                                             width: parent.width - parent.slot;
                                             height: parent.height;
                                             text: c.text;
-                                            color: parent.is-path && parent.under ? Theme.q-key
+                                            color: slot-box.highlighted ? #ffffff
+                                                 : parent.is-path && parent.under ? Theme.q-key
                                                  : parent.is-path && rowtouch.has-hover ? Theme.q-key.with-alpha(0.88)
                                                  : c.dim ? Theme.ink-3
                                                  : c.mono ? Theme.ink-2 : Theme.ink-3;
@@ -4612,14 +4630,14 @@ export component MainWindow inherits Window {
                                             y: parent.height / 2 + 7px;
                                             width: min(cell-txt.preferred-width, parent.width);
                                             height: 1px;
-                                            background: Theme.q-key.with-alpha(0.75);
+                                            background: slot-box.highlighted ? #ffffff : Theme.q-key.with-alpha(0.75);
                                         }
                                         if self.slot > 0px && c.note != "": Text {
                                             x: parent.width - parent.slot + 6px;
                                             width: parent.slot - 6px;
                                             height: parent.height;
                                             text: c.note;
-                                            color: Theme.ink-3;
+                                            color: slot-box.highlighted ? #ffffff : Theme.ink-3;
                                             font-size: 11px;
                                             vertical-alignment: center;
                                             overflow: clip;
@@ -5483,7 +5501,7 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                Text {
+                if !root.mac || root.width >= 1150px: Text {
                     text: ":  " + root.word-filter-key + "    " + root.tab-new-key + "  " + root.word-tab-key;
                     color: Theme.ink-3;
                     font-size: 11.5px;

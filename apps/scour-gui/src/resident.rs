@@ -62,6 +62,37 @@ fn window() -> Option<MainWindow> {
     WINDOW.with(|cell| cell.borrow().as_ref().and_then(slint::Weak::upgrade))
 }
 
+/// AppKit positions its traffic lights in points, independent of Scour's zoom.
+pub fn measure_title(w: &MainWindow) {
+    use i_slint_backend_winit::WinitWindowAccessor;
+    use i_slint_backend_winit::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use objc2_app_kit::{NSView, NSWindowButton};
+
+    if !w.get_unified_title() || MainThreadMarker::new().is_none() {
+        return;
+    }
+    w.window().with_winit_window(|native| {
+        let Ok(handle) = native.window_handle() else {
+            return;
+        };
+        let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+            return;
+        };
+        // SAFETY: the main thread borrows winit's NSView only while the handle lives.
+        let view = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
+        let Some(win) = view.window() else { return };
+        let Some(button) = win.standardWindowButton(NSWindowButton::ZoomButton) else {
+            return;
+        };
+        let rect = button.convertRect_toView(button.bounds(), Some(view));
+        let right = (rect.origin.x + rect.size.width) as f32;
+        if right > 0.0 && rect.size.width > 0.0 {
+            crate::trace(&format!("native window controls end at {right}pt"));
+            w.set_controls_end(right);
+        }
+    });
+}
+
 /// Scour out of hiding and in front, as a press of its key asks.
 pub fn bring_forward() {
     let Some(mtm) = MainThreadMarker::new() else {

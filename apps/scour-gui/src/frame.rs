@@ -49,13 +49,29 @@ pub fn right_press(at: slint::LogicalPosition) -> bool {
 
 /// Attach once. The frame's part is a no-op off Wayland, where the release
 /// is not lost; the right press and focus wake are everywhere's.
-pub fn let_go_on_the_frame(w: &slint::Window, on_wake: impl Fn() + 'static) {
+pub fn let_go_on_the_frame(window: &crate::MainWindow, on_wake: impl Fn() + 'static) {
+    use slint::ComponentHandle;
+    let w = window.window();
+    #[cfg(target_os = "macos")]
+    let weak = window.as_weak();
     // Asked at the first event rather than here: the winit window may not
     // exist yet when this is attached.
     let wayland: Cell<Option<bool>> = Cell::new(None);
     let held = Rc::new(Cell::new(false));
     let at = Rc::new(Cell::new(slint::LogicalPosition::default()));
     w.on_winit_window_event(move |w, event| {
+        #[cfg(target_os = "macos")]
+        if let WindowEvent::Focused(active) = event
+            && let Some(window) = weak.upgrade()
+        {
+            window.set_key_window(*active);
+        }
+        #[cfg(target_os = "macos")]
+        if matches!(event, WindowEvent::Focused(true) | WindowEvent::Resized(_))
+            && let Some(window) = weak.upgrade()
+        {
+            crate::resident::measure_title(&window);
+        }
         if matches!(
             event,
             WindowEvent::ModifiersChanged(_)

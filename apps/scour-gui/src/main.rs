@@ -457,7 +457,7 @@ fn main() -> Result<()> {
     if quiet {
         wait_turn(&args.socket.clone().unwrap_or_else(|| config.socket()));
     }
-    still_caret(quiet);
+    let unified = still_caret(quiet, args.drag.is_empty());
     // Not the one window: the page and the terminal open one per drag, and it
     // needs no service.
     if !args.drag.is_empty() {
@@ -487,6 +487,7 @@ fn main() -> Result<()> {
     ))));
     let window = MainWindow::new().context("the window could not be created")?;
     window.set_mac(scour_ui::shortcuts::ON_MAC);
+    window.set_unified_title(unified);
     window.set_blur_panels(
         cfg!(all(target_os = "macos", feature = "skia"))
             && !std::env::var("SLINT_BACKEND")
@@ -985,6 +986,7 @@ fn main() -> Result<()> {
         let _held = resident::keep(&window, quiet);
         if !quiet {
             window.show().context("the window could not be shown")?;
+            resident::measure_title(&window);
         }
         slint::run_event_loop_until_quit().context("the event loop failed")?;
         let _ = window.hide();
