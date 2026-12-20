@@ -67,6 +67,17 @@ export global Theme {
     // The one place the choice is made; everything below reads through it.
     out property <Scheme> c: dark ? dark-scheme : light-scheme;
 
+    // The two toolbar rows share the same horizontal wash.
+    out property <brush> toolbar: dark
+        ? @linear-gradient(90deg, #25344a 0%, #292c37 54%, #353042 100%)
+        : @linear-gradient(90deg, #dceafb 0%, #f1f4fa 54%, #eae5f6 100%);
+    out property <brush> sidebar: dark
+        ? @linear-gradient(155deg, #29394e 0%, #232933 56%, #302e3b 100%)
+        : @linear-gradient(155deg, #deecfc 0%, #edf1f8 56%, #eae7f6 100%);
+    out property <brush> glass: dark
+        ? @linear-gradient(175deg, #ffffff26 0%, #ffffff12 100%)
+        : @linear-gradient(175deg, #fffffffc 0%, #ffffffaa 100%);
+    out property <color> rim: dark ? #ffffff26 : #ffffffdb;
     out property <brush> ground: c.ground;
     out property <brush> panel: c.panel;
     out property <brush> panel-2: c.panel-2;

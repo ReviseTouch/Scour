@@ -487,6 +487,12 @@ fn main() -> Result<()> {
     ))));
     let window = MainWindow::new().context("the window could not be created")?;
     window.set_mac(scour_ui::shortcuts::ON_MAC);
+    window.set_blur_panels(
+        cfg!(all(target_os = "macos", feature = "skia"))
+            && !std::env::var("SLINT_BACKEND")
+                .unwrap_or_default()
+                .contains("software"),
+    );
     still_motion();
     // `scour`, the desktop entry's own name: that is how a Wayland desktop
     // finds the icon and the menu entry for a window. **After `new`, before

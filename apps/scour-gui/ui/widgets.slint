@@ -370,8 +370,10 @@ export component SearchTabChip inherits Rectangle {
     preferred-width: name.preferred-width + 48px;
     // No frames: the tab in front is the panel's own colour with a bar
     // under it, the others a wash under the hand.
-    border-radius: 7px;
-    background: root.on ? (root.mac ? Theme.panel-2 : Theme.panel) : touch.has-hover ? Theme.panel-2 : transparent;
+    border-radius: root.mac ? 14px : 7px;
+    border-width: root.mac && root.on ? Theme.hair : 0px;
+    border-color: Theme.rim;
+    background: root.on ? (root.mac ? Theme.glass : Theme.panel) : touch.has-hover ? Theme.panel-2 : transparent;
 
     if root.on && !root.mac: Rectangle {
         x: 8px;
@@ -1198,6 +1200,7 @@ export component NavRow inherits Rectangle {
 
 // A choice of a few, side by side: the one in force is raised.
 export component Choice inherits Rectangle {
+    in property <bool> glass;
     in property <[string]> labels;
     in property <[string]> values;
     in property <string> value;
@@ -1206,17 +1209,17 @@ export component Choice inherits Rectangle {
     in property <[string]> badges;
     callback picked(string);
     height: 32px;
-    border-radius: 7px;
-    border-width: Theme.hair;
+    border-radius: root.glass ? self.height / 2 : 7px;
+    border-width: root.glass ? 0px : Theme.hair;
     border-color: Theme.line;
-    background: Theme.dark ? Theme.ground : Theme.panel-2;
+    background: root.glass ? #00000012 : Theme.dark ? Theme.ground : Theme.panel-2;
 
     HorizontalLayout {
         padding: 2px;
         spacing: 2px;
         for l[i] in root.labels: Rectangle {
-            border-radius: 5px;
-            background: root.values[i] == root.value ? (Theme.dark ? Theme.line : Theme.panel)
+            border-radius: root.glass ? self.height / 2 : 5px;
+            background: root.values[i] == root.value ? (root.glass ? Theme.glass : Theme.dark ? Theme.line : Theme.panel)
                 : seg-hit.has-hover ? Theme.hover : transparent;
             min-width: seg-label.preferred-width + 22px;
             seg-label := Text {

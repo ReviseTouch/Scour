@@ -684,7 +684,11 @@ export component MainWindow inherits Window {
     in property <length> peek-max: 600px;
     /// Let go after a drag; zero is a double-click, back to the usual width.
     callback peek-resized(int);
-    property <length> peek-w: root.peeking ? root.peek-width : 0px;
+    // Keep a readable list when the window shrinks, preserving the saved width.
+    out property <length> preview-room: root.mac
+        ? max(root.peek-min, root.width - root.rail-w - 420px) : root.peek-max;
+    out property <length> preview-width: min(root.peek-width, root.preview-room);
+    property <length> peek-w: root.peeking ? root.preview-width : 0px;
 
     /// What there is for the columns to divide up.
     out property <length> lane: max(0px,
@@ -1427,6 +1431,7 @@ export component MainWindow inherits Window {
     // A Mac's window: ⌘ is Slint's control there, and the column keys are
     // ⌥⌘ and a digit, as Option and a digit types a character.
     in property <bool> mac;
+    in property <bool> blur-panels;
     // The key in force that opens a tab, as the window shows keys.
     in property <string> tab-new-key: "Ctrl+T";
     in property <string> set-tabs;
@@ -1530,12 +1535,12 @@ export component MainWindow inherits Window {
         // the list is and how it is shown, and the window's own two buttons.
         Rectangle {
             height: root.mac ? 42px : 36px;
-            background: Theme.ground;
+            background: root.mac ? Theme.toolbar : Theme.ground;
 
             Rectangle {
                 y: parent.height - 1px;
                 height: 1px;
-                background: Theme.line;
+                background: root.mac ? transparent : Theme.line;
             }
             // Under the tabs: a double-click on the empty strip opens one.
             TouchArea {
@@ -1643,7 +1648,8 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         alignment: center;
                         Choice {
-                            height: 24px;
+                            glass: root.mac;
+                            height: root.mac ? 28px : 24px;
                             horizontal-stretch: 0;
                             labels: [root.tab-search, root.tab-report];
                             values: ["search", "report"];
@@ -1759,7 +1765,7 @@ export component MainWindow inherits Window {
             // The bar, a line taller for each line the query wraps onto, and
             // the narrowing line when it has choices.
             height: (root.q-shown - 1) * root.q-pitch + root.field-height + (root.show-strip ? 54px : 20px) + root.q-inside;
-            background: Theme.ground;
+            background: root.mac ? Theme.toolbar : Theme.ground;
 
             // The line between the query and what is under it. A plain rule:
             // the field's own border is what says where the keyboard is.
@@ -1840,17 +1846,18 @@ export component MainWindow inherits Window {
                     // not drawn, and the text never scrolls sideways.
                     clip: false;
                     height: root.field-height + (root.q-shown - 1) * root.q-pitch;
-                    property <length> corner: root.mac ? 16px : 8px;
-                    background: root.mac && !Theme.dark ? #ffffff : Theme.panel;
-                    drop-shadow-blur: root.mac ? 9px : 0px;
-                    drop-shadow-offset-y: root.mac ? 2px : 0px;
+                    property <length> corner: root.mac ? min(30px, root.field-height / 2) : 8px;
+                    background: root.mac ? (Theme.dark ? #181e29b8 : Theme.glass) : Theme.panel;
+                    drop-shadow-blur: root.mac ? 14px : 0px;
+                    drop-shadow-offset-y: root.mac ? 3px : 0px;
                     drop-shadow-color: root.mac ? #00000018 : transparent;
                     border-top-left-radius: field.corner;
                     border-top-right-radius: field.corner;
                     border-bottom-left-radius: root.grep-open ? 0px : field.corner;
                     border-bottom-right-radius: root.grep-open ? 0px : field.corner;
                     border-width: Theme.hair;
-                    border-color: input.has-focus ? (root.mac ? Theme.focus.with-alpha(0.58) : Theme.focus) : Theme.line;
+                    border-color: input.has-focus ? (root.mac ? Theme.focus.with-alpha(0.48) : Theme.focus)
+                        : root.mac ? Theme.rim : Theme.line;
                     // One number for every layer: the runs, the capsules, the
                     // caret and a press are all placed from it.
                     // On Mac the scope sits at the trailing edge, so changing
@@ -3391,7 +3398,7 @@ export component MainWindow inherits Window {
                 // Suggestions or the service's reading of the query.
                 if root.show-strip: Rectangle {
                     height: 34px;
-                    Rectangle {
+                    if !root.mac: Rectangle {
                         y: 0px;
                         height: 1px;
                         background: Theme.line;
@@ -3776,12 +3783,25 @@ export component MainWindow inherits Window {
                 // A fixed track: it carries counts that must not reflow while
                 // the list beside it does.
                 width: root.rail-w;
-                background: Theme.ground;
+                background: root.mac ? transparent : Theme.ground;
+
+                if root.mac && root.rail-shown: Rectangle {
+                    x: 6px;
+                    y: 6px;
+                    width: parent.width - 12px;
+                    height: max(0px, parent.height - 12px);
+                    border-radius: 18px;
+                    background: Theme.sidebar;
+                    border-color: Theme.rim;
+                    border-width: Theme.hair;
+                    drop-shadow-blur: 6px;
+                    drop-shadow-color: #00000018;
+                }
 
                 Rectangle {
                     x: parent.width - 1px;
                     width: 1px;
-                    background: Theme.line;
+                    background: root.mac ? transparent : Theme.line;
                 }
 
                 // The rail put away: its whole edge brings it back.
@@ -3811,16 +3831,18 @@ export component MainWindow inherits Window {
                     visible: root.rail-shown;
                     width: parent.width - 1px;
                 VerticalLayout {
+                    padding-bottom: root.mac ? 14px : 0px;
                     spacing: 0px;
 
                     HorizontalLayout {
-                        padding-top: 10px;
-                        padding-left: 10px;
-                        padding-right: 6px;
+                        padding-top: root.mac ? 16px : 10px;
+                        padding-left: root.mac ? 15px : 10px;
+                        padding-right: root.mac ? 15px : 6px;
                         padding-bottom: 2px;
                         spacing: 2px;
                         Choice {
-                            height: 26px;
+                            glass: root.mac;
+                            height: root.mac ? 30px : 26px;
                             horizontal-stretch: 1;
                             labels: [root.word-rail-filters, root.word-rail-folders];
                             values: ["", "folders"];
@@ -3832,7 +3854,7 @@ export component MainWindow inherits Window {
                             }
                         }
                         // Put the rail away; the status bar brings it back.
-                        rail-x := TouchArea {
+                        if !root.mac: rail-x := TouchArea {
                             width: 20px;
                             mouse-cursor: pointer;
                             clicked => {
@@ -3865,8 +3887,8 @@ export component MainWindow inherits Window {
                     height: self.preferred-height;
                     padding-top: 8px;
                     padding-bottom: 12px;
-                    padding-left: root.mac ? 8px : 0px;
-                    padding-right: root.mac ? 8px : 0px;
+                    padding-left: root.mac ? 12px : 0px;
+                    padding-right: root.mac ? 12px : 0px;
                     spacing: 1px;
                     alignment: start;
 
@@ -5509,7 +5531,7 @@ export component MainWindow inherits Window {
             y: root.peek-full ? self.inset : peek-slot.absolute-position.y - parent.absolute-position.y;
             width: root.peek-full ? parent.width - 2 * self.inset : peek-slot.width;
             height: root.peek-full ? parent.height - 2 * self.inset : peek-slot.height;
-            background: Theme.panel-2;
+            background: root.mac ? Theme.sidebar : Theme.panel-2;
             border-width: root.peek-full ? Theme.hair : 0px;
             border-color: Theme.line;
 
@@ -5530,7 +5552,7 @@ export component MainWindow inherits Window {
                 // The name wraps rather than cuts: its end is what tells
                 // two versions apart.
                 Rectangle {
-                    background: Theme.panel-2;
+                    background: root.mac ? Theme.glass : Theme.panel-2;
 
                     Rectangle {
                         y: parent.height - 1px;
@@ -6681,7 +6703,7 @@ export component MainWindow inherits Window {
                 moved => {
                     if (self.pressed) {
                         root.peek-width = max(root.peek-min,
-                            min(root.peek-max, root.peek-width - (self.mouse-x - self.pressed-x)));
+                            min(root.peek-max, root.preview-width - (self.mouse-x - self.pressed-x)));
                     }
                 }
                 pointer-event(event) => {
@@ -6808,15 +6830,16 @@ export component MainWindow inherits Window {
             Shade {
                 width: parent.width;
                 height: parent.height;
-                radius: 8px;
+                radius: root.mac ? 16px : 8px;
             }
             Rectangle {
                 width: parent.width;
                 height: parent.height;
-                background: Theme.panel-2;
+                background: root.blur-panels ? Theme.panel-2.with-alpha(0.80) : Theme.panel-2;
+                backdrop-blur: root.blur-panels ? 12px : 0px;
                 border-width: Theme.hair;
                 border-color: Theme.line;
-                border-radius: 8px;
+                border-radius: root.mac ? 16px : 8px;
                 clip: true;
 
                 TouchArea {}
@@ -6975,7 +6998,8 @@ export component MainWindow inherits Window {
             Rectangle {
                 width: parent.width;
                 height: parent.height;
-                background: Theme.panel-2;
+                background: root.blur-panels ? Theme.panel-2.with-alpha(0.80) : Theme.panel-2;
+                backdrop-blur: root.blur-panels ? 12px : 0px;
                 border-width: Theme.hair;
                 border-color: Theme.line;
                 border-radius: 10px;
