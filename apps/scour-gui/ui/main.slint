@@ -92,6 +92,10 @@ export component MainWindow inherits Window {
     out property <length> q-pitch: 36px;
     private property <bool> show-strip: !root.mac || root.fix-said != "" || root.reading-warn
         || (!root.apps-alone && (root.chips.length > 0 || root.reading != ""));
+    // Keep a full search line once tabs or a narrow window need the space.
+    private property <bool> unified-search: root.mac && root.width >= (root.grep-open ? 1280px : 1080px)
+        && root.tab != "report" && (!root.tabs-on || root.tab-labels.length <= 1);
+    private property <length> sidebar-width: root.unified-search && root.disk-question == "" ? root.rail-w : 0px;
     private property <length> field-height: root.mac && root.height >= 520px ? 54px : 46px;
     // The line under the field that searches inside the files, when open.
     out property <length> q-inside: root.grep-open ? 36px : 0px;
@@ -688,6 +692,7 @@ export component MainWindow inherits Window {
     out property <length> preview-room: root.mac
         ? max(root.peek-min, root.width - root.rail-w - 420px) : root.peek-max;
     out property <length> preview-width: min(root.peek-width, root.preview-room);
+    out property <length> preview-margin: root.mac ? 8px : 0px;
     property <length> peek-w: root.peeking ? root.preview-width : 0px;
 
     /// What there is for the columns to divide up.
@@ -1531,15 +1536,30 @@ export component MainWindow inherits Window {
         background: Theme.panel;
         clip: true;
 
+        if root.sidebar-width > 0px: Rectangle {
+            x: 8px;
+            y: 8px;
+            width: root.sidebar-width - 12px;
+            height: max(0px, parent.height - 44px - (root.ribbon-shown ? 76px : 0px));
+            border-radius: 22px;
+            background: Theme.sidebar;
+            border-width: Theme.hair;
+            border-color: Theme.rim;
+            drop-shadow-blur: 7px;
+            drop-shadow-color: #00000015;
+        }
+
     VerticalLayout {
         spacing: 0px;
 
-        // The search tabs, always: a strip that appears only with a second tab
-        // was never found (17 November). One tab has no ×. On its right what
-        // the list is and how it is shown, and the window's own two buttons.
-        Rectangle {
-            height: root.mac ? 40px : 36px;
-            background: root.mac ? Theme.toolbar : Theme.ground;
+        // The toolbar shares the first search line on wide Mac windows.
+        // Keep the new-tab button reachable even when the single tab is hidden.
+        title-slot := Rectangle {
+            height: root.unified-search ? 0px : root.mac ? 44px : 36px;
+            Rectangle {
+            y: 0px;
+            height: root.unified-search ? root.field-height + 20px : parent.height;
+            background: root.mac ? transparent : Theme.ground;
 
             Rectangle {
                 y: parent.height - 1px;
@@ -1598,6 +1618,8 @@ export component MainWindow inherits Window {
                 }
                 if root.tabs-on && root.tab != "report": HorizontalLayout {
                 spacing: 2px;
+                if !root.unified-search: HorizontalLayout {
+                spacing: 2px;
                 for label[i] in root.tab-labels: VerticalLayout {
                     alignment: center;
                     SearchTabChip {
@@ -1614,6 +1636,7 @@ export component MainWindow inherits Window {
                         closed => { root.tab-closed(i); }
                         reset => { root.tab-reset(); }
                     }
+                }
                 }
                 // A new tab, where the next one will stand.
                 VerticalLayout {
@@ -1647,7 +1670,7 @@ export component MainWindow inherits Window {
                 }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                HorizontalLayout {
+                main-tools := HorizontalLayout {
                     // Its own width, whatever the chips leave.
                     horizontal-stretch: 0;
                     padding-left: 10px;
@@ -1678,6 +1701,23 @@ export component MainWindow inherits Window {
                             clicked => { root.report-in-browser(); }
                         }
                     }
+                    Rectangle {
+                        width: root.tab == "report" ? (root.mac ? 40px : 24px) : (root.mac ? 112px : 102px);
+                        if root.mac: Rectangle {
+                            height: 36px;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: 18px;
+                            background: Theme.control;
+                            border-color: Theme.rim;
+                            border-width: Theme.hair;
+                            drop-shadow-blur: 5px;
+                            drop-shadow-color: #00000012;
+                            drop-shadow-offset-y: 1px;
+                        }
+                        HorizontalLayout {
+                        padding-left: root.mac ? 5px : 0px;
+                        padding-right: root.mac ? 5px : 0px;
+                        spacing: root.mac ? 6px : 8px;
                     // How the list is shown: the one chosen, as one button;
                     // pressed, the three to pick from.
                     if root.tab != "report": VerticalLayout {
@@ -1693,8 +1733,8 @@ export component MainWindow inherits Window {
                             clicked => { view-list.show(); }
                         }
                         view-list := PopupWindow {
-                            x: (view-button.width - 100px) / 2;
-                            y: view-button.height + 4px;
+                            x: (view-button.width - self.width) / 2;
+                            y: view-button.height + 4px + (root.mac ? view-button.y : 0px);
                             width: root.mac ? 108px : 100px;
                             height: root.mac ? 38px : 36px;
                             Rectangle {
@@ -1768,22 +1808,25 @@ export component MainWindow inherits Window {
                             clicked => { root.peek-toggled(); }
                         }
                     }
+                        }
+                    }
                 }
+            }
             }
         }
 
         // The query line. Slint's `TextInput` has no range colouring (upstream
         // #9560 puts editable text out of scope), so the colours are a second
         // layer under a transparent input.
-        Rectangle {
+        search-row := Rectangle {
             // The bar, a line taller for each line the query wraps onto, and
             // the narrowing line when it has choices.
             height: (root.q-shown - 1) * root.q-pitch + root.field-height + (root.show-strip ? 54px : 20px) + root.q-inside;
-            background: root.mac ? Theme.toolbar : Theme.ground;
+            background: root.mac ? transparent : Theme.ground;
 
             // The line between the query and what is under it. A plain rule:
             // the field's own border is what says where the keyboard is.
-            Rectangle {
+            if !root.mac: Rectangle {
                 y: parent.height - 1px;
                 height: 1px;
                 background: Theme.line;
@@ -1795,8 +1838,9 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 // The box's own height, so the line under it moves nothing.
                 height: root.field-height + 20px + (root.q-shown - 1) * root.q-pitch + root.q-inside;
-                padding-left: 12px;
-                padding-right: 12px;
+                padding-left: root.unified-search
+                    ? max(root.sidebar-width, root.title-inset + 86px) + 10px : root.sidebar-width + 12px;
+                padding-right: root.unified-search ? main-tools.width + 16px : 12px;
                 padding-top: 10px;
                 padding-bottom: 10px;
                 spacing: 10px;
@@ -1819,7 +1863,7 @@ export component MainWindow inherits Window {
                         border-radius: root.mac ? 17px : 7px;
                         border-width: Theme.hair;
                         border-color: root.grep-open ? Theme.cap-ring : grep-hit.has-hover ? Theme.line : transparent;
-                        background: root.grep-open ? Theme.cap : grep-hit.has-hover ? Theme.hover : root.mac ? Theme.glass : transparent;
+                        background: root.grep-open ? Theme.cap : grep-hit.has-hover ? Theme.hover : root.mac ? Theme.control : transparent;
                         accessible-role: button;
                         accessible-label: root.word-grep-button;
                         accessible-action-default => { root.grep-toggled(); }
@@ -1849,6 +1893,7 @@ export component MainWindow inherits Window {
                 // (29 November, the owner).
                 VerticalLayout {
                 horizontal-stretch: 1;
+                min-width: 0px;
                 spacing: 0px;
                 // The box and its placeholder, stacked: Slint's `TextInput` has
                 // no placeholder, so the hint is drawn under it and hidden the
@@ -1861,8 +1906,8 @@ export component MainWindow inherits Window {
                     clip: false;
                     height: root.field-height + (root.q-shown - 1) * root.q-pitch;
                     property <length> corner: root.mac ? min(30px, root.field-height / 2) : 8px;
-                    background: root.mac ? (Theme.dark ? #181e29b8 : Theme.glass) : Theme.panel;
-                    drop-shadow-blur: root.mac ? 14px : 0px;
+                    background: root.mac ? Theme.search-surface : Theme.panel;
+                    drop-shadow-blur: root.mac ? 11px : 0px;
                     drop-shadow-offset-y: root.mac ? 3px : 0px;
                     drop-shadow-color: root.mac ? #00000018 : transparent;
                     border-top-left-radius: field.corner;
@@ -1870,7 +1915,7 @@ export component MainWindow inherits Window {
                     border-bottom-left-radius: root.grep-open ? 0px : field.corner;
                     border-bottom-right-radius: root.grep-open ? 0px : field.corner;
                     border-width: Theme.hair;
-                    border-color: input.has-focus ? (root.mac ? Theme.focus.with-alpha(0.48) : Theme.focus)
+                    border-color: input.has-focus ? (root.mac ? Theme.focus.with-alpha(0.32) : Theme.focus)
                         : root.mac ? Theme.rim : Theme.line;
                     // One number for every layer: the runs, the capsules, the
                     // caret and a press are all placed from it.
@@ -2826,7 +2871,7 @@ export component MainWindow inherits Window {
                     if root.plus-asked && input.has-focus && root.sels.length == 0 && !root.lens-open
                         && root.caret-line >= root.q-first && root.caret-line < root.q-first + root.q-shown: Rectangle {
                         x: clamp(field.pad + root.caret-x - 11px, 0px, field.width - 22px);
-                        y: field.top + (root.caret-line - root.q-first) * root.q-pitch - 22px;
+                        y: max(root.unified-search ? -9px : -22px, field.top + (root.caret-line - root.q-first) * root.q-pitch - 22px);
                         width: 22px;
                         height: 20px;
                         border-radius: 10px;
@@ -2881,7 +2926,7 @@ export component MainWindow inherits Window {
                         visible: root.hov-on || self.over || field.pair-keep;
                         // Placed by its buttons: the effect grows to their right.
                         x: clamp(field.pad + root.hov-x - pair-btns.preferred-width - 4px + 5px, 0px, field.width - self.width);
-                        y: field.top + root.hov-line * root.q-pitch - 24px;
+                        y: max(root.unified-search ? -9px : -24px, field.top + root.hov-line * root.q-pitch - 24px);
                         width: pair-row.preferred-width + 4px;
                         height: 26px;
                         border-radius: 13px;
@@ -2976,6 +3021,7 @@ export component MainWindow inherits Window {
                 // of reading beside it. Hidden until asked for.
                 Rectangle {
                     visible: root.grep-open;
+                    min-width: 0px;
                     height: root.q-inside;
                     background: Theme.cap-read;
                     border-bottom-left-radius: 8px;
@@ -3381,7 +3427,7 @@ export component MainWindow inherits Window {
                     border-radius: root.mac ? 17px : 7px;
                     border-width: Theme.hair;
                     border-color: filter-hit.has-hover ? Theme.line : transparent;
-                    background: filter-hit.has-hover ? Theme.hover : root.mac ? Theme.glass : transparent;
+                    background: filter-hit.has-hover ? Theme.hover : root.mac ? Theme.control : transparent;
                     // One picture, the filters' own; `:` and the list say the rest.
                     Image {
                         width: 18px;
@@ -3437,7 +3483,7 @@ export component MainWindow inherits Window {
                         }
                         HorizontalLayout {
                             horizontal-stretch: 1;
-                            padding-left: root.mac ? 16px : 8px;
+                            padding-left: root.mac ? root.sidebar-width + 16px : 8px;
                             padding-right: 12px;
                             spacing: 8px;
                         if root.fix-said != "": Rectangle {
@@ -3519,7 +3565,7 @@ export component MainWindow inherits Window {
                                         x: parent.lead-w;
                                         width: parent.width - parent.lead-w;
                                         border-radius: root.mac ? 11px : 6px;
-                                        background: root.mac ? (chip-touch.has-hover ? Theme.hover : Theme.glass)
+                                        background: root.mac ? (chip-touch.has-hover ? Theme.hover : Theme.control)
                                             : chip-touch.has-hover ? Theme.panel-2 : transparent;
                                         chip-text := Text {
                                             x: 8px;
@@ -3574,7 +3620,7 @@ export component MainWindow inherits Window {
                                 width: more-word.preferred-width + 34px;
                                 height: 22px;
                                 border-radius: root.mac ? 11px : 6px;
-                                background: more-hit.has-hover ? Theme.panel-2 : root.mac ? Theme.glass : Theme.ground;
+                                background: more-hit.has-hover ? Theme.panel-2 : root.mac ? Theme.control : Theme.ground;
                                 accessible-role: button;
                                 accessible-label: root.word-narrow-all;
                                 accessible-action-default => { more-list.show(); }
@@ -3798,7 +3844,7 @@ export component MainWindow inherits Window {
                 width: root.rail-w;
                 background: root.mac ? transparent : Theme.ground;
 
-                if root.mac && root.rail-shown: Rectangle {
+                if root.mac && root.rail-shown && root.sidebar-width == 0px: Rectangle {
                     x: 6px;
                     y: 6px;
                     width: parent.width - 12px;
@@ -3842,13 +3888,16 @@ export component MainWindow inherits Window {
                 // at a time, the rail being too narrow for two halves.
                 Rectangle {
                     visible: root.rail-shown;
+                    // The sidebar starts below the traffic lights, alongside the search.
+                    y: root.sidebar-width > 0px ? 44px - title-slot.height - search-row.height : 0px;
+                    height: parent.height - self.y;
                     width: parent.width - 1px;
                 VerticalLayout {
                     padding-bottom: root.mac ? 14px : 0px;
                     spacing: 0px;
 
                     HorizontalLayout {
-                        padding-top: root.mac ? 16px : 10px;
+                        padding-top: root.sidebar-width > 0px ? 26px : root.mac ? 16px : 10px;
                         padding-left: root.mac ? 15px : 10px;
                         padding-right: root.mac ? 15px : 6px;
                         padding-bottom: 2px;
@@ -4303,7 +4352,7 @@ export component MainWindow inherits Window {
                                 background: slot-box.highlighted ? Theme.finder-selection
                                     : (here.picked || i == root.selected) ? (root.mac ? Theme.ink.with-alpha(0.14) : Theme.selection)
                                     : rowtouch.has-hover ? Theme.hover
-                                    : root.mac && Math.mod(i, 2) == 1 ? Theme.ink.with-alpha(0.035)
+                                    : root.mac && Math.mod(i, 2) == 1 ? Theme.ink.with-alpha(0.025)
                                     : transparent;
                             }
 
@@ -5212,7 +5261,7 @@ export component MainWindow inherits Window {
         // foot, as a desktop puts it; the answer's count is its first word.
         Rectangle {
             height: 28px;
-            background: Theme.ground;
+            background: root.mac ? Theme.panel : Theme.ground;
 
             Rectangle {
                 y: 0px;
@@ -5547,17 +5596,19 @@ export component MainWindow inherits Window {
             property <length> inset: 24px;
             x: root.peek-full ? self.inset : peek-slot.absolute-position.x - parent.absolute-position.x;
             y: root.peek-full ? self.inset : peek-slot.absolute-position.y - parent.absolute-position.y;
-            width: root.peek-full ? parent.width - 2 * self.inset : peek-slot.width;
-            height: root.peek-full ? parent.height - 2 * self.inset : peek-slot.height;
-            background: root.mac ? Theme.sidebar : Theme.panel-2;
-            border-width: root.peek-full ? Theme.hair : 0px;
-            border-color: Theme.line;
+            width: root.peek-full ? parent.width - 2 * self.inset : peek-slot.width - root.preview-margin;
+            height: root.peek-full ? parent.height - 2 * self.inset : max(0px, peek-slot.height - root.preview-margin);
+            background: root.mac ? Theme.inspector : Theme.panel-2;
+            border-width: root.peek-full || root.mac ? Theme.hair : 0px;
+            border-radius: root.mac ? 20px : 0px;
+            border-color: root.mac ? Theme.ink.with-alpha(0.06) : Theme.line;
 
             Rectangle {
                 x: 0;
                 width: peekgrip.has-hover || peekgrip.pressed ? 2px : 1px;
-                height: parent.height;
-                background: peekgrip.has-hover || peekgrip.pressed ? Theme.focus : Theme.line;
+                height: root.mac ? min(56px, parent.height) : parent.height;
+                y: (parent.height - self.height) / 2;
+                background: peekgrip.has-hover || peekgrip.pressed ? Theme.focus : root.mac ? transparent : Theme.line;
             }
 
             VerticalLayout {
@@ -5570,12 +5621,14 @@ export component MainWindow inherits Window {
                 // The name wraps rather than cuts: its end is what tells
                 // two versions apart.
                 Rectangle {
-                    background: root.mac ? Theme.glass : Theme.panel-2;
+                    background: root.mac ? transparent : Theme.panel-2;
 
                     Rectangle {
+                        x: root.mac ? 18px : 0px;
+                        width: parent.width - 2 * self.x;
                         y: parent.height - 1px;
                         height: 1px;
-                        background: Theme.line;
+                        background: root.mac ? Theme.ink.with-alpha(0.08) : Theme.line;
                     }
 
                     VerticalLayout {
@@ -6533,12 +6586,14 @@ export component MainWindow inherits Window {
                 // `preferred-height` from its parent is a circle.
                 if !root.peek-many: Rectangle {
                     vertical-stretch: 0;
-                    background: Theme.panel;
+                    background: root.mac ? transparent : Theme.panel;
 
                     Rectangle {
+                        x: root.mac ? 18px : 0px;
+                        width: parent.width - 2 * self.x;
                         y: 0;
                         height: 1px;
-                        background: Theme.line;
+                        background: root.mac ? Theme.ink.with-alpha(0.08) : Theme.line;
                     }
 
                     VerticalLayout {

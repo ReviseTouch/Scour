@@ -575,7 +575,7 @@ pub(super) fn crumbs(w: &MainWindow, dir: &str) -> ModelRc<PeekCrumb> {
     let apart = |parts: &[(String, String)], i: usize| i > 0 && !(i == 1 && parts[0].0 == "/");
     let adv = w.get_peek_adv().max(1.0);
     let inset = if w.get_mac() { 30.0 } else { 22.0 };
-    let room = w.get_preview_width() - 1.0 - inset;
+    let room = w.get_preview_width() - w.get_preview_margin() - 1.0 - inset;
     let wide = |parts: &[(String, String)]| -> f32 {
         parts
             .iter()
