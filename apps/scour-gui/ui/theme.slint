@@ -134,6 +134,9 @@ export global Theme {
 
 export global Fonts {
     in property <string> mono: "monospace";
+    // A key's name: the mono face, except where that face draws a Mac's marks
+    // smaller than its letters. Filled from `wording::keys_family`.
+    in property <string> keys: "monospace";
     in property <length> size: 14px;
     // Not shared with the other faces: this window's own second text size.
     out property <length> small: 12px;
