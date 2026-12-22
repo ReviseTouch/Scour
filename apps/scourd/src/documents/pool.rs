@@ -291,17 +291,18 @@ fn bound(command: &mut Command) {
 #[cfg(not(unix))]
 fn bound(_command: &mut Command) {}
 
-/// A job object that holds the extractor to its memory and kills it with
-/// the service.
+/// A job object that holds the extractor to its memory and to one process, and
+/// kills it with the service.
 #[cfg(windows)]
 mod job {
     use std::os::windows::io::AsRawHandle as _;
     use std::process::Child;
 
     use windows_sys::Win32::System::JobObjects::{
-        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE,
-        JOB_OBJECT_LIMIT_PROCESS_MEMORY, JOBOBJECT_EXTENDED_LIMIT_INFORMATION,
-        JobObjectExtendedLimitInformation, SetInformationJobObject,
+        AssignProcessToJobObject, CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS,
+        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_MEMORY,
+        JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JobObjectExtendedLimitInformation,
+        SetInformationJobObject,
     };
 
     pub(super) fn confine(child: &Child) {
@@ -313,8 +314,11 @@ mod job {
                 return;
             }
             let mut info: JOBOBJECT_EXTENDED_LIMIT_INFORMATION = std::mem::zeroed();
-            info.BasicLimitInformation.LimitFlags =
-                JOB_OBJECT_LIMIT_PROCESS_MEMORY | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE;
+            info.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_PROCESS_MEMORY
+                | JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+                | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
+            // Itself: a document that takes it over starts no program.
+            info.BasicLimitInformation.ActiveProcessLimit = 1;
             info.ProcessMemoryLimit = super::MEMORY as usize;
             SetInformationJobObject(
                 job,

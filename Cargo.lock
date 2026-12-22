@@ -5741,12 +5741,14 @@ dependencies = [
  "scour-formats",
  "sevenz-rust2",
  "structured-zstd",
+ "tempfile",
 ]
 
 [[package]]
 name = "scour-extractor"
 version = "0.2.0-alpha.14"
 dependencies = [
+ "libc",
  "scour-doctext",
  "scour-extract",
  "serde_json",

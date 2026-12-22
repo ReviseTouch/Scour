@@ -493,12 +493,20 @@ fn target_bytes(clean: &str) -> Vec<u8> {
     out
 }
 
+/// The folder, made if it is not there, and refused if it is not this account's
+/// own: the name under `/tmp` is one anybody could have taken first, and what is
+/// written there is somebody's file out of an archive.
 fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
     std::fs::create_dir_all(dir)?;
     #[cfg(unix)]
     {
-        use std::os::unix::fs::PermissionsExt as _;
-        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        use std::os::unix::fs::{MetadataExt as _, PermissionsExt as _};
+        let md = std::fs::symlink_metadata(dir)?;
+        // SAFETY: takes nothing and cannot fail.
+        if !md.is_dir() || md.uid() != unsafe { libc::geteuid() } {
+            return Err(std::io::ErrorKind::PermissionDenied.into());
+        }
+        std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700))?;
     }
     Ok(())
 }
@@ -506,10 +514,14 @@ fn ensure_private_dir(dir: &Path) -> std::io::Result<()> {
 #[cfg(unix)]
 fn open_private(path: &Path) -> std::io::Result<File> {
     use std::os::unix::fs::OpenOptionsExt as _;
+    // Made here, never written through: a link or a file left at the name goes.
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => {}
+    }
     File::options()
         .write(true)
-        .create(true)
-        .truncate(true)
+        .create_new(true)
         .mode(0o600)
         .open(path)
 }
@@ -517,4 +529,35 @@ fn open_private(path: &Path) -> std::io::Result<File> {
 #[cfg(not(unix))]
 fn open_private(path: &Path) -> std::io::Result<File> {
     File::create(path)
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt as _;
+
+    /// A folder anybody could have made first is used only as this account's own,
+    /// and nothing is written through a link left inside it.
+    #[test]
+    fn a_member_is_written_nowhere_but_into_its_own_folder() {
+        let tmp = tempfile::tempdir().expect("tmpdir");
+        let (dir, theirs) = (tmp.path().join("preview"), tmp.path().join("theirs"));
+        std::fs::create_dir(&dir).expect("mkdir");
+        std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o777)).expect("mode");
+        ensure_private_dir(&dir).expect("ours");
+        let mode = std::fs::metadata(&dir).expect("stat").permissions().mode();
+        assert_eq!(mode & 0o777, 0o700);
+
+        std::fs::write(&theirs, b"kept").expect("write");
+        let member = dir.join("member");
+        std::os::unix::fs::symlink(&theirs, &member).expect("link");
+        write_private(&member, b"new").expect("write");
+        assert_eq!(std::fs::read(&theirs).expect("read"), b"kept");
+        assert_eq!(std::fs::read(&member).expect("read"), b"new");
+
+        let link = tmp.path().join("link");
+        std::os::unix::fs::symlink(&dir, &link).expect("link");
+        assert!(ensure_private_dir(&link).is_err(), "a link is somebody's choice");
+        assert!(ensure_private_dir(Path::new("/usr")).is_err(), "another's");
+    }
 }

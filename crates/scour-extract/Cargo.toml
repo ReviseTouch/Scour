@@ -36,3 +36,6 @@ icu_normalizer = { workspace = true }
 # The zone an MS-DOS time is read in.
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"
