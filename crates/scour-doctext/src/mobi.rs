@@ -103,10 +103,7 @@ pub fn flow(bytes: &[u8]) -> Result<Flow, String> {
             cover = book.record(first_image + off);
         }
     }
-    let description = said
-        .iter()
-        .find(|(k, _)| *k == 103)
-        .map(|(_, v)| v.clone());
+    let description = said.iter().find(|(k, _)| *k == 103).map(|(_, v)| v.clone());
 
     let mut b = Builder::default();
     if let Some(c) = cover {
@@ -159,13 +156,19 @@ pub fn flow(bytes: &[u8]) -> Result<Flow, String> {
     }
     let html = decode(&text, utf8);
     // A picture is named by its record, `recindex="00012"`, counted from one.
-    let html = html.replace("recindex=\"", "src=\"rec:").replace("recindex='", "src='rec:");
+    let html = html
+        .replace("recindex=\"", "src=\"rec:")
+        .replace("recindex='", "src='rec:");
     b.rule();
     crate::html::read(&html, &mut b, &mut |src| {
         // KF8 names it `kindle:embed:000A?mime=image/jpeg`, counted in base 32.
         let n = match src.strip_prefix("kindle:embed:") {
             Some(code) => usize::from_str_radix(code.split('?').next()?, 32).ok()?,
-            None => src.strip_prefix("rec:")?.trim_start_matches('0').parse().ok()?,
+            None => src
+                .strip_prefix("rec:")?
+                .trim_start_matches('0')
+                .parse()
+                .ok()?,
         };
         (first_image != usize::MAX)
             .then(|| book.record(first_image + n - 1).map(<[u8]>::to_vec))

@@ -147,7 +147,12 @@ fn colour(p: &Player, r: &[u8], at: usize) -> Rgb {
 fn points(r: &[u8], at: usize, n: usize) -> Vec<(f64, f64)> {
     let room = r.len().saturating_sub(at) / 4;
     (0..n.min(room).min(MOST_POINTS))
-        .map(|i| (f64::from(r.i16_at(at + i * 4)), f64::from(r.i16_at(at + i * 4 + 2))))
+        .map(|i| {
+            (
+                f64::from(r.i16_at(at + i * 4)),
+                f64::from(r.i16_at(at + i * 4 + 2)),
+            )
+        })
         .collect()
 }
 
@@ -165,7 +170,12 @@ fn region(r: &[u8]) -> Vec<[f64; 4]> {
             if o + 4 > r.len() {
                 return out;
             }
-            out.push([f64::from(r.u16_at(o)), top, f64::from(r.u16_at(o + 2)), bottom]);
+            out.push([
+                f64::from(r.u16_at(o)),
+                top,
+                f64::from(r.u16_at(o + 2)),
+                bottom,
+            ]);
         }
         at += 6 + count * 2 + 2;
         if at >= r.len() {
@@ -312,7 +322,11 @@ fn record(p: &mut Player, func: u16, words: usize, r: &[u8]) {
         0x01F9 => p.add_object(Object::Brush(Brush::Solid([128, 128, 128]))),
         0x00F7 => p.add_object(Object::Palette(palette_entries(r, 4, usize::from(uw(1))))),
         0x0234 => p.select_palette(usize::from(uw(0))),
-        0x0037 => p.set_palette_entries(None, usize::from(uw(0)), &palette_entries(r, 4, usize::from(uw(1)))),
+        0x0037 => p.set_palette_entries(
+            None,
+            usize::from(uw(0)),
+            &palette_entries(r, 4, usize::from(uw(1))),
+        ),
         0x06FF => p.add_object(Object::Region(region(r))),
         0x012D => {
             if let Some(o) = p.object(usize::from(uw(0))) {
@@ -380,7 +394,14 @@ fn record(p: &mut Player, func: u16, words: usize, r: &[u8]) {
                 ..Options::default()
             };
             let usage = u32::from(uw(2));
-            packed(p, r.get(22..), usage, (w(10), w(9), w(8), w(7)), r.u32_at(0), &opts);
+            packed(
+                p,
+                r.get(22..),
+                usage,
+                (w(10), w(9), w(8), w(7)),
+                r.u32_at(0),
+                &opts,
+            );
         }
         0x0D33 => {
             let usage = u32::from(uw(0));
@@ -388,14 +409,28 @@ fn record(p: &mut Player, func: u16, words: usize, r: &[u8]) {
                 part: Some([w(4) as i64, w(3) as i64, w(6) as i64, w(5) as i64]),
                 ..Options::default()
             };
-            packed(p, r.get(18..), usage, (w(8), w(7), w(6), w(5)), 0x00CC_0020, &opts);
+            packed(
+                p,
+                r.get(18..),
+                usage,
+                (w(8), w(7), w(6), w(5)),
+                0x00CC_0020,
+                &opts,
+            );
         }
         _ => {}
     }
 }
 
 /// A packed DIB drawn over a destination: x, y, width, height.
-fn packed(p: &mut Player, d: Option<&[u8]>, usage: u32, dest: (f64, f64, f64, f64), rop: u32, opts: &Options) {
+fn packed(
+    p: &mut Player,
+    d: Option<&[u8]>,
+    usage: u32,
+    dest: (f64, f64, f64, f64),
+    rop: u32,
+    opts: &Options,
+) {
     let opts = Options {
         palette: &p.palette,
         key: opts.key.or(dib::rop_key(rop)),
@@ -424,7 +459,15 @@ fn device(p: &mut Player, d: Option<&[u8]>, dest: (f64, f64, f64, f64), rop: u32
 /// `n` palette entries from `at`: red, green, blue and a flag.
 fn palette_entries(r: &[u8], at: usize, n: usize) -> Vec<Rgb> {
     let room = r.len().saturating_sub(at) / 4;
-    (0..n.min(room).min(256)).map(|i| [r.u8_at(at + i * 4), r.u8_at(at + i * 4 + 1), r.u8_at(at + i * 4 + 2)]).collect()
+    (0..n.min(room).min(256))
+        .map(|i| {
+            [
+                r.u8_at(at + i * 4),
+                r.u8_at(at + i * 4 + 1),
+                r.u8_at(at + i * 4 + 2),
+            ]
+        })
+        .collect()
 }
 
 fn ext_text(p: &mut Player, r: &[u8]) {
@@ -448,7 +491,10 @@ fn ext_text(p: &mut Player, r: &[u8]) {
     let text = gdi::decode(bytes, p.dc.font.charset);
     let dx_at = at + n + n % 2;
     let dx: Vec<f64> = (0..n)
-        .map_while(|i| r.get(dx_at + i * 2..dx_at + i * 2 + 2).map(|_| f64::from(r.i16_at(dx_at + i * 2))))
+        .map_while(|i| {
+            r.get(dx_at + i * 2..dx_at + i * 2 + 2)
+                .map(|_| f64::from(r.i16_at(dx_at + i * 2)))
+        })
         .collect();
     // A multi-byte code page has a step for each byte, and a character of
     // two bytes has two; the spacing is kept only where they line up.

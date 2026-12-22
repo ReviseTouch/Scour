@@ -79,7 +79,11 @@ pub(super) fn api_openers(stream: &mut TcpStream, client: &Pool, req: &http::Req
         return;
     };
     if scour_core::path::split_archive_member(path).is_some() {
-        http::fail(stream, "400 Bad Request", "archive entries cannot be opened directly here");
+        http::fail(
+            stream,
+            "400 Bad Request",
+            "archive entries cannot be opened directly here",
+        );
         return;
     }
     if !matches!(
@@ -114,7 +118,11 @@ pub(super) fn api_open_with(stream: &mut TcpStream, client: &Pool, req: &http::R
         return;
     };
     if scour_core::path::split_archive_member(path).is_some() {
-        http::fail(stream, "400 Bad Request", "archive entries cannot be opened directly here");
+        http::fail(
+            stream,
+            "400 Bad Request",
+            "archive entries cannot be opened directly here",
+        );
         return;
     }
     if !matches!(

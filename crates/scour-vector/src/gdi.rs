@@ -231,7 +231,11 @@ impl Player {
     /// high byte the place of a colour in the selected palette.
     pub fn colorref(&self, v: u32) -> Rgb {
         if v >> 24 == 1 {
-            return self.palette.get((v & 0xFFFF) as usize).copied().unwrap_or(BLACK);
+            return self
+                .palette
+                .get((v & 0xFFFF) as usize)
+                .copied()
+                .unwrap_or(BLACK);
         }
         [v as u8, (v >> 8) as u8, (v >> 16) as u8]
     }
@@ -270,7 +274,13 @@ impl Player {
     /// Page space to the output's: the mapping mode, window and viewport.
     pub fn page(&self) -> Xform {
         let dc = &self.dc;
-        let ratio = |v: f64, w: f64| if w == 0.0 || !w.is_finite() { 1.0 } else { v / w };
+        let ratio = |v: f64, w: f64| {
+            if w == 0.0 || !w.is_finite() {
+                1.0
+            } else {
+                v / w
+            }
+        };
         let (sx, sy, vorg) = match self.space {
             Space::Frame { frame } => (
                 ratio(frame.0, dc.win_ext.0),
@@ -646,7 +656,11 @@ impl Player {
             num(width)
         );
         if join == "miter" && self.dc.miter > 0.0 {
-            let _ = write!(out, r#" stroke-miterlimit="{}""#, num(self.dc.miter.max(1.0)));
+            let _ = write!(
+                out,
+                r#" stroke-miterlimit="{}""#,
+                num(self.dc.miter.max(1.0))
+            );
         }
         if dashes.iter().any(|d| *d > 0.0) {
             let list: Vec<String> = dashes.iter().map(|d| num(d * unit)).collect();
@@ -1078,7 +1092,10 @@ impl Player {
     /// A triangle shaded between its corners' colours, drawn in their mean.
     pub fn gradient_triangle(&mut self, pts: [(f64, f64); 3], colors: [Rgb; 3]) {
         let mean: Vec<u8> = (0..3)
-            .map(|k| ((u16::from(colors[0][k]) + u16::from(colors[1][k]) + u16::from(colors[2][k])) / 3) as u8)
+            .map(|k| {
+                ((u16::from(colors[0][k]) + u16::from(colors[1][k]) + u16::from(colors[2][k])) / 3)
+                    as u8
+            })
             .collect();
         let d = self.devs(&pts);
         let mut p = PathData::default();
@@ -1095,7 +1112,16 @@ impl Player {
 
     /// A bitmap stretched over a logical rectangle, its raster operation
     /// as near as SVG's blending comes.
-    pub fn image(&mut self, x: f64, y: f64, w: f64, h: f64, picture: &Picture, rop: u32, opacity: f64) {
+    pub fn image(
+        &mut self,
+        x: f64,
+        y: f64,
+        w: f64,
+        h: f64,
+        picture: &Picture,
+        rop: u32,
+        opacity: f64,
+    ) {
         if self.recording.is_some() || w == 0.0 || h == 0.0 {
             return;
         }
@@ -1142,7 +1168,15 @@ impl Player {
     /// `ExtTextOut`: `text` at a logical point, its characters `dx` apart
     /// where the record says, an opaque rectangle under it and a clip
     /// around it where its options say.
-    pub fn text(&mut self, x: f64, y: f64, text: &str, dx: Option<&[f64]>, options: u32, rect: Option<[f64; 4]>) {
+    pub fn text(
+        &mut self,
+        x: f64,
+        y: f64,
+        text: &str,
+        dx: Option<&[f64]>,
+        options: u32,
+        rect: Option<[f64; 4]>,
+    ) {
         let m = self.m();
         if options & 0x2 != 0
             && let Some(r) = rect
@@ -1164,7 +1198,11 @@ impl Player {
         }
         let dc = self.dc.clone();
         let font = &dc.font;
-        let (rx, ry) = if dc.text_align & 1 != 0 { dc.cur } else { (x, y) };
+        let (rx, ry) = if dc.text_align & 1 != 0 {
+            dc.cur
+        } else {
+            (x, y)
+        };
         let at = self.dev(rx, ry);
         let em_logical = if font.height < 0.0 {
             -font.height
@@ -1237,7 +1275,10 @@ impl Player {
             _ => 0.0,
         };
         for (along, down) in [(start, baseline - em), (start + long, baseline + 0.3 * em)] {
-            self.svg.reach.add(at.0 + along * cos - down * sin, at.1 + along * sin + down * cos);
+            self.svg.reach.add(
+                at.0 + along * cos - down * sin,
+                at.1 + along * sin + down * cos,
+            );
         }
         let mut element = String::new();
         let clipped = options & 0x4 != 0 && rect.is_some();
@@ -1267,7 +1308,11 @@ impl Player {
             num(em)
         );
         if font.weight >= 550 {
-            let _ = write!(element, r#" font-weight="{}""#, font.weight.min(900) / 100 * 100);
+            let _ = write!(
+                element,
+                r#" font-weight="{}""#,
+                font.weight.min(900) / 100 * 100
+            );
         }
         if font.italic {
             element.push_str(r#" font-style="italic""#);
@@ -1296,7 +1341,11 @@ impl Player {
             let _ = write!(element, r#" x="{}""#, xs.join(" "));
         } else if shaped && dx.is_some() && total.abs() > 0.0 {
             // Shaped as a whole, then made as long as the writer measured it.
-            let _ = write!(element, r#" textLength="{}" lengthAdjust="spacingAndGlyphs""#, num(total.abs()));
+            let _ = write!(
+                element,
+                r#" textLength="{}" lengthAdjust="spacingAndGlyphs""#,
+                num(total.abs())
+            );
         }
         element.push('>');
         let words: String = chars.iter().map(|(c, _)| *c).collect();
@@ -1345,7 +1394,11 @@ fn ellipse_part(
         let (ta, tb) = (tangent(a), tangent(b));
         let c1 = (pa.0 + k * ta.0, pa.1 + k * ta.1);
         let c2 = (pb.0 - k * tb.0, pb.1 - k * tb.1);
-        p.cubic_to(m.apply(c1.0, c1.1), m.apply(c2.0, c2.1), m.apply(pb.0, pb.1));
+        p.cubic_to(
+            m.apply(c1.0, c1.1),
+            m.apply(c2.0, c2.1),
+            m.apply(pb.0, pb.1),
+        );
         pts.push(pa);
         pts.push(pb);
     }
@@ -1372,12 +1425,19 @@ fn families(font: &Font, ideographs: bool) -> String {
     let face = face.trim();
     let lower = face.to_ascii_lowercase();
     let has = |words: &[&str]| words.iter().any(|w| lower.contains(w));
-    let kind = if has(&["courier", "mono", "consol", "lucida console", "fixedsys", "terminal"])
-        || font.family & 0xF0 == 0x30
+    let kind = if has(&[
+        "courier",
+        "mono",
+        "consol",
+        "lucida console",
+        "fixedsys",
+        "terminal",
+    ]) || font.family & 0xF0 == 0x30
     {
         "monospace"
-    } else if has(&["times", "roman", "serif", "georgia", "garamond", "cambria", "bookman", "palatino"])
-        && !has(&["sans"])
+    } else if has(&[
+        "times", "roman", "serif", "georgia", "garamond", "cambria", "bookman", "palatino",
+    ]) && !has(&["sans"])
         || font.family & 0xF0 == 0x10
     {
         "serif"
@@ -1408,7 +1468,10 @@ fn families(font: &Font, ideographs: bool) -> String {
 /// whose characters are Adobe's symbol set at the places of Latin ones.
 fn is_symbol(font: &Font) -> bool {
     let face = font.face.trim().to_ascii_lowercase();
-    face == "symbol" || face == "euclid symbol" || face == "mt symbol" || font.charset == 2 && face.ends_with(" symbol")
+    face == "symbol"
+        || face == "euclid symbol"
+        || face == "mt symbol"
+        || font.charset == 2 && face.ends_with(" symbol")
 }
 
 /// A character of Symbol, by its place there or that place moved into the

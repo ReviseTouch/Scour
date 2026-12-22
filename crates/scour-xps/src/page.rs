@@ -43,8 +43,15 @@ pub(crate) fn draw(doc: &mut Document, page: &PageRef) -> Option<String> {
     let text = package::text(&bytes)?;
     let xml = roxmltree::Document::parse(&text).ok()?;
     let root = xml.root_element();
-    let number = |name: &str| root.attribute(name).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| *v > 0.0);
-    let size = number("Width").zip(number("Height")).or(page.size).unwrap_or(LETTER);
+    let number = |name: &str| {
+        root.attribute(name)
+            .and_then(|v| v.trim().parse::<f64>().ok())
+            .filter(|v| *v > 0.0)
+    };
+    let size = number("Width")
+        .zip(number("Height"))
+        .or(page.size)
+        .unwrap_or(LETTER);
     // Dictionaries kept in parts of their own, read before anything is
     // drawn so their elements live as long as the page's.
     let remote: Vec<String> = root
@@ -57,13 +64,18 @@ pub(crate) fn draw(doc: &mut Document, page: &PageRef) -> Option<String> {
         .iter()
         .filter_map(|part| doc.package.read(part).and_then(|b| package::text(&b)))
         .collect();
-    let dictionaries: Vec<roxmltree::Document<'_>> =
-        texts.iter().filter_map(|t| roxmltree::Document::parse(t).ok()).collect();
+    let dictionaries: Vec<roxmltree::Document<'_>> = texts
+        .iter()
+        .filter_map(|t| roxmltree::Document::parse(t).ok())
+        .collect();
     let mut resources = HashMap::new();
     for d in &dictionaries {
         keyed(d.root_element(), &mut resources);
     }
-    for dict in root.descendants().filter(|n| n.tag_name().name() == "ResourceDictionary") {
+    for dict in root
+        .descendants()
+        .filter(|n| n.tag_name().name() == "ResourceDictionary")
+    {
         keyed(dict, &mut resources);
     }
     let mut w = Writer {
@@ -123,7 +135,10 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
     pub fn prop(&self, node: Node<'a, 'i>, name: &str) -> Option<Prop<'a, 'i>> {
         if let Some(v) = node.attribute(name) {
             let v = v.trim();
-            if let Some(key) = v.strip_prefix("{StaticResource").and_then(|r| r.strip_suffix('}')) {
+            if let Some(key) = v
+                .strip_prefix("{StaticResource")
+                .and_then(|r| r.strip_suffix('}'))
+            {
                 return self.resources.get(key.trim()).copied().map(Prop::Element);
             }
             return Some(Prop::Text(v));
@@ -204,7 +219,10 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
                 self.picture(p);
                 std::mem::replace(&mut self.body, saved)
             }
-            other => format!(r#"<rect x="-100000" y="-100000" width="200000" height="200000"{}/>"#, other.attrs("fill")),
+            other => format!(
+                r#"<rect x="-100000" y="-100000" width="200000" height="200000"{}/>"#,
+                other.attrs("fill")
+            ),
         };
         let id = self.id();
         let _ = write!(
@@ -267,7 +285,10 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
         }
         let stroke_attrs = self.stroke(node, &stroke);
         if let Paint::Picture(p) = &fill {
-            let clip = self.clip_of(&Geometry { transform: None, ..g.clone() });
+            let clip = self.clip_of(&Geometry {
+                transform: None,
+                ..g.clone()
+            });
             let _ = write!(self.body, r#"<g clip-path="url(#c{clip})">"#);
             self.picture(p);
             self.body.push_str("</g>");
@@ -295,11 +316,18 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
         if matches!(paint, Paint::None | Paint::Picture(_)) {
             return None;
         }
-        let number = |name: &str| node.attribute(name).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
+        let number = |name: &str| {
+            node.attribute(name)
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+        };
         let width = number("StrokeThickness").unwrap_or(1.0).max(0.0);
         let mut s = paint.attrs("stroke");
         let _ = write!(s, r#" stroke-width="{}""#, num(width));
-        let cap = match node.attribute("StrokeStartLineCap").or(node.attribute("StrokeEndLineCap")) {
+        let cap = match node
+            .attribute("StrokeStartLineCap")
+            .or(node.attribute("StrokeEndLineCap"))
+        {
             Some("Round" | "Triangle") => "round",
             Some("Square") => "square",
             _ => "butt",
@@ -338,17 +366,38 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
         let Some(face) = font.face() else {
             return;
         };
-        let number = |name: &str| node.attribute(name).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite());
-        let (Some(size), Some(x), Some(y)) = (number("FontRenderingEmSize"), number("OriginX"), number("OriginY")) else {
+        let number = |name: &str| {
+            node.attribute(name)
+                .and_then(|v| v.trim().parse::<f64>().ok())
+                .filter(|v| v.is_finite())
+        };
+        let (Some(size), Some(x), Some(y)) = (
+            number("FontRenderingEmSize"),
+            number("OriginX"),
+            number("OriginY"),
+        ) else {
             return;
         };
         if size <= 0.0 {
             return;
         }
-        let rtl = node.attribute("BidiLevel").and_then(|v| v.trim().parse::<u32>().ok()).unwrap_or(0) % 2 == 1;
+        let rtl = node
+            .attribute("BidiLevel")
+            .and_then(|v| v.trim().parse::<u32>().ok())
+            .unwrap_or(0)
+            % 2
+            == 1;
         let unicode = node.attribute("UnicodeString").unwrap_or("");
         let unicode = unicode.strip_prefix("{}").unwrap_or(unicode);
-        let placed = place(&font, &face, node.attribute("Indices").unwrap_or(""), unicode, size, (x, y), rtl);
+        let placed = place(
+            &font,
+            &face,
+            node.attribute("Indices").unwrap_or(""),
+            unicode,
+            size,
+            (x, y),
+            rtl,
+        );
         if placed.is_empty() {
             return;
         }
@@ -386,7 +435,12 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
                 num(gx),
                 num(gy)
             );
-            reach = [reach[0].min(gx), reach[1].min(gy), reach[2].max(gx), reach[3].max(gy)];
+            reach = [
+                reach[0].min(gx),
+                reach[1].min(gy),
+                reach[2].max(gx),
+                reach[3].max(gy),
+            ];
             if self.full() {
                 break;
             }
@@ -409,7 +463,10 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
                 // Any other brush is painted through the glyphs as a clip.
                 other => {
                     let clip = self.id();
-                    let _ = write!(self.defs, r#"<clipPath id="c{clip}" clipPathUnits="userSpaceOnUse">{uses}</clipPath>"#);
+                    let _ = write!(
+                        self.defs,
+                        r#"<clipPath id="c{clip}" clipPathUnits="userSpaceOnUse">{uses}</clipPath>"#
+                    );
                     let _ = write!(self.body, r#"<g clip-path="url(#c{clip})">"#);
                     if let Paint::Picture(p) = other {
                         self.picture(p);
@@ -462,7 +519,13 @@ pub(crate) fn entries(indices: &str) -> Vec<Entry> {
                 rest = after.trim();
             }
             let fields: Vec<&str> = rest.split(',').map(str::trim).collect();
-            let field = |i: usize| fields.get(i).filter(|f| !f.is_empty()).and_then(|f| f.parse::<f64>().ok()).filter(|v| v.is_finite());
+            let field = |i: usize| {
+                fields
+                    .get(i)
+                    .filter(|f| !f.is_empty())
+                    .and_then(|f| f.parse::<f64>().ok())
+                    .filter(|v| v.is_finite())
+            };
             e.glyph = fields.first().and_then(|f| f.parse::<u16>().ok());
             e.advance = field(1);
             e.u = field(2).unwrap_or(0.0);
@@ -509,7 +572,10 @@ pub(crate) fn place(
                 current = entries.next();
             }
             let e = current.unwrap_or_default();
-            let glyph = e.glyph.or_else(|| c.and_then(|c| Font::glyph(face, c))).unwrap_or(0);
+            let glyph = e
+                .glyph
+                .or_else(|| c.and_then(|c| Font::glyph(face, c)))
+                .unwrap_or(0);
             let own = Font::advance(face, glyph) / font.units * 100.0;
             let advance = e.advance.unwrap_or(own);
             let u = if rtl { -own - e.u } else { e.u };
@@ -554,5 +620,9 @@ pub(crate) fn num6(v: f64) -> String {
 
 fn trim(s: String) -> String {
     let t = s.trim_end_matches('0').trim_end_matches('.');
-    if t == "-0" || t.is_empty() { "0".to_owned() } else { t.to_owned() }
+    if t == "-0" || t.is_empty() {
+        "0".to_owned()
+    } else {
+        t.to_owned()
+    }
 }

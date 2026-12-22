@@ -18,15 +18,37 @@ pub const ARCHIVE_SEP: &str = "!/";
 pub fn is_zip_container_ext(ext: &str) -> bool {
     matches!(
         ext,
-        "zip" | "apk" | "aab" | "aar" | "jar" | "war" | "ear" | "whl" | "vsix"
-            | "nupkg" | "crx" | "xpi" | "ipa" | "cbz" | "kmz" | "odt" | "ods"
-            | "odp" | "docx" | "xlsx" | "pptx" | "epub"
+        "zip"
+            | "apk"
+            | "aab"
+            | "aar"
+            | "jar"
+            | "war"
+            | "ear"
+            | "whl"
+            | "vsix"
+            | "nupkg"
+            | "crx"
+            | "xpi"
+            | "ipa"
+            | "cbz"
+            | "kmz"
+            | "odt"
+            | "ods"
+            | "odp"
+            | "docx"
+            | "xlsx"
+            | "pptx"
+            | "epub"
     )
 }
 
 /// Whether `archive_path` supports direct virtual member preview (`archive!/member`).
 pub fn can_preview_archive_members(archive_path: &str) -> bool {
-    let leaf = archive_path.rsplit(['/', '\\']).next().unwrap_or(archive_path);
+    let leaf = archive_path
+        .rsplit(['/', '\\'])
+        .next()
+        .unwrap_or(archive_path);
     is_zip_container_ext(&crate::ext_of(leaf))
 }
 

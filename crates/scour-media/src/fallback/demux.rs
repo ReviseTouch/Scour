@@ -59,7 +59,9 @@ impl Demuxer {
         let n = f.read(&mut head).ok()?;
         let _ = f.seek(SeekFrom::Start(0));
 
-        if n >= 12 && &head[0..4] == b"RIFF" && (&head[8..12] == b"AVI " || &head[8..12] == b"AVIX")
+        if n >= 12
+            && &head[0..4] == b"RIFF"
+            && (&head[8..12] == b"AVI " || &head[8..12] == b"AVIX")
             && let Some(mut avi) = AviDemux::open(f)
         {
             let video = avi.video.take();
@@ -73,7 +75,8 @@ impl Demuxer {
             });
         }
 
-        if n >= 4 && &head[0..4] == b"DKIF"
+        if n >= 4
+            && &head[0..4] == b"DKIF"
             && let Ok(f) = File::open(path)
             && let Some(mut ivf) = IvfDemux::open(f)
         {
@@ -152,7 +155,12 @@ impl SymDemux {
             hint.with_extension(ext);
         }
         let reader = symphonia::default::get_probe()
-            .probe(&hint, mss, FormatOptions::default(), MetadataOptions::default())
+            .probe(
+                &hint,
+                mss,
+                FormatOptions::default(),
+                MetadataOptions::default(),
+            )
             .ok()?;
 
         let mut v_track = None;
@@ -168,7 +176,10 @@ impl SymDemux {
                 .first()
                 .map(|e| e.data.to_vec())
                 .unwrap_or_default();
-            let size = vp.width.zip(vp.height).map(|(w, h)| (u32::from(w), u32::from(h)));
+            let size = vp
+                .width
+                .zip(vp.height)
+                .map(|(w, h)| (u32::from(w), u32::from(h)));
             let tdur = track_duration(t);
             let fps = match (t.num_frames, tdur) {
                 (Some(n), Some(d)) if n > 1 && d.as_secs_f64() > 0.0 => {
@@ -239,7 +250,10 @@ impl SymDemux {
     }
 
     fn seek(&mut self, to: Duration) -> Duration {
-        let track_id = self.v_track.map(|t| t.0).or_else(|| self.a_track.map(|t| t.0));
+        let track_id = self
+            .v_track
+            .map(|t| t.0)
+            .or_else(|| self.a_track.map(|t| t.0));
         let Some(time) = Time::try_from_secs_f64(to.as_secs_f64()) else {
             return to;
         };

@@ -80,12 +80,21 @@ impl Package {
             let Ok(xml) = roxmltree::Document::parse(&text) else {
                 continue;
             };
-            for content in xml.descendants().filter(|n| n.tag_name().name() == "PageContent") {
+            for content in xml
+                .descendants()
+                .filter(|n| n.tag_name().name() == "PageContent")
+            {
                 let Some(source) = content.attribute("Source") else {
                     continue;
                 };
-                let number = |name: &str| content.attribute(name).and_then(|v| v.trim().parse::<f64>().ok());
-                let size = number("Width").zip(number("Height")).filter(|(w, h)| *w > 0.0 && *h > 0.0);
+                let number = |name: &str| {
+                    content
+                        .attribute(name)
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                };
+                let size = number("Width")
+                    .zip(number("Height"))
+                    .filter(|(w, h)| *w > 0.0 && *h > 0.0);
                 pages.push((resolve(&doc, source), size));
                 if pages.len() >= most {
                     return pages;
@@ -103,7 +112,10 @@ impl Package {
             let xml = roxmltree::Document::parse(t).ok()?;
             xml.descendants()
                 .filter(|n| n.tag_name().name() == "Relationship")
-                .find(|n| n.attribute("Type").is_some_and(|t| t.ends_with("/fixedrepresentation")))
+                .find(|n| {
+                    n.attribute("Type")
+                        .is_some_and(|t| t.ends_with("/fixedrepresentation"))
+                })
                 .and_then(|n| n.attribute("Target"))
                 .map(|t| resolve("", t))
         });
@@ -150,7 +162,10 @@ fn normal(name: &str) -> String {
     while i < bytes.len() {
         let hex = |b: u8| (b as char).to_digit(16);
         if bytes[i] == b'%'
-            && let (Some(Some(a)), Some(Some(b))) = (bytes.get(i + 1).map(|&b| hex(b)), bytes.get(i + 2).map(|&b| hex(b)))
+            && let (Some(Some(a)), Some(Some(b))) = (
+                bytes.get(i + 1).map(|&b| hex(b)),
+                bytes.get(i + 2).map(|&b| hex(b)),
+            )
         {
             out.push((a * 16 + b) as u8);
             i += 3;
@@ -173,8 +188,15 @@ pub(crate) fn resolve(base: &str, uri: &str) -> String {
     let joined = match path.strip_prefix('/') {
         Some(rooted) => rooted.to_owned(),
         None => {
-            let dir = base.trim_start_matches('/').rsplit_once('/').map_or("", |(d, _)| d);
-            if dir.is_empty() { path.to_owned() } else { format!("{dir}/{path}") }
+            let dir = base
+                .trim_start_matches('/')
+                .rsplit_once('/')
+                .map_or("", |(d, _)| d);
+            if dir.is_empty() {
+                path.to_owned()
+            } else {
+                format!("{dir}/{path}")
+            }
         }
     };
     let mut parts: Vec<&str> = Vec::new();
@@ -202,7 +224,13 @@ pub(crate) fn text(bytes: &[u8]) -> Option<String> {
             .as_chunks::<2>()
             .0
             .iter()
-            .map(|p| if be { u16::from_be_bytes([p[0], p[1]]) } else { u16::from_le_bytes([p[0], p[1]]) })
+            .map(|p| {
+                if be {
+                    u16::from_be_bytes([p[0], p[1]])
+                } else {
+                    u16::from_le_bytes([p[0], p[1]])
+                }
+            })
             .collect();
         String::from_utf16_lossy(&units)
     };

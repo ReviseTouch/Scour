@@ -123,7 +123,10 @@ pub fn flow(b: &[u8]) -> Result<Flow, String> {
         f.put("Runs", "as administrator");
     }
     if extra.installer {
-        f.put("Installed by", "an installer: it opens what the installer keeps");
+        f.put(
+            "Installed by",
+            "an installer: it opens what the installer keeps",
+        );
     }
     let size = u32_at(b, 52).unwrap_or(0);
     if size > 0 {
@@ -225,7 +228,9 @@ struct Extra {
 fn extra_data(mut b: &[u8]) -> Extra {
     let mut out = Extra::default();
     for _ in 0..64 {
-        let Some(size) = u32_at(b, 0).map(|s| s as usize) else { break };
+        let Some(size) = u32_at(b, 0).map(|s| s as usize) else {
+            break;
+        };
         if size < 8 || size > b.len() {
             break;
         }
@@ -261,7 +266,9 @@ fn id_list_path(list: &[u8]) -> Option<String> {
         if size < 2 {
             break;
         }
-        let Some(item) = list.get(at..at + size) else { break };
+        let Some(item) = list.get(at..at + size) else {
+            break;
+        };
         if let Some(part) = shell_item(item) {
             parts.push(part);
         }
@@ -447,7 +454,10 @@ mod tests {
         assert!(t.contains("Uygulamayı aç"), "{t}");
         assert!(t.contains("opens maximised"), "{t}");
         assert!(t.contains("Ctrl+Alt+F"), "{t}");
-        assert!(t.contains("“SYSTEM”, a fixed disk, serial 1234-ABCD"), "{t}");
+        assert!(
+            t.contains("“SYSTEM”, a fixed disk, serial 1234-ABCD"),
+            "{t}"
+        );
         assert!(t.contains("2024-05-01 08:12:33 UTC"), "{t}");
         assert!(t.contains("121 KB"), "{t}");
     }

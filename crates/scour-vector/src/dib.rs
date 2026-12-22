@@ -55,7 +55,13 @@ pub(crate) fn picture(bmi: &[u8], bits: &[u8], usage: u32, opts: &Options) -> Op
 }
 
 /// `MaskBlt`'s: a bitmap shown only where its monochrome mask is set.
-pub(crate) fn masked(bmi: &[u8], bits: &[u8], usage: u32, mbmi: &[u8], mbits: &[u8]) -> Option<Picture> {
+pub(crate) fn masked(
+    bmi: &[u8],
+    bits: &[u8],
+    usage: u32,
+    mbmi: &[u8],
+    mbits: &[u8],
+) -> Option<Picture> {
     let opts = Options::default();
     let Decoded::Pixels(mut px) = decode(bmi, bits, usage, &opts)? else {
         return picture(bmi, bits, usage, &opts);
@@ -122,7 +128,11 @@ fn decode(bmi: &[u8], bits: &[u8], usage: u32, opts: &Options) -> Option<Decoded
     }
     // BI_BITFIELDS: the three masks follow a 40-byte header, where a longer
     // header holds them — at the same place either way.
-    let masks_after = if compression == 3 && head == 40 { 12 } else { 0 };
+    let masks_after = if compression == 3 && head == 40 {
+        12
+    } else {
+        0
+    };
     let masks = (compression == 3 || compression == 6).then(|| {
         let alpha = if head >= 56 { bmi.u32_at(52) } else { 0 };
         [bmi.u32_at(40), bmi.u32_at(44), bmi.u32_at(48), alpha]
@@ -140,7 +150,10 @@ fn decode(bmi: &[u8], bits: &[u8], usage: u32, opts: &Options) -> Option<Decoded
             if usage == 1 {
                 let index = bmi.u16_at(table + i * 2);
                 let g = (index & 0xff) as u8;
-                opts.palette.get(usize::from(index)).copied().unwrap_or([g, g, g])
+                opts.palette
+                    .get(usize::from(index))
+                    .copied()
+                    .unwrap_or([g, g, g])
             } else if head == 12 {
                 let at = table + i * 3;
                 [bmi.u8_at(at + 2), bmi.u8_at(at + 1), bmi.u8_at(at)]
@@ -201,8 +214,17 @@ fn decode(bmi: &[u8], bits: &[u8], usage: u32, opts: &Options) -> Option<Decoded
                             let v = u32::from_le_bytes([p[0], p[1], p[2], p[3]]);
                             match masks {
                                 Some([r, g, b, a]) => {
-                                    let alpha = if a != 0 && opts.alpha { field(v, a) } else { 255 };
-                                    put(&mut rgba, at, [field(v, r), field(v, g), field(v, b)], alpha);
+                                    let alpha = if a != 0 && opts.alpha {
+                                        field(v, a)
+                                    } else {
+                                        255
+                                    };
+                                    put(
+                                        &mut rgba,
+                                        at,
+                                        [field(v, r), field(v, g), field(v, b)],
+                                        alpha,
+                                    );
                                 }
                                 None => {
                                     let alpha = if opts.alpha { p[3] } else { 255 };
@@ -293,7 +315,8 @@ pub(crate) fn bitmap16(b: &[u8], ink: [u8; 3], paper: [u8; 3], opts: &Options) -
         return None;
     }
     let (w, h) = (w as usize, h as usize);
-    if !matches!(bpp, 1 | 8 | 16 | 24 | 32) || stride * 8 < w * bpp || (w * h) as u64 > MOST_PIXELS {
+    if !matches!(bpp, 1 | 8 | 16 | 24 | 32) || stride * 8 < w * bpp || (w * h) as u64 > MOST_PIXELS
+    {
         return None;
     }
     let bits = b.get(10..)?;
@@ -399,7 +422,10 @@ fn rle(bits: &[u8], w: usize, h: usize, four: bool) -> Vec<u8> {
                 let n = usize::from(n);
                 let bytes = if four { n.div_ceil(2) } else { n };
                 for k in 0..n {
-                    let byte = bits.get(i + if four { k / 2 } else { k }).copied().unwrap_or(0);
+                    let byte = bits
+                        .get(i + if four { k / 2 } else { k })
+                        .copied()
+                        .unwrap_or(0);
                     let c = if four {
                         if k % 2 == 0 { byte >> 4 } else { byte & 0x0f }
                     } else {
@@ -471,7 +497,11 @@ pub(crate) fn split(packed: &[u8], usage: u32) -> Option<(&[u8], &[u8])> {
     } else {
         4
     };
-    let masks = if compression == 3 && head == 40 { 12 } else { 0 };
+    let masks = if compression == 3 && head == 40 {
+        12
+    } else {
+        0
+    };
     let at = head + masks + entries * each;
     (at <= packed.len()).then(|| packed.split_at(at))
 }

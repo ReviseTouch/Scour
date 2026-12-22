@@ -50,7 +50,12 @@ struct Bits<'a> {
 
 impl<'a> Bits<'a> {
     fn new(data: &'a [u8]) -> Bits<'a> {
-        Bits { data, pos: 0, buf: 0, n: 0 }
+        Bits {
+            data,
+            pos: 0,
+            buf: 0,
+            n: 0,
+        }
     }
 
     fn fill(&mut self) {
@@ -91,7 +96,11 @@ impl<'a> Bits<'a> {
         // What is left of the word being read is dropped; when none is, the
         // next word is padding.
         let next = self.pos.saturating_sub(2 * (self.n / 16) as usize);
-        self.pos = if self.n.is_multiple_of(16) { next + 2 } else { next };
+        self.pos = if self.n.is_multiple_of(16) {
+            next + 2
+        } else {
+            next
+        };
         self.buf = 0;
         self.n = 0;
     }
@@ -288,7 +297,8 @@ impl Lzx {
                 bits.align();
                 let r = bits.bytes(12).ok_or("a stored block cut short")?;
                 for k in 0..3 {
-                    self.r[k] = u32::from_le_bytes(r[k * 4..k * 4 + 4].try_into().unwrap_or_default());
+                    self.r[k] =
+                        u32::from_le_bytes(r[k * 4..k * 4 + 4].try_into().unwrap_or_default());
                 }
             }
             _ => return Err(format!("no block of type {}", self.block_type)),
@@ -353,7 +363,12 @@ impl Lzx {
 
 /// Lengths `first..last` of a tree, sent as changes to the last ones through
 /// a small tree of their own.
-fn read_lens(bits: &mut Bits<'_>, lens: &mut [u8], first: usize, last: usize) -> Result<(), String> {
+fn read_lens(
+    bits: &mut Bits<'_>,
+    lens: &mut [u8],
+    first: usize,
+    last: usize,
+) -> Result<(), String> {
     let pre: Vec<u8> = (0..PRETREE).map(|_| bits.read(4) as u8).collect();
     let pre = Tree::new(&pre)?;
     let last = last.min(lens.len());

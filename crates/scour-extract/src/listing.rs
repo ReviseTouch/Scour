@@ -110,7 +110,10 @@ pub fn opens(path: &Path) -> bool {
     let mut head = [0u8; 4];
     let zipped = File::open(path).is_ok_and(|mut f| {
         f.read_exact(&mut head).is_ok()
-            && matches!(&head, b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08" | b"Cr24")
+            && matches!(
+                &head,
+                b"PK\x03\x04" | b"PK\x05\x06" | b"PK\x07\x08" | b"Cr24"
+            )
     });
     zipped
         || format_of(path).is_some_and(|f| {
@@ -129,8 +132,8 @@ pub fn opens(path: &Path) -> bool {
 pub fn entries_of(path: &Path) -> Result<Flow, String> {
     let mut file = open_regular(path)?;
     let mut head = [0u8; 4];
-    let zipped = file.read_exact(&mut head).is_ok()
-        && (head.starts_with(b"PK") || &head == b"Cr24");
+    let zipped =
+        file.read_exact(&mut head).is_ok() && (head.starts_with(b"PK") || &head == b"Cr24");
     use std::io::Seek;
     file.rewind().map_err(|e| e.to_string())?;
     let flow = match format_of(path).map(|f| f.like) {
@@ -863,10 +866,12 @@ mod tests {
             assert_eq!(out, b"hello\n");
         }
         let mut corrupt_bz = Vec::new();
-        assert!(unpacked(&b"BZh91AY&SYcorrupt"[..])
-            .unwrap()
-            .read_to_end(&mut corrupt_bz)
-            .is_err());
+        assert!(
+            unpacked(&b"BZh91AY&SYcorrupt"[..])
+                .unwrap()
+                .read_to_end(&mut corrupt_bz)
+                .is_err()
+        );
     }
 
     #[test]

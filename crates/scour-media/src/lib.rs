@@ -49,9 +49,9 @@ mod system {
     }
 }
 
+mod fallback;
 #[cfg(test)]
 mod tests;
-mod fallback;
 mod wave;
 
 pub use fallback::first_frame;
@@ -159,11 +159,7 @@ impl Link {
     }
 
     fn desired(&self) -> Desired {
-        self.shared
-            .desired
-            .lock()
-            .map(|d| *d)
-            .unwrap_or_default()
+        self.shared.desired.lock().map(|d| *d).unwrap_or_default()
     }
 
     fn picture(&self, width: u32, height: u32, rgba: Vec<u8>) {

@@ -226,8 +226,7 @@ pub(crate) fn run(
 
         // Fill small lookahead queues while playing.
         while !eof
-            && ((vdec.is_some() && v_queue.len() < 4)
-                || (adec.is_some() && a_queue.len() < 6))
+            && ((vdec.is_some() && v_queue.len() < 4) || (adec.is_some() && a_queue.len() < 6))
         {
             match dmx.next_packet() {
                 Some(pkt) if pkt.kind == PacketKind::Video => {
@@ -298,7 +297,9 @@ pub(crate) fn run(
         publish(link, true, false, pos, duration);
 
         let sleep_for = if let Some((next_pts, _)) = v_queue.front() {
-            next_pts.saturating_sub(pos_anchor + clock_anchor.elapsed()).min(IDLE_WAIT)
+            next_pts
+                .saturating_sub(pos_anchor + clock_anchor.elapsed())
+                .min(IDLE_WAIT)
         } else {
             Duration::from_millis(8)
         };

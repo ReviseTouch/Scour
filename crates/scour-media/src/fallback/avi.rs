@@ -53,7 +53,8 @@ impl AviDemux {
         let mut audio = None;
         let (mut fps_num, mut fps_den) = (25u32, 1u32);
         let mut total_frames = 0u64;
-        let (mut audio_bps, mut audio_block, mut audio_scale, mut audio_rate) = (0u32, 0u32, 0u32, 0u32);
+        let (mut audio_bps, mut audio_block, mut audio_scale, mut audio_rate) =
+            (0u32, 0u32, 0u32, 0u32);
         let (mut movi_data, mut movi_end) = (0u64, file_len);
         let mut idx1_pos = None;
         let mut stream_no = 0u8;
@@ -101,16 +102,8 @@ impl AviDemux {
         let index = idx1_pos
             .map(|(pos, sz)| {
                 read_idx1(
-                    &mut file,
-                    pos,
-                    sz,
-                    movi_data,
-                    file_len,
-                    video_idx,
-                    audio_idx,
-                    fps_num,
-                    fps_den,
-                    audio_bps,
+                    &mut file, pos, sz, movi_data, file_len, video_idx, audio_idx, fps_num,
+                    fps_den, audio_bps,
                 )
             })
             .unwrap_or_default();
@@ -433,8 +426,8 @@ pub(super) fn map_fourcc(cc: [u8; 4]) -> Option<VideoCodec> {
         b"H264" | b"AVC1" | b"X264" | b"DAVC" | b"VSSH" => VideoCodec::H264,
         b"HEVC" | b"H265" | b"HVC1" | b"HEV1" | b"X265" => VideoCodec::Hevc,
         b"AV01" => VideoCodec::Av1,
-        b"FMP4" | b"MP4V" | b"XVID" | b"DIVX" | b"DX50" | b"DIV4" | b"MP4S" | b"M4S2"
-        | b"3IV2" | b"BLZ0" | b"RMP4" => VideoCodec::Mpeg4,
+        b"FMP4" | b"MP4V" | b"XVID" | b"DIVX" | b"DX50" | b"DIV4" | b"MP4S" | b"M4S2" | b"3IV2"
+        | b"BLZ0" | b"RMP4" => VideoCodec::Mpeg4,
         b"VP80" => VideoCodec::Vp8,
         b"MPG1" | b"MPEG" | b"PIM1" => VideoCodec::Mpeg1,
         b"MJPG" | b"JPEG" | b"DMB1" | b"LJPG" => VideoCodec::Mjpeg,
@@ -466,5 +459,8 @@ fn next_chunk(file: &mut File, limit: u64) -> Option<([u8; 4], u64, u64)> {
 }
 
 fn padded_end(start: u64, size: u64, limit: u64) -> u64 {
-    start.saturating_add(size).saturating_add(size & 1).min(limit)
+    start
+        .saturating_add(size)
+        .saturating_add(size & 1)
+        .min(limit)
 }

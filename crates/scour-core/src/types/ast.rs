@@ -319,7 +319,10 @@ mod tests {
 
     #[test]
     fn in_zip_mode_tracks_positive_opt_in_only() {
-        assert_eq!(ast(vec![vec![(false, Match::IsDir(false))]]).in_zip_mode(), None);
+        assert_eq!(
+            ast(vec![vec![(false, Match::IsDir(false))]]).in_zip_mode(),
+            None
+        );
         assert_eq!(
             ast(vec![vec![(true, Match::InZip { only: false })]]).in_zip_mode(),
             None

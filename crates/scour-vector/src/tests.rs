@@ -53,8 +53,17 @@ fn a_rectangle_in_a_pen_and_a_brush() {
     // 10 mm by 10 mm, at 96 to the inch.
     assert!((d.width - 37.795).abs() < 0.01, "{}", d.width);
     assert!(d.svg.contains(r#"viewBox="0 0 100 100""#), "{}", d.svg);
-    assert!(d.svg.contains(r##"<path d="M10 10L90 10L90 60L10 60Z" fill="#00ff00""##), "{}", d.svg);
-    assert!(d.svg.contains(r##"stroke="#ff0000" stroke-width="3""##), "{}", d.svg);
+    assert!(
+        d.svg
+            .contains(r##"<path d="M10 10L90 10L90 60L10 60Z" fill="#00ff00""##),
+        "{}",
+        d.svg
+    );
+    assert!(
+        d.svg.contains(r##"stroke="#ff0000" stroke-width="3""##),
+        "{}",
+        d.svg
+    );
 }
 
 #[test]
@@ -69,7 +78,11 @@ fn a_page_in_hundredths_of_a_millimetre_is_turned_up_the_right_way() {
         ],
     );
     let d = draw(&file).unwrap();
-    assert!(d.svg.contains(r#"d="M10 110L50 110L50 130L10 130Z""#), "{}", d.svg);
+    assert!(
+        d.svg.contains(r#"d="M10 110L50 110L50 130L10 130Z""#),
+        "{}",
+        d.svg
+    );
 }
 
 #[test]
@@ -97,9 +110,23 @@ fn text_is_placed_at_its_spacing_in_its_font() {
         &[rec(82, &font), rec(37, &[1]), rec(22, &[24]), rec(84, &t)],
     );
     let d = draw(&file).unwrap();
-    assert!(d.svg.contains(r#"font-family="'Arial', 'Liberation Sans', 'DejaVu Sans', sans-serif""#), "{}", d.svg);
-    assert!(d.svg.contains(r#"font-size="20" font-weight="700" font-style="italic""#), "{}", d.svg);
-    assert!(d.svg.contains(r#"translate(10 50)"#) && d.svg.contains(r#"x="0 12">Hi</text>"#), "{}", d.svg);
+    assert!(
+        d.svg
+            .contains(r#"font-family="'Arial', 'Liberation Sans', 'DejaVu Sans', sans-serif""#),
+        "{}",
+        d.svg
+    );
+    assert!(
+        d.svg
+            .contains(r#"font-size="20" font-weight="700" font-style="italic""#),
+        "{}",
+        d.svg
+    );
+    assert!(
+        d.svg.contains(r#"translate(10 50)"#) && d.svg.contains(r#"x="0 12">Hi</text>"#),
+        "{}",
+        d.svg
+    );
 }
 
 #[test]
@@ -125,7 +152,29 @@ fn a_clip_holds_what_follows_it_until_it_is_restored() {
 #[test]
 fn a_bitmap_is_carried_as_a_png() {
     // StretchDIBits of a 2×1 bitmap, 24 bits, bottom row first: blue, red.
-    let mut r = rec(81, &[0, 0, 0, 0, 5, 5, 0, 0, 2, 1, 80, 40, 120, 8, 0, 0x00CC_0020, 40, 20]);
+    let mut r = rec(
+        81,
+        &[
+            0,
+            0,
+            0,
+            0,
+            5,
+            5,
+            0,
+            0,
+            2,
+            1,
+            80,
+            40,
+            120,
+            8,
+            0,
+            0x00CC_0020,
+            40,
+            20,
+        ],
+    );
     let mut bmi = vec![0u8; 40];
     bmi[0] = 40;
     bmi[4] = 2;
@@ -189,7 +238,12 @@ fn a_wmf_window_is_stretched_over_its_box() {
     let d = draw(&file).unwrap();
     assert!((d.width - 96.0).abs() < 1e-6 && (d.height - 96.0).abs() < 1e-6);
     assert!(d.svg.contains(r#"viewBox="0 0 1440 1440""#), "{}", d.svg);
-    assert!(d.svg.contains(r##"d="M0 0L720 0L720 720L0 720Z" fill="#ff0000""##), "{}", d.svg);
+    assert!(
+        d.svg
+            .contains(r##"d="M0 0L720 0L720 720L0 720Z" fill="#ff0000""##),
+        "{}",
+        d.svg
+    );
 }
 
 #[test]
@@ -203,7 +257,10 @@ fn a_wmf_text_is_read_in_its_fonts_code_page() {
         &[font, vec![0x012D, 0], vec![0x0521, 1, 0x00F0, 20, 10]],
     );
     let svg = draw(&file).unwrap().svg;
-    assert!(svg.contains(">ğ</text>") && svg.contains("translate(10 20)"), "{svg}");
+    assert!(
+        svg.contains(">ğ</text>") && svg.contains("translate(10 20)"),
+        "{svg}"
+    );
 }
 
 #[test]
@@ -224,7 +281,11 @@ fn symbols_are_drawn_as_the_characters_they_stand_for() {
     let mut font = vec![0x02FB, (-12i16) as u16, 0, 0, 0, 400, 0, 0x0200, 0, 0];
     font.extend_from_slice(&[0x7953, 0x626D, 0x6C6F]);
     font.extend_from_slice(&[0; 13]);
-    let file = wmf([0, 0, 100, 100], 96, &[font, vec![0x012D, 0], vec![0x0521, 1, 0x00E9, 20, 10]]);
+    let file = wmf(
+        [0, 0, 100, 100],
+        96,
+        &[font, vec![0x012D, 0], vec![0x0521, 1, 0x00E9, 20, 10]],
+    );
     let svg = draw(&file).unwrap().svg;
     assert!(svg.contains(">\u{23A1}</text>"), "{svg}");
     assert!(!svg.contains("'Symbol'"), "{svg}");
@@ -254,18 +315,45 @@ fn an_old_bitmap_of_the_device_is_drawn() {
     let file = wmf(
         [0, 0, 100, 100],
         96,
-        &[vec![0x0922, 0x0020, 0x00CC, 0, 0, 2, 8, 5, 5, 0, 8, 2, 2, 0x0101, 0x00F0, 0x000F]],
+        &[vec![
+            0x0922, 0x0020, 0x00CC, 0, 0, 2, 8, 5, 5, 0, 8, 2, 2, 0x0101, 0x00F0, 0x000F,
+        ]],
     );
     let svg = draw(&file).expect("drawn").svg;
-    assert!(svg.contains("<image") && svg.contains("data:image/png;base64,"), "{svg}");
+    assert!(
+        svg.contains("<image") && svg.contains("data:image/png;base64,"),
+        "{svg}"
+    );
 }
 
 /// `ExtTextOutW` of `text` at `at`, with `dx` its spacing when there is one.
 fn ext_text(at: (i32, i32), text: &str, dx: &[i32]) -> Vec<u8> {
     let units: Vec<u16> = text.encode_utf16().collect();
     let words = units.len().div_ceil(2);
-    let off_dx = if dx.is_empty() { 0 } else { 76 + words as i32 * 4 };
-    let mut t = vec![0, 0, 0, 0, 1, 0, 0, at.0, at.1, units.len() as i32, 76, 0, 0, 0, 0, 0, off_dx];
+    let off_dx = if dx.is_empty() {
+        0
+    } else {
+        76 + words as i32 * 4
+    };
+    let mut t = vec![
+        0,
+        0,
+        0,
+        0,
+        1,
+        0,
+        0,
+        at.0,
+        at.1,
+        units.len() as i32,
+        76,
+        0,
+        0,
+        0,
+        0,
+        0,
+        off_dx,
+    ];
     for pair in units.chunks(2) {
         t.push(i32::from(pair[0]) | (i32::from(pair.get(1).copied().unwrap_or(0)) << 16));
     }
@@ -281,8 +369,17 @@ fn a_line_of_text_alone_at_the_edge_of_its_frame_is_drawn() {
 
 #[test]
 fn arabic_is_shaped_whole_and_kept_to_the_width_measured() {
-    let d = draw(&emf([0, 0, 1000, 1000], &[ext_text((10, 50), "سلام", &[10, 10, 10, 10])])).unwrap();
-    assert!(d.svg.contains(r#"textLength="40" lengthAdjust="spacingAndGlyphs">سلام</text>"#), "{}", d.svg);
+    let d = draw(&emf(
+        [0, 0, 1000, 1000],
+        &[ext_text((10, 50), "سلام", &[10, 10, 10, 10])],
+    ))
+    .unwrap();
+    assert!(
+        d.svg
+            .contains(r#"textLength="40" lengthAdjust="spacingAndGlyphs">سلام</text>"#),
+        "{}",
+        d.svg
+    );
     assert!(!d.svg.contains(" x=\""), "{}", d.svg);
 }
 

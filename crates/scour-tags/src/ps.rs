@@ -139,7 +139,12 @@ fn pts(b: &[u8]) -> Option<u64> {
 fn packet(b: &[u8]) -> bool {
     be16(b, 4).is_some_and(|n| n > 0)
         && b.get(6).is_some_and(|&x| {
-            x & 0xC0 == 0x80 || x == 0xFF || x & 0xC0 == 0x40 || x >> 4 == 2 || x >> 4 == 3 || x == 0x0F
+            x & 0xC0 == 0x80
+                || x == 0xFF
+                || x & 0xC0 == 0x40
+                || x >> 4 == 2
+                || x >> 4 == 3
+                || x == 0x0F
         })
 }
 

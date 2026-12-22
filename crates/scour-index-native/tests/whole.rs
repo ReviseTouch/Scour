@@ -5688,7 +5688,11 @@ fn format_13_upgrades_kinds_in_place_on_open() {
     std::fs::write(&cols_path, downgraded).expect("write cols");
     let manifest = tmp.path().join("native-index.json");
     let written = std::fs::read_to_string(&manifest).expect("manifest");
-    std::fs::write(&manifest, written.replace("\"format\": 14", "\"format\": 13")).expect("write");
+    std::fs::write(
+        &manifest,
+        written.replace("\"format\": 14", "\"format\": 13"),
+    )
+    .expect("write");
 
     let reopened = NativeIndex::open_or_create(tmp.path()).expect("upgrade");
     let pkgs = reopened

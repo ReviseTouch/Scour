@@ -34,7 +34,9 @@ impl Prop {
             .filter(|(k, v)| k.eq_ignore_ascii_case("type") || v.is_empty())
             .flat_map(|(k, v)| {
                 let t = if v.is_empty() { k.as_str() } else { v.as_str() };
-                t.split(',').map(|s| s.trim_matches('"').to_ascii_lowercase()).collect::<Vec<_>>()
+                t.split(',')
+                    .map(|s| s.trim_matches('"').to_ascii_lowercase())
+                    .collect::<Vec<_>>()
             })
             .collect()
     }
@@ -118,11 +120,16 @@ fn parse(line: &str) -> Option<Prop> {
         || prop.params.iter().any(|(k, _)| k == "QUOTED-PRINTABLE")
     {
         let bytes = quoted_printable(&prop.value);
-        prop.value = match prop.param("CHARSET").map(str::to_ascii_lowercase).as_deref() {
+        prop.value = match prop
+            .param("CHARSET")
+            .map(str::to_ascii_lowercase)
+            .as_deref()
+        {
             Some("windows-1254" | "iso-8859-9") => scour_extract::cp1254_decode(&bytes),
-            Some("windows-1252" | "iso-8859-1") => {
-                bytes.iter().map(|&b| scour_extract::cp1252_char(b)).collect()
-            }
+            Some("windows-1252" | "iso-8859-1") => bytes
+                .iter()
+                .map(|&b| scour_extract::cp1252_char(b))
+                .collect(),
             _ => String::from_utf8_lossy(&bytes).into_owned(),
         };
     }
@@ -177,7 +184,12 @@ fn value(props: &[Prop], name: &str) -> Option<String> {
 /// The calendar in `bytes`.
 pub fn calendar(bytes: &[u8]) -> Result<Flow, String> {
     let text = String::from_utf8_lossy(bytes);
-    if !text.trim_start_matches('\u{feff}').trim_start().to_ascii_uppercase().starts_with("BEGIN:VCALENDAR") {
+    if !text
+        .trim_start_matches('\u{feff}')
+        .trim_start()
+        .to_ascii_uppercase()
+        .starts_with("BEGIN:VCALENDAR")
+    {
         return Err("not a calendar".into());
     }
     let all = components(&text);
@@ -227,15 +239,45 @@ pub fn calendar(bytes: &[u8]) -> Result<Flow, String> {
             let mut f = Facts::default();
             if kind == "VTODO" {
                 f.put("Kind", "to-do");
-                f.put("Due", props.iter().find(|p| p.name == "DUE").map(when).unwrap_or_default());
+                f.put(
+                    "Due",
+                    props
+                        .iter()
+                        .find(|p| p.name == "DUE")
+                        .map(when)
+                        .unwrap_or_default(),
+                );
             }
             f.put("When", span(props));
-            f.put("Repeats", props.iter().find(|p| p.name == "RRULE").map(|p| repeats(&p.value)).unwrap_or_default());
+            f.put(
+                "Repeats",
+                props
+                    .iter()
+                    .find(|p| p.name == "RRULE")
+                    .map(|p| repeats(&p.value))
+                    .unwrap_or_default(),
+            );
             f.put("Where", value(props, "LOCATION").unwrap_or_default());
-            f.put("Organiser", props.iter().find(|p| p.name == "ORGANIZER").map(person).unwrap_or_default());
-            let guests: Vec<String> = props.iter().filter(|p| p.name == "ATTENDEE").map(person).collect();
+            f.put(
+                "Organiser",
+                props
+                    .iter()
+                    .find(|p| p.name == "ORGANIZER")
+                    .map(person)
+                    .unwrap_or_default(),
+            );
+            let guests: Vec<String> = props
+                .iter()
+                .filter(|p| p.name == "ATTENDEE")
+                .map(person)
+                .collect();
             f.put("Guests", guests.join("\n"));
-            f.put("Status", value(props, "STATUS").map(|s| s.to_lowercase()).unwrap_or_default());
+            f.put(
+                "Status",
+                value(props, "STATUS")
+                    .map(|s| s.to_lowercase())
+                    .unwrap_or_default(),
+            );
             f.put("Link", value(props, "URL").unwrap_or_default());
             f.draw(&mut b);
             if let Some(d) = value(props, "DESCRIPTION") {
@@ -250,14 +292,25 @@ pub fn calendar(bytes: &[u8]) -> Result<Flow, String> {
             .iter()
             .map(|(_, p)| {
                 vec![
-                    p.iter().find(|x| x.name == "DTSTART").map(when).unwrap_or_default(),
+                    p.iter()
+                        .find(|x| x.name == "DTSTART")
+                        .map(when)
+                        .unwrap_or_default(),
                     value(p, "SUMMARY").unwrap_or_default(),
                     value(p, "LOCATION").unwrap_or_default(),
-                    p.iter().find(|x| x.name == "RRULE").map(|x| repeats(&x.value)).unwrap_or_default(),
+                    p.iter()
+                        .find(|x| x.name == "RRULE")
+                        .map(|x| repeats(&x.value))
+                        .unwrap_or_default(),
                 ]
             })
             .collect();
-        listed(&mut b, &["When", "What", "Where", "Repeats"], vec![Align::Left; 4], &rows);
+        listed(
+            &mut b,
+            &["When", "What", "Where", "Repeats"],
+            vec![Align::Left; 4],
+            &rows,
+        );
     }
     Ok(b.finish())
 }
@@ -271,7 +324,9 @@ fn when(p: &Prop) -> String {
 /// The time, and what zone it is in: ` UTC`, ` (Europe/Istanbul)`, none.
 fn when_parts(p: &Prop) -> (String, String) {
     let v = p.value.trim();
-    let date_only = v.len() == 8 || p.param("VALUE").is_some_and(|x| x.eq_ignore_ascii_case("DATE"));
+    let date_only = v.len() == 8
+        || p.param("VALUE")
+            .is_some_and(|x| x.eq_ignore_ascii_case("DATE"));
     let Some(secs) = crate::facts::iso_seconds(v) else {
         return (v.to_owned(), String::new());
     };
@@ -297,7 +352,8 @@ fn span(props: &[Prop]) -> String {
             let ((a, az), (b, bz)) = (when_parts(s), when_parts(e));
             // An all-day event ends the day after it does.
             if a.len() == 10 && b.len() == 10 {
-                let last = crate::facts::iso_seconds(&e.value).map(|x| scour_extract::utc(x - 86_400));
+                let last =
+                    crate::facts::iso_seconds(&e.value).map(|x| scour_extract::utc(x - 86_400));
                 match last {
                     Some(l) if l[..10] == a[..] => return format!("{a}, all day"),
                     Some(l) => return format!("{a} to {}, all day", &l[..10]),
@@ -311,7 +367,12 @@ fn span(props: &[Prop]) -> String {
             }
         }
         (Some(s), None) => {
-            let d = value(props, "DURATION").map(|d| format!(", for {}", d.to_lowercase().trim_start_matches('p').replace('t', "")));
+            let d = value(props, "DURATION").map(|d| {
+                format!(
+                    ", for {}",
+                    d.to_lowercase().trim_start_matches('p').replace('t', "")
+                )
+            });
             format!("{}{}", when(s), d.unwrap_or_default())
         }
         _ => String::new(),
@@ -326,7 +387,11 @@ fn repeats(rule: &str) -> String {
             .map(|(_, v)| v.to_owned())
     };
     let every: u32 = get("INTERVAL").and_then(|v| v.parse().ok()).unwrap_or(1);
-    let unit = match get("FREQ").unwrap_or_default().to_ascii_uppercase().as_str() {
+    let unit = match get("FREQ")
+        .unwrap_or_default()
+        .to_ascii_uppercase()
+        .as_str()
+    {
         "DAILY" => ("daily", "days"),
         "WEEKLY" => ("weekly", "weeks"),
         "MONTHLY" => ("monthly", "months"),
@@ -382,7 +447,10 @@ fn day(code: &str) -> String {
 
 /// An organiser or a guest: their name, else their address.
 fn person(p: &Prop) -> String {
-    let address = p.value.trim_start_matches("mailto:").trim_start_matches("MAILTO:");
+    let address = p
+        .value
+        .trim_start_matches("mailto:")
+        .trim_start_matches("MAILTO:");
     match p.param("CN").map(|c| c.trim_matches('"')) {
         Some(name) if !name.is_empty() => format!("{name} <{address}>"),
         _ => address.to_owned(),
@@ -412,16 +480,22 @@ pub fn contacts(bytes: &[u8]) -> Result<Flow, String> {
             b.heading(if cards.len() > 1 { 3 } else { 2 });
             b.words(&name(card), false);
             b.end_heading();
-            let work: Vec<String> = [value(card, "ORG").map(|o| o.replace(';', ", ").trim_end_matches(", ").to_owned()), value(card, "TITLE")]
-                .into_iter()
-                .flatten()
-                .collect();
+            let work: Vec<String> = [
+                value(card, "ORG").map(|o| o.replace(';', ", ").trim_end_matches(", ").to_owned()),
+                value(card, "TITLE"),
+            ]
+            .into_iter()
+            .flatten()
+            .collect();
             if !work.is_empty() {
                 b.caption(&work.join(" · "));
             }
             let mut f = Facts::default();
             for p in card.iter().filter(|p| p.name == "TEL") {
-                f.put(&label("Phone", p), p.value.trim_start_matches("tel:").to_owned());
+                f.put(
+                    &label("Phone", p),
+                    p.value.trim_start_matches("tel:").to_owned(),
+                );
             }
             for p in card.iter().filter(|p| p.name == "EMAIL") {
                 f.put(&label("E-mail", p), p.value.clone());
@@ -449,13 +523,26 @@ pub fn contacts(bytes: &[u8]) -> Result<Flow, String> {
             .map(|c| {
                 vec![
                     name(c),
-                    c.iter().find(|p| p.name == "TEL").map(|p| p.value.clone()).unwrap_or_default(),
-                    c.iter().find(|p| p.name == "EMAIL").map(|p| p.value.clone()).unwrap_or_default(),
-                    value(c, "ORG").map(|o| o.replace(';', ", ")).unwrap_or_default(),
+                    c.iter()
+                        .find(|p| p.name == "TEL")
+                        .map(|p| p.value.clone())
+                        .unwrap_or_default(),
+                    c.iter()
+                        .find(|p| p.name == "EMAIL")
+                        .map(|p| p.value.clone())
+                        .unwrap_or_default(),
+                    value(c, "ORG")
+                        .map(|o| o.replace(';', ", "))
+                        .unwrap_or_default(),
                 ]
             })
             .collect();
-        listed(&mut b, &["Name", "Phone", "E-mail", "Organisation"], vec![Align::Left; 4], &rows);
+        listed(
+            &mut b,
+            &["Name", "Phone", "E-mail", "Organisation"],
+            vec![Align::Left; 4],
+            &rows,
+        );
     }
     Ok(b.finish())
 }
@@ -500,11 +587,15 @@ fn label(what: &str, p: &Prop) -> String {
 
 /// The picture a card carries in itself: base64, in either vCard's way.
 fn photo(card: &[Prop]) -> Option<Vec<u8>> {
-    let p = card.iter().find(|p| p.name == "PHOTO" || p.name == "LOGO")?;
+    let p = card
+        .iter()
+        .find(|p| p.name == "PHOTO" || p.name == "LOGO")?;
     let v = p.value.trim();
     let data = if let Some(rest) = v.strip_prefix("data:") {
         rest.split_once(',')?.1
-    } else if p.param("ENCODING").is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "b" | "base64"))
+    } else if p
+        .param("ENCODING")
+        .is_some_and(|e| matches!(e.to_ascii_lowercase().as_str(), "b" | "base64"))
         || p.params.iter().any(|(k, _)| k == "BASE64")
     {
         v
@@ -533,7 +624,10 @@ END:VCALENDAR\r\n";
         assert!(t.contains("Ev"), "{t}");
         assert!(t.contains("2 events"), "{t}");
         assert!(t.contains("Haftalık toplantı"), "{t}");
-        assert!(t.contains("2024-05-01 09:00 to 10:00 (Europe/Istanbul)"), "{t}");
+        assert!(
+            t.contains("2024-05-01 09:00 to 10:00 (Europe/Istanbul)"),
+            "{t}"
+        );
         assert!(t.contains("every 2 weeks on Wednesday, 5 times"), "{t}");
         assert!(t.contains("Oda 3, kat 2"), "{t}");
         assert!(t.contains("Ada Örnek <ada@example.com>"), "{t}");
@@ -558,7 +652,10 @@ BEGIN:VCARD\nVERSION:4.0\nFN:Bob Sample\nTEL;TYPE=work,voice:tel:+15550111\nEND:
         assert!(t.contains("+15550100"), "{t}");
         assert!(t.contains("E-mail (home)"), "{t}");
         assert!(t.contains("Example Ltd · Engineer"), "{t}");
-        assert!(t.contains("1 Test Street, Springfield, 12345, Nowhere"), "{t}");
+        assert!(
+            t.contains("1 Test Street, Springfield, 12345, Nowhere"),
+            "{t}"
+        );
         assert!(t.contains("Phone (work)"), "{t}");
     }
 

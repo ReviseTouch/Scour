@@ -279,7 +279,10 @@ fn member_preview_enforces_size_limit_and_leaves_zero_disk_garbage() {
     let s1 = stage_single_member(&arch, "docs/small.txt", 8192, Some(&root), "peek").unwrap();
     assert!(s1.exists());
     let s2 = stage_single_member(&arch, "docs/huge.bin", 8192, Some(&root), "peek").unwrap();
-    assert!(!s1.exists(), "rolling slot must delete previous staged file");
+    assert!(
+        !s1.exists(),
+        "rolling slot must delete previous staged file"
+    );
     assert!(s2.exists());
     clear_staged_members(Some(&root), Some("peek"));
     assert!(!s2.exists(), "clear_staged_members must leave zero files");

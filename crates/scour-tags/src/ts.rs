@@ -80,7 +80,10 @@ impl Packet<'_> {
 
     /// The program clock this packet carries, on `pid`.
     fn clock(&self, pid: u16) -> Option<u64> {
-        if self.pid() != pid || (self.b[3] >> 4) & 2 == 0 || *self.b.get(4)? < 7 || self.b[5] & 0x10 == 0
+        if self.pid() != pid
+            || (self.b[3] >> 4) & 2 == 0
+            || *self.b.get(4)? < 7
+            || self.b[5] & 0x10 == 0
         {
             return None;
         }
@@ -130,7 +133,9 @@ fn pmt_streams(s: &[u8]) -> Option<(u16, Vec<Stream>)> {
     while at + 5 <= end {
         let kind = s[at];
         let es_len = usize::from(be16(s, at + 3)? & 0x0FFF);
-        let d = s.get(at + 5..(at + 5 + es_len).min(end)).unwrap_or_default();
+        let d = s
+            .get(at + 5..(at + 5 + es_len).min(end))
+            .unwrap_or_default();
         at += 5 + es_len;
         if let Some(stream) = stream(kind, d) {
             out.push(stream);

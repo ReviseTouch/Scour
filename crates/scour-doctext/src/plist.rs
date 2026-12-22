@@ -3,8 +3,8 @@
 //! The binary form (`bplist00`) read by its offset table, the XML one by its
 //! tags; one signed inside a profile is read from the XML it carries.
 
-use quick_xml::{Reader, XmlVersion};
 use quick_xml::events::Event;
+use quick_xml::{Reader, XmlVersion};
 use scour_flow::{Block, Flow, GridCell, GridRow};
 
 /// Values read at most, and how deep one goes inside another.
@@ -159,7 +159,8 @@ fn binary(b: &[u8]) -> Result<Value, String> {
     let offsets: Vec<usize> = (0..count.min(MOST_VALUES * 4))
         .map(|i| {
             let at = table + i * off_size;
-            b.get(at..at + off_size).map_or(usize::MAX, |s| be(s) as usize)
+            b.get(at..at + off_size)
+                .map_or(usize::MAX, |s| be(s) as usize)
         })
         .collect();
     let mut p = Binary {
@@ -226,9 +227,7 @@ impl Binary<'_> {
             0x4..=0x6 => {
                 let (n, start) = self.length(at, info)?;
                 let width = if kind == 0x6 { 2 } else { 1 };
-                let s = b
-                    .get(start..start + n * width)
-                    .map_or_else(short, Ok)?;
+                let s = b.get(start..start + n * width).map_or_else(short, Ok)?;
                 match kind {
                     0x4 => Value::Data(s.to_vec()),
                     0x5 => Value::Str(s.iter().map(|&c| char::from(c)).collect()),

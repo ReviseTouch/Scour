@@ -46,7 +46,10 @@ pub(super) fn first_picture(path: &Path) -> Option<DynamicImage> {
         if name.ends_with(b"/") || name.starts_with(b"__MACOSX/") {
             return false;
         }
-        let leaf = name.rsplit(|&b| b == b'/' || b == b'\\').next().unwrap_or(name);
+        let leaf = name
+            .rsplit(|&b| b == b'/' || b == b'\\')
+            .next()
+            .unwrap_or(name);
         if leaf.starts_with(b".") {
             return false;
         }

@@ -757,8 +757,7 @@ impl Rows {
         let mut known: std::collections::HashMap<String, Pic> = std::collections::HashMap::new();
         let mut drawn: std::collections::HashMap<String, slint::Image> =
             std::collections::HashMap::new();
-        let mut picked_before: std::collections::HashSet<String> =
-            std::collections::HashSet::new();
+        let mut picked_before: std::collections::HashSet<String> = std::collections::HashSet::new();
         {
             let pages = self.pages.borrow();
             if pages.holds(page) {

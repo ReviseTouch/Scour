@@ -88,7 +88,10 @@ pub(crate) fn path_geometry(node: Node<'_, '_>) -> Option<Geometry> {
     if let Some(figures) = node.attribute("Figures").and_then(abbreviated) {
         d.push_str(&figures.d);
     }
-    for figure in node.children().filter(|n| n.tag_name().name() == "PathFigure") {
+    for figure in node
+        .children()
+        .filter(|n| n.tag_name().name() == "PathFigure")
+    {
         let Some((x, y)) = figure.attribute("StartPoint").and_then(point) else {
             continue;
         };
@@ -103,7 +106,11 @@ pub(crate) fn path_geometry(node: Node<'_, '_>) -> Option<Geometry> {
                 }
                 "PolyBezierSegment" => {
                     for c in pts().as_chunks::<3>().0 {
-                        let _ = write!(d, "C{} {} {} {} {} {}", c[0].0, c[0].1, c[1].0, c[1].1, c[2].0, c[2].1);
+                        let _ = write!(
+                            d,
+                            "C{} {} {} {} {} {}",
+                            c[0].0, c[0].1, c[1].0, c[1].1, c[2].0, c[2].1
+                        );
                     }
                 }
                 "PolyQuadraticBezierSegment" => {
@@ -112,12 +119,16 @@ pub(crate) fn path_geometry(node: Node<'_, '_>) -> Option<Geometry> {
                     }
                 }
                 "ArcSegment" => {
-                    let (Some((x, y)), Some((rx, ry))) =
-                        (seg.attribute("Point").and_then(point), seg.attribute("Size").and_then(point))
-                    else {
+                    let (Some((x, y)), Some((rx, ry))) = (
+                        seg.attribute("Point").and_then(point),
+                        seg.attribute("Size").and_then(point),
+                    ) else {
                         continue;
                     };
-                    let angle = seg.attribute("RotationAngle").and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(0.0);
+                    let angle = seg
+                        .attribute("RotationAngle")
+                        .and_then(|v| v.trim().parse::<f64>().ok())
+                        .unwrap_or(0.0);
                     let large = u8::from(seg.attribute("IsLargeArc") == Some("true"));
                     let sweep = u8::from(seg.attribute("SweepDirection") == Some("Clockwise"));
                     let _ = write!(d, "A{rx} {ry} {angle} {large} {sweep} {x} {y}");
@@ -132,11 +143,18 @@ pub(crate) fn path_geometry(node: Node<'_, '_>) -> Option<Geometry> {
     let transform = node.attribute("Transform").and_then(matrix).or_else(|| {
         node.children()
             .find(|n| n.tag_name().name() == "PathGeometry.Transform")
-            .and_then(|p| p.children().find(|n| n.tag_name().name() == "MatrixTransform"))
+            .and_then(|p| {
+                p.children()
+                    .find(|n| n.tag_name().name() == "MatrixTransform")
+            })
             .and_then(|m| m.attribute("Matrix"))
             .and_then(matrix)
     });
-    (!d.is_empty()).then_some(Geometry { d, nonzero, transform })
+    (!d.is_empty()).then_some(Geometry {
+        d,
+        nonzero,
+        transform,
+    })
 }
 
 /// Numbers, by commas and spaces.
@@ -155,7 +173,12 @@ pub(crate) fn point(s: &str) -> Option<(f64, f64)> {
 }
 
 fn points(s: &str) -> Vec<(f64, f64)> {
-    numbers(s).as_chunks::<2>().0.iter().map(|p| (p[0], p[1])).collect()
+    numbers(s)
+        .as_chunks::<2>()
+        .0
+        .iter()
+        .map(|p| (p[0], p[1]))
+        .collect()
 }
 
 /// `a,b,c,d,e,f`.

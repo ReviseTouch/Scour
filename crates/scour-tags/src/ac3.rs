@@ -24,8 +24,16 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
         found.stream(Kind::Audio, "E-AC-3");
         let frame = ((u64::from(h[2] & 7) << 8 | u64::from(h[3])) + 1) * 2;
         let (rate, blocks) = match b4 >> 6 {
-            3 => ([24_000, 22_050, 16_000].get(usize::from((b4 >> 4) & 3)).copied(), 6),
-            f => (RATES.get(usize::from(f)).copied(), [1, 2, 3, 6][usize::from((b4 >> 4) & 3)]),
+            3 => (
+                [24_000, 22_050, 16_000]
+                    .get(usize::from((b4 >> 4) & 3))
+                    .copied(),
+                6,
+            ),
+            f => (
+                RATES.get(usize::from(f)).copied(),
+                [1, 2, 3, 6][usize::from((b4 >> 4) & 3)],
+            ),
         };
         rate.map(|r| (src.len / frame) as f64 * f64::from(blocks * 256) / f64::from(r))
     };

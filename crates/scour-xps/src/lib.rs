@@ -31,7 +31,9 @@ pub struct Document {
 
 impl std::fmt::Debug for Document {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("Document").field("pages", &self.pages.len()).finish_non_exhaustive()
+        f.debug_struct("Document")
+            .field("pages", &self.pages.len())
+            .finish_non_exhaustive()
     }
 }
 
@@ -57,7 +59,10 @@ impl Document {
         let pages = package.pages(MOST_PAGES);
         (!pages.is_empty()).then(|| Document {
             package,
-            pages: pages.into_iter().map(|(part, size)| PageRef { part, size }).collect(),
+            pages: pages
+                .into_iter()
+                .map(|(part, size)| PageRef { part, size })
+                .collect(),
             fonts: HashMap::new(),
         })
     }
@@ -88,7 +93,11 @@ impl Document {
             Some((name, index)) => (name, index.parse().unwrap_or(0)),
             None => (part, 0),
         };
-        let read = self.package.read(name).and_then(|bytes| font::Font::new(name, bytes, index)).map(Rc::new);
+        let read = self
+            .package
+            .read(name)
+            .and_then(|bytes| font::Font::new(name, bytes, index))
+            .map(Rc::new);
         self.fonts.insert(part.to_owned(), read.clone());
         read
     }
@@ -101,7 +110,9 @@ pub fn write_pages(path: &Path, dir: &Path) -> Option<u32> {
     let mut doc = Document::open(path)?;
     let mut written = 0u32;
     for n in 0..doc.len() {
-        let svg = doc.page_svg(n).unwrap_or_else(|| page::blank(doc.pages[n].size));
+        let svg = doc
+            .page_svg(n)
+            .unwrap_or_else(|| page::blank(doc.pages[n].size));
         std::fs::write(dir.join(format!("{}.svg", n + 1)), svg).ok()?;
         written += 1;
     }

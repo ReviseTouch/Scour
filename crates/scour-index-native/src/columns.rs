@@ -364,7 +364,13 @@ pub fn replace_column(
     }
     let target = field.index();
     let new_len = 4 + offsets.len() * 4 + blocks.len();
-    let body_len = |c: usize| if c == target { new_len } else { end_of(c) - starts[c] };
+    let body_len = |c: usize| {
+        if c == target {
+            new_len
+        } else {
+            end_of(c) - starts[c]
+        }
+    };
     let header = 8 + cols * 8;
     let mut out = Vec::with_capacity(header + (0..cols).map(body_len).sum::<usize>());
     out.extend_from_slice(&(open.rows as u32).to_le_bytes());

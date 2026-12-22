@@ -61,11 +61,7 @@ pub(crate) fn words(w: &MainWindow, cat: &Catalogue) {
 /// different archive container.
 pub(crate) fn follow(w: &MainWindow, path: &str) {
     let (arch, _) = target_archive(path);
-    let other = VIEW.with(|v| {
-        v.borrow()
-            .as_ref()
-            .is_some_and(|v| v.archive_path != arch)
-    });
+    let other = VIEW.with(|v| v.borrow().as_ref().is_some_and(|v| v.archive_path != arch));
     if other {
         close(w);
     }
@@ -403,7 +399,10 @@ pub(crate) fn wire(
                     tree.cursor = Some(key.to_string());
                     view.rows = tree.rows();
                 }
-                Some(scour_core::path::join_archive_member(&view.archive_path, &key))
+                Some(scour_core::path::join_archive_member(
+                    &view.archive_path,
+                    &key,
+                ))
             });
             if let Some(virtual_path) = target {
                 hide_overlay(&w);

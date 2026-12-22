@@ -97,9 +97,7 @@ pub(crate) fn staged_open_path(path: &str) -> PathBuf {
     if let Some((archive, member)) = scour_core::path::split_archive_member(path) {
         let arch = scour_core::path::to_path(archive);
         let limit = preview_limit_bytes().max(MAX_OPEN_BYTES);
-        if let Ok(staged) =
-            stage_single_member(&arch, member, limit, None, &slot_tag("open"))
-        {
+        if let Ok(staged) = stage_single_member(&arch, member, limit, None, &slot_tag("open")) {
             return staged;
         }
     }
@@ -224,47 +222,46 @@ pub(crate) fn start(w: &MainWindow, cat: &Catalogue, archive_path: String, targe
         let mut last_push = Instant::now()
             .checked_sub(Duration::from_secs(1))
             .unwrap_or_else(Instant::now);
-        let outcome =
-            scour_archive::extract_selected(&native_arch, &into, &targets, &mut |prog| {
-                if stop_flag.load(Ordering::Acquire) {
-                    return false;
-                }
-                let now = Instant::now();
-                let finished = prog.total_files > 0 && prog.done_files >= prog.total_files;
-                if finished || now.duration_since(last_push) >= Duration::from_millis(35) {
-                    last_push = now;
-                    let ratio = if prog.total_bytes > 0 {
-                        (prog.done_bytes as f32 / prog.total_bytes as f32).clamp(0.0, 1.0)
-                    } else if prog.total_files > 0 {
-                        (prog.done_files as f32 / prog.total_files as f32).clamp(0.0, 1.0)
-                    } else {
-                        0.0
-                    };
-                    let leaf = prog.current.rsplit('/').next().unwrap_or(prog.current);
-                    let head = labels
-                        .progress_tpl
-                        .replace("{done}", &prog.done_files.to_string())
-                        .replace("{total}", &prog.total_files.max(1).to_string());
-                    let msg = if leaf.is_empty() {
-                        head
-                    } else {
-                        format!("{head} · {leaf}")
-                    };
-                    let weak = weak.clone();
-                    let _ = slint::invoke_from_event_loop(move || {
-                        if !is_active(job_id) {
-                            return;
-                        }
-                        if let Some(w) = weak.upgrade()
-                            && w.get_archive_extract_running()
-                        {
-                            w.set_archive_extract_progress(ratio);
-                            w.set_archive_extract_status(msg.into());
-                        }
-                    });
-                }
-                true
-            });
+        let outcome = scour_archive::extract_selected(&native_arch, &into, &targets, &mut |prog| {
+            if stop_flag.load(Ordering::Acquire) {
+                return false;
+            }
+            let now = Instant::now();
+            let finished = prog.total_files > 0 && prog.done_files >= prog.total_files;
+            if finished || now.duration_since(last_push) >= Duration::from_millis(35) {
+                last_push = now;
+                let ratio = if prog.total_bytes > 0 {
+                    (prog.done_bytes as f32 / prog.total_bytes as f32).clamp(0.0, 1.0)
+                } else if prog.total_files > 0 {
+                    (prog.done_files as f32 / prog.total_files as f32).clamp(0.0, 1.0)
+                } else {
+                    0.0
+                };
+                let leaf = prog.current.rsplit('/').next().unwrap_or(prog.current);
+                let head = labels
+                    .progress_tpl
+                    .replace("{done}", &prog.done_files.to_string())
+                    .replace("{total}", &prog.total_files.max(1).to_string());
+                let msg = if leaf.is_empty() {
+                    head
+                } else {
+                    format!("{head} · {leaf}")
+                };
+                let weak = weak.clone();
+                let _ = slint::invoke_from_event_loop(move || {
+                    if !is_active(job_id) {
+                        return;
+                    }
+                    if let Some(w) = weak.upgrade()
+                        && w.get_archive_extract_running()
+                    {
+                        w.set_archive_extract_progress(ratio);
+                        w.set_archive_extract_status(msg.into());
+                    }
+                });
+            }
+            true
+        });
 
         let was_active = take_if_active(job_id);
         let into_str = into.to_string_lossy().into_owned();

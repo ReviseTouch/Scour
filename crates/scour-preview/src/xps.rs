@@ -39,7 +39,8 @@ fn pages_in(path: &Path, dir: &Path) -> Option<PathBuf> {
         .ok()
         .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
         .map_or(0, |d| d.as_secs());
-    let key = crate::office::key_of(path, meta.len(), mtime) ^ DRAWN_BY.wrapping_mul(0x9e37_79b9_7f4a_7c15);
+    let key = crate::office::key_of(path, meta.len(), mtime)
+        ^ DRAWN_BY.wrapping_mul(0x9e37_79b9_7f4a_7c15);
     let failed = || FAILED.lock().unwrap_or_else(|p| p.into_inner());
     if failed().contains(&key) {
         return None;

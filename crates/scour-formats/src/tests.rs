@@ -276,8 +276,8 @@ fn the_same_documents_are_made_into_pages_and_flow() {
             &[
                 VARIANTS,
                 &[
-                    "md", "markdown", "csv", "tsv", "html", "htm", "xhtml", "epub", "eml",
-                    "mht", "mhtml",
+                    "md", "markdown", "csv", "tsv", "html", "htm", "xhtml", "epub", "eml", "mht",
+                    "mhtml",
                 ],
                 &["zip", "jar", "whl", "tar", "tgz", "gz", "cbt"],
                 &[
@@ -377,13 +377,12 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
             .concat(),
             &[
                 "png", "apng", "jpg", "jpeg", "jfi", "jif", "jpe", "mpo", "gif", "webp", "avif",
-                "bmp", "ico", "tif", "tiff", "mp3",
-                "mp4", "m4a", "mkv", "avi", "mov", "webm", "wav", "flac", "ogg", "opus", "woff",
-                "woff2", "ttf", "otf", "otc", "eot", "so", "dll", "dylib", "exe", "o", "obj", "a",
-                "lib", "rlib", "rmeta", "pdb", "class", "dex", "pyc", "wasm", "7z", "rar", "gz",
-                "bz2", "xz", "zst", "lz4", "iso", "img", "dmg", "pdf", "db", "sqlite", "parquet",
-                "dbf", "accdb", "edb", "fdb", "ibd", "ldb", "mdb", "mdf", "myd", "myi", "ndf",
-                "nsf", "realm", "sdf",
+                "bmp", "ico", "tif", "tiff", "mp3", "mp4", "m4a", "mkv", "avi", "mov", "webm",
+                "wav", "flac", "ogg", "opus", "woff", "woff2", "ttf", "otf", "otc", "eot", "so",
+                "dll", "dylib", "exe", "o", "obj", "a", "lib", "rlib", "rmeta", "pdb", "class",
+                "dex", "pyc", "wasm", "7z", "rar", "gz", "bz2", "xz", "zst", "lz4", "iso", "img",
+                "dmg", "pdf", "db", "sqlite", "parquet", "dbf", "accdb", "edb", "fdb", "ibd",
+                "ldb", "mdb", "mdf", "myd", "myi", "ndf", "nsf", "realm", "sdf",
             ]
         ),
     );
@@ -452,7 +451,9 @@ fn thumbnails_and_the_windows_own_pictures_are_the_same() {
     assert_eq!(
         rows(|f| f.direct),
         with(
-            &["png", "apng", "jpg", "jpeg", "jfif", "jfi", "jif", "jpe", "mpo"],
+            &[
+                "png", "apng", "jpg", "jpeg", "jfif", "jfi", "jif", "jpe", "mpo"
+            ],
             &[
                 "gif", "webp", "bmp", "ico", "tif", "tiff", "psd", "psb", "svg"
             ]

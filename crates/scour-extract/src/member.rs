@@ -98,8 +98,7 @@ fn stat_in_cd(cd: &[u8], entries: &[Entry], clean: &str) -> Option<MemberStat> {
             });
         }
         if norm.starts_with(&dir_prefix)
-            || (!clean.is_ascii()
-                && String::from_utf8_lossy(&norm).starts_with(&lossy_dir_prefix))
+            || (!clean.is_ascii() && String::from_utf8_lossy(&norm).starts_with(&lossy_dir_prefix))
         {
             saw_child = true;
         }
@@ -348,8 +347,11 @@ fn clean_inner(inner: &str) -> Option<&str> {
         return None;
     }
     let clean = inner.trim_matches('/');
-    (!clean.is_empty() && !clean.split('/').any(|s| s.is_empty() || s == "." || s == ".."))
-        .then_some(clean)
+    (!clean.is_empty()
+        && !clean
+            .split('/')
+            .any(|s| s.is_empty() || s == "." || s == ".."))
+    .then_some(clean)
 }
 
 fn safe_ext(clean: &str) -> Option<&str> {
@@ -458,8 +460,7 @@ fn read_cd(file: &mut File, len: u64) -> Option<(Vec<u8>, Vec<Entry>)> {
     let mut cd = Vec::new();
     let mut entries = Vec::new();
     let mut read_bytes = 0u64;
-    load_central(file, len, &mut cd, &mut read_bytes, |e| entries.push(e))
-        .then_some((cd, entries))
+    load_central(file, len, &mut cd, &mut read_bytes, |e| entries.push(e)).then_some((cd, entries))
 }
 
 fn norm_bytes(raw: &[u8]) -> (Vec<u8>, bool) {

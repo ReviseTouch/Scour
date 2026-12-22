@@ -23,9 +23,18 @@ pub struct MemberEval {
 #[derive(Debug)]
 enum Pred {
     Always,
-    NameSub { needle: String, marked: bool },
-    NameGlob { pat: String, marked: bool },
-    PathSub { needle: String, marked: bool },
+    NameSub {
+        needle: String,
+        marked: bool,
+    },
+    NameGlob {
+        pat: String,
+        marked: bool,
+    },
+    PathSub {
+        needle: String,
+        marked: bool,
+    },
     Under(String),
     ParentIs(String),
     Ext(Vec<String>),
@@ -34,10 +43,16 @@ enum Pred {
     Kind(u16),
     Time(TimeField, Cmp, i64),
     Depth(Cmp, i64),
-    Regex { re: regex::Regex, marked: bool },
+    Regex {
+        re: regex::Regex,
+        marked: bool,
+    },
     NameLen(Cmp, i64),
     NameCased(String),
-    NameNear { bare: String, edits: usize },
+    NameNear {
+        bare: String,
+        edits: usize,
+    },
     NameLetters(String),
     Num(NumField, Cmp, i64),
     Bits {
@@ -84,11 +99,10 @@ impl MemberEval {
                     Match::Regex(p) => {
                         let m = marked(p);
                         let pat = if m { p.clone() } else { plain(p) };
-                        let re =
-                            regex::Regex::new(&pat).map_err(|e| Error::QuerySyntax {
-                                at: 0,
-                                expected: format!("a regular expression: {e}"),
-                            })?;
+                        let re = regex::Regex::new(&pat).map_err(|e| Error::QuerySyntax {
+                            at: 0,
+                            expected: format!("a regular expression: {e}"),
+                        })?;
                         Pred::Regex { re, marked: m }
                     }
                     Match::NameLen(c, v) => Pred::NameLen(*c, *v),
@@ -125,9 +139,9 @@ impl MemberEval {
     pub fn test(&self, zf: &ZipFile, cz: &CachedZip, m: &Member) -> Option<Hit> {
         let mut full_path: Option<String> = None;
         for alts in &self.groups {
-            let ok = alts.iter().any(|(neg, p)| {
-                self.matches_pred(p, zf, cz, m, &mut full_path) != *neg
-            });
+            let ok = alts
+                .iter()
+                .any(|(neg, p)| self.matches_pred(p, zf, cz, m, &mut full_path) != *neg);
             if !ok {
                 return None;
             }
@@ -184,11 +198,19 @@ impl MemberEval {
                 }
             }
             Pred::NameSub { needle, marked } => {
-                let target = if *marked { cz.folded_name(m) } else { cz.bare_name(m) };
+                let target = if *marked {
+                    cz.folded_name(m)
+                } else {
+                    cz.bare_name(m)
+                };
                 target.contains(needle.as_str())
             }
             Pred::NameGlob { pat, marked } => {
-                let target = if *marked { cz.folded_name(m) } else { cz.bare_name(m) };
+                let target = if *marked {
+                    cz.folded_name(m)
+                } else {
+                    cz.bare_name(m)
+                };
                 glob_matches(pat, target)
             }
             Pred::NameCased(want) => cz.name(m).contains(want.as_str()),
@@ -201,7 +223,11 @@ impl MemberEval {
                 near(bare, cz.bare_name(m), *edits, self.strict_typos)
             }
             Pred::Regex { re, marked } => {
-                let target = if *marked { cz.folded_name(m) } else { cz.bare_name(m) };
+                let target = if *marked {
+                    cz.folded_name(m)
+                } else {
+                    cz.bare_name(m)
+                };
                 re.is_match(target)
             }
             Pred::PathSub { needle, marked } => {
@@ -220,7 +246,9 @@ impl MemberEval {
             }
             Pred::ParentIs(d) => {
                 let p = ensure_path(full_path);
-                let parent = p.rsplit_once('/').map_or("", |(a, _)| a.trim_end_matches('!'));
+                let parent = p
+                    .rsplit_once('/')
+                    .map_or("", |(a, _)| a.trim_end_matches('!'));
                 parent == d || (d.is_empty() && parent == "/")
             }
             Pred::Depth(cmp, v) => {
@@ -244,10 +272,22 @@ impl MemberEval {
 
 fn num_of(m: &Member, f: NumField) -> i64 {
     match f {
-        NumField::Mode => if m.is_dir { 0o040755 } else { 0o100644 },
+        NumField::Mode => {
+            if m.is_dir {
+                0o040755
+            } else {
+                0o100644
+            }
+        }
         NumField::Uid | NumField::Gid => 0,
         NumField::Items => -1,
-        NumField::Disk => if m.is_dir { 0 } else { m.comp_size as i64 },
+        NumField::Disk => {
+            if m.is_dir {
+                0
+            } else {
+                m.comp_size as i64
+            }
+        }
     }
 }
 
@@ -258,8 +298,16 @@ pub fn compare_hits(a: &Hit, b: &Hit, sort: SortKey, descending: bool) -> Orderi
         SortKey::Name => Unaccented.fold(a.name()).cmp(&Unaccented.fold(b.name())),
         SortKey::Path => a.path.cmp(&b.path),
         SortKey::Ext => {
-            let ea = if a.is_dir { String::new() } else { ext_of(a.name()) };
-            let eb = if b.is_dir { String::new() } else { ext_of(b.name()) };
+            let ea = if a.is_dir {
+                String::new()
+            } else {
+                ext_of(a.name())
+            };
+            let eb = if b.is_dir {
+                String::new()
+            } else {
+                ext_of(b.name())
+            };
             ea.cmp(&eb)
         }
         SortKey::Size => a.meta.size.cmp(&b.meta.size),
@@ -307,9 +355,8 @@ fn near(term: &str, name: &str, edits: usize, strict: bool) -> bool {
     for (j, cell) in prev.iter_mut().take(n.len()).enumerate() {
         let c = n[j];
         let start = c.is_alphanumeric()
-            && j.checked_sub(1).is_none_or(|p| {
-                !n[p].is_alphanumeric() || n[p].is_numeric() != c.is_numeric()
-            });
+            && j.checked_sub(1)
+                .is_none_or(|p| !n[p].is_alphanumeric() || n[p].is_numeric() != c.is_numeric());
         if start {
             *cell = 0;
         }

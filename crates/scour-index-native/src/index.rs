@@ -13,8 +13,8 @@ mod fold;
 mod matching;
 mod meta;
 mod reach;
-use commit::*;
 pub(crate) use commit::trim_allocator;
+use commit::*;
 use doomed::*;
 use facets::*;
 use flush::*;
@@ -394,10 +394,9 @@ impl Index for NativeIndex {
                     // being wrong a panic inside a write lock in a service.
                     match inner.staged_at.get(&d).copied() {
                         Some(i)
-                            if inner
-                                .staged
-                                .get(i)
-                                .is_some_and(|s| s.id.source == e.id.source && s.path == e.path) =>
+                            if inner.staged.get(i).is_some_and(|s| {
+                                s.id.source == e.id.source && s.path == e.path
+                            }) =>
                         {
                             inner.staged[i] = e
                         }
@@ -712,11 +711,7 @@ impl Index for NativeIndex {
         Ok(rows)
     }
 
-    fn shared_sizes(
-        &self,
-        min_size: u64,
-        stop: &dyn Fn() -> bool,
-    ) -> Result<HashMap<u64, u32>> {
+    fn shared_sizes(&self, min_size: u64, stop: &dyn Fn() -> bool) -> Result<HashMap<u64, u32>> {
         let floor = min_size.min(i64::MAX as u64) as i64;
         let inner = self.snapshot();
         let mut counts: HashMap<u64, u32> = HashMap::new();

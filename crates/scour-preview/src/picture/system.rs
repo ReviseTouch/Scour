@@ -105,12 +105,10 @@ mod win {
             }
             let long = pw.max(ph);
             let (sw, sh) = if long > side {
-                let sw = ((u64::from(pw) * u64::from(side) + u64::from(long) / 2)
-                    / u64::from(long))
-                .max(1) as u32;
-                let sh = ((u64::from(ph) * u64::from(side) + u64::from(long) / 2)
-                    / u64::from(long))
-                .max(1) as u32;
+                let sw = ((u64::from(pw) * u64::from(side) + u64::from(long) / 2) / u64::from(long))
+                    .max(1) as u32;
+                let sh = ((u64::from(ph) * u64::from(side) + u64::from(long) / 2) / u64::from(long))
+                    .max(1) as u32;
                 (sw, sh)
             } else {
                 (pw, ph)
@@ -225,10 +223,7 @@ mod macos {
         static kCGImageSourceCreateThumbnailFromImageAlways: *const c_void;
         static kCGImageSourceCreateThumbnailWithTransform: *const c_void;
         static kCGImageSourceThumbnailMaxPixelSize: *const c_void;
-        fn CGImageSourceCreateWithURL(
-            url: *const c_void,
-            options: *const c_void,
-        ) -> *const c_void;
+        fn CGImageSourceCreateWithURL(url: *const c_void, options: *const c_void) -> *const c_void;
         fn CGImageSourceCreateThumbnailAtIndex(
             isrc: *const c_void,
             index: usize,
@@ -282,11 +277,7 @@ mod macos {
             if src.is_null() {
                 return None;
             }
-            let num = CFNumberCreate(
-                std::ptr::null(),
-                CF_SINT32,
-                (&raw const max_px).cast(),
-            );
+            let num = CFNumberCreate(std::ptr::null(), CF_SINT32, (&raw const max_px).cast());
             if num.is_null() {
                 CFRelease(src);
                 return None;

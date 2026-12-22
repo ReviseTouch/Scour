@@ -367,7 +367,13 @@ fn tone_mapped(img: DynamicImage) -> DynamicImage {
         return img;
     }
     let mut px = img.into_rgba32f();
-    let clean = |x: f32| if x.is_finite() { x.clamp(0.0, 1e6) } else { 0.0 };
+    let clean = |x: f32| {
+        if x.is_finite() {
+            x.clamp(0.0, 1e6)
+        } else {
+            0.0
+        }
+    };
     for p in px.pixels_mut() {
         p.0[0] = clean(p.0[0]);
         p.0[1] = clean(p.0[1]);

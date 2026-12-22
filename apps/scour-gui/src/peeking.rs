@@ -888,8 +888,7 @@ pub(super) fn show_peek(
         && look.shape == "text"
         && scour_preview::picture::draws_this(&scour_core::path::to_path(path));
     let direct_image = has_direct_image_ext(path) || (is_member && look.shape == "image");
-    let is_video =
-        w.get_peek_media() == "video" || look.media == "video" || is_video_path(path);
+    let is_video = w.get_peek_media() == "video" || look.media == "video" || is_video_path(path);
     let has_own_preview = look.flow
         || paged
         || drawn_text
@@ -1125,11 +1124,7 @@ fn filetype_badge(cat: &Catalogue, ft: &scour_filetype::FileTypeInfo) -> String 
     }
 }
 
-fn append_filetype_facts(
-    rows: &mut Vec<Fact>,
-    cat: &Catalogue,
-    ft: &scour_filetype::FileTypeInfo,
-) {
+fn append_filetype_facts(rows: &mut Vec<Fact>, cat: &Catalogue, ft: &scour_filetype::FileTypeInfo) {
     let fmt_val = if ft.full_name.is_empty() {
         ft.name.clone()
     } else {

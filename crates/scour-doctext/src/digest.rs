@@ -2,7 +2,13 @@
 //! fingerprint, a torrent's info hash. Nothing secret is hashed here.
 
 pub(crate) fn sha1(data: &[u8]) -> [u8; 20] {
-    let mut h: [u32; 5] = [0x6745_2301, 0xefcd_ab89, 0x98ba_dcfe, 0x1032_5476, 0xc3d2_e1f0];
+    let mut h: [u32; 5] = [
+        0x6745_2301,
+        0xefcd_ab89,
+        0x98ba_dcfe,
+        0x1032_5476,
+        0xc3d2_e1f0,
+    ];
     for block in padded(data).as_chunks::<64>().0 {
         let mut w = [0u32; 80];
         for (i, c) in block.as_chunks::<4>().0.iter().enumerate() {
@@ -115,7 +121,10 @@ mod tests {
 
     #[test]
     fn the_standard_vectors_hold() {
-        assert_eq!(hex(&sha1(b"abc")), "a9993e364706816aba3e25717850c26c9cd0d89d");
+        assert_eq!(
+            hex(&sha1(b"abc")),
+            "a9993e364706816aba3e25717850c26c9cd0d89d"
+        );
         assert_eq!(hex(&sha1(b"")), "da39a3ee5e6b4b0d3255bfef95601890afd80709");
         assert_eq!(
             hex(&sha256(b"abc")),

@@ -305,11 +305,8 @@ fn empty_groups(by: &[FacetBy]) -> Vec<FacetGroup> {
 fn add_hits_to_group(group: &mut FacetGroup, hits: &[Hit], now: i64) {
     match &group.by {
         FacetBy::Kind => {
-            let mut map: HashMap<String, u64> = group
-                .facets
-                .drain(..)
-                .map(|f| (f.key, f.count))
-                .collect();
+            let mut map: HashMap<String, u64> =
+                group.facets.drain(..).map(|f| (f.key, f.count)).collect();
             for h in hits {
                 *map.entry(h.kind.token().to_owned()).or_insert(0) += 1;
             }
@@ -323,11 +320,8 @@ fn add_hits_to_group(group: &mut FacetGroup, hits: &[Hit], now: i64) {
         }
         FacetBy::Ext { top } => {
             let top = *top as usize;
-            let mut map: HashMap<String, u64> = group
-                .facets
-                .drain(..)
-                .map(|f| (f.key, f.count))
-                .collect();
+            let mut map: HashMap<String, u64> =
+                group.facets.drain(..).map(|f| (f.key, f.count)).collect();
             for h in hits.iter().filter(|h| !h.is_dir) {
                 let ext = scour_core::ext_of(h.name());
                 if !ext.is_empty() {
@@ -383,7 +377,7 @@ pub(crate) fn grep_members(
     only: bool,
     ask: &crate::GrepAsk,
     enter: Option<Enter>,
-    texts: Option< std::sync::Arc<dyn Texts> >,
+    texts: Option<std::sync::Arc<dyn Texts>>,
     mut base: crate::Grepped,
 ) -> Result<crate::Grepped> {
     let started = Instant::now();

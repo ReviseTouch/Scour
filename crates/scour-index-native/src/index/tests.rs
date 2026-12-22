@@ -942,14 +942,16 @@ fn reopened_multi_source_index_removes_leaves_on_second_source_and_counts_shared
     {
         let index = NativeIndex::open_or_create(tmp.path()).expect("open");
         index
-            .apply(&mut [
-                Change::Upsert(row(0, "/home/a.bin", 2_000_000)),
-                Change::Upsert(row(1, "/mnt/depo/b.bin", 2_000_000)),
-                Change::Upsert(row(1, "/mnt/depo/c.bin", 999)),
-                Change::Upsert(row(0, "/home/.gitignore", 12)),
-                Change::Upsert(row(0, "/home/x.averylongextension", 34)),
-            ]
-            .into_iter())
+            .apply(
+                &mut [
+                    Change::Upsert(row(0, "/home/a.bin", 2_000_000)),
+                    Change::Upsert(row(1, "/mnt/depo/b.bin", 2_000_000)),
+                    Change::Upsert(row(1, "/mnt/depo/c.bin", 999)),
+                    Change::Upsert(row(0, "/home/.gitignore", 12)),
+                    Change::Upsert(row(0, "/home/x.averylongextension", 34)),
+                ]
+                .into_iter(),
+            )
             .expect("apply");
         index.commit().expect("commit");
     }
@@ -962,20 +964,18 @@ fn reopened_multi_source_index_removes_leaves_on_second_source_and_counts_shared
 
     // Stage a row on source 0 first, then delete a leaf on source 1.
     reopened
-        .apply(&mut [
-            Change::Upsert(row(0, "/home/new.txt", 10)),
-            Change::RemoveSubtree {
-                path: "/mnt/depo/b.bin".into(),
-            },
-        ]
-        .into_iter())
+        .apply(
+            &mut [
+                Change::Upsert(row(0, "/home/new.txt", 10)),
+                Change::RemoveSubtree {
+                    path: "/mnt/depo/b.bin".into(),
+                },
+            ]
+            .into_iter(),
+        )
         .expect("apply after reopen");
     reopened.commit().expect("commit after reopen");
-    assert!(
-        !hits(&reopened)
-            .iter()
-            .any(|h| h.path == "/mnt/depo/b.bin")
-    );
+    assert!(!hits(&reopened).iter().any(|h| h.path == "/mnt/depo/b.bin"));
 
     let dotfile = reopened
         .search(&SearchRequest {

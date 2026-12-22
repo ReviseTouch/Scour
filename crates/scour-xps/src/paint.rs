@@ -94,30 +94,55 @@ pub(crate) fn color(s: &str) -> Option<Color> {
         };
         let srgb = |l: f64| {
             let l = l.clamp(0.0, 1.0);
-            let c = if l <= 0.003_130_8 { l * 12.92 } else { 1.055 * l.powf(1.0 / 2.4) - 0.055 };
+            let c = if l <= 0.003_130_8 {
+                l * 12.92
+            } else {
+                1.055 * l.powf(1.0 / 2.4) - 0.055
+            };
             (c * 255.0).round() as u8
         };
-        return Some(Color { r: srgb(rgb[0]), g: srgb(rgb[1]), b: srgb(rgb[2]), alpha: a.clamp(0.0, 1.0) });
+        return Some(Color {
+            r: srgb(rgb[0]),
+            g: srgb(rgb[1]),
+            b: srgb(rgb[2]),
+            alpha: a.clamp(0.0, 1.0),
+        });
     }
     if let Some(rest) = s.strip_prefix("ContextColor") {
         // A profile's name, then alpha and the channels.
-        let channels = rest.trim().split_once(char::is_whitespace).map_or("", |(_, c)| c);
+        let channels = rest
+            .trim()
+            .split_once(char::is_whitespace)
+            .map_or("", |(_, c)| c);
         let v = geometry::numbers(channels);
         let byte = |x: f64| (x.clamp(0.0, 1.0) * 255.0).round() as u8;
         let (a, c) = v.split_first()?;
         let (r, g, b) = match c {
             [g] => (*g, *g, *g),
             [r, g, b] => (*r, *g, *b),
-            [c, m, y, k, ..] => ((1.0 - c) * (1.0 - k), (1.0 - m) * (1.0 - k), (1.0 - y) * (1.0 - k)),
+            [c, m, y, k, ..] => (
+                (1.0 - c) * (1.0 - k),
+                (1.0 - m) * (1.0 - k),
+                (1.0 - y) * (1.0 - k),
+            ),
             _ => return None,
         };
-        return Some(Color { r: byte(r), g: byte(g), b: byte(b), alpha: a.clamp(0.0, 1.0) });
+        return Some(Color {
+            r: byte(r),
+            g: byte(g),
+            b: byte(b),
+            alpha: a.clamp(0.0, 1.0),
+        });
     }
     None
 }
 
 fn opacity_of(node: Node<'_, '_>) -> f64 {
-    node.attribute("Opacity").and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite()).unwrap_or(1.0).clamp(0.0, 1.0)
+    node.attribute("Opacity")
+        .and_then(|v| v.trim().parse::<f64>().ok())
+        .filter(|v| v.is_finite())
+        .unwrap_or(1.0)
+        .clamp(0.0, 1.0)
 }
 
 fn rect(s: Option<&str>) -> Option<[f64; 4]> {
@@ -139,8 +164,16 @@ pub(crate) fn then(a: [f64; 6], b: [f64; 6]) -> [f64; 6] {
 
 /// The matrix that lays `from` onto `to`.
 fn box_to_box(from: [f64; 4], to: [f64; 4]) -> [f64; 6] {
-    let sx = if from[2].abs() > 1e-9 { to[2] / from[2] } else { 1.0 };
-    let sy = if from[3].abs() > 1e-9 { to[3] / from[3] } else { 1.0 };
+    let sx = if from[2].abs() > 1e-9 {
+        to[2] / from[2]
+    } else {
+        1.0
+    };
+    let sy = if from[3].abs() > 1e-9 {
+        to[3] / from[3]
+    } else {
+        1.0
+    };
     [sx, 0.0, 0.0, sy, to[0] - from[0] * sx, to[1] - from[1] * sy]
 }
 
@@ -157,10 +190,14 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
     pub fn brush_element(&mut self, b: Node<'a, 'i>) -> Paint {
         let opacity = opacity_of(b);
         match b.tag_name().name() {
-            "SolidColorBrush" => b.attribute("Color").and_then(color).map_or(Paint::None, |mut c| {
-                c.alpha *= opacity;
-                Paint::Solid(c)
-            }),
+            "SolidColorBrush" => {
+                b.attribute("Color")
+                    .and_then(color)
+                    .map_or(Paint::None, |mut c| {
+                        c.alpha *= opacity;
+                        Paint::Solid(c)
+                    })
+            }
             "LinearGradientBrush" | "RadialGradientBrush" => self.gradient(b, opacity),
             "ImageBrush" => {
                 let Some(content) = b.attribute("ImageSource").and_then(|s| self.image(s)) else {
@@ -195,7 +232,10 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
             .filter(|n| n.tag_name().name() == "GradientStop")
             .filter_map(|s| {
                 let c = color(s.attribute("Color")?)?;
-                let at = s.attribute("Offset").and_then(|v| v.trim().parse::<f64>().ok()).unwrap_or(0.0);
+                let at = s
+                    .attribute("Offset")
+                    .and_then(|v| v.trim().parse::<f64>().ok())
+                    .unwrap_or(0.0);
                 Some((at, c))
             })
             .collect();
@@ -216,8 +256,14 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
         let mut transform = self.brush_transform(b);
         let id = self.id();
         let head = if b.tag_name().name() == "LinearGradientBrush" {
-            let (x1, y1) = b.attribute("StartPoint").and_then(geometry::point).unwrap_or((0.0, 0.0));
-            let (x2, y2) = b.attribute("EndPoint").and_then(geometry::point).unwrap_or((1.0, 1.0));
+            let (x1, y1) = b
+                .attribute("StartPoint")
+                .and_then(geometry::point)
+                .unwrap_or((0.0, 0.0));
+            let (x2, y2) = b
+                .attribute("EndPoint")
+                .and_then(geometry::point)
+                .unwrap_or((1.0, 1.0));
             format!(
                 r#"<linearGradient id="p{id}" gradientUnits="userSpaceOnUse" x1="{}" y1="{}" x2="{}" y2="{}" spreadMethod="{spread}""#,
                 num(x1),
@@ -226,9 +272,19 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
                 num(y2)
             )
         } else {
-            let (cx, cy) = b.attribute("Center").and_then(geometry::point).unwrap_or((0.5, 0.5));
-            let (fx, fy) = b.attribute("GradientOrigin").and_then(geometry::point).unwrap_or((cx, cy));
-            let number = |n: &str| b.attribute(n).and_then(|v| v.trim().parse::<f64>().ok()).filter(|v| v.is_finite() && *v > 0.0);
+            let (cx, cy) = b
+                .attribute("Center")
+                .and_then(geometry::point)
+                .unwrap_or((0.5, 0.5));
+            let (fx, fy) = b
+                .attribute("GradientOrigin")
+                .and_then(geometry::point)
+                .unwrap_or((cx, cy));
+            let number = |n: &str| {
+                b.attribute(n)
+                    .and_then(|v| v.trim().parse::<f64>().ok())
+                    .filter(|v| v.is_finite() && *v > 0.0)
+            };
             let rx = number("RadiusX").unwrap_or(0.5);
             let ry = number("RadiusY").unwrap_or(rx);
             // An ellipse is a circle of RadiusX squeezed upright about the
@@ -256,14 +312,24 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
         }
         self.defs.push('>');
         for (at, c) in &stops {
-            let _ = write!(self.defs, r#"<stop offset="{}" stop-color="{}""#, num(at.clamp(0.0, 1.0)), c.hex());
+            let _ = write!(
+                self.defs,
+                r#"<stop offset="{}" stop-color="{}""#,
+                num(at.clamp(0.0, 1.0)),
+                c.hex()
+            );
             let a = c.alpha * opacity;
             if a < 1.0 {
                 let _ = write!(self.defs, r#" stop-opacity="{}""#, num(a));
             }
             self.defs.push_str("/>");
         }
-        self.defs.push_str(if b.tag_name().name() == "LinearGradientBrush" { "</linearGradient>" } else { "</radialGradient>" });
+        self.defs
+            .push_str(if b.tag_name().name() == "LinearGradientBrush" {
+                "</linearGradient>"
+            } else {
+                "</radialGradient>"
+            });
         Paint::Url(id)
     }
 
@@ -276,13 +342,21 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
 
     /// A picture or drawing brush: laid once, or tiled as a pattern.
     fn tiled(&mut self, b: Node<'a, 'i>, content: String, opacity: f64) -> Paint {
-        let (Some(viewbox), Some(viewport)) = (rect(b.attribute("Viewbox")), rect(b.attribute("Viewport"))) else {
+        let (Some(viewbox), Some(viewport)) =
+            (rect(b.attribute("Viewbox")), rect(b.attribute("Viewport")))
+        else {
             return Paint::None;
         };
         if viewport[2].abs() < 1e-9 || viewport[3].abs() < 1e-9 {
             return Paint::None;
         }
-        let picture = Picture { content, viewbox, viewport, transform: self.brush_transform(b), opacity };
+        let picture = Picture {
+            content,
+            viewbox,
+            viewport,
+            transform: self.brush_transform(b),
+            opacity,
+        };
         let (fx, fy) = match b.attribute("TileMode") {
             Some("Tile") => (false, false),
             Some("FlipX") => (true, false),
@@ -323,7 +397,12 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
                 if mx { 2.0 * w } else { 0.0 },
                 if my { 2.0 * h } else { 0.0 },
             ];
-            let _ = write!(self.defs, "<g{}>{}</g>", transform_attr(Some(then(place, mirror))), picture.content);
+            let _ = write!(
+                self.defs,
+                "<g{}>{}</g>",
+                transform_attr(Some(then(place, mirror))),
+                picture.content
+            );
         }
         if opacity < 1.0 {
             self.defs.push_str("</g>");
@@ -367,7 +446,11 @@ impl<'w, 'a, 'i> Writer<'w, 'a, 'i> {
         };
         let part = resolve(&self.part, source);
         if !self.images.contains_key(&part) {
-            let made = self.doc.package.read(&part).and_then(|bytes| picture_of(&bytes));
+            let made = self
+                .doc
+                .package
+                .read(&part)
+                .and_then(|bytes| picture_of(&bytes));
             let made = made.map(|(href, w, h)| {
                 let id = self.id();
                 let _ = write!(
@@ -390,17 +473,18 @@ fn picture_of(bytes: &[u8]) -> Option<(String, f64, f64)> {
     if bytes.len() > MOST_PICTURE {
         return None;
     }
-    let ((w, h), (dx, dy), mime, data): (_, _, _, std::borrow::Cow<'_, [u8]>) = if bytes.starts_with(b"\x89PNG") {
-        (png_size(bytes)?, png_dpi(bytes), "image/png", bytes.into())
-    } else if bytes.starts_with(&[0xFF, 0xD8]) {
-        let (size, dpi) = jpeg_info(bytes)?;
-        (size, dpi, "image/jpeg", bytes.into())
-    } else if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
-        let (w, h, rgba, dpi) = tiff_rgba(bytes)?;
-        ((w, h), dpi, "image/png", encode(w, h, &rgba)?.into())
-    } else {
-        return None;
-    };
+    let ((w, h), (dx, dy), mime, data): (_, _, _, std::borrow::Cow<'_, [u8]>) =
+        if bytes.starts_with(b"\x89PNG") {
+            (png_size(bytes)?, png_dpi(bytes), "image/png", bytes.into())
+        } else if bytes.starts_with(&[0xFF, 0xD8]) {
+            let (size, dpi) = jpeg_info(bytes)?;
+            (size, dpi, "image/jpeg", bytes.into())
+        } else if bytes.starts_with(b"II*\0") || bytes.starts_with(b"MM\0*") {
+            let (w, h, rgba, dpi) = tiff_rgba(bytes)?;
+            ((w, h), dpi, "image/png", encode(w, h, &rgba)?.into())
+        } else {
+            return None;
+        };
     let dpi = |d: f64| if d.is_finite() && d > 1.0 { d } else { 96.0 };
     let width = f64::from(w) * 96.0 / dpi(dx);
     let height = f64::from(h) * 96.0 / dpi(dy);
@@ -417,7 +501,11 @@ fn png_size(b: &[u8]) -> Option<(u32, u32)> {
 fn png_dpi(b: &[u8]) -> (f64, f64) {
     let mut at = 8;
     while at + 8 <= b.len() {
-        let Some(len) = b.get(at..at + 4).and_then(|s| s.try_into().ok()).map(u32::from_be_bytes) else {
+        let Some(len) = b
+            .get(at..at + 4)
+            .and_then(|s| s.try_into().ok())
+            .map(u32::from_be_bytes)
+        else {
             break;
         };
         let kind = &b[at + 4..at + 8];
@@ -503,8 +591,18 @@ fn tiff_rgba(bytes: &[u8]) -> Option<(u32, u32, Vec<u8>, (f64, f64))> {
     };
     let rgba: Vec<u8> = match color {
         C::Gray(8 | 16) => bytes.iter().flat_map(|&g| [g, g, g, 255]).collect(),
-        C::GrayA(8 | 16) => bytes.as_chunks::<2>().0.iter().flat_map(|p| [p[0], p[0], p[0], p[1]]).collect(),
-        C::RGB(8 | 16) => bytes.as_chunks::<3>().0.iter().flat_map(|p| [p[0], p[1], p[2], 255]).collect(),
+        C::GrayA(8 | 16) => bytes
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[0], p[0], p[1]])
+            .collect(),
+        C::RGB(8 | 16) => bytes
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|p| [p[0], p[1], p[2], 255])
+            .collect(),
         C::RGBA(8 | 16) => bytes,
         C::CMYK(8 | 16) => bytes
             .as_chunks::<4>()
