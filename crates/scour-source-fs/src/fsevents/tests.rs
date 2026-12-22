@@ -130,3 +130,28 @@ fn a_name_that_changed_case_is_one_name() {
     let gone = |s: &String| s == &format!("-{}", at("dir")) || s == &format!("-{}", at("dir/old"));
     assert!(said.iter().any(gone), "{said:#?}");
 }
+
+/// Where nothing ever happens a position is kept all the same, or a quiet disk
+/// would be walked at every start.
+#[test]
+fn a_quiet_place_is_read_on_too() {
+    let (tmp, state) = (
+        tempfile::tempdir().expect("t"),
+        tempfile::tempdir().expect("t"),
+    );
+    let source = || {
+        FsSource::new(SourceId(4), "t", vec![tmp.path().to_owned()])
+            .with_journal_dir(Some(state.path().to_owned()))
+    };
+    let (first, _) = watch(&source());
+    source().walked(true);
+    let end = Instant::now() + Duration::from_secs(15);
+    while !state.path().join("fsevents-4").exists() {
+        assert!(Instant::now() < end, "never kept");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    first.stop();
+    let (second, _) = watch(&source());
+    assert!(second.caught_up());
+    second.stop();
+}

@@ -36,7 +36,7 @@ use crate::consent::{Asking, Heard};
 use crate::path;
 use crate::rules::Rules;
 use crate::scan::FsSource;
-use crate::usn::{KEEP_LAG, read_kept, walk_due, write_kept};
+use crate::usn::{read_kept, walk_due, write_kept};
 use crate::watch::{SharedRules, look};
 
 /// `CFUUIDBytes`.
@@ -55,6 +55,13 @@ unsafe extern "C" {
     fn dispatch_release(queue: *mut c_void);
 }
 
+/// How old a position is before it is written down.
+const KEEP_LAG: Duration = if cfg!(test) {
+    Duration::from_millis(500)
+} else {
+    crate::usn::KEEP_LAG
+};
+
 /// Events waiting to be looked at. Past it they are lost, and the roots walked.
 const QUEUED: usize = 65_536;
 
@@ -62,7 +69,7 @@ const QUEUED: usize = 65_536;
 const TOGETHER: usize = 4_096;
 
 /// How long the reader waits before it sees to the position it keeps.
-const REST: Duration = Duration::from_secs(5);
+const REST: Duration = Duration::from_millis(if cfg!(test) { 200 } else { 5_000 });
 
 struct Heeded {
     path: Vec<u8>,
@@ -269,7 +276,8 @@ pub(crate) fn try_start(
         stamp,
         kept: kept.zip(record),
         read_to: trusted.map_or(now, |(_, at)| at as u64),
-        moved: false,
+        // Where this one began is worth keeping even if nothing ever happens.
+        moved: trusted.is_none(),
         pending: None,
     };
     std::thread::Builder::new()
