@@ -526,6 +526,7 @@ pub(super) fn dress(window: &MainWindow) {
     fonts.set_size(scour_ui::METRICS.size);
     let mono = mono_family();
     fonts.set_keys(keys_family(&mono).as_str().into());
+    fonts.set_menu_keys(keys_family("").as_str().into());
     fonts.set_mono(mono.as_str().into());
 }
 
@@ -533,13 +534,13 @@ pub(super) fn dress(window: &MainWindow) {
 /// written with, but draws ⌘ ⌥ ⇧ ⇥ at half a letter's height, and the system
 /// face has no ⇥ nor ↩ (CoreText, 21 December). Lucida Grande, a Mac's menu
 /// face until 10.10 and still on every Mac, draws them all at the letters'
-/// size; it has ↩, not ⏎. Elsewhere the keys are words, and the mono face
-/// suits them.
-fn keys_family(mono: &str) -> String {
+/// size; it has ↩, not ⏎. Elsewhere the keys are words, and the face around
+/// them suits them.
+fn keys_family(around: &str) -> String {
     if cfg!(target_os = "macos") {
         "Lucida Grande".to_owned()
     } else {
-        mono.to_owned()
+        around.to_owned()
     }
 }
 

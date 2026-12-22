@@ -137,6 +137,9 @@ export global Fonts {
     // A key's name: the mono face, except where that face draws a Mac's marks
     // smaller than its letters. Filled from `wording::keys_family`.
     in property <string> keys: "monospace";
+    // The same beside a menu's words, which is the interface's face except on
+    // a Mac: its system face has no ↩.
+    in property <string> menu-keys: "";
     in property <length> size: 14px;
     // Not shared with the other faces: this window's own second text size.
     out property <length> small: 12px;
