@@ -84,7 +84,7 @@ component KeyTable inherits Card {
                             : l.keys == "" ? root.none-word : l.keys;
                         color: root.waiting == l.id && l.id != "" ? Theme.ink-2
                             : l.keys == "" ? Theme.ink-3 : Theme.q-key;
-                        font-family: (root.waiting == l.id && l.id != "") || l.keys == "" ? "" : Fonts.mono;
+                        font-family: (root.waiting == l.id && l.id != "") || l.keys == "" ? "" : Fonts.keys;
                         font-size: (root.waiting == l.id && l.id != "") || l.keys == "" ? Fonts.small : 11.5px;
                         vertical-alignment: center;
                         overflow: elide;
@@ -1313,7 +1313,7 @@ export component SettingsPage inherits Rectangle {
             if root.key-bound: Text {
                 text: root.key-state;
                 color: Theme.q-key;
-                font-family: Fonts.mono;
+                font-family: Fonts.keys;
                 font-size: 11.5px;
             }
             if !root.key-bound: Text {
@@ -1390,7 +1390,7 @@ export component SettingsPage inherits Rectangle {
                             : root.key-typed != "" ? root.key-typed : root.key-hint;
                         color: root.hotkey-waiting ? Theme.ink-2
                             : root.key-typed != "" ? Theme.q-key : Theme.ink-3;
-                        font-family: !root.hotkey-waiting && root.key-typed != "" ? Fonts.mono : "";
+                        font-family: !root.hotkey-waiting && root.key-typed != "" ? Fonts.keys : "";
                         font-size: !root.hotkey-waiting && root.key-typed != "" ? 11.5px : Fonts.small;
                     }
                     key-touch := TouchArea {

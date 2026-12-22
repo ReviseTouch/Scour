@@ -268,7 +268,7 @@ pub(crate) fn wire(wiring: &Wiring) {
         let link = Rc::clone(link);
         window.on_theme_picked(move |theme| {
             if let Some(w) = weak.upgrade() {
-                w.global::<Theme>().set_chosen(theme.clone());
+                appearance::wear(&w, &theme);
             }
             link.send(Ask::Remember {
                 change: scour_settings::Change {

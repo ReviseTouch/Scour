@@ -33,7 +33,7 @@ pub(crate) fn wire(wiring: &Wiring) {
         );
     }
     if let Ok(scheme) = std::env::var("SCOUR_GUI_SCHEME") {
-        window.global::<Theme>().set_chosen(scheme.into());
+        appearance::wear(window, &scheme);
     }
     // A palette tried on without a build: `name=#rrggbb` a line, names as the
     // page's CSS variables, `#rrggbb/NN` for a wash at NN%. Over the scheme
