@@ -179,13 +179,23 @@ mod tests {
     fn a_key_pressed_is_answered_with_what_it_would_cost() {
         let none = Custom::new();
         let find = ok(check("ctrl+f", &none));
-        assert_eq!(find["shown"], "Ctrl+F");
+        let shown = if cfg!(target_os = "macos") {
+            "⌃F"
+        } else {
+            "Ctrl+F"
+        };
+        assert_eq!(find["shown"], shown);
         assert_eq!(find["key"], "ctrl+f");
         assert!(find["refused"].is_null());
         let warn = find["warn"].as_array().expect("warn");
         assert_eq!(warn.len(), 2, "{find}");
         assert_eq!(warn[1]["what"], "Back to the query, all of it selected");
-        assert_eq!(ok(check("k", &none))["refused"], shortcuts::GIVEN_ALONE);
+        let alone = if cfg!(target_os = "macos") {
+            "A key alone types everywhere; hold ⌘, ⌃ or ⌥ with it"
+        } else {
+            shortcuts::GIVEN_ALONE
+        };
+        assert_eq!(ok(check("k", &none))["refused"], alone);
         assert!(
             ok(check("super+j", &none))["warn"]
                 .as_array()

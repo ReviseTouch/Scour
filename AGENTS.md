@@ -156,7 +156,9 @@ its server for them (`/api/weighed`) rather than deciding again in script.
 ### Browser — `scour-web`
 
 One page and its JSON routes; no framework, no async runtime. **127.0.0.1
-only**, a token per run, `Origin` checked, `GET` reads and `POST` acts.
+only**, a token per run, `Origin` checked, `GET` reads and `POST` acts. The
+peer, the token and the origin are checked before a body is read; a request has
+ten seconds for each part, and 128 connections are held at once.
 `/api/open` runs executables through the index's own `stat` fence; `--no-run`
 reveals the folder instead, `--no-launch` removes launching routes (`/api/open`,
 `/api/pick-folder`), `--no-preview` removes `/api/preview`, `/api/grep`, and
@@ -207,7 +209,9 @@ a stick under `/run/media` is still walked. A disk that comes or goes, or an
 answer about one, replaces the engine in place over the same index
 (`src/live.rs`): the old one stops first, only new sources are walked unless
 a walk was cut short, a source no longer planned loses its rows, and the
-revision count goes on. Change
+revision count goes on. On a Mac a start
+reads on from the last run in the system's own record of changes and walks only
+when that cannot be trusted. Change
 feeds are hints: every source gets a full reconciliation pass — a watched
 one daily, once the machine is quiet, with one thread
 (`watched_reconcile_interval_secs`, default 86400); an unwatched one
