@@ -163,6 +163,20 @@ pub const FIELDS: &[Field] = &[
         about: "also search inside real .zip archives",
         example: "",
     },
+    Field {
+        name: "mine",
+        aliases: &["own", "benim"],
+        takes: Takes::Nothing,
+        about: "your own files, without the system's and what programs keep for themselves",
+        example: "",
+    },
+    Field {
+        name: "all",
+        aliases: &["everywhere", "tumu", "tümü"],
+        takes: Takes::Nothing,
+        about: "the whole system, whatever the search is set to",
+        example: "",
+    },
     // ---- what a filesystem knows and nothing else does --------------------
     // `kind:` is what a file is (a document, an image); `node:` is what the
     // filesystem made it — only `node:` tells a symlink from what it points at.

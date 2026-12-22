@@ -468,3 +468,32 @@ fn an_owner_is_found_by_name_in_the_systems_accounts() {
         assert_eq!(num(&format!("user:{name}")), Some((NumField::Uid, me)));
     }
 }
+
+/// `mine:` is a file's owner, not a word of its name; what follows it is a
+/// term of its own. `all:` asks for nothing, and says the query is about all.
+#[test]
+fn whose_files_a_query_is_about() {
+    use scour_core::Match;
+    let own = |q: &str| parse_at(q, 0).groups[0].alts[0].clone();
+    assert_eq!(own("mine:"), (false, Match::Own));
+    assert_eq!(own("!mine:"), (true, Match::Own));
+    assert_eq!(own("benim:"), (false, Match::Own));
+    assert_eq!(
+        parse_at("mine:rapor", 0).groups,
+        parse_at("mine: rapor", 0).groups
+    );
+    let either = parse_at("mine: | ext:o", 0).groups;
+    assert_eq!((either.len(), either[0].alts.len()), (1, 2), "{either:?}");
+    for q in ["all: rapor", "rapor all:", "all:rapor", "tümü: rapor"] {
+        let asked = parse_at(q, 0);
+        assert_eq!(asked.groups, parse_at("rapor", 0).groups, "{q}");
+        assert!(asked.everywhere && asked.says_whose(), "{q}");
+    }
+    assert!(!parse_at("rapor", 0).says_whose());
+    for q in ["mine: rapor", "under:/etc conf", "under:/home/u/.config x"] {
+        assert!(parse_at(q, 0).says_whose(), "{q}");
+    }
+    for q in ["under:/home/u/Belgeler x", "!under:/etc x"] {
+        assert!(!parse_at(q, 0).says_whose(), "{q}");
+    }
+}

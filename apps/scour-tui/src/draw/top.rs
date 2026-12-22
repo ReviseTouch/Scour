@@ -333,8 +333,9 @@ pub(super) fn counts(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: 
     let total = app.pages.total();
     let shown = app.room.min(total);
     let dim = Style::new().fg(theme.ink_3());
-    let mut parts = vec![
-        Span::styled(" ", dim),
+    let mut parts = reach(app, theme, mark);
+    parts.extend([
+        Span::styled("  ·  ", dim),
         Span::styled(
             // Whole sentences, not words glued together: Turkish puts the
             // total first, and "at least" does not sit where English puts it.
@@ -347,7 +348,7 @@ pub(super) fn counts(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: 
             .replace("{total}", &format::grouped(total as u64, mark.0)),
             Style::new().fg(theme.ink_2()),
         ),
-    ];
+    ]);
     if app.took_us > 0 {
         let ms = app.took_us as f64 / 1000.0;
         parts.push(Span::styled("  ·  ", dim));
@@ -467,6 +468,55 @@ pub(super) fn counts(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: 
         }
         f.render_widget(Paragraph::new(Line::from(said)).right_aligned(), area);
     }
+}
+
+/// The switch at the start of the counter line: whose files are shown, how
+/// many more the other half holds, and its key.
+fn reach(app: &App, theme: &Theme, mark: (char, char)) -> Vec<Span<'static>> {
+    let mut out = vec![Span::raw(" ")];
+    for (own, word) in [true, false].into_iter().zip(scour_ui::reach::WORDS) {
+        let style = if own == app.own_only {
+            Style::new().bg(theme.key()).fg(theme.back())
+        } else if app.hover == Spot::Reach(own) {
+            Style::new().bg(theme.hover()).fg(theme.ink())
+        } else {
+            Style::new().fg(theme.ink_3())
+        };
+        out.push(Span::styled(format!(" {} ", app.say(word)), style));
+    }
+    let more = app.elsewhere.map_or_else(String::new, |e| {
+        scour_ui::reach::more(e.total, e.capped, |n| format::grouped(n, mark.0)) + " "
+    });
+    out.push(Span::styled(more + "F9", Style::new().fg(theme.ink_3())));
+    out
+}
+
+/// What the counter line keeps for its own words: the switch, the counts and
+/// how long they took. The tools have the rest.
+pub(super) fn counts_wide(app: &App) -> u16 {
+    let words: usize = scour_ui::reach::WORDS
+        .iter()
+        .map(|w| app.say(w).chars().count() + 2)
+        .sum();
+    // " F9", a count of what was left out, and "  ·  1.234 / 5.678  ·  0,12 ms".
+    words as u16 + 44
+}
+
+/// Which half of the switch is at this column: one's own files, or everything.
+pub fn reach_at(app: &App, col: u16) -> Option<bool> {
+    let said = !app.trouble.is_empty() || !app.note.is_empty();
+    if said || (app.v2.grep_open && !app.v2.grep_summary.is_empty()) {
+        return None;
+    }
+    let mut from = 1;
+    for (own, word) in [true, false].into_iter().zip(scour_ui::reach::WORDS) {
+        let to = from + app.say(word).chars().count() as u16 + 2;
+        if (from..to).contains(&col) {
+            return Some(own);
+        }
+        from = to;
+    }
+    None
 }
 
 /// Where the filter is drawn on the query line, if one is pressed. The same

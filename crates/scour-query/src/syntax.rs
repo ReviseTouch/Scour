@@ -57,6 +57,8 @@ indexes paths, so a path term is a scan of them.
 | `content:invoice` | the file's contents hold this text; the files the rest of the query names are read, so narrow it |
 | `content:~invoice` | the contents hold this word or one a letter off, as `fuzzy:` forgives it; `content:\~x` is a tilde |
 | `zip:` | walk and search entries inside real `.zip` archives (`inzip:` alias; `withzip:` for disk + `.zip` together) |
+| `mine:` | your own files: not the system's, nor what programs and their tools keep for themselves; `!mine:` is all the others |
+| `all:` | the whole system for this query, when searches are set to your own files |
 
 ## What the filesystem knows
 

@@ -671,6 +671,7 @@ mod tests {
             rows_built: 0,
             misread: Vec::new(),
             similar: None,
+            elsewhere: None,
             reading: None,
         }));
         assert!(out.contains("1 shown of 500"), "{out}");

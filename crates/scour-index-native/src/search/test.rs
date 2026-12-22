@@ -82,6 +82,8 @@ pub(super) enum Test {
     /// Which directories hold the term, and what a row's name has to start with
     /// for a match that straddles the last separator. See [`PathSet`].
     PathIn(std::sync::Arc<PathSet>),
+    /// Whose the row is: its folder's place, then its own name.
+    Own(std::sync::Arc<[scour_core::Place]>),
     /// Matches nothing. What an impossible condition compiles to — an `under:`
     /// naming a directory that is not in the table, say.
     Never,
@@ -104,7 +106,7 @@ impl Test {
             Test::NameHasCased { .. } => 20,
             // Two bitmap lookups and, rarely, a prefix test — dearer than a
             // number and cheaper than a name search.
-            Test::PathIn(_) => 8,
+            Test::PathIn(_) | Test::Own(_) => 8,
             Test::Regex(_) => 60,
             Test::RegexMarked(_) => 80,
         }
@@ -320,6 +322,7 @@ pub(super) fn compile_match(
             }),
             None => Test::Never,
         },
+        Match::Own => Test::Own(PathCache::places(seg)),
         Match::ContentContains(_) => return Err(scour_core::Error::ContentNotIndexed),
         Match::InZip { .. } => Test::Never,
     })
@@ -344,6 +347,18 @@ pub(super) fn evaluate(test: &Test, seg: &Segment<'_>, row: usize, name: &[u8]) 
             }
         }
         Test::DirIn(scope) => scope.contains(seg.num(Field::DirId, row) as u32),
+        Test::Own(places) => {
+            let place = places.get(seg.dir_id(row) as usize);
+            let place = place.copied().unwrap_or(scour_core::Place::Plain);
+            place != scour_core::Place::Away
+                && (place.enter(name).is_own()
+                    // The fold sets marks aside, and a rule's names have none.
+                    || (!seg.names.is_as_long(row)
+                        && seg
+                            .names
+                            .get(row)
+                            .is_some_and(|n| place.enter(n.as_bytes()).is_own())))
+        }
         Test::Depth { depths, cmp, value } => {
             let dir = seg.num(Field::DirId, row) as usize;
             // A row sits one level below the directory holding it.

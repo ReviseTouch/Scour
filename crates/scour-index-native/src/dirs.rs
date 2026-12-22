@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use crate::varint;
+use scour_core::Place;
 
 /// Rows every `RESTART` restart the front coding from nothing, so a lookup is a
 /// binary search over the restarts plus at most 15 decode steps. Sixteen keeps
@@ -299,6 +300,41 @@ impl<'a> DirTable<'a> {
         out
     }
 
+    /// Whose every directory is, by number. One sequential pass, as [`depths`]:
+    /// what a path shares with the one before it is not read again.
+    ///
+    /// [`depths`]: DirTable::depths
+    pub(crate) fn places(&self) -> Vec<Place> {
+        let mut out = Vec::with_capacity(self.count);
+        // Where each name of the path before this one ends, and its place.
+        let mut names: Vec<(usize, Place)> = Vec::new();
+        let mut before: Vec<u8> = Vec::new();
+        self.each_bytes(|_, path| {
+            let shared = common_bytes(&before, path);
+            while names
+                .last()
+                .is_some_and(|&(end, _)| end > shared || path.get(end).is_some_and(|&b| b != b'/'))
+            {
+                names.pop();
+            }
+            let (mut at, mut place) = names.last().copied().unwrap_or((0, Place::Start));
+            for name in path[at..].split(|&b| b == b'/') {
+                at += name.len();
+                if !name.is_empty() {
+                    place = place.enter(name);
+                    names.push((at, place));
+                }
+                at += 1;
+            }
+            out.push(place);
+            before.clear();
+            before.extend_from_slice(path);
+        });
+        // Damage ends the table early; what it does not say is somebody's.
+        out.resize(self.count, Place::Plain);
+        out
+    }
+
     /// Every directory in number order, as bytes, one pass. A row is its
     /// predecessor truncated and extended, so it costs its own suffix; `get`
     /// per number restarts a block and allocates, and a query that asked it of
@@ -586,13 +622,13 @@ impl DirScope {
     }
 }
 
+/// How many bytes two paths begin with alike.
+fn common_bytes(a: &[u8], b: &[u8]) -> usize {
+    a.iter().zip(b).take_while(|(x, y)| x == y).count()
+}
+
 fn common_prefix(a: &str, b: &str) -> usize {
-    let n = a
-        .as_bytes()
-        .iter()
-        .zip(b.as_bytes())
-        .take_while(|(x, y)| x == y)
-        .count();
+    let n = common_bytes(a.as_bytes(), b.as_bytes());
     // Never split a multi-byte character: the tail is pushed as a `str`.
     let mut n = n.min(a.len()).min(b.len());
     while n > 0 && !b.is_char_boundary(n) {

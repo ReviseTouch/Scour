@@ -399,6 +399,10 @@
     if (e.key === "Enter" && hintBox.hidden) {
       // A text area would break the line; a query is one line however it wraps.
       e.preventDefault();
+      if (!elsewhereBox.hidden) {
+        pickReach("");
+        return;
+      }
       if (!LIST.total && SIMILAR && !similarBox.hidden) {
         q.value = SIMILAR;
         render();

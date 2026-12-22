@@ -418,6 +418,7 @@
     applyGrid();
     applyPanes();
     drawTypos();
+    drawReach();
     drawKeyNudge();
     applyTheme(s.theme || "");
     const oldSort = sortKey;

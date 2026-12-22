@@ -56,6 +56,7 @@ pub(crate) fn plan(ast: &Ast) -> Option<Plan> {
             groups: Vec::new(),
             exact_accents: ast.exact_accents,
             strict_typos: ast.strict_typos,
+            everywhere: ast.everywhere,
         },
     };
     for group in &ast.groups {

@@ -2099,6 +2099,34 @@ the rows' digests equal over 980,938 rows of five trees:
 | `~/.cargo` | 1.11 s (1.78) | **0.78 s (1.55)** |
 | `/System/Library` | 3.02 s (5.45) | **2.75 s (4.54)** |
 
+## One's own files, or the whole system (2026-12-22)
+
+What the switch costs a search. Mac mini (12 cores, 16 GB), release build, a
+copy of a real index of 2,287,987 entries of which 798,942 are one's own by the
+rule; ms, best of 15, a page of 200 counted to 10,000. "Left out" is the count
+of what the same query finds in the rest, to 1,000, asked beside the page.
+
+| | whole system | one's own | left out |
+|---|---:|---:|---:|
+| (empty), relevance | 0.27 | 3.38 | 0.22 |
+| (empty), modified ↓ | 0.27 | 3.33 | 0.20 |
+| `a`, relevance | 12.1 | 11.4 | 0.22 |
+| `a`, modified ↓ | 0.51 | 3.97 | 0.25 |
+| `rapor` | 0.13 | 0.19 | 0.10 |
+| `config`, relevance | 3.02 | 2.87 | 0.20 |
+| `ext:pdf` (738 → 523) | 0.18 | 0.18 | 0.12 |
+| `kind:image` | 1.68 | 5.03 | 0.94 |
+| `dm:7d` | 0.42 | 3.33 | 0.28 |
+| `readme` (4,897 → 1,734) | 1.72 | 2.01 | 0.93 |
+
+The folders are read once for each state of the index, 16–26 ms, on the first
+such query. The index's answer and the rule of each whole path agreed on every
+one of the 2,287,987 rows.
+
+```sh
+cargo run --release -p scour-index-native --example own -- <copy of an index>/native 4
+```
+
 ## Reproducing
 
 ```sh

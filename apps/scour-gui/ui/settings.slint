@@ -228,6 +228,11 @@ export component SettingsPage inherits Rectangle {
     in property <[string]> typos-labels;
     in property <string> typos-choice;
     callback typos-picked(string);
+    in property <bool> own-only;
+    in property <[string]> reach-words;
+    in property <string> set-reach;
+    in property <string> set-reach-note;
+    callback reach-picked(bool);
     in property <string> set-typos-rule;
     in property <string> set-typos-rule-note;
     in property <[string]> typos-rule-labels;
@@ -848,6 +853,17 @@ export component SettingsPage inherits Rectangle {
                         if root.settings-section == "search": VerticalLayout {
                             spacing: 6px;
                             Card {
+                                SettingRow {
+                                    label: root.set-reach;
+                                    note: root.set-reach-note;
+                                    Choice {
+                                        labels: root.reach-words;
+                                        values: ["mine", ""];
+                                        value: root.own-only ? "mine" : "";
+                                        picked(v) => { root.reach-picked(v == "mine"); }
+                                    }
+                                }
+                                Rectangle { height: Theme.hair; background: Theme.line; }
                                 SettingRow {
                                     label: root.set-accents;
                                     note: root.set-accents-note;

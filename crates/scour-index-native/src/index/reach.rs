@@ -143,6 +143,7 @@ fn reach(
         rows_built: 0,
         misread: Vec::new(),
         similar: None,
+        elsewhere: None,
         reading: None,
     };
     if offset >= counted {
@@ -878,6 +879,7 @@ impl NativeIndex {
             // engine stamps this on the way out.
             misread: Vec::new(),
             similar: None,
+            elsewhere: None,
             reading: None,
         })
     }

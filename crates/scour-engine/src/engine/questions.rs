@@ -216,10 +216,15 @@ impl Engine {
     /// query is the `du` question. Parsed here, so a frontend sends only typed text.
     pub fn usage(&self, path: &str, top: u32, query: &str) -> Result<scour_core::UsageResponse> {
         self.shared.reading();
+        // What fills a disk is all of it, whosever it is.
+        let asked = match query.trim() {
+            "" => scour_core::Ast::default(),
+            _ => self.shared.ast(query),
+        };
         self.shared.index.usage(&scour_core::UsageRequest {
             path: path.to_owned(),
             top,
-            query: self.shared.ast(query),
+            query: asked,
         })
     }
 

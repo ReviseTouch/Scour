@@ -863,7 +863,7 @@ fn the_first_search_does_not_wait_for_the_kind_taxonomy() {
 #[test]
 fn sorting_does_not_recount_query_facets() {
     assert!(
-        PAGE.contains("const queryChanged = LIST.query !== text;"),
+        PAGE.contains("const queryChanged = LIST.query !== text || REACH_MOVED;"),
         "render does not distinguish a new query from a new ordering"
     );
     assert!(

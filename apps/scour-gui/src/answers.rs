@@ -19,6 +19,21 @@ pub(super) struct Cx<'a> {
     pub link: &'a Rc<Link>,
 }
 
+/// What the whole system holds besides one's own files: on the switch, and in
+/// the list's place when that is empty.
+fn elsewhere(w: &MainWindow, cat: &Catalogue, found: Option<scour_core::Elsewhere>, total: u64) {
+    use scour_ui::reach;
+    let (n, capped) = found.map_or((0, false), |e| (e.total, e.capped));
+    w.set_elsewhere_more(reach::more(n, capped, grouped).into());
+    w.set_elsewhere_said(if n == 0 || total > 0 {
+        slint::SharedString::new()
+    } else {
+        t(cat, reach::SAID)
+            .replace("{n}", &reach::count(n, capped, grouped))
+            .into()
+    });
+}
+
 pub(super) fn search(cx: &Cx, got: Got) {
     let Cx {
         w,
@@ -105,6 +120,7 @@ pub(super) fn search(cx: &Cx, got: Got) {
                 .unwrap_or_default(),
         );
         state.borrow_mut().similar = offered.map(|s| s.query.clone()).unwrap_or_default();
+        elsewhere(w, cat, r.elsewhere, r.total);
         qwire::searched(w, &mut state.borrow_mut(), link, cat, r.total, r.capped);
         grep_ui::listed(w, &mut state.borrow_mut(), cat, r.total, r.capped);
     }
@@ -957,6 +973,9 @@ pub(super) fn places(cx: &Cx, got: Got) {
         return;
     }
     if matches!(&*reply, Response::Accepted) {
+        if std::mem::take(&mut state.borrow_mut().reach_asked) {
+            w.invoke_query_changed(w.get_query());
+        }
         return;
     }
     let Response::Places(p) = *reply else {

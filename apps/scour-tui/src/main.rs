@@ -107,6 +107,7 @@ fn main() -> Result<()> {
     state.apps_above_off = kept.apps_above_off;
     state.copies_off = kept.copies_off;
     state.typos = kept.typos.clone();
+    state.own_only = kept.own_only();
 
     if let Some(size) = args.once.clone() {
         // A picture has no loop to wait for a reading on.
@@ -227,6 +228,7 @@ fn snap(
                 off,
             })) => state.ruled(added, config, builtin, off),
             Ok(Beat::Reply(Got::Disks(disks))) => act(state.disks_came(disks), link),
+            Ok(Beat::Reply(Got::Accepted)) => act(state.accepted(), link),
             // A picture of a machine with no service running shows the same
             // line the interactive loop would.
             Ok(Beat::Reply(Got::Booting)) => state.booting(),
@@ -472,6 +474,7 @@ fn run(
                 off,
             }) => state.ruled(added, config, builtin, off),
             Beat::Reply(Got::Disks(disks)) => act(state.disks_came(disks), link),
+            Beat::Reply(Got::Accepted) => act(state.accepted(), link),
             Beat::Reply(Got::Sources { opening, sources }) => {
                 act(state.sources_came(opening, sources), link);
             }
@@ -610,6 +613,7 @@ fn settle(state: &mut App, link: &Link, waiting: &Receiver<Beat>, quiet: u64) {
                 off,
             }) => state.ruled(added, config, builtin, off),
             Beat::Reply(Got::Disks(disks)) => act(state.disks_came(disks), link),
+            Beat::Reply(Got::Accepted) => act(state.accepted(), link),
             Beat::Reply(Got::Sources { opening, sources }) => {
                 act(state.sources_came(opening, sources), link);
             }

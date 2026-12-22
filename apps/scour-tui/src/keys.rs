@@ -38,6 +38,7 @@ pub const MAP: &[(&str, &str)] = &[
         "in the type panel: Tab goes between kinds and extensions",
     ),
     ("Ctrl+G", "search inside matching files (grep)"),
+    ("F9", "My files, or the whole system"),
     (
         "Alt+← →",
         "in the content field: choose a piece · ~ ! Del change it",
@@ -307,6 +308,7 @@ pub fn press(app: &mut App, key: KeyEvent) -> Want {
             app.dirty = true;
             return Want::Nothing;
         }
+        KeyCode::F(9) => return app.reach_to(!app.own_only),
         // The settings, on the key nothing else here uses; the old keys open
         // them on their own section.
         KeyCode::F(5) => return app.open_settings(Panel::General),
@@ -428,6 +430,10 @@ pub fn press(app: &mut App, key: KeyEvent) -> Want {
         // `Shift`: where it lives, as for a row.
         KeyCode::Enter if app.apps.sel.is_some() => return app.apps_start(shift),
         KeyCode::Enter if !app.in_rail && app.apps.alone => return Want::Nothing,
+        // Nothing of one's own, and something in the whole system: Enter shows it.
+        KeyCode::Enter if app.elsewhere.is_some() && app.pages.total() == 0 => {
+            return app.reach_to(false);
+        }
         // Nothing to open, and something nearly found: Enter shows it.
         KeyCode::Enter if app.similar.is_some() && app.pages.total() == 0 => {
             return app.show_similar();
@@ -854,6 +860,8 @@ pub fn mouse(app: &mut App, m: MouseEvent, size: (u16, u16)) -> Want {
                 }
                 Spot::GrepMenu(at) => app.grep_menu_choose(Some(at)),
                 Spot::Tool(which) => app.tool(which),
+                Spot::Reach(own) if own != app.own_only => app.reach_to(own),
+                Spot::Reach(_) => Want::Nothing,
                 Spot::Deed(which) => app.deed(which),
                 Spot::Compare => app.compare(),
                 Spot::Query => {
@@ -916,7 +924,12 @@ pub fn spot_at(app: &App, col: u16, row: u16, size: (u16, u16)) -> Spot {
             None => Spot::Nothing,
         };
     }
-    // The counter line, which carries the tools at its right end.
+    // The counter line: whose files at its start, the tools at its right end.
+    if row == QUERY_HIGH
+        && let Some(own) = crate::draw::reach_at(app, col)
+    {
+        return Spot::Reach(own);
+    }
     if row == QUERY_HIGH && width >= 90 {
         return match crate::draw::tool_at(app, col, width) {
             Some(which) => Spot::Tool(which),

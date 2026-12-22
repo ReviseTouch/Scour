@@ -37,6 +37,7 @@ pub struct Change {
     /// `text`, or `""` to draw. See [`Settings::office_view`].
     pub office_view: Option<String>,
     pub typos_strict: Option<bool>,
+    pub reach: Option<String>,
     pub field_words: Option<bool>,
     /// See [`Settings::apps_above_off`].
     pub apps_above_off: Option<bool>,
@@ -215,6 +216,10 @@ impl Change {
         }
         if let Some(v) = self.typos_strict {
             to.typos_strict = v;
+        }
+        // One word means something; a wrong one must not hide files.
+        if let Some(v) = self.reach {
+            to.reach = if v == "mine" { v } else { String::new() };
         }
         if let Some(v) = self.field_words {
             to.field_words = v;

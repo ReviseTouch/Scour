@@ -1580,6 +1580,67 @@ fn a_search_reads_its_words_the_way_a_person_chose() {
     assert!(said.contains("typing mistake"), "{said}");
 }
 
+/// The choice of a person's own files is every question's at once, says what it
+/// left out, and gives way to a query that says otherwise.
+#[test]
+fn only_ones_own_files_are_answered_with_until_a_query_says_otherwise() {
+    use scour_engine::Reading;
+    let f = fixture(10);
+    let mut rows: Vec<Entry> = (0..12)
+        .map(|i| row(&format!("/home/u/Belgeler/zurna-{i}.pdf")))
+        .collect();
+    rows.extend((0..5).map(|i| row(&format!("/home/u/.cache/x/zurna-{i}.pdf"))));
+    rows.push(row("/etc/davul.conf"));
+    *f.source.entries.write() = rows;
+    f.engine.rescan(None).expect("rescan");
+    settle(&f, |f| f.engine.status().entries == 18);
+    let ask = |q: &str| {
+        f.engine
+            .search(q, SortKey::Modified, true, Page::new(0, 5))
+            .expect("search")
+    };
+    let kinds = |q: &str| {
+        f.engine
+            .facets(q, vec![FacetBy::Kind])
+            .expect("facets")
+            .total
+    };
+    let whole = f.engine.usage("", 5, "").expect("usage").root;
+
+    assert_eq!(ask("zurna").total, 17);
+    assert!(ask("zurna").elsewhere.is_none(), "nothing is left out");
+    let before = f.engine.status().revision;
+    f.engine.set_reading(Reading {
+        own_only: true,
+        ..Reading::default()
+    });
+    assert!(f.engine.status().revision > before, "a window is told");
+
+    let mine = ask("zurna");
+    assert_eq!((mine.total, kinds("zurna")), (12, 12));
+    assert_eq!(mine.elsewhere.expect("more there").total, 5);
+    let none = ask("davul");
+    assert_eq!((none.total, none.elsewhere.map(|e| e.total)), (0, Some(1)));
+    assert!(ask("zurna-11").elsewhere.is_none(), "all of it is shown");
+
+    for (q, n) in [
+        ("all: zurna", 17),
+        ("!mine: zurna", 5),
+        ("under:/etc davul", 1),
+    ] {
+        let said = ask(q);
+        assert_eq!((said.total, kinds(q)), (n, n), "{q}");
+        assert!(said.elsewhere.is_none(), "{q}");
+    }
+    let said = f.engine.explain("zurna", None).description;
+    assert!(
+        !said.contains("own"),
+        "the words asked, not the choice: {said}"
+    );
+    let weighed = f.engine.usage("", 5, "").expect("usage").root;
+    assert_eq!(weighed.files, whole.files, "a folder weighs what it weighs");
+}
+
 /// An index whose *ordering* walk is expensive, and a note of when each one began.
 /// Page and preparation costs are controlled separately, so the test below is about
 /// speculation: an ordering asks for twenty thousand hits, a page for a screenful.

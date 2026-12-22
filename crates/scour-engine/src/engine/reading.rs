@@ -5,7 +5,7 @@ use scour_core::Result;
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
-/// How a query's words are read, which a person chooses.
+/// How a query is read, which a person chooses.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct Reading {
     /// A letter and the same letter with a mark are different letters.
@@ -14,11 +14,16 @@ pub struct Reading {
     /// A misspelling forgiven only past a word's first four letters: a longer
     /// word then never finds more than a shorter one.
     pub strict_typos: bool,
+    /// Only somebody's own files, unless the query says otherwise.
+    pub own_only: bool,
 }
 
 impl Reading {
     pub(super) fn bits(self) -> u8 {
-        u8::from(self.exact_accents) | (self.typos as u8) << 1 | u8::from(self.strict_typos) << 3
+        u8::from(self.exact_accents)
+            | (self.typos as u8) << 1
+            | u8::from(self.strict_typos) << 3
+            | u8::from(self.own_only) << 4
     }
 
     pub(super) fn of(bits: u8) -> Reading {
@@ -30,6 +35,7 @@ impl Reading {
                 _ => Typos::Always,
             },
             strict_typos: bits & 8 != 0,
+            own_only: bits & 16 != 0,
         }
     }
 }
@@ -40,6 +46,7 @@ impl Engine {
     pub fn set_reading(&self, reading: Reading) {
         if self.shared.read_as.swap(reading.bits(), Ordering::Relaxed) != reading.bits() {
             *self.shared.similar.lock() = None;
+            *self.shared.elsewhere.lock() = None;
             self.shared.touched_now();
         }
     }

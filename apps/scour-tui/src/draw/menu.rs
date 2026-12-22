@@ -178,21 +178,34 @@ pub(super) fn menu_panel(f: &mut Frame, area: Rect, app: &App, theme: &Theme) {
 /// Where each tool is drawn along the counter line, right to left. One function,
 /// two callers: the words that are drawn are the words that are hit.
 pub fn tool_spans(app: &App, width: u16) -> Vec<(u16, u16, String)> {
+    /// The first to go where the line is short, by place: each has its key.
+    const GO: [usize; 8] = [4, 1, 7, 2, 3, 5, 0, 6];
     let mut out = Vec::new();
-    let mut from = width.saturating_sub(1);
     let all = app.tools();
-    for (at, (label, key)) in all.iter().enumerate().rev() {
+    let mut said: Vec<String> = Vec::new();
+    for (at, (label, key)) in all.iter().enumerate() {
         let glyph = crate::icons::of_tool(at);
         // The msgid is looked up here, where its width is measured: one string.
         let label = app.say(label);
-        let said = if glyph.is_empty() {
+        said.push(if glyph.is_empty() {
             format!("  {label} {key}")
         } else {
             format!("  {glyph} {label} {key}")
-        };
-        let wide = said.chars().count() as u16;
-        from = from.saturating_sub(wide);
-        out.push((from, from + wide, said));
+        });
+    }
+    let wide = |s: &str| s.chars().count() as u16;
+    let room = width.saturating_sub(super::counts_wide(app) + 1);
+    for at in GO {
+        if said.iter().map(|s| wide(s)).sum::<u16>() <= room {
+            break;
+        }
+        said[at].clear();
+    }
+    let mut from = width.saturating_sub(1);
+    for one in said.into_iter().rev() {
+        let to = from;
+        from = from.saturating_sub(wide(&one));
+        out.push((from, to, one));
     }
     out.reverse();
     out

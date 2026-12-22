@@ -89,6 +89,8 @@ struct Shared {
     /// The last query that found nothing, when it was counted, and what it
     /// nearly found. See [`SIMILAR_STANDS`].
     similar: Mutex<Option<(String, Instant, Option<scour_core::Similar>)>>,
+    /// The same, of what a search of one's own files left out.
+    elsewhere: Mutex<Option<(String, Instant, Option<scour_core::Elsewhere>)>>,
     /// The ordered hits of whichever query was asked for last.
     prepared: RwLock<Option<Prepared>>,
     /// When one was last asked for, so misses cannot queue one each.
@@ -128,8 +130,24 @@ impl Shared {
         Reading::of(self.read_as.load(Ordering::Relaxed))
     }
 
-    /// A query as it is answered: parsed, and read the way a person chose.
+    /// A query as it is answered: read, and of one's own files if that is the choice.
     fn ast(&self, query: &str) -> scour_core::Ast {
+        let ast = self.words(query);
+        if self.read_as().own_only && !ast.says_whose() {
+            return ast.whose(true);
+        }
+        ast
+    }
+
+    /// What [`Shared::ast`] left out of an answer, as a query; `None` when the
+    /// whole system was asked.
+    fn left_out(&self, query: &str) -> Option<scour_core::Ast> {
+        let ast = self.words(query);
+        (self.read_as().own_only && !ast.says_whose()).then(|| ast.whose(false))
+    }
+
+    /// A query as it is written: parsed, its words read the way a person chose.
+    fn words(&self, query: &str) -> scour_core::Ast {
         let read = self.read_as();
         let mut ast = scour_query::parse(query);
         ast.exact_accents = read.exact_accents;
@@ -276,6 +294,7 @@ impl Engine {
             largest_database: AtomicU64::new(crate::LARGEST_DATABASE),
             read_as: AtomicU8::new(reading.bits()),
             similar: Mutex::new(None),
+            elsewhere: Mutex::new(None),
             twins: Mutex::new(twins::Twins::default()),
             prepared: RwLock::new(None),
             prepared_at: Mutex::new(Instant::now() - PREPARE_EVERY),
