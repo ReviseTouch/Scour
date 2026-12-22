@@ -113,8 +113,8 @@ pub(crate) fn wire(wiring: &Wiring) {
             if let Some(row) = target.1 {
                 w.set_selected(row as i32);
                 if scroll_to_keep_row(&w, row, true).is_some() {
-                    let (top, h, _, vis) = row_geometry(&w, row, true);
-                    w.invoke_scroll_to((top - (vis - h) * 0.5).max(0.0));
+                    let (top, h, vis) = row_geometry(&w, row, true);
+                    w.invoke_scroll_by(top - (vis - h) * 0.5);
                 }
                 place(&w, &slots);
                 follow(&w, &state, &link, &rows);

@@ -765,7 +765,8 @@ export component MainWindow inherits Window {
     // list gives up 14px; the arithmetic below is the flickable's own.
     property <length> sb-inset: 4px;
     property <length> sb-reach: root.grep-active ? grep-view.content-height
-        : root.grid ? tiles.content-height : list.content-height;
+        : root.grid ? tiles.content-height
+        : root.rows.length * Theme.row-height + root.foot-clear;
     property <length> sb-shown: root.grep-active ? grep-view.height
         : root.grid ? tiles.visible-height : list.visible-height;
     property <length> sb-span: max(0px, root.sb-reach - root.sb-shown);
@@ -774,8 +775,9 @@ export component MainWindow inherits Window {
     property <length> sb-thumb: root.sb-span <= 0px ? 0px
         : max(36px, root.sb-track * root.sb-shown / root.sb-reach);
     property <length> sb-travel: max(0px, root.sb-track - root.sb-thumb);
-    property <length> sb-at: 0px - (root.grep-active ? grep-view.content-y
-        : root.grid ? tiles.content-y : list.content-y);
+    property <length> sb-at: root.grep-active ? 0px - grep-view.content-y
+        : root.grid ? 0px - tiles.content-y
+        : root.base * Theme.row-height - list.content-y;
     property <length> sb-y: root.sb-inset + (root.sb-span <= 0px ? 0px
         : root.sb-travel * min(1.0, max(0.0, root.sb-at / root.sb-span)));
 
@@ -795,9 +797,73 @@ export component MainWindow inherits Window {
     /// Put the list back to the top, or a measured distance down it. A function
     /// rather than a binding: the scroll position is the `ListView`'s to keep.
     public function scroll-to(down: length) {
-        list.content-y = 0px - down;
+        let row = Math.floor(max(0px, down) / Theme.row-height);
+        root.show-at(row, max(0px, down) - row * Theme.row-height);
         tiles.content-y = 0px - down;
         paper.content-y = 0px - down;
+    }
+    // --- the part of the result that is laid out ----------------------------
+    // A position is a 32-bit float: 4.4 million rows down it moves in steps of
+    // 8px, so a trackpad's small moves were rounded away and the list stood
+    // still. The list holds this many rows, from `base` on, and `base` moves
+    // before either end comes near. A shorter result is held whole.
+    property <int> held: 100000;
+    property <int> base-wanted: 0;
+    property <int> base: root.base-wanted < root.rows.length ? root.base-wanted : 0;
+    /// Where a hold around this row begins. Settled when it is set: following the
+    /// length instead, a row arriving would move what is being read.
+    pure function hold-for(row: int) -> int {
+        return row < root.held / 2 ? 0
+            : max(0, min(row - root.held / 2, root.rows.length - root.held));
+    }
+    /// Put this row at the top of the list, `part` of it scrolled off.
+    function show-at(row: int, part: length) {
+        root.base-wanted = root.hold-for(row);
+        list.content-y = (root.base - row) * Theme.row-height - part;
+    }
+    /// The same place, held around its middle once it is a quarter from an end.
+    function rebase() {
+        let into = (0px - list.content-y) / Theme.row-height;
+        if ((into > root.held * 0.75 && root.base + root.held < root.rows.length)
+                || (into < root.held * 0.25 && root.base > 0)) {
+            let row = root.base + Math.floor(into);
+            let part = 0px - list.content-y - Math.floor(into) * Theme.row-height;
+            root.base-wanted = root.hold-for(row);
+            list.content-y = (root.base - row) * Theme.row-height - part;
+        }
+    }
+    /// Scroll the view shown by a distance, exactly however far down it is.
+    public function scroll-by(by: length) {
+        if (root.grid) {
+            tiles.content-y = min(0px, tiles.content-y - by);
+            return;
+        }
+        let into = by - list.content-y;
+        let far = into / Theme.row-height;
+        if (far >= 0 && far <= root.held) {
+            list.content-y = 0px - into;
+            root.rebase();
+        } else {
+            root.show-at(max(0, root.base + Math.floor(far)), 0px);
+        }
+    }
+    /// Keep what is shown in place when this many rows arrive above it.
+    public function shift-rows(by: int) {
+        root.scroll-by(by * (root.grid ? root.tile-h / max(1, root.per-line) : Theme.row-height));
+    }
+    /// The least scrolling that shows all of this row of the list.
+    function show-row(row: int) {
+        if (abs(row - root.view-line) > 1000) {
+            root.show-at(row, 0px);
+        }
+        let top = (row - root.base) * Theme.row-height + list.content-y;
+        let below = top + Theme.row-height - (list.visible-height - root.foot-clear);
+        if (below > 0px) {
+            root.scroll-by(below);
+        }
+        if (top < 0px) {
+            root.show-at(row, 0px);
+        }
     }
     /// Scroll the rail from outside, for `SCOUR_GUI_RAIL`.
     public function scroll-rail(down: length) {
@@ -812,10 +878,14 @@ export component MainWindow inherits Window {
     /// How many slots the list wants: a screenful, a row half off the top, and
     /// one each way to spare. Read by Rust, which places them.
     out property <int> pool: Math.ceil(list.visible-height / Theme.row-height) + 3;
-    /// How far down the detail list is, for keeping the row being read in
-    /// place when rows arrive above it.
-    out property <length> list-down: 0px - list.content-y;
-    out property <length> view-down: root.sb-at;
+    /// The first line shown, rows or tiles, and how much of it is scrolled off:
+    /// apart, or the two are one number too large to be exact.
+    out property <int> view-line: root.grid
+        ? max(0, Math.floor((0px - tiles.content-y) / root.tile-h))
+        : root.base + max(0, Math.floor((0px - list.content-y) / Theme.row-height));
+    out property <length> view-part: root.grid
+        ? 0px - tiles.content-y - root.view-line * root.tile-h
+        : 0px - list.content-y - (root.view-line - root.base) * Theme.row-height;
     out property <length> list-shown: root.sb-shown;
     callback navigated(int);
     // A resize changes how many slots there are, before any timer comes round.
@@ -824,12 +894,13 @@ export component MainWindow inherits Window {
     property <length> row-w: root.cw.length == 0 ? 0px
         : root.cx[root.cw.length - 1] + root.cw[root.cw.length - 1] + 12px;
     out property <int> first-row: root.grid
-        ? max(0, Math.floor((0px - tiles.content-y) / root.tile-h)) * root.per-line
-        : max(0, Math.floor((0px - list.content-y) / Theme.row-height));
+        ? root.view-line * root.per-line
+        : root.view-line;
     /// The list moved by at least one row. Fires only while scrolling, and at
     /// once; the timer stays as the backstop for a resize.
     callback moved();
     changed first-row => {
+        root.rebase();
         root.moved();
         if (root.first-row == 0) {
             root.new-above = 0;
@@ -2701,7 +2772,7 @@ export component MainWindow inherits Window {
                                 root.menu-at(root.selected,
                                     list.absolute-position.x + 48px,
                                     root.grid ? list.absolute-position.y + 48px
-                                        : list.absolute-position.y + list.content-y + (root.selected + 1) * Theme.row-height);
+                                        : list.absolute-position.y + list.content-y + (root.selected + 1 - root.base) * Theme.row-height);
                             }
                             return accept;
                         }
@@ -2732,7 +2803,7 @@ export component MainWindow inherits Window {
                                 } else if (root.rows.length > 0 && !root.apps-alone) {
                                     root.selected = 0;
                                     root.navigated(0);
-                                    list.content-y = 0px;
+                                    root.show-at(0, 0px);
                                 }
                                 return accept;
                             }
@@ -2788,30 +2859,19 @@ export component MainWindow inherits Window {
                             root.selected = clamp(root.selected + (e.text == Key.DownArrow ? 1 : -1), 0, root.rows.length - 1);
                             root.navigated(root.selected);
                             root.pick(root.selected, false, true);
-                            if ((root.selected + 1) * Theme.row-height + list.content-y > list.visible-height - root.foot-clear) {
-                                list.content-y = list.visible-height - root.foot-clear - (root.selected + 1) * Theme.row-height;
-                            }
-                            if (root.selected * Theme.row-height + list.content-y < 0px) {
-                                list.content-y = 0px - root.selected * Theme.row-height;
-                            }
+                            root.show-row(root.selected);
                             return accept;
                         }
                         if (e.text == Key.DownArrow) {
                             root.selected = min(root.selected + 1, root.rows.length - 1);
                             root.navigated(root.selected);
-                            if ((root.selected + 1) * Theme.row-height + list.content-y
-                                > list.visible-height - root.foot-clear) {
-                                list.content-y = list.visible-height - root.foot-clear
-                                    - (root.selected + 1) * Theme.row-height;
-                            }
+                            root.show-row(root.selected);
                             return accept;
                         }
                         if (e.text == Key.UpArrow) {
                             root.selected = max(root.selected - 1, 0);
                             root.navigated(root.selected);
-                            if (root.selected * Theme.row-height + list.content-y < 0px) {
-                                list.content-y = 0px - root.selected * Theme.row-height;
-                            }
+                            root.show-row(root.selected);
                             return accept;
                         }
                         // A screenful at a time, and the ends.
@@ -2821,16 +2881,17 @@ export component MainWindow inherits Window {
                                 0,
                                 root.rows.length - 1);
                             root.navigated(root.selected);
-                            list.content-y = min(0px,
-                                -(root.selected * Theme.row-height) + (list.visible-height - root.foot-clear) / 2);
+                            root.show-at(root.selected, 0px);
+                            root.scroll-by((root.foot-clear - list.visible-height) / 2);
                             return accept;
                         }
                         if (e.text == Key.Home || e.text == Key.End) {
                             root.selected = e.text == Key.Home ? 0 : root.rows.length - 1;
                             root.navigated(root.selected);
-                            list.content-y = e.text == Key.Home
-                                ? 0px
-                                : min(0px, list.visible-height - root.foot-clear - root.rows.length * Theme.row-height);
+                            root.show-at(root.selected, 0px);
+                            if (e.text == Key.End) {
+                                root.scroll-by(Theme.row-height + root.foot-clear - list.visible-height);
+                            }
                             return accept;
                         }
                         // The keys the menu says, where the field does not need
@@ -4566,14 +4627,13 @@ export component MainWindow inherits Window {
                     // with the selection strip over its foot, that much more,
                     // or the last rows could never be scrolled out from under
                     // it. `foot-clear` says how much.
-                    content-height: root.rows.length * Theme.row-height + root.foot-clear;
+                    content-height: min(root.rows.length - root.base, root.held) * Theme.row-height
+                        + root.foot-clear;
                     content-width: max(self.visible-width, root.row-w);
                     // The slots' origin, at the first row they cover. Inside it a
-                    // slot is at most a screen down: positions a million rows
-                    // down are past what a 32-bit float keeps to the pixel, and
-                    // rows placed there drew 16px apart instead of 30.
+                    // slot is at most a screen down. See `held`.
                     Rectangle {
-                        y: root.slot-from * Theme.row-height;
+                        y: (root.slot-from - root.base) * Theme.row-height;
                         width: parent.width;
                         height: root.slots.length * Theme.row-height;
                         for slot in root.slots: slot-box := Rectangle {

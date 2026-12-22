@@ -10,6 +10,8 @@
 mod actions;
 mod answers;
 mod peeking;
+#[cfg(test)]
+mod scroll_tests;
 mod search;
 mod selection;
 mod size;
