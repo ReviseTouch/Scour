@@ -329,6 +329,22 @@ path:src ext:rs !test         Rust files under src, excluding tests
 kind:image dm:today           images modified today
 ```
 
+### Your files, or the whole system
+
+The index holds everything; a switch at the start of the strip under the search
+field chooses what a search shows. **My files** leaves out the system's folders,
+hidden files, programs' data and caches, the inside of applications and photo
+libraries, and what builds and package managers make. The other half says how
+many more there are, and where your own files hold nothing, Enter shows the
+system's.
+
+The key is Ctrl+M in the window (⇧⌘M on a Mac), Alt+M in the browser page and F9
+at a terminal; `scour reach mine` and `scour reach all` do the same from the
+command line. One choice serves every face, and it changes the view alone:
+nothing is indexed again. In a query, `mine:` asks for your own files, `!mine:`
+for all the others, and `all:` for everything, whichever way the switch stands.
+A search inside a folder of the system's, `under:/etc`, shows what is there.
+
 `scour syntax` prints the reference. Searching is case-insensitive, and the
 Turkish letters `i`, `ı`, `I` and `İ` are treated as one. Parsing does not
 fail: an unrecognised field is searched for as text, and `scour explain

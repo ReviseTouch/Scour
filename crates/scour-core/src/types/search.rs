@@ -282,9 +282,21 @@ pub struct SearchResponse {
     /// typing mistakes. Only when it found nothing, and only when asked to offer.
     #[serde(default)]
     pub similar: Option<Similar>,
+    /// What the same query finds beside one's own files, when only those were
+    /// asked. On a first page, and only when there is any.
+    #[serde(default)]
+    pub elsewhere: Option<Elsewhere>,
     /// How far the reading has got, on a query with `content:` in it.
     #[serde(default)]
     pub reading: Option<Reading>,
+}
+
+/// How many files a search of one's own left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Elsewhere {
+    pub total: u64,
+    /// True when counting stopped early, so `total` is a floor.
+    pub capped: bool,
 }
 
 /// Files read for a `content:` query so far, and whether more will be.

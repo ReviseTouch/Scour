@@ -169,6 +169,8 @@ pub enum Got {
         path: String,
         dirs: Vec<String>,
     },
+    /// The service has a choice made here and searches by it from now on.
+    Accepted,
     Grep {
         generation: u64,
         append: bool,
@@ -819,7 +821,9 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
             Ok(Response::Settings(_)) => {}
             // A preference kept, a disk answered for: what it did comes back
             // by its own road — the next status, or the list asked after it.
-            Ok(Response::Accepted) => {}
+            Ok(Response::Accepted) => {
+                let _ = out.send(Got::Accepted);
+            }
             Ok(Response::Volumes { disks, .. }) => {
                 let _ = out.send(Got::Disks(disks));
             }

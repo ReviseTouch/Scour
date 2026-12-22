@@ -109,6 +109,8 @@
       <div class="ctxrow" id="ctxrow">
         <button type="button" class="nrail" id="narrow-rail" aria-pressed="false"
                 data-t-title="Show the sidebar" data-t-aria="Show the sidebar"><svg viewBox="0 0 16 16" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2.5" y="3" width="11" height="10" rx="1"/><path d="M6.5 3v10"/></svg></button>
+        <!-- Whose files the list shows, always in sight. See `057-reach.js`. -->
+        <div class="seg reach" id="reach" role="radiogroup" data-t-aria="Whose files a search shows"></div>
         <div class="narrow" id="narrow">
           <p class="qread" id="qread"></p>
           <span class="nlbl" id="narrow-lbl" data-t="Narrow:" hidden></span>
@@ -314,6 +316,7 @@
           </section>
           <section data-sec="search" hidden>
             <div class="set-card">
+              <div class="srow"><div class="t"><div class="lab" data-t="Whose files a search shows"></div><div class="desc" data-t="My files leaves out what the system, programs, caches and builds keep for themselves. Everything stays in the index, and one press shows it."></div></div><div class="seg" id="seg-reach"></div></div>
               <div class="srow"><div class="t"><div class="lab" data-t="Ignore accents"></div><div class="desc" data-t="cafe also finds café. A word typed with an accent still finds only that spelling."></div></div><div class="seg" id="seg-accents"></div></div>
               <div class="srow"><div class="t"><div class="lab" data-t="Typing mistakes"></div><div class="desc" data-t="A letter wrong, missing, extra or swapped, in a word of five letters or more."></div></div><div class="seg" id="seg-typos"></div></div>
               <div class="srow"><div class="t"><div class="lab" data-t="Applications above the files"></div><div class="desc" data-t="A few words show the applications they name above the files, and Enter starts the first. app: lists them either way."></div></div><div class="seg" id="seg-apps-above"></div></div>
@@ -447,6 +450,11 @@
           </table>
           <div class="empty" id="empty" hidden
                data-t-html="No matches. Two letters like &lt;code&gt;ab&lt;/code&gt; work too — the trigram index does not refuse them, it scans."></div>
+          <!-- None of one's own, and some in the whole system. -->
+          <div class="similar" id="elsewhere" hidden>
+            <strong id="elsewhere-said"></strong>
+            <div class="sim-acts"><button type="button" class="pri" id="elsewhere-show" data-t="Show them (Enter)"></button></div>
+          </div>
           <div class="similar" id="similar" hidden>
             <div class="sim-head">
               <strong id="similar-said"></strong>

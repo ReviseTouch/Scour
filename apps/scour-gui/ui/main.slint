@@ -23,7 +23,7 @@ import { DashedBox } from "frames.slint";
 import { TimePanel, TypePanel, SizePanel } from "panels.slint";
 import { CountChip, HistBar, TypeTile, TimeLook, TypeLook, SizeLook } from "panel-types.slint";
 export { CountChip, HistBar, TypeTile, TimeLook, TypeLook, SizeLook }
-import { ScopeChip, DiskInk, DiskIcon, TreeRow } from "place-parts.slint";
+import { ScopeChip, ReachSwitch, DiskInk, DiskIcon, TreeRow } from "place-parts.slint";
 import { ArchiveLine, ArchiveWords, ArchiveExplorer } from "archive-parts.slint";
 export { ArchiveLine, ArchiveWords }
 import { HeldPanel, HeldLine, SortLine, MemLine, RunLine, ResourcePanel } from "resources.slint";
@@ -90,8 +90,9 @@ export component MainWindow inherits Window {
     in property <length> lens-x;
     /// One line of the query: tall enough that a capsule is easy to hit.
     out property <length> q-pitch: 36px;
-    private property <bool> show-strip: !root.mac || root.fix-said != "" || root.reading-warn || root.grep-open
-        || (!root.apps-alone && (root.chips.length > 0 || root.reading != ""));
+    // Whose files are shown is said here, so only a list of no files goes without.
+    private property <bool> show-strip: !root.mac || !root.apps-alone || root.fix-said != "" || root.reading-warn
+        || root.grep-open;
     // Keep a full search line once tabs or a narrow window need the space.
     // The Report tab keeps it too: leaving it moved the Search|Report control
     // 156 px from under the pointer that had just pressed it.
@@ -1186,6 +1187,17 @@ export component MainWindow inherits Window {
     in property <string> set-search-hint;
     callback accents-picked(bool);
     callback typos-picked(string);
+    // Whose files a search answers with: `Settings::reach`. How many more the
+    // whole system holds, and the same said where nothing of one's own is.
+    in property <bool> own-only;
+    in property <[string]> reach-words;
+    in property <[string]> reach-notes;
+    in property <string> elsewhere-more;
+    in property <string> elsewhere-said;
+    in property <string> elsewhere-show;
+    in property <string> set-reach;
+    in property <string> set-reach-note;
+    callback reach-picked(bool);
     // What a search that found nothing nearly found; empty when nothing is
     // offered. The press writes the query that shows them.
     in property <string> similar-said;
@@ -2766,6 +2778,10 @@ export component MainWindow inherits Window {
                             root.panes-changed();
                             return accept;
                         }
+                        if (act == "reach") {
+                            root.reach-picked(!root.own-only);
+                            return accept;
+                        }
                         if (act == "csv") {
                             root.tool-clicked("export");
                             return accept;
@@ -2950,6 +2966,10 @@ export component MainWindow inherits Window {
                             return accept;
                         }
                         if (e.text == Key.Return) {
+                            if (root.rows.length == 0 && root.elsewhere-said != "") {
+                                root.reach-picked(false);
+                                return accept;
+                            }
                             if (root.rows.length == 0 && root.similar-said != "") {
                                 root.similar-clicked();
                                 return accept;
@@ -3533,6 +3553,10 @@ export component MainWindow inherits Window {
                                         }
                                         return accept;
                                     }
+                                    if (gact == "reach") {
+                                        root.reach-picked(!root.own-only);
+                                        return accept;
+                                    }
                                     if (e.modifiers.control && (e.text == "g" || e.text == "G")) {
                                         root.grep-toggled();
                                         return accept;
@@ -3783,6 +3807,26 @@ export component MainWindow inherits Window {
                             padding-left: root.mac ? root.sidebar-width + 12px : 8px;
                             padding-right: 12px;
                             spacing: 8px;
+                        if !root.apps-alone: VerticalLayout {
+                            horizontal-stretch: 0;
+                            alignment: center;
+                            ReachSwitch {
+                                mac: root.mac;
+                                own: root.own-only;
+                                words: root.reach-words;
+                                more: root.elsewhere-more;
+                                tip: root.key-tip("reach", root.key-held);
+                                picked(own) => {
+                                    root.tip-off(-24);
+                                    if (own != root.own-only) { root.reach-picked(own); }
+                                    input.focus();
+                                }
+                                pointed(at, x, y) => {
+                                    if (at < 0) { root.tip-off(-24); }
+                                    else { root.tip-on(-24, root.reach-notes[at], x, y); }
+                                }
+                            }
+                        }
                         if root.fix-said != "": Rectangle {
                             width: fix-text.preferred-width + 12px;
                             height: 18px;
@@ -7965,6 +8009,11 @@ export component MainWindow inherits Window {
         typos-labels: root.typos-labels;
         typos-choice: root.typos-choice;
         typos-picked(a0) => { root.typos-picked(a0); }
+        own-only: root.own-only;
+        reach-words: root.reach-words;
+        set-reach: root.set-reach;
+        set-reach-note: root.set-reach-note;
+        reach-picked(own) => { root.reach-picked(own); }
         set-typos-rule: root.set-typos-rule;
         set-typos-rule-note: root.set-typos-rule-note;
         typos-rule-labels: root.typos-rule-labels;
@@ -8149,9 +8198,46 @@ export component MainWindow inherits Window {
         check-updates-on: root.check-updates-on;
     }
 
+    // Nothing of one's own by that name, and something in the whole system:
+    // said before anything nearly found, for it is the very name asked.
+    if root.elsewhere-said != "" && root.panel == "" && !root.grep-active && !root.lens-open && !root.apps-alone: Rectangle {
+        x: list.absolute-position.x + (list.width - self.width) / 2;
+        y: list.absolute-position.y + 68px;
+        width: min(list.width - 32px, else-row.preferred-width + 28px);
+        height: 52px;
+        background: Theme.ground;
+        border-radius: 10px;
+        border-width: Theme.hair;
+        border-color: Theme.line;
+        drop-shadow-blur: 14px;
+        drop-shadow-color: #00000033;
+        drop-shadow-offset-y: 4px;
+        else-row := HorizontalLayout {
+            x: 14px;
+            width: parent.width - 28px;
+            spacing: 14px;
+            Text {
+                text: root.elsewhere-said;
+                color: Theme.ink;
+                font-size: 13px;
+                font-weight: 600;
+                vertical-alignment: center;
+                overflow: elide;
+            }
+            VerticalLayout {
+                alignment: center;
+                Push {
+                    label: root.elsewhere-show;
+                    asking: true;
+                    clicked => { root.reach-picked(false); }
+                }
+            }
+        }
+    }
+
     // Elevated Zero-Hit Similar Rescue Card when a search finds nothing.
     // Away while the lens is open: drawn above the card, they would lie over it.
-    if root.similar-said != "" && root.panel == "" && !root.grep-active && !root.lens-open && !root.apps-alone: Rectangle {
+    if root.similar-said != "" && root.elsewhere-said == "" && root.panel == "" && !root.grep-active && !root.lens-open && !root.apps-alone: Rectangle {
         x: list.absolute-position.x + (list.width - self.width) / 2;
         y: list.absolute-position.y + 68px;
         width: min(500px, list.width - 32px);
@@ -8214,7 +8300,7 @@ export component MainWindow inherits Window {
 
     // Nothing found: each filter, left out on its own, and what would then be
     // found. A press takes that filter out.
-    if root.offers.length > 0 && root.panel == "" && !root.grep-active && !root.lens-open && !root.apps-alone: Rectangle {
+    if root.offers.length > 0 && root.elsewhere-said == "" && root.panel == "" && !root.grep-active && !root.lens-open && !root.apps-alone: Rectangle {
         x: list.absolute-position.x + (list.width - self.width) / 2;
         y: list.absolute-position.y + (root.similar-said != "" ? 168px : 104px);
         width: max(offers-col.preferred-width, 200px);

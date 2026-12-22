@@ -53,6 +53,9 @@ impl Engine {
         if res.total == 0 && page.offset == 0 && page.limit > 0 {
             res.similar = self.similar(query);
         }
+        if page.offset == 0 && page.limit > 0 {
+            res.elsewhere = self.elsewhere(query);
+        }
         self.weigh_folders(&mut res);
         self.count_twins(&mut res);
         res.took_us = started.elapsed().as_micros() as u64;
@@ -94,6 +97,39 @@ impl Engine {
             query: text,
         });
         *self.shared.similar.lock() = Some((query.to_owned(), Instant::now(), found.clone()));
+        found
+    }
+
+    /// How many more the whole system holds than one's own files, when only
+    /// those were asked. Kept as [`Engine::similar`] is, and counted no further.
+    fn elsewhere(&self, query: &str) -> Option<scour_core::Elsewhere> {
+        let ast = self.shared.left_out(query)?;
+        // What a file or an archive holds is not known without reading it.
+        if ast.needs_content() || ast.in_zip_mode().is_some() {
+            return None;
+        }
+        if let Some((asked, at, found)) = &*self.shared.elsewhere.lock()
+            && asked == query
+            && at.elapsed() < SIMILAR_STANDS
+        {
+            return *found;
+        }
+        let counted = self.shared.index.search(&SearchRequest {
+            query: ast,
+            sort: SortKey::Modified,
+            descending: true,
+            page: Page {
+                offset: 0,
+                limit: 0,
+                count_cap: SIMILAR_CAP,
+            },
+        });
+        let found = counted.ok().filter(|c| c.total > 0);
+        let found = found.map(|c| scour_core::Elsewhere {
+            total: c.total,
+            capped: c.capped,
+        });
+        *self.shared.elsewhere.lock() = Some((query.to_owned(), Instant::now(), found));
         found
     }
 
@@ -239,6 +275,7 @@ impl Engine {
             // Stamped by `search` for every path alike.
             misread: Vec::new(),
             similar: None,
+            elsewhere: None,
             reading: None,
         })
     }
@@ -246,7 +283,7 @@ impl Engine {
     /// Read a query back without running it: what it means, what its pieces are, and
     /// what could follow the caret — one call, so the three answers agree.
     pub fn explain(&self, query: &str, cursor: Option<u32>) -> Explained {
-        let ast = self.shared.ast(query);
+        let ast = self.shared.words(query);
         Explained {
             description: scour_query::describe(&ast),
             needs_content: ast.needs_content(),

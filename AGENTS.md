@@ -68,7 +68,7 @@ fields, never a bare string; `every_response_round_trips` guards it.
 
 | op | writes | |
 |---|---|---|
-| `search` | | `query`, `sort`, `descending`, `page{offset,limit,count_cap}` → rows, `rows_visited`, `rows_built`; a query with `content:` is answered from the files as they are read — `total` is a floor and `capped` true until every candidate is, and `revision` moves as rows arrive; once the index moves under a reading it is done again as far as it had got, opening only the files whose path, size or modification time changed (verdicts are trusted for five minutes), and the revision moves when it takes the old one's place; normal searches never unpack `.zip` archives, while `zip:` (alias `inzip:`, `.zip` entries only; `withzip:` for disk + `.zip` together) walks real `.zip` archives (skipping packages and Office/EPUB containers, `Kind::Package` vs `Kind::Archive`, grouped under `kind:extractable`), caches their central directories in `zip-dirs.zst`, answers virtual `archive.zip!/member` rows, and with `content:` streams compressed members and nested documents through `scour-textcache`; a first page that found nothing may carry `similar{total,capped,query}` — what its words nearly name, and the `fuzzy:` query that shows them |
+| `search` | | `query`, `sort`, `descending`, `page{offset,limit,count_cap}` → rows, `rows_visited`, `rows_built`; a query with `content:` is answered from the files as they are read — `total` is a floor and `capped` true until every candidate is, and `revision` moves as rows arrive; once the index moves under a reading it is done again as far as it had got, opening only the files whose path, size or modification time changed (verdicts are trusted for five minutes), and the revision moves when it takes the old one's place; normal searches never unpack `.zip` archives, while `zip:` (alias `inzip:`, `.zip` entries only; `withzip:` for disk + `.zip` together) walks real `.zip` archives (skipping packages and Office/EPUB containers, `Kind::Package` vs `Kind::Archive`, grouped under `kind:extractable`), caches their central directories in `zip-dirs.zst`, answers virtual `archive.zip!/member` rows, and with `content:` streams compressed members and nested documents through `scour-textcache`; a first page that found nothing may carry `similar{total,capped,query}` — what its words nearly name, and the `fuzzy:` query that shows them; one of somebody's own files alone may carry `elsewhere{total,capped}` — what the same query finds in the rest of the system, counted to 1,000 |
 | `count` | | `query`, `cap` — a floor when `capped` |
 | `facets` | | `query`, `by`: a list of `kind`/`ext{top}`/`dir{path,top}`/`age{edges}`/`size{edges}`, one walk for all of them; `size` bands are bytes, a row in the first edge it is not above, as `size:` reads it, past the last `larger`; any `age` or `size` group lifts the 200,000-row sampling cap |
 | `tree` | | `path`, `depth`, `limit` — bounded per level |
@@ -83,7 +83,7 @@ fields, never a bare string; `every_response_round_trips` guards it.
 | `volumes` | | every disk `scour-volumes` finds, each with its state: `auto`, `chosen`, `configured`, `off`, `asking`, `later`, `manual`; a disk's `free` bytes are read when the answer is made, not when the disk was found |
 | `choose` | ✓ | `volume`, `index` → a yes or a lasting no; kept in the settings as `volumes_on` / `volumes_off` |
 | `postpone` | ✓ | `volume` (a disk's id) → not asked about again until the service starts again |
-| `settings` / `set-settings` | ✓ | what a person chose — columns, widths, sort, language, layout, `system_icons`, which face opens, reading caps (`content_max_mb`, `database_max_mb`, `zip_preview_max_mb` — default 16 MiB, above which `.zip` member preview returns `too_large` without unpacking), and how words are read: `accents_exact`, `typos` (`""` offers, `always`, `off`). A change names only what it touches |
+| `settings` / `set-settings` | ✓ | what a person chose — columns, widths, sort, language, layout, `system_icons`, which face opens, reading caps (`content_max_mb`, `database_max_mb`, `zip_preview_max_mb` — default 16 MiB, above which `.zip` member preview returns `too_large` without unpacking), and how words are read: `accents_exact`, `typos` (`""` offers, `always`, `off`), and `reach`, whose files a search shows (`""` the whole system, `mine` one's own). A change names only what it touches |
 | `await` | | `since`, `timeout_ms` → a `Status` when the index would answer differently. One blocked thread instead of a poll; also what tells the service somebody is looking |
 | `thumbnails` | ✓ | `files`, optional `size` → starts the desktop's own thumbnailers, at most four at once — bounded here because the bound is the machine's |
 | `texts` | | → whether documents' text is kept (`on`), where (`dir`), `max_mb`, `documents`, `no_text`, `failed`, `disk`, `dead`, and `reader` — false when no `scour-extractor` is installed |
@@ -95,10 +95,21 @@ fields, never a bare string; `every_response_round_trips` guards it.
 enrichment; not transport or rendering.
 
 **The service reads the words, not the face.** Every request that takes a
-query is parsed by the engine under the two settings above, so a search, its
+query is parsed by the engine under the settings above, so a search, its
 facets, its export and its sentence read back agree: accents are set aside
 unless a term carries one or `accents_exact` is on, and `typos: always`
 forgives every plain word as `fuzzy:` would.
+
+**One's own files, or the whole system.** The index holds every file either
+way; `reach: mine` adds the term `mine:` to a query, and nothing is indexed
+again. Whose a file is comes from its path alone (`scour_core::own`), so it is
+the same for one disk on Linux, Windows, a Mac and Android: not one's own are
+the system's folders, hidden files, programs' data and caches, the inside of
+an application or a photo library, and what builds and package managers make.
+A name that could be a person's is a person's. A query that says whose files
+it is about is left as it is: `mine:`, `!mine:`, `all:`, or a folder of the
+system's in `under:`, `parent:` or an absolute path. `usage` without a query
+weighs everything, and the sentence read back is of the words typed.
 
 ### Command line — `scour`
 
@@ -109,7 +120,8 @@ service sent it; `--socket` picks another service. `where`, `mcp-config` and
 settings, the Start menu shortcut's own key on Windows (two of Ctrl, Alt and
 Shift; never the Windows key), a file the service reads on a Mac. `words` says how a search reads its words, and
 `words --accents ignore|exact --typos off|offer|always` changes it for every
-face. At a terminal five rows are shown, into a pipe forty,
+face. `reach` says whose files a search shows and `reach mine|all` changes it,
+also for every face. At a terminal five rows are shown, into a pipe forty,
 and the summary says how to get more. At a terminal `du` and `facets` draw their
 shares as bars — `scour-chart`'s numbers, the palette's colours, plain under
 `NO_COLOR`; the age legend names every band over a percent that the terminal's
@@ -146,7 +158,9 @@ folder left out by a rule or outside every root is answered with that, never
 with `0 B`; `scour_sources` names the rules. It also says which disk the
 numbers are on and how much of it is free (`volumes`), gives each disk its
 share when another is mounted inside the folder, and says how far behind the
-index is (`status`). `scour du` says the first of these on stderr.
+index is (`status`). `scour du` says the first of these on stderr. Its queries
+are of the whole system whatever `reach` is: what a person's windows show does
+not change what an agent is told, and `mine:` in a query asks for less.
 
 The window, the page and the terminal say the same beside a folder's weight —
 the report's disk line and its "not weighed" note, the folder preview's "not

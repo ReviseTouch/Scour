@@ -240,6 +240,9 @@ struct State {
     /// The query that shows what the search in sight nearly found, when it
     /// found nothing and the service offered. See `SearchResponse::similar`.
     similar: String,
+    /// Whose files are shown was just changed: the list is asked again once
+    /// the service has it.
+    reach_asked: bool,
     /// Where the volumes are: `Accessed` on `noatime` is the creation time.
     mounts: Vec<scour_places::Mount>,
     /// When somebody last did something here. See [`AWAKE_FOR`].
@@ -569,6 +572,7 @@ fn main() -> Result<()> {
     window.set_accents_ignored(!kept.accents_exact);
     window.set_typos_choice(typos_choice(&kept.typos).into());
     window.set_typos_strict(kept.typos_strict);
+    window.set_own_only(kept.own_only());
     window.set_field_words(kept.field_words);
     window.set_apps_above(!kept.apps_above_off);
     // Said again: the words were put in above, before the choice was known,
@@ -606,6 +610,7 @@ fn main() -> Result<()> {
         qb: qwire::QueryBar::off(kept.narrow_off),
         grep: grep_ui::GrepUi::default(),
         similar: String::new(),
+        reach_asked: false,
         mounts: Vec::new(),
         // Awake at birth: opening the window is somebody doing something in it.
         stirred: std::time::Instant::now(),

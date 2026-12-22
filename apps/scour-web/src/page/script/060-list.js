@@ -169,7 +169,7 @@
     LIST.exact = exact;
     if (grepReady) drawGrepMeter(false);
     empty.hidden = LIST.total !== 0;
-    if (LIST.total !== 0) similarBox.hidden = true;
+    if (LIST.total !== 0) similarBox.hidden = elsewhereBox.hidden = true;
     dropBeyond();
     dropShort();
   }

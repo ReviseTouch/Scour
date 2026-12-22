@@ -181,6 +181,8 @@
     } else if (keyIs(e, "csv")) {
       const b = document.getElementById("csv");
       if (b) b.click();
+    } else if (keyIs(e, "reach")) {
+      pickReach(ownOnly() ? "" : "mine");
     } else if (keyIs(e, "grep-swap")) {
       /* To the words inside files, opening their line if it is shut; and back. */
       if (grepBar.hidden) setGrepOpen(true);

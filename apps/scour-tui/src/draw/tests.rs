@@ -322,3 +322,30 @@ fn a_shared_size_is_listed_in_the_peek_and_compare_lands_where_drawn() {
     app.copies_came("/z".into(), Vec::new(), 0);
     assert_eq!(app.copies.as_ref().map(|c| c.others.len()), Some(2));
 }
+
+/// The switch is pressed where it is drawn, and the tools beside it make room:
+/// on a narrow line some go, and none is drawn over the counts.
+#[test]
+fn the_switch_is_hit_where_it_is_drawn_and_the_tools_leave_it_room() {
+    let mut app = App::default();
+    assert_eq!(reach_at(&app, 0), None);
+    assert_eq!(reach_at(&app, 1), Some(true), "one's own files come first");
+    let own = app.say(scour_ui::reach::WORDS[0]).chars().count() as u16 + 2;
+    assert_eq!(reach_at(&app, own), Some(true));
+    assert_eq!(reach_at(&app, own + 1), Some(false));
+    assert_eq!(reach_at(&app, 60), None);
+    for width in [90, 120, 200] {
+        let tools = tool_spans(&app, width);
+        assert_eq!(tools.len(), app.tools().len(), "each keeps its place");
+        for (from, to, said) in tools.iter().filter(|t| !t.2.is_empty()) {
+            assert!(*from > counts_wide(&app) && *to < width, "{width}: {said}");
+            assert_eq!(
+                tool_at(&app, *from, width).map(|at| &tools[at].2),
+                Some(said)
+            );
+        }
+    }
+    assert!(tool_spans(&app, 200).iter().all(|t| !t.2.is_empty()));
+    app.note = "kept".into();
+    assert_eq!(reach_at(&app, 1), None, "something else is said there");
+}

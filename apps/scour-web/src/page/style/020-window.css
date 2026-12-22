@@ -142,6 +142,12 @@
   .nmore .ic svg { width: 16px; height: 16px; }
   .nmore .lb { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .nmore b { flex: none; font: 400 12px/1 var(--sans); color: var(--ink-3); font-variant-numeric: tabular-nums; }
+  /* Whose files, before what would narrow them. */
+  .seg.reach { height: 24px; }
+  .seg.reach button { padding: 0 9px; font-size: 12px; white-space: nowrap; }
+  .seg.reach button.on { font-weight: 600; }
+  .reach b { font-weight: 400; color: var(--ink-3); margin-left: 5px; font-variant-numeric: tabular-nums; }
+  .apps-alone .seg.reach { display: none; }
   .narrow { flex: 1; min-width: 0; display: flex; align-items: center; gap: 6px; overflow: hidden; white-space: nowrap; }
   .narrow .qread { margin: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
   .narrow .qread:empty, .narrow .qread[hidden] { display: none; }

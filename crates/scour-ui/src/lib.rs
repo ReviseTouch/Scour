@@ -28,6 +28,7 @@ pub mod menu;
 pub mod pairs;
 pub mod pattern;
 pub mod query;
+pub mod reach;
 pub mod resources;
 pub mod shortcuts;
 pub mod tree;

@@ -157,6 +157,22 @@ fn when_of(secs: i64, width: u16) -> String {
 
 pub(super) fn rows(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: (char, char)) {
     let total = app.pages.total();
+    if let (0, Some(there)) = (total, app.elsewhere) {
+        let n = scour_ui::reach::count(there.total, there.capped, |n| format::grouped(n, mark.0));
+        let lines = vec![
+            Line::raw(""),
+            Line::styled(
+                format!("  {}", app.say(scour_ui::reach::SAID).replace("{n}", &n)),
+                Style::new().fg(theme.ink()),
+            ),
+            Line::styled(
+                format!("  {}", app.say("Show them (Enter)")),
+                Style::new().fg(theme.key()),
+            ),
+        ];
+        f.render_widget(Paragraph::new(lines), area);
+        return;
+    }
     // Nothing found and something nearly: a clean rescue card where the rows would be.
     if let (0, Some(similar)) = (total, &app.similar) {
         let count = format!(

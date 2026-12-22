@@ -236,6 +236,7 @@ pub fn reading(kept: &scour_settings::Settings) -> scour_engine::Reading {
             _ => scour_engine::Typos::Suggest,
         },
         strict_typos: kept.typos_strict,
+        own_only: kept.own_only(),
     }
 }
 

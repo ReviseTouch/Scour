@@ -172,6 +172,13 @@ pub const KEYS: &[Shortcut] = &[
         "Search inside files",
         Group::Search,
     ),
+    split(
+        "reach",
+        "Ctrl+M",
+        "Alt+M",
+        "My files, or the whole system",
+        Group::Search,
+    ),
     // A browser takes F6 to its address bar before the page hears it.
     split(
         "grep-swap",
@@ -307,9 +314,10 @@ pub const ON_MAC: bool = cfg!(target_os = "macos");
 /// to another, F11 shows the desktop. Option with a letter or a digit types a
 /// character there (⌥7 is `{` on a Turkish keyboard), so those go with ⌘ too.
 /// The rest are how a Mac does it: ⌥← word by word, ⌘↑ the enclosing folder,
-/// ⌘⌫ to the trash, ⇧⌘P the preview, ⌘Y the history.
+/// ⌘⌫ to the trash, ⇧⌘P the preview, ⌘Y the history; ⌘M is the Dock's.
 pub const MAC: &[(&str, &str)] = &[
     ("lens", "Ctrl+Shift+Space"),
+    ("reach", "Ctrl+Shift+M"),
     ("past", "Alt+↓  Ctrl+Y"),
     ("term-prev", "Alt+←"),
     ("term-next", "Alt+→"),

@@ -196,6 +196,10 @@ pub struct Settings {
     /// mistake is forgiven anywhere in a match that begins at a word.
     #[serde(default)]
     pub typos_strict: bool,
+    /// Whose files a search is about, in every face: `""` the whole system's,
+    /// `mine` a person's own. Only what is shown: everything is indexed the same.
+    #[serde(default)]
+    pub reach: String,
     /// A filter's header in the query bar written out (`dm:`) rather than drawn
     /// as a picture (a clock). Pictures by default.
     #[serde(default)]
@@ -285,6 +289,11 @@ impl Settings {
             _ => 60,
         };
         std::time::Duration::from_secs(seconds)
+    }
+
+    /// Whether a search shows a person's own files only. See [`Settings::reach`].
+    pub fn own_only(&self) -> bool {
+        self.reach == "mine"
     }
 
     /// How long a face in use waits between refreshes. See [`Settings::refresh_every`].

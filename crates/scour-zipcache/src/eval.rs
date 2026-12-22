@@ -23,6 +23,7 @@ pub struct MemberEval {
 #[derive(Debug)]
 enum Pred {
     Always,
+    Own,
     NameSub {
         needle: String,
         marked: bool,
@@ -86,6 +87,7 @@ impl MemberEval {
                         marked: marked(t),
                         needle: if marked(t) { t.clone() } else { plain(t) },
                     },
+                    Match::Own => Pred::Own,
                     Match::Under(d) => Pred::Under(d.trim_end_matches('/').to_owned()),
                     Match::ParentIs(d) => Pred::ParentIs(d.trim_end_matches('/').to_owned()),
                     Match::Ext(list) => Pred::Ext(list.iter().map(|e| plain(e)).collect()),
@@ -244,6 +246,7 @@ impl MemberEval {
                     && p.starts_with(d.as_str())
                     && (d.is_empty() || matches!(p.as_bytes().get(d.len()), Some(b'/' | b'!')))
             }
+            Pred::Own => scour_core::is_own(&ensure_path(full_path)),
             Pred::ParentIs(d) => {
                 let p = ensure_path(full_path);
                 let parent = p

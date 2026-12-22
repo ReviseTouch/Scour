@@ -214,3 +214,18 @@ fn a_quote_and_a_parenthesis_come_in_pairs() {
     }
     assert_eq!((app.query.as_str(), app.caret), ("a \"x\"", 5));
 }
+
+/// The switch keeps the choice, asks again once the service has it, and not
+/// for any other thing the service accepts.
+#[test]
+fn whose_files_are_shown_is_kept_and_then_asked_again() {
+    let mut a = app(10);
+    let before = a.generation;
+    let Want::Remember(change) = a.reach_to(true) else {
+        panic!("the choice is kept");
+    };
+    assert_eq!(change.reach.as_deref(), Some("mine"));
+    assert_eq!((a.own_only, a.generation), (true, before));
+    assert!(matches!(a.accepted(), Want::Page { .. }));
+    assert!(matches!(a.accepted(), Want::Nothing));
+}

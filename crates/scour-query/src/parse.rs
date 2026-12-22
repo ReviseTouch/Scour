@@ -25,6 +25,7 @@ pub fn parse_at(input: &str, now: i64) -> Ast {
 /// The full form: the clock, and the directory `~` expands to, if any.
 pub fn parse_in(input: &str, now: i64, home: Option<&str>) -> Ast {
     let mut groups = Vec::new();
+    let mut everywhere = false;
     for token in join_parens(join_operators(split_bangs(split_semicolons(join_lists(
         spell_exts(tokenize(input)),
     )))))
@@ -36,6 +37,7 @@ pub fn parse_in(input: &str, now: i64, home: Option<&str>) -> Ast {
         let alts: Vec<(bool, Match)> = split_outside_quotes(&token, '|')
             .into_iter()
             .filter(|a| !a.is_empty())
+            .inspect(|a| everywhere |= is_everywhere(a))
             .filter_map(|a| parse_alt(a, now, home))
             .collect();
         if !alts.is_empty() {
@@ -44,8 +46,16 @@ pub fn parse_in(input: &str, now: i64, home: Option<&str>) -> Ast {
     }
     Ast {
         groups,
+        everywhere,
         ..Ast::default()
     }
+}
+
+/// Whether a term is `all:`, which says where to look and matches nothing.
+fn is_everywhere(term: &str) -> bool {
+    split_field(term)
+        .and_then(|(field, _)| crate::fields::lookup(&field))
+        .is_some_and(|f| f.name == "all")
 }
 
 /// The query with every plain word long enough to be forgiven written `fuzzy:` —
@@ -153,6 +163,11 @@ fn expand(token: &str) -> Vec<String> {
         "app" => return with(&[APP_FILES, value]),
         "zip" | "inzip" if !value.is_empty() => return with(&["zip:", value]),
         "withzip" if !value.is_empty() => return with(&["withzip:", value]),
+        // `mine: | ext:o` is one or the other, not `mine:` and a word.
+        "mine" if !value.is_empty() && !value.starts_with('|') => {
+            return with(&["mine:", value]);
+        }
+        "all" if !value.is_empty() => return vec!["all:".to_owned(), value.to_owned()],
         "startwith" if !value.is_empty() => return with(&[&format!("{value}*")]),
         "endwith" if !value.is_empty() => return with(&[&format!("*{value}")]),
         _ => {}
@@ -461,6 +476,8 @@ fn parse_alt(raw: &str, now: i64, home: Option<&str>) -> Option<(bool, Match)> {
             Some("content") => (!folded.is_empty()).then(|| Match::ContentContains(folded.clone())),
             Some("zip" | "inzip") => Some(Match::InZip { only: true }),
             Some("withzip") => Some(Match::InZip { only: false }),
+            Some("mine") => Some(Match::Own),
+            Some("all") => return None,
             Some("node") => parse_node(&folded),
             Some("perm") => parse_perm(&folded),
             // The four single-bit tests, named rather than written in octal.

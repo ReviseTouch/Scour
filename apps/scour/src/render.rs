@@ -177,6 +177,15 @@ pub fn human(reply: &Response, echo: Option<&str>) -> Result<()> {
                 eprintln!("{}", reading_said(reading));
             }
             complain(&r.misread, echo);
+            if let Some(more) = r.elsewhere {
+                eprintln!(
+                    "{}{} {} — scour 'all: {}'",
+                    more.total,
+                    if more.capped { "+" } else { "" },
+                    t("more in the whole system"),
+                    echo.unwrap_or_default()
+                );
+            }
             if let Some(similar) = &r.similar {
                 eprintln!(
                     "{}: {}{} — scour '{}'",

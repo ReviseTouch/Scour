@@ -75,6 +75,8 @@ pub enum Spot {
     Section(usize),
     /// The query line.
     Query,
+    /// A half of the switch at the start of the counter line: one's own files.
+    Reach(bool),
     /// The filter written beside the query: pressing it takes the filter off.
     Chip,
     /// One of the three things that can be done with a selection.
@@ -436,6 +438,12 @@ pub struct App {
     /// the file has facts, and counting them twice is two answers.
     pub compare_at: std::cell::Cell<Option<(u16, u16, u16)>>,
     pub typos: String,
+    /// `Settings::reach`: a person's own files only, and how many more the whole
+    /// system holds of the search in sight.
+    pub own_only: bool,
+    pub elsewhere: Option<scour_core::Elsewhere>,
+    /// Just changed: the list is asked again once the service has it.
+    pub reach_asked: bool,
     /// What the search in sight nearly found, when it found nothing.
     pub similar: Option<scour_core::Similar>,
     /// What the menu is about: the row's name, or how many are picked; and
@@ -589,6 +597,9 @@ impl Default for App {
             copies: None,
             compare_at: Default::default(),
             typos: String::new(),
+            own_only: false,
+            elsewhere: None,
+            reach_asked: false,
             similar: None,
             menu_title: String::new(),
             menu_detail: String::new(),

@@ -207,6 +207,8 @@
         keep(change);
         drawSettings();
       });
+    seg("seg-reach", [["mine", T("My files")], ["", T("Whole system")]],
+      ownOnly() ? "mine" : "", (v) => { pickReach(v); drawSettings(); });
     seg("seg-typos", [["off", T("Off")], ["", T("When nothing is found")], ["always", T("Always")]],
       k.typos === "off" || k.typos === "always" ? k.typos : "", (v) => {
         KEPT.typos = v;

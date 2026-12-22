@@ -157,6 +157,7 @@ fn matches_one(e: &Entry, m: &Match, exact: bool, strict: bool) -> bool {
                 c => c.holds(got, *v),
             }
         }
+        Match::Own => scour_core::is_own(&e.path),
         // Nothing extracts content yet, so nothing can contain any.
         Match::ContentContains(_) | Match::InZip { .. } => false,
     }

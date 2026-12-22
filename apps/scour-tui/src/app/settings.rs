@@ -210,6 +210,13 @@ impl App {
                     self.say(if self.apps_above_off { "Off" } else { "On" })
                 ),
             ),
+            (
+                self.say("Whose files a search shows").into_owned(),
+                format!(
+                    "‹ {} ›",
+                    self.say(scour_ui::reach::WORDS[usize::from(!self.own_only)])
+                ),
+            ),
         ]
     }
 
@@ -232,6 +239,7 @@ impl App {
                     ..Default::default()
                 }
             }
+            3 => return self.reach_to(!self.own_only),
             _ => {
                 let now = match self.typos.as_str() {
                     "off" | "always" => self.typos.clone(),
@@ -246,6 +254,26 @@ impl App {
         };
         self.dirty = true;
         Want::Remember(change)
+    }
+
+    /// Only a person's own files from now on, or the whole system's: kept by the
+    /// service, for every face.
+    pub fn reach_to(&mut self, own: bool) -> Want {
+        self.own_only = own;
+        self.reach_asked = true;
+        self.dirty = true;
+        Want::Remember(scour_settings::Change {
+            reach: Some(if own { "mine" } else { "" }.to_owned()),
+            ..Default::default()
+        })
+    }
+
+    /// The service has a choice: whose files, and the search is asked again.
+    pub fn accepted(&mut self) -> Want {
+        if std::mem::take(&mut self.reach_asked) {
+            return self.typed();
+        }
+        Want::Nothing
     }
 
     /// The query that shows what the search in sight nearly found, in place

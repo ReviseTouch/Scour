@@ -96,6 +96,8 @@ pub(super) fn api_search(stream: &mut TcpStream, client: &Pool, req: &http::Req,
                     "reading": r.reading,
                     // Only on a search that found nothing: what it nearly found.
                     "similar": r.similar,
+                    // Only while one's own files are shown: what else there is.
+                    "elsewhere": r.elsewhere,
                 }),
             );
         }

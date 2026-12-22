@@ -48,6 +48,7 @@ impl App {
         }
         if offset == 0 {
             self.similar = reply.similar.clone().filter(|_| reply.total == 0);
+            self.elsewhere = reply.elsewhere;
         }
         self.took_us = reply.took_us;
         self.rows_visited = reply.rows_visited;

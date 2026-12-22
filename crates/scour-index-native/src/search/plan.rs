@@ -184,6 +184,7 @@ impl Plan {
                     | Test::NameGlob(_)
                     | Test::Ext { .. }
                     | Test::PathIn(_)
+                    | Test::Own(_)
                     | Test::Regex(_)
                     | Test::NameLen { .. }
                     | Test::NameHasCased { .. }

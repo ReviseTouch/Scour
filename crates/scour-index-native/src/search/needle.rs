@@ -43,7 +43,11 @@ impl Needle {
 /// so neither do these: the second page, the counts beside it and the next look
 /// at the same list read no folder again. A handful of bytes a folder each.
 #[derive(Debug, Default)]
-pub struct PathCache(parking_lot::Mutex<Vec<Kept>>);
+pub struct PathCache {
+    sets: parking_lot::Mutex<Vec<Kept>>,
+    /// Whose each folder is: a byte a folder, which every query may ask.
+    places: parking_lot::Mutex<Option<std::sync::Arc<[scour_core::Place]>>>,
+}
 
 /// A set, by the term asked for and whether with its marks.
 type Kept = ((String, bool), std::sync::Arc<PathSet>);
@@ -53,7 +57,22 @@ const PATHS_KEPT: usize = 2;
 
 impl PathCache {
     pub(crate) fn clear(&self) {
-        *self.0.lock() = Vec::new();
+        *self.sets.lock() = Vec::new();
+        *self.places.lock() = None;
+    }
+
+    /// Whose each of the segment's folders is, by number.
+    pub(super) fn places(seg: &Segment<'_>) -> std::sync::Arc<[scour_core::Place]> {
+        let Some(cache) = seg.paths else {
+            return seg.dirs.places().into();
+        };
+        // Held while they are read: a second query would only read them again.
+        std::sync::Arc::clone(
+            cache
+                .places
+                .lock()
+                .get_or_insert_with(|| seg.dirs.places().into()),
+        )
     }
 }
 
@@ -102,12 +121,12 @@ impl PathSet {
             return std::sync::Arc::new(PathSet::build(term, plain, marked, seg));
         };
         let key = (if marked { term } else { plain }.to_owned(), marked);
-        if let Some((_, set)) = cache.0.lock().iter().find(|(k, _)| *k == key) {
+        if let Some((_, set)) = cache.sets.lock().iter().find(|(k, _)| *k == key) {
             return std::sync::Arc::clone(set);
         }
         // Built with the cache let go: two at once build it twice, neither waits.
         let set = std::sync::Arc::new(PathSet::build(term, plain, marked, seg));
-        let mut kept = cache.0.lock();
+        let mut kept = cache.sets.lock();
         if kept.len() >= PATHS_KEPT {
             kept.remove(0);
         }

@@ -304,6 +304,11 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         "letters:scrgui finds scour-gui: those letters in that order, with anything between. fuzzy:word forgives one word its mistakes.",
     ));
     w.set_similar_show(t(cat, "Show similar (Enter)"));
+    w.set_reach_words(list(&scour_ui::reach::WORDS));
+    w.set_reach_notes(list(&scour_ui::reach::NOTES));
+    w.set_elsewhere_show(t(cat, "Show them (Enter)"));
+    w.set_set_reach(t(cat, "Whose files a search shows"));
+    w.set_set_reach_note(t(cat, scour_ui::reach::NOTE));
     w.set_word_similar_always(t(cat, "Always forgive typos"));
     w.set_word_loc(t(cat, "Location"));
     w.set_word_time(t(cat, "Modified"));

@@ -524,3 +524,21 @@ fn a_faces_keys_are_replaced_and_no_other_faces() {
     assert!(!s.keys.contains_key("window"));
     assert!(s.keys.contains_key("page"));
 }
+
+/// Whose files are shown: the whole system until somebody chooses, a word
+/// nobody wrote is the whole system, and no opinion leaves it.
+#[test]
+fn whose_files_a_search_shows_is_kept() {
+    let mut s = Settings::default();
+    assert!(!s.own_only());
+    let set = |v: &str| Change {
+        reach: Some(v.into()),
+        ..Change::default()
+    };
+    set("mine").apply(&mut s);
+    assert!(s.own_only());
+    Change::default().apply(&mut s);
+    assert!(s.own_only());
+    set("yarn").apply(&mut s);
+    assert_eq!(s.reach, "");
+}

@@ -171,7 +171,8 @@
     holdTab();
     const text = q.value;
     /* Asked now: once the search lands, a re-sort looks like a new query. */
-    const queryChanged = LIST.query !== text;
+    const queryChanged = LIST.query !== text || REACH_MOVED;
+    REACH_MOVED = false;
     /* Everything that depends only on the text happens at typing speed. */
     paint(text);
     syncTriggers(text);
@@ -209,8 +210,10 @@
         /* Before `putRows`: `clearRows` has just emptied `LIST.at`. */
         if (!keepExact) setTotal(res.total, !res.capped);
         READING = res.reading || null;
-        offerSimilar(res.total === 0 ? res.similar : null);
-        offerRescue(text, res.total !== 0);
+        offerElsewhere(res.elsewhere, res.total);
+        /* The very name asked, elsewhere, before anything nearly it. */
+        offerSimilar(res.total === 0 && !res.elsewhere ? res.similar : null);
+        offerRescue(text, res.total !== 0 || !!res.elsewhere);
         if (queryChanged) narrowSoon(text, res.total);
         LIST.since = Date.now();
         /* The first window, and the first word on what the rest would cost. */

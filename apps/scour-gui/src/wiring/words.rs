@@ -66,6 +66,24 @@ pub(crate) fn wire(wiring: &Wiring) {
             });
         });
     }
+    {
+        let weak = window.as_weak();
+        let link = Rc::clone(link);
+        let state = Rc::clone(state);
+        window.on_reach_picked(move |own| {
+            if let Some(w) = weak.upgrade() {
+                w.set_own_only(own);
+            }
+            // The list is asked again when the service has answered this.
+            state.borrow_mut().reach_asked = true;
+            link.send(Ask::Remember {
+                change: scour_settings::Change {
+                    reach: Some(if own { "mine" } else { "" }.to_owned()),
+                    ..Default::default()
+                },
+            });
+        });
+    }
     // Kept by the service, which reads every query: the answer in sight changes
     // when the service says its index would answer differently.
     {

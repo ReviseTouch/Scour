@@ -4768,3 +4768,34 @@ msgstr "İlgi"
 
 msgid "1,000"
 msgstr "1.000"
+
+# --- whose files a search shows: the switch every face has. ---
+msgid "My files"
+msgstr "Dosyalarım"
+
+msgid "Whole system"
+msgstr "Tüm sistem"
+
+msgid "My files, or the whole system"
+msgstr "Dosyalarım ya da tüm sistem"
+
+msgid "Whose files a search shows"
+msgstr "Aramada kimin dosyaları görünsün"
+
+msgid "Your own files: without the system's, programs' and caches' files, or what builds leave"
+msgstr "Yalnız senin dosyaların: sistemin, programların, önbelleklerin ve derlemelerin dosyaları olmadan"
+
+msgid "Everything in the index, the system's files too"
+msgstr "Dizindeki her şey, sistem dosyaları da"
+
+msgid "My files leaves out what the system, programs, caches and builds keep for themselves. Everything stays in the index, and one press shows it."
+msgstr "Dosyalarım; sistemin, programların, önbelleklerin ve derlemelerin kendine tuttuğu dosyaları göstermez. Hepsi dizinde kalır, tek basışla görünür."
+
+msgid "None of your files; {n} in the whole system."
+msgstr "Dosyalarında yok; tüm sistemde {n} sonuç var."
+
+msgid "Show them (Enter)"
+msgstr "Onları göster (Enter)"
+
+msgid "more in the whole system"
+msgstr "sonuç daha tüm sistemde"
