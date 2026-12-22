@@ -13,6 +13,7 @@ pub use means::*;
 pub use read::*;
 pub use shape::*;
 
+pub mod answer;
 pub mod djvu;
 pub mod doc;
 pub mod office;
@@ -24,5 +25,7 @@ pub mod plugins;
 mod ppm;
 pub mod xps;
 
+#[cfg(test)]
+mod answer_tests;
 #[cfg(test)]
 mod tests;

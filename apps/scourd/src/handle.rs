@@ -284,48 +284,20 @@ fn run(
                         (e, p, None, guard)
                     }
                 };
-            let mut look = scour_preview::look_near(&native, entry.is_dir, at, line);
-            // A legacy Office document with no pages drawn: its words, from an
-            // extractor, as a newer one's come from the in-process reader.
-            if look.head.is_empty()
-                && !entry.is_dir
-                && scour_preview::office::is_office(&native)
-                && !scour_preview::office::can_convert()
-                && let Some(words) = crate::documents::shared().and_then(|d| d.words(&native))
-            {
-                let mut end = words.len().min(PREVIEW_WORDS);
-                while !words.is_char_boundary(end) {
-                    end -= 1;
-                }
-                look.cut = end < words.len();
-                look.head = words[..end].to_owned();
-                look.shape = "text".to_owned();
-                look.kind = "text/plain".to_owned();
-            }
-            // What the format table draws flows (`scour_formats`): where its
-            // pages are not made, and with an extractor to read it — an
-            // archive is listed here, and needs none.
-            let format = (!entry.is_dir)
-                .then(|| scour_extract::format_of(&native))
-                .flatten()
-                .filter(|f| f.flows);
-            // A name others use for binaries, `libc.so.6`, is drawn only
-            // when its bytes are text.
-            look.opens = !entry.is_dir && scour_extract::opens(&native);
-            if !entry.is_dir {
-                look.media = plays(&native, &look).to_owned();
-            }
-            let folder_tree_only = look.opens
-                && format.is_some_and(|f| {
-                    matches!(f.like, "zip" | "7z" | "rar")
-                        || (f.like == "tar" && !is_pkg_tar(&entry.path))
-                });
-            look.flow = !folder_tree_only
-                && format.is_some_and(|f| {
-                    !(f.converts && scour_preview::office::can_convert())
-                        && (!f.text_only || look.shape == "text")
-                        && (scour_extract::lists(&native) || crate::documents::shared().is_some())
-                });
+            let name = native.file_name().and_then(|n| n.to_str());
+            let asked = scour_preview::answer::Asked {
+                path: &native,
+                name: &entry.path,
+                is_dir: entry.is_dir,
+                plays: match scour_core::kind_of(false, name.unwrap_or_default(), 0) {
+                    scour_core::Kind::Audio => "audio",
+                    scour_core::Kind::Video => "video",
+                    _ => "",
+                },
+                at,
+                line,
+            };
+            let look = scour_preview::answer::answer(asked, crate::documents::reader());
             Response::Preview(look)
         }
         Request::Flow { path, archive } => {
@@ -374,18 +346,9 @@ fn run(
                 mtime: entry.meta.mtime,
                 archive,
             };
-            let made = if archive {
-                crate::drawn::drawn(key, || scour_extract::entries_of(&native))
-            } else if scour_extract::lists(&native) {
-                crate::drawn::drawn(key, || scour_extract::listing_of(&native))
-            } else {
-                let Some(documents) = crate::documents::shared() else {
-                    return Err(scour_core::Error::unsupported(
-                        "no extractor is installed to read documents",
-                    ));
-                };
-                crate::drawn::drawn(key, || documents.flow(&native))
-            };
+            let made = crate::drawn::drawn(key, || {
+                scour_preview::answer::flow(&native, archive, crate::documents::reader())
+            });
             match made {
                 Ok(flow) => Response::Flow(flow),
                 Err(why) => return Err(scour_core::Error::unsupported(why)),
@@ -561,35 +524,6 @@ fn run(
             ));
         }
     })
-}
-
-/// How much of a legacy Office document's words a preview shows: what
-/// `scour-preview` shows of a newer one's.
-const PREVIEW_WORDS: usize = 128 * 1024;
-
-/// Whether a file plays, and as what: see [`scour_preview::Look::media`].
-fn plays(native: &std::path::Path, look: &scour_preview::Look) -> &'static str {
-    use scour_core::types::Kind;
-    let name = native
-        .file_name()
-        .and_then(|n| n.to_str())
-        .unwrap_or_default();
-    match scour_core::types::kind_of(false, name, 0) {
-        Kind::Audio => "audio",
-        Kind::Video => "video",
-        _ if look.shape == "none" && look.head.is_empty() => match scour_tags::sniff(native) {
-            Some(scour_tags::Kind::Audio) => "audio",
-            Some(scour_tags::Kind::Video) => "video",
-            _ => "",
-        },
-        _ => "",
-    }
-}
-
-/// Arch `.pkg.tar.*` packages carry a `.PKGINFO` card before their file list.
-fn is_pkg_tar(path: &str) -> bool {
-    let lower = path.to_ascii_lowercase();
-    lower.contains(".pkg.tar.")
 }
 
 #[cfg(test)]

@@ -5,8 +5,8 @@
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use scour_flow::{Block, Flow};
 use scour_i18n::Catalogue;
+use scour_show::flow::{Block, Flow};
 use scour_ui::archive::{Archive, Entry, Row};
 use scour_ui::tree::Key;
 use slint::platform::Key as K;

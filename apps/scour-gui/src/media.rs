@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 
 struct Playing {
     path: String,
-    player: scour_media::Player,
+    player: scour_show::media::Player,
     /// Ticked this long after a command while paused: the picture a seek
     /// lands on, the state it settles in.
     busy_until: Instant,
@@ -133,7 +133,7 @@ pub(crate) fn refit(w: &MainWindow, cat: &Rc<RefCell<Rc<Catalogue>>>) -> bool {
 fn open(w: &MainWindow, path: &str) -> Playing {
     let target = crate::archive_extract::staged_preview_path(path, "media")
         .unwrap_or_else(|| scour_core::path::to_path(path));
-    let player = scour_media::Player::open(&target, fit(w));
+    let player = scour_show::media::Player::open(&target, fit(w));
     player.set_muted(w.get_peek_muted());
     Playing {
         path: path.to_owned(),
@@ -200,7 +200,7 @@ fn install(w: &MainWindow, cat: &Rc<RefCell<Rc<Catalogue>>>) {
     let detail = NOW.with(|n| {
         let s = n.borrow().as_ref()?.player.status();
         match s.failed {
-            Some(scour_media::Failure::NoCodec(m)) => m.install,
+            Some(scour_show::media::Failure::NoCodec(m)) => m.install,
             _ => s.missing.and_then(|m| m.install),
         }
     });
@@ -208,7 +208,7 @@ fn install(w: &MainWindow, cat: &Rc<RefCell<Rc<Catalogue>>>) {
     w.set_peek_media_install(false);
     let (weak, failed) = (w.as_weak(), t(&cat.borrow(), "It could not be installed."));
     std::thread::spawn(move || {
-        let done = scour_media::install(&detail);
+        let done = scour_show::media::install(&detail);
         let _ = weak.upgrade_in_event_loop(move |w| {
             if done {
                 stop(&w);
@@ -262,8 +262,8 @@ fn tick(w: &MainWindow, cat: &Catalogue) -> bool {
             w.set_peek_media_at(at as f32);
             let clock = format!(
                 "{} / {}",
-                scour_media::clock(s.position),
-                scour_media::clock(d)
+                scour_show::media::clock(s.position),
+                scour_show::media::clock(d)
             );
             w.set_peek_media_clock(clock.into());
         }
@@ -277,10 +277,10 @@ fn tick(w: &MainWindow, cat: &Catalogue) -> bool {
 
 /// What the bar says under it, and whether the desktop can be asked for
 /// what is missing.
-fn said(cat: &Catalogue, s: &scour_media::Status) -> (String, bool) {
-    let can = |m: &scour_media::Missing| m.install.is_some();
+fn said(cat: &Catalogue, s: &scour_show::media::Status) -> (String, bool) {
+    let can = |m: &scour_show::media::Missing| m.install.is_some();
     match &s.failed {
-        Some(scour_media::Failure::NoPlayer) => (
+        Some(scour_show::media::Failure::NoPlayer) => (
             t(
                 cat,
                 if cfg!(all(unix, not(target_vendor = "apple"))) {
@@ -292,15 +292,15 @@ fn said(cat: &Catalogue, s: &scour_media::Status) -> (String, bool) {
             .to_string(),
             false,
         ),
-        Some(scour_media::Failure::NoCodec(m)) if m.what.is_empty() => (
+        Some(scour_show::media::Failure::NoCodec(m)) if m.what.is_empty() => (
             t(cat, "This machine has no codec for it.").to_string(),
             can(m),
         ),
-        Some(scour_media::Failure::NoCodec(m)) => (
+        Some(scour_show::media::Failure::NoCodec(m)) => (
             t(cat, "This machine has no codec for it: {what}").replace("{what}", &m.what),
             can(m),
         ),
-        Some(scour_media::Failure::Unreadable(why)) => (
+        Some(scour_show::media::Failure::Unreadable(why)) => (
             t(cat, "It could not be played: {why}").replace("{why}", why),
             false,
         ),

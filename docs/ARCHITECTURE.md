@@ -48,6 +48,7 @@ Dependencies flow downwards and **never** upwards.
 | **releases** | `scour-update`, linked by `scourd` alone | whether a newer release is out: GitHub's list asked through the system's `curl`, versions ordered as semantic versioning orders them | everything else: it downloads nothing |
 | **reading files** | `scour-grep`, `scour-extract`, `scour-preview`, `scour-textcache`, `scour-tags` | what is inside a file, under bounds; documents' text kept; what a sound or video says of itself | Scour: paths in, text out |
 | **document readers** | `scour-doctext` and the `scour-mesh` it draws 3D models with, linked by `apps/scour-extractor` alone | PDF, legacy Office, e-mail: bytes in, text out; a word processor's document as it flows; a model's triangles, measured and drawn | files, the service; it runs in a process the service may kill |
+| **showing files** | `scour-show`, the one door of `crates/preview`, linked by the window and the page alone | which reader, decoder, player or thumbnail shows a file, as pixels for a window and as bytes or PNGs for a browser | Scour: a file and a machine in, a picture out |
 | **flowing documents** | `scour-flow` | a word processor's document as paragraphs, tables and pictures, a spreadsheet's as sheets with their numbers' formats, a presentation's as slide cards, and their drawing as HTML | files and formats: `serde` alone, filled by the extractor, drawn by the faces |
 | **transport** | `scour-proto`, `scour-ipc` | the shape of a question and an answer, framing | what either means |
 | **client** | `scour-client` | a held connection, a service started when none answers, the requests whose wording is a decision | what a face draws, and which of its answers is stale |
@@ -55,7 +56,9 @@ Dependencies flow downwards and **never** upwards.
 | **faces** | `scour-web`, `scour-gui`, `scour-tui`, `scour` | drawing, keys, the pointer | the index, the filesystem, the engine |
 
 **A face never links the engine.** All four learn everything they know over
-the socket. `apps/scourd/tests/layers.rs` fails the build when one does. That is where the loose coupling lives: between the faces and the
+the socket. `apps/scourd/tests/layers.rs` fails the build when one does, and
+when a face reaches past `scour-show`, the service plays a film, or anything
+but the extractor links a document reader. That is where the loose coupling lives: between the faces and the
 service.
 
 ---
@@ -301,13 +304,15 @@ The measuring rule is at the top of `docs/MEASUREMENTS.md`: run two binaries
    and write it to `docs/MEASUREMENTS.md` with the command.
 5. If there is a correctness claim, compare against brute force.
 
-**A new file format is a row in `scour-formats`** (`crates/scour-formats/src/table.rs`):
+**A new file format is a row in `scour-formats`** (`crates/preview/scour-formats/src/table.rs`):
 whether the preview draws or streams it and under what type, whether its pages
 are made, whether it flows, where its words are read, what it is inside a zip,
 and whether thumbnailers are asked for it. The preview, the flow, the document
-readers, the content search, the thumbnails and the window all ask the table;
+readers, the content search, the thumbnails and `scour-show` all ask the table;
 `scour formats` prints it. What a format needs beyond that is a reader, and
-only that is code. What a file *is* for a search (`kind:`) stays in
+only that is code: in `scour-preview` when it draws, in `scour-doctext` when
+it reads a document. `scour-show` hands it to the window and the page, and
+neither is touched. What a file *is* for a search (`kind:`) stays in
 `scour-core`'s kind table.
 
 ---
@@ -347,6 +352,24 @@ preview follows. What is a picture — a photo, a page, a cover, a film's
 frames — is asked for again at the window's size (`peeking::shot_px`, at
 most 2048 a side; a playing film reopened at most 1920 where it was); text
 is not read again.
+
+**Two halves, one place.** `crates/preview` holds everything that shows a file.
+What the service says of one is `scour_preview::answer`: its words, whether it
+flows, opens or plays, never a plugin and never a picture; documents are read
+through an interface (`answer::Documents`) that `scourd` fills with the
+extractor's process. What a face makes of that answer is `scour-show`:
+
+| | for |
+|---|---|
+| `page` | a browser, which draws much itself: what a file is sent as, and its bytes, pages or picture |
+| `panel`, `picture` | a window: words, pages, a picture or folders, whether a thumbnail is worth asking for, and the pixels |
+| `tile` | a file's small picture in a list, chosen without opening the file |
+| `pages`, `media`, `thumbs`, `flow`, `member` | pages one at a time, the player, the desktop's thumbnails and icons, documents that flow, files in archives |
+
+The window and the page differ only where what they draw with does: a browser
+draws AVIF, PDFs and its own pictures from their bytes, a window is handed
+pixels. The terminal shows the service's words and draws nothing, so it does
+not link the door.
 
 **What is shown of a file**, decided once, by `scour_preview::shape_of` in the
 service (`Request::Preview`), from the format table (`scour formats` prints
@@ -467,7 +490,7 @@ the right", and it is the only way the panel can take its width.
 |---|---|---|
 | index of contents | a crate of its own, implementing a trait in `scour-core` | `holding()` in `scour-engine/src/content.rs`, named in `scourd/src/wire.rs` |
 | a new document format | `scour-extract` | its container and text layers; grep and the preview both read it from there |
-| richer preview | `scour-preview`, reading document text through `scour-extract` | `Request::Preview`, new fields `#[serde(default)]` |
+| richer preview | `scour-preview`, reading document text through `scour-extract`; what only a face can do, `scour-show` | `Request::Preview`, new fields `#[serde(default)]` |
 | AI-written queries | a crate depending on `scour-query` only: a sentence in, a query and its reading out | a request the service answers, so every face has it and one place holds the key and the consent |
 | a plugin | a process of its own, linking `scour-client` | the socket, as `scour-mcp` does |
 

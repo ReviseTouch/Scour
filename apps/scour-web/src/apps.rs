@@ -192,7 +192,7 @@ fn icon(stream: &mut TcpStream, req: &http::Req, id: &str) {
         }
         return;
     }
-    match scour_thumbs::sysicon::web_icon(&format!("app:{}", app.icon), px) {
+    match scour_show::thumbs::sysicon::web_icon(&format!("app:{}", app.icon), px) {
         Some(ic) => http::cached(stream, ic.content_type, &ic.bytes),
         None => http::fail(stream, "404 Not Found", "no icon"),
     }

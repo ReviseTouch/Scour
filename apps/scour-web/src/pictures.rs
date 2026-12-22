@@ -4,7 +4,9 @@ use super::*;
 use scour_client::Pool;
 use scour_ipc::Client;
 use scour_proto::{Request, Response};
+use scour_show::{thumbs, tile};
 use std::net::TcpStream;
+use std::path::Path;
 use std::sync::Mutex;
 
 /// The thumbnail somebody has already made for a file. Cacheable, unlike every
@@ -28,8 +30,7 @@ pub(super) fn api_icon(stream: &mut TcpStream, client: &Pool, req: &http::Req, p
             },
         )
         && !entry.is_dir
-        && let Some(p) =
-            icons::native_thumbnail(&entry.path).or_else(|| icons::direct_thumbnail(&entry.path))
+        && let Some(p) = icons::made(&entry.path)
     {
         http::cached(stream, p.kind, &p.bytes);
         return;
@@ -41,7 +42,7 @@ pub(super) fn api_icon(stream: &mut TcpStream, client: &Pool, req: &http::Req, p
 /// `place:documents`), never touching indexed file paths.
 pub(super) fn api_sysicon(stream: &mut TcpStream, req: &http::Req) {
     let key = if let Some(leaf) = req.param("home_dir").filter(|l| !l.is_empty()) {
-        scour_thumbs::sysicon::home_child_key(leaf)
+        thumbs::sysicon::home_child_key(leaf)
     } else if let Some(k) = req.param("k").filter(|k| !k.is_empty()) {
         k.to_owned()
     } else {
@@ -52,7 +53,7 @@ pub(super) fn api_sysicon(stream: &mut TcpStream, req: &http::Req) {
         .param("s")
         .and_then(|s| s.parse::<u32>().ok())
         .unwrap_or(64);
-    match scour_thumbs::sysicon::web_icon(&key, px) {
+    match thumbs::sysicon::web_icon(&key, px) {
         Some(ic) => http::cached(stream, ic.content_type, &ic.bytes),
         None => http::fail(stream, "404 Not Found", "no icon"),
     }
@@ -76,26 +77,22 @@ pub(super) fn api_thumb(stream: &mut TcpStream, addr: &str, req: &http::Req) {
             return;
         }
     };
-    if scour_thumbs::native::available() {
+    if thumbs::native::available() {
         let fenced: Vec<String> = files
             .into_iter()
-            .take(scour_thumbs::Maker::BATCH)
+            .take(thumbs::Maker::BATCH)
             .filter_map(|path| match client.call(Request::Stat { path }) {
                 Ok(Response::Stat(entry)) if !entry.is_dir => Some(entry.path),
                 _ => None,
             })
             .collect();
         let ready = Mutex::new(Vec::new());
-        for chunk in fenced.chunks(scour_thumbs::Maker::AT_ONCE) {
+        for chunk in fenced.chunks(thumbs::Maker::AT_ONCE) {
             std::thread::scope(|scope| {
                 for p in chunk {
                     scope.spawn(|| {
                         let native = scour_core::path::to_path(p);
-                        if scour_thumbs::native::picture(&native, 256).is_some()
-                            || scour_preview::picture::draws_this(&native)
-                            || (icons::is_video_path(p)
-                                && scour_media::first_frame(&native, 64).is_some())
-                        {
+                        if tile::can_make(icons::file(p, &native)) {
                             ready
                                 .lock()
                                 .unwrap_or_else(|e| e.into_inner())
@@ -112,27 +109,17 @@ pub(super) fn api_thumb(stream: &mut TcpStream, addr: &str, req: &http::Req) {
         );
         return;
     }
-    let asked: Vec<String> = files
-        .iter()
-        .take(scour_thumbs::Maker::BATCH)
-        .cloned()
-        .collect();
+    let asked: Vec<String> = files.iter().take(thumbs::Maker::BATCH).cloned().collect();
     match client.call(Request::Thumbnails { files, size: None }) {
         Ok(Response::Thumbnails(mut made)) => {
             for path in asked {
-                let native = scour_core::path::to_path(&path);
-                let maybe_local =
-                    scour_preview::picture::draws(&native) || icons::is_video_path(&path);
                 if !made.ready.contains(&path)
-                    && maybe_local
+                    && tile::may_make_alone(icons::file(&path, Path::new(&path)))
                     && let Ok(Response::Stat(entry)) = client.call(Request::Stat { path })
                     && !entry.is_dir
                 {
                     let fenced = scour_core::path::to_path(&entry.path);
-                    let ok = scour_preview::picture::draws_this(&fenced)
-                        || (entry.kind() == scour_core::Kind::Video
-                            && scour_media::first_frame(&fenced, 64).is_some());
-                    if ok {
+                    if tile::makes_alone(icons::file(&entry.path, &fenced)) {
                         made.ready.push(entry.path);
                     }
                 }

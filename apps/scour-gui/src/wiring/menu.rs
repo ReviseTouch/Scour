@@ -335,7 +335,9 @@ pub(crate) fn wire(wiring: &Wiring) {
                     // The menu becomes the list rather than growing a submenu;
                     // the ids carry a prefix so the press comes back knowing.
                     let name = leaf(&path);
-                    let mime = scour_thumbs::known::known().mime_of(&name).unwrap_or("");
+                    let mime = scour_show::thumbs::known::known()
+                        .mime_of(&name)
+                        .unwrap_or("");
                     let found = scour_openers::openers(mime);
                     if found.is_empty() {
                         say(&w, t(&cat_now, "nothing on this machine claims it"));
@@ -485,7 +487,9 @@ pub(crate) fn wire(wiring: &Wiring) {
                 other if other.starts_with("open-with:") => {
                     let wanted = &other["open-with:".len()..];
                     let name = leaf(&path);
-                    let mime = scour_thumbs::known::known().mime_of(&name).unwrap_or("");
+                    let mime = scour_show::thumbs::known::known()
+                        .mime_of(&name)
+                        .unwrap_or("");
                     match scour_openers::openers(mime)
                         .into_iter()
                         .find(|o| o.id == wanted)

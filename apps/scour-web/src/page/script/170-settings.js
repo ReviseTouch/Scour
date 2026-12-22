@@ -243,7 +243,7 @@
   }
   /* Documents' kept text, beside the index it serves. */
   /* What shows previews here, asked once: the window says the same, from
-     `scour_preview::means`. */
+     `scour_show::means`. */
   let MEANS = null;
   function drawMeans() {
     const el = document.getElementById("peek-means");
