@@ -23,12 +23,15 @@
 //! an `.hdr` or a `.dds` is as often a text file, and stays one.
 
 mod codecs;
+mod dicom;
 mod embedded;
 mod icons;
+mod raster;
 mod raw;
 #[cfg(any(windows, target_os = "macos"))]
 mod system;
 mod xbitmap;
+mod xcf;
 
 #[cfg(test)]
 mod tests;
@@ -65,6 +68,11 @@ enum Reader {
     Icns,
     Xbm,
     Xpm,
+    Pcx,
+    Sgi,
+    Sun,
+    Xcf,
+    Dicom,
     /// A ZIP holding a picture of itself, by the names its program writes.
     Zip(&'static [&'static str]),
     Blend,
@@ -111,6 +119,11 @@ fn reader(ext: &str) -> Option<Reader> {
         "icns" => Icns,
         "xbm" => Xbm,
         "xpm" => Xpm,
+        "pcx" => Pcx,
+        "sgi" | "rgba" | "bw" => Sgi,
+        "ras" | "sun" => Sun,
+        "xcf" => Xcf,
+        "dcm" | "dicom" => Dicom,
         "kra" => Zip(&["mergedimage.png", "preview.png"]),
         "ora" => Zip(&["mergedimage.png", "Thumbnails/thumbnail.png"]),
         "sketch" => Zip(&["previews/preview.png"]),
@@ -231,6 +244,11 @@ fn is(r: Reader, head: &[u8]) -> bool {
         Icns => head.starts_with(b"icns"),
         Xbm => xbitmap::is_xbm(head),
         Xpm => xbitmap::is_xpm(head),
+        Pcx => raster::is_pcx(head),
+        Sgi => raster::is_sgi(head),
+        Sun => raster::is_sun(head),
+        Xcf => xcf::is_xcf(head),
+        Dicom => dicom::is_dicom(head),
         Zip(_) => head.starts_with(b"PK\x03\x04"),
         Blend => embedded::is_blend(head),
         Eps => embedded::is_eps(head),
@@ -336,6 +354,11 @@ fn drawn(path: &Path, side: u32) -> Option<PageImage> {
                 Reader::Icns => icons::icns(&bytes)?,
                 Reader::Xbm => xbitmap::xbm(&bytes)?,
                 Reader::Xpm => xbitmap::xpm(&bytes)?,
+                Reader::Pcx => raster::pcx(&bytes)?,
+                Reader::Sgi => raster::sgi(&bytes)?,
+                Reader::Sun => raster::sun(&bytes)?,
+                Reader::Xcf => xcf::draw(&bytes, side)?,
+                Reader::Dicom => dicom::draw(&bytes, side)?,
                 _ => return None,
             }
         }

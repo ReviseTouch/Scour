@@ -76,6 +76,8 @@ const ZIPPED: &[&str] = &[
 const DRAWN: &[&str] = &[
     // Since 2026-12-22, a CAD program's drawing, from above.
     "dxf",
+    // And GIMP's picture, a hospital's, and three of older machines.
+    "xcf", "dcm", "dicom", "pcx", "sgi", "rgba", "bw", "ras", "sun",
     // The picture kept in a compound file.
     "vsd", "vst", "vss", "pub", "max", "sldprt", "sldasm", "slddrw", "ipt", "iam", "idw", "ipn",
     "tga", "tpic", "qoi", "dds", "hdr", "rgbe", "xyze", "exr",

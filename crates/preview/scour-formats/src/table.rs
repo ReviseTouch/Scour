@@ -183,6 +183,7 @@ pub static FORMATS: &[Format] = &[
     f("blend").direct().binary(),
     f("blend1").direct().binary(),
     f("bmp").whole("image/bmp").thumbed().direct().binary(),
+    f("bw").direct().binary(),
     f("bz2").binary(),
     // A Windows cabinet, listed from its own file entries.
     f("cab").flows().binary(),
@@ -216,6 +217,7 @@ pub static FORMATS: &[Format] = &[
     f("dbf").flows().database().binary(),
     // DocBook, drawn by its elements: sections, lists, code, tables, notes.
     f("dbk").like("docbook").flows(),
+    f("dcm").direct().binary(),
     f("dcr").direct().binary(),
     f("dds").direct(),
     // A Debian package: its control fields, and the files it installs.
@@ -224,6 +226,7 @@ pub static FORMATS: &[Format] = &[
     f("dex").binary(),
     f("dff").binary(),
     f("dib").direct().binary(),
+    f("dicom").direct().binary(),
     f("divx").thumb("video/x-msvideo").binary(),
     // DjVu: scanned pages, counted from their chunks and drawn by
     // DjVuLibre's `ddjvu` where it is installed.
@@ -463,6 +466,7 @@ pub static FORMATS: &[Format] = &[
     f("pam").direct().binary(),
     f("parquet").binary(),
     f("pbm").direct().binary(),
+    f("pcx").direct().binary(),
     f("pdb").binary(),
     f("pdf")
         .streamed("application/pdf")
@@ -508,7 +512,9 @@ pub static FORMATS: &[Format] = &[
     f("ra").binary(),
     f("raf").direct().binary(),
     f("rar").flows().binary(),
+    f("ras").direct().binary(),
     f("realm").database().binary(),
+    f("rgba").direct().binary(),
     f("rgbe").direct().binary(),
     f("rle").direct(),
     f("rlib").binary(),
@@ -524,6 +530,7 @@ pub static FORMATS: &[Format] = &[
     f("rw2").direct().binary(),
     f("rwl").direct().binary(),
     f("sdf").database().binary(),
+    f("sgi").direct().binary(),
     f("shp").flows().binary(),
     f("sketch").direct().binary(),
     f("sldasm").direct().binary(),
@@ -543,6 +550,7 @@ pub static FORMATS: &[Format] = &[
     // Drawn by the window itself (resvg), sharp at any size: Windows has no
     // thumbnailer for it, and a desktop's `rsvg-convert` may not be there.
     f("stw").like("odt").converts().flows().here().zip(),
+    f("sun").direct().binary(),
     f("svg").whole("image/svg+xml").thumbed().direct(),
     f("svgz").direct().binary(),
     f("sxc").like("ods").converts().flows().here().zip(),
@@ -615,6 +623,7 @@ pub static FORMATS: &[Format] = &[
     f("x3f").direct().binary(),
     f("xapk").like("zip").flows().zip(),
     f("xbm").direct(),
+    f("xcf").direct().binary(),
     f("xhtml").like("html").flows().markup(),
     f("xls").converts().flows().extractor("xls"),
     f("xlsb").like("xlsx").converts().flows().binary(),
