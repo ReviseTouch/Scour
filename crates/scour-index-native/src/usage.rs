@@ -9,7 +9,7 @@ use std::time::Instant;
 
 use scour_core::{AGE_BANDS, DirUsage, Result, UsageRequest, UsageResponse};
 
-use crate::columns::Field;
+use crate::columns::{Field, Reading};
 use crate::search::{Plan, Segment, walk_matches};
 
 const DAY: i64 = 86_400;
@@ -93,15 +93,16 @@ impl<'a> Rollup<'a> {
         }
 
         let plan = Plan::compile(&self.req.query, seg)?;
+        let mut costs = Costs::of(seg, self.now);
         if plan.is_empty() {
             for row in 0..seg.rows() {
                 if seg.is_alive(row) {
-                    charge(seg, row, &mut per_dir, &wanted, self.now);
+                    charge(&mut costs, row, &mut per_dir, &wanted);
                 }
             }
         } else {
             walk_matches(seg, &plan, |row| {
-                charge(seg, row, &mut per_dir, &wanted, self.now);
+                charge(&mut costs, row, &mut per_dir, &wanted);
                 true
             });
         }
@@ -289,14 +290,18 @@ impl<'a> Children<'a> {
 
         let mut root = Own::default();
         let mut kids = vec![Own::default(); names.len()];
+        let mut costs = Costs::of(seg, self.now);
         let mut charge_row = |row: usize| {
-            let Some(own) = cost(seg, row, self.now) else {
+            let at = bucket.get(costs.dir(row)).copied().unwrap_or(OUT);
+            if at == OUT {
+                return;
+            }
+            let Some(own) = costs.own(row) else {
                 return;
             };
-            match bucket.get(seg.dir_id(row) as usize).copied() {
-                Some(ROOT) => root.add(&own),
-                Some(OUT) | None => {}
-                Some(at) => kids[at as usize].add(&own),
+            match at {
+                ROOT => root.add(&own),
+                at => kids[at as usize].add(&own),
             }
         };
         let plan = Plan::compile(&self.req.query, seg)?;
@@ -405,9 +410,10 @@ impl<'a> Everything<'a> {
             }
         }
         let mut owns = vec![Own::default(); tops.len()];
+        let mut costs = Costs::of(seg, self.now);
         let mut charge_row = |row: usize| {
-            if let Some(own) = cost(seg, row, self.now)
-                && let Some(&at) = bucket.get(seg.dir_id(row) as usize)
+            if let Some(own) = costs.own(row)
+                && let Some(&at) = bucket.get(costs.dir(row))
             {
                 owns[at as usize].add(&own);
             }
@@ -474,34 +480,64 @@ impl<'a> Everything<'a> {
     }
 }
 
-/// What one row adds to the directory it sits in, or nothing for a directory
-/// row: its own `size` is its entry table, not part of what it contains.
-fn cost(seg: &Segment<'_>, row: usize, now: i64) -> Option<Own> {
-    if seg.num_of(Field::IsDir, row) != 0 {
-        return None;
+/// The columns a row's weight is read from, for a pass over the rows in order.
+struct Costs<'a> {
+    dir_id: Reading<'a>,
+    is_dir: Reading<'a>,
+    links: Reading<'a>,
+    size: Reading<'a>,
+    disk: Reading<'a>,
+    mtime: Reading<'a>,
+    now: i64,
+}
+
+impl<'a> Costs<'a> {
+    fn of(seg: &Segment<'a>, now: i64) -> Costs<'a> {
+        Costs {
+            dir_id: seg.reading(Field::DirId),
+            is_dir: seg.reading(Field::IsDir),
+            links: seg.reading(Field::Links),
+            size: seg.reading(Field::Size),
+            disk: seg.reading(Field::Disk),
+            mtime: seg.reading(Field::Mtime),
+            now,
+        }
     }
-    // One name's share of a file that may have several.
-    let links = seg.num_of(Field::Links, row).max(1) as u64;
-    let bytes = seg.num_of(Field::Size, row).max(0) as u64 / links;
-    let mut age = [0; AGE_BANDS];
-    age[band(now - seg.num_of(Field::Mtime, row))] = bytes;
-    Some(Own {
-        bytes,
-        disk: seg.num_of(Field::Disk, row).max(0) as u64 / links,
-        files: 1,
-        age,
-    })
+
+    /// The number of the directory a row sits in.
+    fn dir(&mut self, row: usize) -> usize {
+        self.dir_id.at(row) as u32 as usize
+    }
+
+    /// What one row adds to the directory it sits in, or nothing for a directory
+    /// row: its own `size` is its entry table, not part of what it contains.
+    fn own(&mut self, row: usize) -> Option<Own> {
+        if self.is_dir.at(row) != 0 {
+            return None;
+        }
+        // One name's share of a file that may have several.
+        let links = self.links.at(row).max(1) as u64;
+        let bytes = self.size.at(row).max(0) as u64 / links;
+        let mut age = [0; AGE_BANDS];
+        age[band(self.now - self.mtime.at(row))] = bytes;
+        Some(Own {
+            bytes,
+            disk: self.disk.at(row).max(0) as u64 / links,
+            files: 1,
+            age,
+        })
+    }
 }
 
 /// Add one row to the directory it sits in. Shared by both walks, so a filtered
 /// report and an unfiltered one cannot drift apart; what a row weighs is
-/// [`cost`]'s, shared with [`Children`].
-fn charge(seg: &Segment<'_>, row: usize, per_dir: &mut [Own], wanted: &[bool], now: i64) {
-    let d = seg.dir_id(row) as usize;
+/// [`Costs`]'s, shared with [`Children`].
+fn charge(costs: &mut Costs<'_>, row: usize, per_dir: &mut [Own], wanted: &[bool]) {
+    let d = costs.dir(row);
     if d >= per_dir.len() || !wanted[d] {
         return;
     }
-    if let Some(own) = cost(seg, row, now) {
+    if let Some(own) = costs.own(row) {
         per_dir[d].add(&own);
     }
 }

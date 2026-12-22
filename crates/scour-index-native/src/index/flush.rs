@@ -24,7 +24,7 @@ pub(super) struct Pending {
     /// Live bits to replace, by segment number.
     alive: Vec<(u64, Vec<u8>)>,
     /// The removals this flush was going to make durable.
-    prefixes: scour_core::PrefixSet,
+    prefixes: std::sync::Arc<scour_core::PrefixSet>,
 }
 
 impl Pending {
@@ -337,7 +337,7 @@ impl NativeIndex {
                 self.building.1.wait(&mut held);
             }
         }
-        self.collect(&mut self.inner.write())
+        self.collect(&mut self.writing())
     }
 
     /// Put back what a failed publication was carrying. The staged rows go in
@@ -351,11 +351,12 @@ impl NativeIndex {
         }
         let prefixes = std::mem::take(&mut inner.hidden_prefixes);
         inner.hidden_prefixes = pending.prefixes;
-        inner.hidden_prefixes.extend(prefixes.into_paths());
+        let hidden = std::sync::Arc::make_mut(&mut inner.hidden_prefixes);
+        hidden.extend(prefixes.iter().map(str::to_owned));
         // An upsert that arrived while a commit was writing is newer than the
         // removal being restored.
         for entry in &inner.staged {
-            inner.hidden_prefixes.forget(&entry.path);
+            hidden.forget(&entry.path);
         }
         let Some((_, _, staged)) = pending.staged else {
             return;
@@ -509,7 +510,10 @@ impl NativeIndex {
         // **A buffer that emptied itself has nothing to flush.** On a rescan
         // almost every entry leaves through `spare_unchanged` above; only kill
         // existing rows when this flush will actually take their replacements.
-        let flushing_staged = !(discretionary && inner.staged.len() < MAX_STAGED);
+        // Half a buffer is enough to write: what stays is checked again by every
+        // flush after it, and with a twentieth of the rows changed that was ten
+        // times the work of the walk's checking.
+        let flushing_staged = !(discretionary && inner.staged.len() < MAX_STAGED / 2);
         if flushing_staged && !inner.staged.is_empty() {
             let Inner {
                 staged, segments, ..
@@ -549,8 +553,7 @@ impl NativeIndex {
         } else {
             None
         };
-        // Copied, not written. The write is an `fsync` a segment and happens
-        // once a second; doing it here held the index for 33 to 56 ms.
+        // Copied, not written: the write is an `fsync` a segment.
         for (i, live) in inner.segments.iter().enumerate() {
             if touched.get(i).copied().unwrap_or(false) {
                 inner.dirty_alive.insert(live.number);
@@ -595,7 +598,7 @@ impl NativeIndex {
     pub(super) fn publish_now(&self) -> Result<()> {
         self.settle()?;
         let mut pending = {
-            let mut inner = self.inner.write();
+            let mut inner = self.writing();
             let pending = self.flush_prepare(&mut inner, false, false)?;
             // Killed in memory; the bitmaps are written with the next persist.
             for (number, _) in &pending.alive {
@@ -611,12 +614,12 @@ impl NativeIndex {
             Ok(live) => live,
             Err(e) => {
                 pending.staged = Some((number, generation, staged));
-                Self::restore(&mut self.inner.write(), pending);
+                Self::restore(&mut self.writing(), pending);
                 return Err(e);
             }
         };
         drop(staged);
-        let mut inner = self.inner.write();
+        let mut inner = self.writing();
         inner.next_segment = inner.next_segment.max(number + 1);
         inner.segments.push(live);
         inner.segments.sort_by_key(|s| s.number);
@@ -682,7 +685,7 @@ impl NativeIndex {
                 self.write_unwritten(number)?;
             }
         }
-        let mut inner = self.inner.write();
+        let mut inner = self.writing();
         self.write_dirty_alive(&mut inner)?;
         if inner.meta_dirty {
             self.save_meta(&mut inner)?;
@@ -711,7 +714,7 @@ impl NativeIndex {
             .disk_bytes
             .changing(|| Live::write(&self.dir, number, generation, &bytes))?;
         drop(bytes);
-        let mut inner = self.inner.write();
+        let mut inner = self.writing();
         let Some(at) = inner.segments.iter().position(|s| s.number == number) else {
             // Folded or emptied while it was being written: nothing names these.
             drop(inner);

@@ -81,7 +81,7 @@ pub(super) enum Test {
     Ext { list: Vec<String> },
     /// Which directories hold the term, and what a row's name has to start with
     /// for a match that straddles the last separator. See [`PathSet`].
-    PathIn(Box<PathSet>),
+    PathIn(std::sync::Arc<PathSet>),
     /// Matches nothing. What an impossible condition compiles to — an `under:`
     /// naming a directory that is not in the table, say.
     Never,
@@ -241,9 +241,7 @@ pub(super) fn compile_match(
         // **A path is a directory and a name, and there are eight times fewer
         // directories than rows.** Building every row's path cost 1.66 s over
         // three million rows; the directory table plus a number per row, 120 ms.
-        Match::PathContains(t) => {
-            Test::PathIn(Box::new(PathSet::build(t, &plain(t), marked(t), seg)))
-        }
+        Match::PathContains(t) => Test::PathIn(PathSet::of(t, &plain(t), marked(t), seg)),
         // An extension is compared without its marks, whatever the query says.
         Match::Ext(list) => Test::Ext {
             list: list.iter().map(|e| plain(e)).collect(),

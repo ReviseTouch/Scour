@@ -34,6 +34,8 @@ pub struct Segment<'a> {
     pub eorder: Option<ExtensionOrder<'a>>,
     /// One bit a row, set when the row is still live.
     pub alive: &'a [u8],
+    /// What path terms found out about the segment's folders, when it is kept.
+    pub paths: Option<&'a super::PathCache>,
 }
 
 /// Either persisted text order; both have the same grouped-row operations.
@@ -99,6 +101,11 @@ impl<'a> Segment<'a> {
     /// One column of one row, for callers outside the walk — faceting, stats.
     pub fn num_of(&self, field: Field, row: usize) -> i64 {
         self.num(field, row)
+    }
+
+    /// A column for a pass over the rows in order.
+    pub(crate) fn reading(&self, field: Field) -> crate::columns::Reading<'a> {
+        crate::columns::Reading::new(self.cols, field)
     }
 
     /// Which directory a row lives in, as a number into [`Segment::dirs`].

@@ -186,7 +186,7 @@ impl NativeIndex {
         self.settle()?;
         #[cfg(feature = "memory-trace")]
         let trace_settled = CommitStamp::now();
-        let mut pending = self.flush_prepare(&mut self.inner.write(), false, true)?;
+        let mut pending = self.flush_prepare(&mut self.writing(), false, true)?;
         #[cfg(feature = "memory-trace")]
         let trace_prepared = CommitStamp::now();
         // How long a search could have been waiting, printed rather than guessed
@@ -202,7 +202,7 @@ impl NativeIndex {
         // failure from here hands the rows back**: they are out of the staging
         // buffer and this is the only copy.
         if let Err(e) = pending.write_alive(&self.dir, &self.disk_bytes) {
-            Self::restore(&mut self.inner.write(), pending);
+            Self::restore(&mut self.writing(), pending);
             return Err(e);
         }
         #[cfg(feature = "memory-trace")]
@@ -233,7 +233,7 @@ impl NativeIndex {
             Ok(live) => live,
             Err(e) => {
                 pending.staged = Some((number, generation, staged));
-                Self::restore(&mut self.inner.write(), pending);
+                Self::restore(&mut self.writing(), pending);
                 return Err(e);
             }
         };
@@ -242,7 +242,7 @@ impl NativeIndex {
         drop(staged);
         drop(bytes);
 
-        let mut inner = self.inner.write();
+        let mut inner = self.writing();
         inner.next_segment = inner.next_segment.max(number + 1);
         inner.segments.push(live);
         inner.segments.sort_by_key(|s| s.number);

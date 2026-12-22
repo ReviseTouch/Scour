@@ -147,7 +147,7 @@ impl NativeIndex {
     /// The body of [`Index::facets`].
     pub(super) fn count_facets(&self, req: &FacetRequest) -> Result<FacetResponse> {
         let started = Instant::now();
-        let inner = self.inner.read();
+        let inner = self.snapshot();
         let mut seen = 0usize;
         // `now` once, not per row: a walk of two hundred thousand rows that
         // asks the clock each time is asking it two hundred thousand times.
@@ -228,6 +228,9 @@ impl NativeIndex {
             // from the last one rather than from their block's start.
             let mut names = Spelled::default();
             let ext_by_row = wants_ext && !by_order;
+            let mut kinds = seg.reading(Field::Kind);
+            let mut dates = seg.reading(Field::Mtime);
+            let mut sizes = seg.reading(Field::Size);
             let go = crate::search::walk_matches(&seg, &plan, |row| {
                 if !doomed.is_empty() && doomed.takes(&seg, row, seg.dir_id(row)) {
                     return true;
@@ -239,12 +242,11 @@ impl NativeIndex {
                 for (i, by) in req.by.iter().enumerate() {
                     match (by, &mut tallies[i]) {
                         (FacetBy::Kind, Tally::Kinds(n)) => {
-                            n[seg.num_of(Field::Kind, row) as u8 as usize] += 1;
+                            n[kinds.at(row) as u8 as usize] += 1;
                         }
                         (FacetBy::Age { edges }, Tally::Bands(n)) => {
-                            let days = *age_days.get_or_insert_with(|| {
-                                (now - seg.num_of(Field::Mtime, row)).max(0) / 86_400
-                            });
+                            let days = *age_days
+                                .get_or_insert_with(|| (now - dates.at(row)).max(0) / 86_400);
                             // Ascending, so the first band it fits is its own.
                             // Linear because there are a couple of dozen.
                             let band = edges
@@ -255,7 +257,7 @@ impl NativeIndex {
                         }
                         (FacetBy::Size { edges }, Tally::Bands(n)) => {
                             // Unknown (-1) is below every edge, as `size:<…` reads it.
-                            let size = seg.num_of(Field::Size, row).max(0) as u64;
+                            let size = sizes.at(row).max(0) as u64;
                             n[edges.partition_point(|&e| e < size)] += 1;
                         }
                         (FacetBy::Ext { .. }, Tally::Keyed(counts)) => {

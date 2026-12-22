@@ -5,6 +5,7 @@
 //! live — a bit a row, so deleting a million files touches 125 KB.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::durable::{replace_synced, write_synced};
 use memmap2::Mmap;
@@ -39,10 +40,20 @@ fn part_path(dir: &Path, number: u64, ext: &str) -> PathBuf {
 /// One piece of a segment: mapped from a file, or held in memory. The second
 /// case lets a change be searchable before it is durable — a segment write and
 /// sync is 22.5 ms whatever it carries. Every reader takes a `&[u8]` either way.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Part {
-    Mapped(Mmap),
-    Owned(Vec<u8>),
+    Mapped(Arc<Mmap>),
+    Owned(Arc<Vec<u8>>),
+}
+
+impl Part {
+    fn mapped(m: Mmap) -> Part {
+        Part::Mapped(Arc::new(m))
+    }
+
+    fn owned(v: Vec<u8>) -> Part {
+        Part::Owned(Arc::new(v))
+    }
 }
 
 impl std::ops::Deref for Part {
@@ -55,8 +66,10 @@ impl std::ops::Deref for Part {
     }
 }
 
-/// An opened segment: immutable mapped parts and one mutable bitmap.
-#[derive(Debug)]
+/// An opened segment: immutable mapped parts and one mutable bitmap. **A clone
+/// is a snapshot**: the parts are shared, and the bitmap is copied by whichever
+/// side kills a row first, so taking one costs a few counters.
+#[derive(Debug, Clone)]
 pub struct Live {
     pub number: u64,
     /// The reconciliation pass this segment was written during. Per segment,
@@ -71,7 +84,7 @@ pub struct Live {
     /// The rows in folded-extension order, for a segment written since
     /// [`EORDER`] existed.
     eorder: Option<Part>,
-    alive: Vec<u8>,
+    alive: Arc<Vec<u8>>,
     rows: usize,
     /// How many of those rows are directories, counted once at open: `stats()`
     /// runs once a second and this walks a column of every row. The total, not
@@ -81,6 +94,7 @@ pub struct Live {
     /// statistic. Anything derived from live rows is valid only while this is
     /// unchanged, in `O(1)`. Zero at open, as a derived table is too.
     deaths: u64,
+    paths: Arc<crate::search::PathCache>,
 }
 
 impl Live {
@@ -139,13 +153,13 @@ impl Live {
             // SAFETY: a segment is written once and then only deleted, so no
             // one rewrites the file underneath the mapping.
             let m = unsafe { Mmap::map(&f) }.map_err(|e| Error::io(&e, &p.to_string_lossy()))?;
-            maps.push(Part::Mapped(m));
+            maps.push(Part::mapped(m));
         }
         // Missing is allowed here and nowhere else (see [`PORDER`]), and only
         // `NotFound` means older — any other error is reported.
         let p = part_path(dir, number, PORDER);
         let porder = match std::fs::File::open(&p) {
-            Ok(f) => Some(Part::Mapped(
+            Ok(f) => Some(Part::mapped(
                 unsafe { Mmap::map(&f) }.map_err(|e| Error::io(&e, &p.to_string_lossy()))?,
             )),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -153,7 +167,7 @@ impl Live {
         };
         let p = part_path(dir, number, NORDER);
         let norder = match std::fs::File::open(&p) {
-            Ok(f) => Some(Part::Mapped(
+            Ok(f) => Some(Part::mapped(
                 unsafe { Mmap::map(&f) }.map_err(|e| Error::io(&e, &p.to_string_lossy()))?,
             )),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -161,7 +175,7 @@ impl Live {
         };
         let p = part_path(dir, number, EORDER);
         let eorder = match std::fs::File::open(&p) {
-            Ok(f) => Some(Part::Mapped(
+            Ok(f) => Some(Part::mapped(
                 unsafe { Mmap::map(&f) }.map_err(|e| Error::io(&e, &p.to_string_lossy()))?,
             )),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -177,17 +191,17 @@ impl Live {
     /// only thing it is not is durable.
     pub fn in_memory(number: u64, generation: u64, bytes: &SegmentBytes) -> Result<Live> {
         let maps = vec![
-            Part::Owned(bytes.spell.clone()),
-            Part::Owned(bytes.cols.clone()),
-            Part::Owned(bytes.dirs.clone()),
-            Part::Owned(bytes.ids.clone()),
-            Part::Owned(bytes.tri_dict.clone()),
-            Part::Owned(bytes.tri_post.clone()),
-            Part::Owned(bytes.fnames.clone()),
+            Part::owned(bytes.spell.clone()),
+            Part::owned(bytes.cols.clone()),
+            Part::owned(bytes.dirs.clone()),
+            Part::owned(bytes.ids.clone()),
+            Part::owned(bytes.tri_dict.clone()),
+            Part::owned(bytes.tri_post.clone()),
+            Part::owned(bytes.fnames.clone()),
         ];
-        let porder = (!bytes.porder.is_empty()).then(|| Part::Owned(bytes.porder.clone()));
-        let norder = (!bytes.norder.is_empty()).then(|| Part::Owned(bytes.norder.clone()));
-        let eorder = (!bytes.eorder.is_empty()).then(|| Part::Owned(bytes.eorder.clone()));
+        let porder = (!bytes.porder.is_empty()).then(|| Part::owned(bytes.porder.clone()));
+        let norder = (!bytes.norder.is_empty()).then(|| Part::owned(bytes.norder.clone()));
+        let eorder = (!bytes.eorder.is_empty()).then(|| Part::owned(bytes.eorder.clone()));
         Live::assemble(
             number,
             generation,
@@ -217,9 +231,9 @@ impl Live {
         } = bytes;
         let maps = [spell, cols, dirs, ids, tri_dict, tri_post, fnames]
             .into_iter()
-            .map(Part::Owned)
+            .map(Part::owned)
             .collect();
-        let owned = |v: Vec<u8>| (!v.is_empty()).then_some(Part::Owned(v));
+        let owned = |v: Vec<u8>| (!v.is_empty()).then_some(Part::owned(v));
         Live::assemble(
             number,
             generation,
@@ -244,7 +258,7 @@ impl Live {
             tri_dict: part(4),
             tri_post: part(5),
             fnames: part(6),
-            alive: self.alive.clone(),
+            alive: self.alive.to_vec(),
             porder: order(&self.porder),
             norder: order(&self.norder),
             eorder: order(&self.eorder),
@@ -256,6 +270,7 @@ impl Live {
     /// that recognised four million unchanged rows left 162 MB of the index
     /// resident that no query of the day came back for.
     pub fn release_pages(&self) {
+        self.paths.clear();
         #[cfg(unix)]
         for part in self
             .maps
@@ -298,7 +313,7 @@ impl Live {
     /// written down while rows kept dying in the copy that was being read.
     pub fn adopt_alive(&mut self, from: &Live) {
         debug_assert_eq!(self.rows, from.rows, "one segment, two copies");
-        self.alive.clone_from(&from.alive);
+        self.alive = Arc::clone(&from.alive);
         self.dirs = from.dirs;
         self.deaths = from.deaths;
     }
@@ -502,15 +517,18 @@ impl Live {
             porder,
             norder,
             eorder,
-            alive,
+            alive: Arc::new(alive),
             rows,
             dirs,
             deaths: 0,
+            paths: Arc::default(),
         })
     }
 
-    /// Erase a segment's files. Called once nothing refers to it.
-    pub fn erase(dir: &Path, number: u64) {
+    /// Erase a segment's files, and say whether none is left: Windows refuses to
+    /// remove a file that a reader's snapshot still has mapped.
+    pub fn erase(dir: &Path, number: u64) -> bool {
+        let mut gone = true;
         for ext in PARTS
             .iter()
             .chain(std::iter::once(&PORDER))
@@ -518,10 +536,13 @@ impl Live {
             .chain(std::iter::once(&EORDER))
             .chain(std::iter::once(&"alive"))
         {
-            // A missing file is the desired state, so a failure to remove one
-            // that is already gone is not worth reporting.
-            let _ = std::fs::remove_file(part_path(dir, number, ext));
+            // A missing file is the desired state.
+            gone &= match std::fs::remove_file(part_path(dir, number, ext)) {
+                Ok(()) => true,
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            };
         }
+        gone
     }
 
     /// Which of these entries this segment already holds, exactly as they are —
@@ -614,6 +635,7 @@ impl Live {
             norder: self.norder.as_deref().and_then(NameOrder::open),
             eorder: self.eorder.as_deref().and_then(ExtensionOrder::open),
             alive: &self.alive,
+            paths: Some(&self.paths),
         })
     }
 
@@ -653,19 +675,21 @@ impl Live {
             return false;
         }
         let was = self.is_alive(row);
-        self.alive[row / 8] &= !(1 << (row % 8));
-        if was
-            && ColumnBlocks::open(&self.maps[1])
-                .and_then(|cols| cols.get(crate::columns::Field::IsDir, row))
-                .unwrap_or(0)
-                != 0
+        if !was {
+            return false;
+        }
+        Arc::make_mut(&mut self.alive)[row / 8] &= !(1 << (row % 8));
+        if ColumnBlocks::open(&self.maps[1])
+            .and_then(|cols| cols.get(crate::columns::Field::IsDir, row))
+            .unwrap_or(0)
+            != 0
         {
             self.dirs = self.dirs.saturating_sub(1);
         }
         // Every route to a dead row comes through here, so one counter covers
         // `kill_paths`, the sweep and a commit that replaces a row.
-        self.deaths += u64::from(was);
-        was
+        self.deaths += 1;
+        true
     }
 
     /// How many rows have been retired since this segment was opened.
@@ -793,7 +817,7 @@ impl Live {
     /// A copy of the live bits, to be written once the lock is released. 262 KB
     /// at two million rows against a 13 ms `fsync` a segment, several a commit.
     pub fn alive_snapshot(&self) -> (u64, Vec<u8>) {
-        (self.number, self.alive.clone())
+        (self.number, self.alive.to_vec())
     }
 
     /// Write bits taken by [`Live::alive_snapshot`], with no lock held. A crash

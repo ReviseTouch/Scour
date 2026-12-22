@@ -226,6 +226,7 @@ mod tests {
             norder: NameOrder::open(&b.norder),
             eorder: ExtensionOrder::open(&b.eorder),
             alive: &b.alive,
+            paths: None,
         };
         let got = seg.entry(0).expect("row 0");
         assert_eq!(got.path, "/home/u/Projeler/main.rs");
@@ -250,6 +251,7 @@ mod tests {
             norder: NameOrder::open(&b.norder),
             eorder: ExtensionOrder::open(&b.eorder),
             alive: &b.alive,
+            paths: None,
         };
         assert_eq!(seg.entry(0).expect("row").path, "/lonely.txt");
     }

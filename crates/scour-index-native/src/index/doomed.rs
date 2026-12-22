@@ -390,7 +390,7 @@ impl NativeIndex {
         // below, which writes and syncs a segment with the lock held throughout:
         // on a busy disk that held every search for seconds. A persist writes them.
         self.publish_now()?;
-        let mut inner = self.inner.write();
+        let mut inner = self.writing();
         // Whatever was staged since, which on the one worker thread is nothing.
         self.publish_locked(&mut inner)?;
         close_generation(&mut inner, generation);

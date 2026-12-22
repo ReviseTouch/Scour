@@ -241,6 +241,39 @@ impl<'a> ColumnBlocks<'a> {
         Some(varint::unpack_one(packed, min, bits, row % BLOCK))
     }
 
+    /// A whole block's values; those that cannot be read are 0.
+    fn decode(&self, field: Field, block: usize, out: &mut [i64; BLOCK]) {
+        *out = [0; BLOCK];
+        let rows = self.rows.saturating_sub(block * BLOCK).min(BLOCK);
+        let Some((min, bits, packed)) = self.packed(field, block) else {
+            return;
+        };
+        if bits == 0 {
+            out[..rows].fill(min);
+            return;
+        }
+        for (i, value) in out[..rows].iter_mut().enumerate() {
+            *value = varint::unpack_one(packed, min, bits, i);
+        }
+    }
+
+    /// A block's smallest value, bits a value, and the packed values.
+    fn packed(&self, field: Field, block: usize) -> Option<(i64, u32, &'a [u8])> {
+        let at = field.index() * 8;
+        let section = u64::from_le_bytes(self.offsets.get(at..at + 8)?.try_into().ok()?) as usize;
+        let n_blocks =
+            u32::from_le_bytes(self.bytes.get(section..section + 4)?.try_into().ok()?) as usize;
+        if block >= n_blocks {
+            return None;
+        }
+        let idx = section + 4 + block * 4;
+        let start = u32::from_le_bytes(self.bytes.get(idx..idx + 4)?.try_into().ok()?) as usize;
+        let at = section + 4 + n_blocks * 4 + start;
+        let min = i64::from_le_bytes(self.bytes.get(at..at + 8)?.try_into().ok()?);
+        let bits = *self.bytes.get(at + 16)? as u32;
+        Some((min, bits, self.bytes.get(at + 17..)?))
+    }
+
     /// The range of values a block holds, without decoding any of them: the
     /// zone map. It can only reject — a block whose range admits the filter has
     /// every row tested as before, so this cannot turn a match into a miss.
@@ -259,6 +292,39 @@ impl<'a> ColumnBlocks<'a> {
         let min = i64::from_le_bytes(self.bytes.get(at..at + 8)?.try_into().ok()?);
         let max = i64::from_le_bytes(self.bytes.get(at + 8..at + 16)?.try_into().ok()?);
         Some((min, max))
+    }
+}
+
+/// One column read in row order, a block decoded at a time: [`ColumnBlocks::get`]
+/// finds and parses the block's header again for every value, most of what a
+/// pass over eight million rows costs. Any order reads right, only slower.
+#[derive(Debug, Clone)]
+pub struct Reading<'a> {
+    cols: ColumnBlocks<'a>,
+    field: Field,
+    block: usize,
+    values: [i64; BLOCK],
+}
+
+impl<'a> Reading<'a> {
+    pub fn new(cols: ColumnBlocks<'a>, field: Field) -> Reading<'a> {
+        Reading {
+            cols,
+            field,
+            block: usize::MAX,
+            values: [0; BLOCK],
+        }
+    }
+
+    /// The value, or 0 for a row that cannot be read, as [`ColumnBlocks::get`]'s
+    /// callers have it.
+    #[inline]
+    pub fn at(&mut self, row: usize) -> i64 {
+        if row / BLOCK != self.block {
+            self.block = row / BLOCK;
+            self.cols.decode(self.field, self.block, &mut self.values);
+        }
+        self.values[row % BLOCK]
     }
 }
 
@@ -361,6 +427,12 @@ mod tests {
             }
         }
         assert_eq!(cols.get(Field::Size, 300), None);
+        for f in Field::ALL {
+            let mut read = Reading::new(cols, f);
+            for i in (0..300usize).chain([7, 299, 40, 300, 5_000]) {
+                assert_eq!(read.at(i), cols.get(f, i).unwrap_or(0), "row {i}, {f:?}");
+            }
+        }
     }
 
     #[test]

@@ -5,7 +5,7 @@ use crate::segment::Live;
 use scour_core::{Change, Entry, Hit, Index, Maintenance, SearchRequest, SourceId};
 use std::path::{Path, PathBuf};
 
-fn row(source: u32, path: &str, size: i64) -> Entry {
+pub(super) fn row(source: u32, path: &str, size: i64) -> Entry {
     Entry {
         id: scour_core::EntryId::path_hash(SourceId(source), path),
         path: path.to_owned(),
@@ -18,7 +18,7 @@ fn row(source: u32, path: &str, size: i64) -> Entry {
     }
 }
 
-fn commit_rows(index: &NativeIndex, rows: impl IntoIterator<Item = Entry>) {
+pub(super) fn commit_rows(index: &NativeIndex, rows: impl IntoIterator<Item = Entry>) {
     index
         .apply(&mut rows.into_iter().map(Change::Upsert))
         .expect("apply rows");
@@ -35,14 +35,14 @@ fn hits(index: &NativeIndex) -> Vec<Hit> {
         .hits
 }
 
-fn publish_rows(index: &NativeIndex, rows: impl IntoIterator<Item = Entry>) {
+pub(super) fn publish_rows(index: &NativeIndex, rows: impl IntoIterator<Item = Entry>) {
     index
         .apply(&mut rows.into_iter().map(Change::Upsert))
         .expect("apply rows");
     index.publish().expect("publish rows");
 }
 
-fn paths(index: &NativeIndex) -> Vec<String> {
+pub(super) fn paths(index: &NativeIndex) -> Vec<String> {
     let mut out: Vec<String> = hits(index).into_iter().map(|h| h.path).collect();
     out.sort();
     out
@@ -385,7 +385,7 @@ fn restore_blocked_file(path: &Path, saved: &Path) {
     std::fs::rename(saved, path).expect("restore file");
 }
 
-fn two_segment_index(dir: &Path) -> std::sync::Arc<NativeIndex> {
+pub(super) fn two_segment_index(dir: &Path) -> std::sync::Arc<NativeIndex> {
     let index = std::sync::Arc::new(NativeIndex::open_or_create(dir).expect("create"));
     commit_rows(&index, [row(0, "/w/victim.txt", 1)]);
     commit_rows(&index, [row(0, "/w/keeper.txt", 2)]);
