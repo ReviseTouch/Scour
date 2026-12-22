@@ -557,7 +557,10 @@ mod tests {
 
         let link = tmp.path().join("link");
         std::os::unix::fs::symlink(&dir, &link).expect("link");
-        assert!(ensure_private_dir(&link).is_err(), "a link is somebody's choice");
+        assert!(
+            ensure_private_dir(&link).is_err(),
+            "a link is somebody's choice"
+        );
         assert!(ensure_private_dir(Path::new("/usr")).is_err(), "another's");
     }
 }

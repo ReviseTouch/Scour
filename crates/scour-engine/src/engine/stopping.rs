@@ -82,9 +82,7 @@ impl Engine {
     fn inherit(&self, change: Change) {
         let owner = self.owner_of(change.path());
         let ours = match &change {
-            Change::Upsert(e) => {
-                owner.is_some_and(|i| self.shared.sources[i].id() == e.id.source)
-            }
+            Change::Upsert(e) => owner.is_some_and(|i| self.shared.sources[i].id() == e.id.source),
             Change::Rescan { path } if path.is_empty() => true,
             _ => owner.is_some(),
         };
