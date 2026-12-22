@@ -36,6 +36,25 @@ impl Model for Many {
 
 const ROWS: usize = 8_600_000;
 
+/// The same as tiles, so many on a line.
+struct ManyLines(usize, usize);
+
+impl Model for ManyLines {
+    type Data = ModelRc<Row>;
+    fn row_count(&self) -> usize {
+        self.0.div_ceil(self.1)
+    }
+    fn row_data(&self, _: usize) -> Option<ModelRc<Row>> {
+        Some(ModelRc::new(slint::VecModel::from(vec![
+            Row::default();
+            self.1
+        ])))
+    }
+    fn model_tracker(&self) -> &dyn ModelTracker {
+        &()
+    }
+}
+
 fn window() -> (MainWindow, Rc<Many>) {
     let hidden = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Hidden(hidden))).expect("a platform of its own");
@@ -124,5 +143,44 @@ fn a_long_scroll_crosses_what_is_held() {
         w.invoke_scroll_by(h * -700.0);
         settle();
         assert_eq!(at(&w), (step * 700, 0.0));
+    }
+}
+
+/// The tiles keep their pixels as the list does, a million lines down, and
+/// cross what is held without a line skipped.
+#[test]
+fn tiles_keep_small_moves_however_far_down() {
+    let (w, _rows) = window();
+    w.set_view_mode("icons".into());
+    settle();
+    let per = w.get_per_line() as usize;
+    w.set_lines(ModelRc::new(ManyLines(ROWS, per)));
+    settle();
+    let (h, last) = (w.get_tile_h(), ROWS.div_ceil(per) - 20);
+    for line in [0usize, 4_990, 7_490, 400_000, last] {
+        show(&w, line * per);
+        assert_eq!(at(&w), (line as i32, 0.0), "{per} a line");
+        assert_eq!(w.get_first_row() as usize, line * per);
+        for (by, end) in [(3.0, 300.0), (-3.0, 0.0)] {
+            for _ in 0..100 {
+                w.invoke_scroll_by(by);
+                settle();
+            }
+            let (now, part) = at(&w);
+            let moved = (now - line as i32) as f32 * h + part;
+            assert!((moved - end).abs() < 0.01, "line {line}: {moved} for {end}");
+        }
+    }
+    w.invoke_scroll_to(0.0);
+    settle();
+    for step in 1..=400 {
+        w.invoke_scroll_by(h * 70.0);
+        settle();
+        assert_eq!(at(&w), (step * 70, 0.0));
+    }
+    for step in (0..400).rev() {
+        w.invoke_scroll_by(h * -70.0);
+        settle();
+        assert_eq!(at(&w), (step * 70, 0.0));
     }
 }

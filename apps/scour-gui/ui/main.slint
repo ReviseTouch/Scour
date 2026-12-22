@@ -765,7 +765,7 @@ export component MainWindow inherits Window {
     // list gives up 14px; the arithmetic below is the flickable's own.
     property <length> sb-inset: 4px;
     property <length> sb-reach: root.grep-active ? grep-view.content-height
-        : root.grid ? tiles.content-height
+        : root.grid ? root.lines.length * root.tile-h
         : root.rows.length * Theme.row-height + root.foot-clear;
     property <length> sb-shown: root.grep-active ? grep-view.height
         : root.grid ? tiles.visible-height : list.visible-height;
@@ -776,7 +776,7 @@ export component MainWindow inherits Window {
         : max(36px, root.sb-track * root.sb-shown / root.sb-reach);
     property <length> sb-travel: max(0px, root.sb-track - root.sb-thumb);
     property <length> sb-at: root.grep-active ? 0px - grep-view.content-y
-        : root.grid ? 0px - tiles.content-y
+        : root.grid ? root.tile-base * root.tile-h - tiles.content-y
         : root.base * Theme.row-height - list.content-y;
     property <length> sb-y: root.sb-inset + (root.sb-span <= 0px ? 0px
         : root.sb-travel * min(1.0, max(0.0, root.sb-at / root.sb-span)));
@@ -799,7 +799,8 @@ export component MainWindow inherits Window {
     public function scroll-to(down: length) {
         let row = Math.floor(max(0px, down) / Theme.row-height);
         root.show-at(row, max(0px, down) - row * Theme.row-height);
-        tiles.content-y = 0px - down;
+        let line = Math.floor(max(0px, down) / root.tile-h);
+        root.show-line-at(line, max(0px, down) - line * root.tile-h);
         paper.content-y = 0px - down;
     }
     // --- the part of the result that is laid out ----------------------------
@@ -812,30 +813,53 @@ export component MainWindow inherits Window {
     property <int> base: root.base-wanted < root.rows.length ? root.base-wanted : 0;
     /// Where a hold around this row begins. Settled when it is set: following the
     /// length instead, a row arriving would move what is being read.
-    pure function hold-for(row: int) -> int {
-        return row < root.held / 2 ? 0
-            : max(0, min(row - root.held / 2, root.rows.length - root.held));
+    pure function hold-for(row: int, held: int, of: int) -> int {
+        return row < held / 2 ? 0 : max(0, min(row - held / 2, of - held));
     }
     /// Put this row at the top of the list, `part` of it scrolled off.
     function show-at(row: int, part: length) {
-        root.base-wanted = root.hold-for(row);
+        root.base-wanted = root.hold-for(row, root.held, root.rows.length);
         list.content-y = (root.base - row) * Theme.row-height - part;
+    }
+    // The tiles, held the same way and counted in lines: each is several rows tall.
+    property <int> lines-held: 10000;
+    property <int> tile-base-wanted: 0;
+    property <int> tile-base: root.tile-base-wanted < root.lines.length ? root.tile-base-wanted : 0;
+    function show-line-at(line: int, part: length) {
+        root.tile-base-wanted = root.hold-for(line, root.lines-held, root.lines.length);
+        tiles.content-y = (root.tile-base - line) * root.tile-h - part;
     }
     /// The same place, held around its middle once it is a quarter from an end.
     function rebase() {
+        if (root.grid) {
+            let into = (0px - tiles.content-y) / root.tile-h;
+            if ((into > root.lines-held * 0.75 && root.tile-base + root.lines-held < root.lines.length)
+                    || (into < root.lines-held * 0.25 && root.tile-base > 0)) {
+                root.show-line-at(root.tile-base + Math.floor(into),
+                    0px - tiles.content-y - Math.floor(into) * root.tile-h);
+            }
+            return;
+        }
         let into = (0px - list.content-y) / Theme.row-height;
         if ((into > root.held * 0.75 && root.base + root.held < root.rows.length)
                 || (into < root.held * 0.25 && root.base > 0)) {
             let row = root.base + Math.floor(into);
             let part = 0px - list.content-y - Math.floor(into) * Theme.row-height;
-            root.base-wanted = root.hold-for(row);
+            root.base-wanted = root.hold-for(row, root.held, root.rows.length);
             list.content-y = (root.base - row) * Theme.row-height - part;
         }
     }
     /// Scroll the view shown by a distance, exactly however far down it is.
     public function scroll-by(by: length) {
         if (root.grid) {
-            tiles.content-y = min(0px, tiles.content-y - by);
+            let into = by - tiles.content-y;
+            let far = into / root.tile-h;
+            if (far >= 0 && far <= root.lines-held) {
+                tiles.content-y = 0px - into;
+                root.rebase();
+            } else {
+                root.show-line-at(max(0, root.tile-base + Math.floor(far)), 0px);
+            }
             return;
         }
         let into = by - list.content-y;
@@ -881,10 +905,10 @@ export component MainWindow inherits Window {
     /// The first line shown, rows or tiles, and how much of it is scrolled off:
     /// apart, or the two are one number too large to be exact.
     out property <int> view-line: root.grid
-        ? max(0, Math.floor((0px - tiles.content-y) / root.tile-h))
+        ? root.tile-base + max(0, Math.floor((0px - tiles.content-y) / root.tile-h))
         : root.base + max(0, Math.floor((0px - list.content-y) / Theme.row-height));
     out property <length> view-part: root.grid
-        ? 0px - tiles.content-y - root.view-line * root.tile-h
+        ? 0px - tiles.content-y - (root.view-line - root.tile-base) * root.tile-h
         : 0px - list.content-y - (root.view-line - root.base) * Theme.row-height;
     out property <length> list-shown: root.sb-shown;
     callback navigated(int);
@@ -2081,24 +2105,15 @@ export component MainWindow inherits Window {
                 search-box := Rectangle {
                 horizontal-stretch: 1;
                 min-width: 0px;
-                // A Mac: one box round both lines, and one ring, wherever in
-                // it the keyboard is. Two capsules passed the ring between
-                // them, and the query's lost its edge with it.
+                // A Mac: one box round both lines, its edge a shade firmer while
+                // the keyboard is in it. No blue: the field has the keyboard nearly
+                // always, so a ring was a permanent frame, and the caret says it.
                 property <bool> live: root.key-window && (input.has-focus || grep-input.has-focus);
-                if root.mac && search-box.live: Rectangle {
-                    x: -3px;
-                    y: -3px;
-                    width: parent.width + 6px;
-                    height: parent.height + 6px;
-                    border-radius: Theme.island-radius + 3px;
-                    border-width: 3px;
-                    border-color: Theme.focus-ring;
-                }
                 if root.mac: Rectangle {
                     border-radius: Theme.island-radius;
                     background: Theme.search-surface;
                     border-width: Theme.hair;
-                    border-color: search-box.live ? Theme.finder-selection : Theme.rim;
+                    border-color: search-box.live ? Theme.rim-live : Theme.rim;
                     drop-shadow-blur: Theme.island-blur;
                     drop-shadow-offset-y: 2px;
                     drop-shadow-color: Theme.island-shade;
@@ -5008,17 +5023,28 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                // The same results as tiles. A second list rather than a second
-                // shape for the first: a `ListView` is lazy about one repeater.
+                // The same results as tiles: as many lines as show, each taking the
+                // next line's place as it leaves. Not a `ListView`, whose place is
+                // one number from the top of the whole result. See `held`.
                 // The one not showing is capped to no height rather than put in
                 // an `if`, which would take its id out of scope.
-                tiles := ListView {
+                tiles := ScrollView {
                     vertical-scrollbar-policy: ScrollBarPolicy.always-off;
                     visible: root.grid && !root.grep-active && !root.apps-alone;
                     min-height: 0px;
                     max-height: (root.grid && !root.grep-active && !root.apps-alone) ? 100000px : 0px;
 
-                    for line[i] in root.lines: Rectangle {
+                    content-width: self.visible-width;
+                    content-height: min(root.lines.length - root.tile-base, root.lines-held) * root.tile-h;
+                    property <int> shown: root.grid ? Math.ceil(self.visible-height / root.tile-h) + 1 : 0;
+                    property <int> top: root.grid ? root.view-line : 0;
+
+                    for k in tiles.shown: Rectangle {
+                        property <int> i: tiles.top + Math.mod(k - tiles.top, max(1, tiles.shown));
+                        visible: self.i < root.lines.length;
+                        x: 0px;
+                        y: (self.i - root.tile-base) * root.tile-h;
+                        width: parent.width;
                         height: root.tile-h;
 
                         HorizontalLayout {
@@ -5026,7 +5052,7 @@ export component MainWindow inherits Window {
                             padding-right: 12px;
                             alignment: start;
 
-                            for cell[c] in line: Rectangle {
+                            for cell[c] in root.lines[i]: Rectangle {
                                 width: root.tile-w;
                                 height: root.tile-h;
                                 // The tile is the selection, not the line: a line
