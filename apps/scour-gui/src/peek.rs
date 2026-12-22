@@ -25,6 +25,8 @@ pub struct Request<'a> {
     pub waiting_on_service: bool,
     pub reading_note: String,
     pub nothing_note: String,
+    /// With no picture of it, what can be seen in it is asked for.
+    pub seen: bool,
 }
 
 struct DocUi {
@@ -53,6 +55,7 @@ enum Task {
         waiting_on_service: bool,
         reading_note: String,
         nothing_note: String,
+        seen: bool,
         weak: slint::Weak<MainWindow>,
     },
     Pages {
@@ -128,6 +131,7 @@ fn run_open(
     waiting: bool,
     reading: String,
     nothing: String,
+    seen: bool,
     weak: slint::Weak<MainWindow>,
 ) {
     let want_paged = pages::is_paged(&scour_core::path::to_path(&path));
@@ -190,7 +194,12 @@ fn run_open(
                 w.set_peek_has_shot(true);
                 w.set_peek_note(slint::SharedString::new());
                 w.set_peek_shot_said(said.unwrap_or_default().into());
+                // A thumbnailer was slower than what was seen in the file.
+                if seen && w.get_peek_flowing() {
+                    crate::flowing::clear(&w);
+                }
             }
+            None if seen => w.invoke_peek_unpictured(),
             None if w.get_peek_text().is_empty() => {
                 w.set_peek_note((if waiting { reading } else { nothing }).into());
             }
@@ -264,6 +273,7 @@ fn worker() -> &'static Arc<Queue> {
                             waiting_on_service,
                             reading_note,
                             nothing_note,
+                            seen,
                             weak,
                         } => {
                             if q.is_current(seq) {
@@ -277,6 +287,7 @@ fn worker() -> &'static Arc<Queue> {
                                     waiting_on_service,
                                     reading_note,
                                     nothing_note,
+                                    seen,
                                     weak,
                                 );
                             }
@@ -430,6 +441,7 @@ pub fn request(w: &MainWindow, req: Request<'_>) {
     let waiting_on_service = req.waiting_on_service;
     let reading_note = req.reading_note;
     let nothing_note = req.nothing_note;
+    let seen = req.seen;
     let weak = w.as_weak();
     worker().push_open(|seq| Task::Open {
         seq,
@@ -440,6 +452,7 @@ pub fn request(w: &MainWindow, req: Request<'_>) {
         waiting_on_service,
         reading_note,
         nothing_note,
+        seen,
         weak,
     });
 }
@@ -470,6 +483,7 @@ mod tests {
             waiting_on_service: false,
             reading_note: String::new(),
             nothing_note: String::new(),
+            seen: false,
             weak: slint::Weak::default(),
         });
         q.push_pages(Task::Pages {
@@ -489,6 +503,7 @@ mod tests {
             waiting_on_service: false,
             reading_note: String::new(),
             nothing_note: String::new(),
+            seen: false,
             weak: slint::Weak::default(),
         });
         assert!(!q.is_current(s1));

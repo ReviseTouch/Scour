@@ -451,9 +451,10 @@ fn run(
             }
             Beat::Reply(Got::Kinds(kinds)) => state.scope_counted(kinds),
             Beat::Reply(Got::Peek(look)) => {
-                state.peek = Some(*look);
-                state.dirty = true;
+                let want = state.peek_came(*look);
+                act(want, link);
             }
+            Beat::Reply(Got::Seen { path, flow }) => state.seen_came(&path, *flow),
             Beat::Reply(Got::Copies {
                 path,
                 others,
@@ -585,7 +586,11 @@ fn settle(state: &mut App, link: &Link, waiting: &Receiver<Beat>, quiet: u64) {
             Beat::Reply(Got::Usage(usage)) => state.usage = Some(*usage),
             Beat::Reply(Got::Missing(missing)) => state.missing = Some(*missing),
             Beat::Reply(Got::Kinds(kinds)) => state.scope_counted(kinds),
-            Beat::Reply(Got::Peek(look)) => state.peek = Some(*look),
+            Beat::Reply(Got::Peek(look)) => {
+                let want = state.peek_came(*look);
+                act(want, link);
+            }
+            Beat::Reply(Got::Seen { path, flow }) => state.seen_came(&path, *flow),
             Beat::Reply(Got::Copies {
                 path,
                 others,
@@ -779,6 +784,7 @@ fn act(want: Want, link: &Link) {
                 });
             }
         }
+        Want::Seen(path) => link.later(Ask::Seen { path }),
         Want::Compare { path, size } => link.later(Ask::Copies {
             path,
             size,

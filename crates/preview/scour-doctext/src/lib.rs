@@ -12,6 +12,7 @@ mod chm;
 mod csv;
 mod der;
 mod digest;
+mod ends;
 mod epub;
 mod facts;
 mod flow;
@@ -20,6 +21,7 @@ mod format;
 mod geo;
 mod html;
 mod inline;
+mod known;
 mod latex;
 mod lnk;
 mod lzx;
@@ -36,6 +38,8 @@ mod org;
 mod pdf;
 mod plist;
 mod pod;
+mod program;
+mod raw;
 mod rst;
 mod rtf;
 mod texinfo;
@@ -45,6 +49,8 @@ mod typst;
 mod xmlflow;
 
 pub use flow::flow;
+pub use known::seen;
+pub use scour_flow::Flow;
 
 /// Seconds since 1970 as `2026-11-28 13:04`, in UTC (Howard Hinnant's
 /// days-to-civil); empty for none.

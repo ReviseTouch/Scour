@@ -85,6 +85,33 @@ impl App {
         Want::Peek(path, Some(size))
     }
 
+    /// The peek's answer, and what is still to be asked for it.
+    pub fn peek_came(&mut self, look: scour_preview::Look) -> Want {
+        let seen = look.seen;
+        self.peek = Some(look);
+        self.dirty = true;
+        match self.here().filter(|h| seen && !h.is_dir) {
+            Some(hit) => Want::Seen(hit.path.clone()),
+            None => Want::Nothing,
+        }
+    }
+
+    /// What was seen in a file, as the text of the peek: dropped once the
+    /// cursor has left it.
+    pub fn seen_came(&mut self, path: &str, mut flow: scour_preview::flow::Flow) {
+        if self.here().is_none_or(|h| h.path != path) {
+            return;
+        }
+        flow.say(&|msgid| self.say(msgid).into_owned());
+        let locale = scour_preview::flow::Locale::of(self.words.language());
+        let Some(look) = self.peek.as_mut().filter(|l| l.seen) else {
+            return;
+        };
+        look.head = flow.plain_text(&locale);
+        look.cut = flow.cut;
+        self.dirty = true;
+    }
+
     /// The other files of the peeked one's size, when they are about it.
     pub fn copies_came(&mut self, path: String, others: Vec<(String, String)>, total: u64) {
         let Some(copies) = self.copies.as_mut().filter(|c| c.path == path) else {

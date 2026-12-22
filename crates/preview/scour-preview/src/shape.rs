@@ -71,6 +71,12 @@ pub struct Look {
     /// the reader.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flow: bool,
+    /// Nothing here draws it, and what can be seen in it is to be had with
+    /// `Request::Flow`: what a program says of itself, or the text, pictures
+    /// and first bytes of a file no reader knows. For where there is no
+    /// picture of it either. Set by the service.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub seen: bool,
     /// What it holds opens as a folder: a zip by its bytes — a document, a
     /// book, an application's package — or an archive the service lists.
     /// Asked for with `Request::Flow` and `archive`. Set by the service.

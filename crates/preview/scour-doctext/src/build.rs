@@ -3,7 +3,7 @@
 //! readers of markup — Markdown, HTML, an e-book's chapters, a message's body
 //! — so a heading, a list or a table is drawn the same whatever wrote it.
 
-use scour_flow::{Align, Block, Cell, Flow, Para, Picture, Row, Run, Table};
+use scour_flow::{Align, Block, Cell, Flow, Para, Picture, Row, Run, Said, Table};
 
 use crate::flow::LINK;
 
@@ -121,6 +121,10 @@ impl Builder {
     /// Words in the look they are read in. `code` sets them fixed-width
     /// whatever the look says.
     pub fn words(&mut self, text: &str, code: bool) {
+        self.run(text, code, None);
+    }
+
+    fn run(&mut self, text: &str, code: bool, said: Option<Said>) {
         if text.is_empty() {
             return;
         }
@@ -141,6 +145,7 @@ impl Builder {
                 None
             },
             code: code || look.code > 0,
+            said,
             ..Run::default()
         };
         let para = self.open();
@@ -148,6 +153,11 @@ impl Builder {
             Some(last) if same(last, &run) => last.text.push_str(text),
             _ => para.runs.push(run),
         }
+    }
+
+    /// Scour's own words, which a face says in its reader's language.
+    pub fn say(&mut self, said: &Said) {
+        self.run(&said.english(), false, Some(said.clone()));
     }
 
     /// Words of markup, white space folded as a browser folds it: a run of it
@@ -325,6 +335,26 @@ impl Builder {
         self.flush();
     }
 
+    /// [`caption`](Self::caption), in Scour's own words.
+    pub fn say_caption(&mut self, said: &Said) {
+        self.flush();
+        self.look.quiet += 1;
+        self.say(said);
+        self.look.quiet -= 1;
+        if let Some(p) = self.para.as_mut() {
+            p.size = 0.85;
+            p.after = 0.0;
+        }
+        self.flush();
+    }
+
+    /// A heading in Scour's own words, over a part of what was read.
+    pub fn part(&mut self, msgid: &str) {
+        self.heading(4);
+        self.say(&Said::new(msgid));
+        self.end_heading();
+    }
+
     /// A table opens, its columns aligned as given (as many as are known).
     /// One inside another is read into the outer one's cell.
     pub fn table(&mut self, aligns: Vec<Align>) -> bool {
@@ -456,23 +486,25 @@ pub(crate) fn mime_of(data: &[u8]) -> Option<&'static str> {
 }
 
 fn same(a: &Run, b: &Run) -> bool {
-    (
-        a.bold,
-        a.italic,
-        a.underline,
-        a.strike,
-        a.color,
-        a.code,
-        a.raise,
-    ) == (
-        b.bold,
-        b.italic,
-        b.underline,
-        b.strike,
-        b.color,
-        b.code,
-        b.raise,
-    )
+    a.said.is_none()
+        && b.said.is_none()
+        && (
+            a.bold,
+            a.italic,
+            a.underline,
+            a.strike,
+            a.color,
+            a.code,
+            a.raise,
+        ) == (
+            b.bold,
+            b.italic,
+            b.underline,
+            b.strike,
+            b.color,
+            b.code,
+            b.raise,
+        )
 }
 
 /// A table's rows, its columns as wide as their words ask, within reason.

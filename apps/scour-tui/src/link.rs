@@ -75,6 +75,10 @@ pub enum Ask {
     Preview {
         path: String,
     },
+    /// What can be seen in a file nothing else is shown of.
+    Seen {
+        path: String,
+    },
     /// The other files of a file's size; with `read`, each held against it.
     Copies {
         path: String,
@@ -191,6 +195,11 @@ pub enum Got {
     Kinds(Vec<(String, u64)>),
     /// The head of a file, and what shape it is.
     Peek(Box<scour_preview::Look>),
+    /// What was seen in the file at `path`.
+    Seen {
+        path: String,
+        flow: Box<scour_preview::flow::Flow>,
+    },
     /// The other files of the peeked file's size, as `(path, verdict)`; the
     /// verdicts are empty until they are read.
     Copies {
@@ -548,6 +557,10 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
             _ => None,
         };
         // The answer names no file; the question did.
+        let for_seen = match &ask {
+            Ask::Seen { path } => Some(path.clone()),
+            _ => None,
+        };
         let for_copies = match &ask {
             Ask::Copies { path, .. } => Some(path.clone()),
             _ => None,
@@ -595,6 +608,10 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
                 path,
                 at: None,
                 line: None,
+            },
+            Ask::Seen { path } => Request::Flow {
+                path,
+                archive: false,
             },
             Ask::Copies { path, size, read } => Request::Copies { path, size, read },
             // The whole scope and both groups: an age group is what lifts the
@@ -834,6 +851,12 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
             }
             Ok(Response::Preview(look)) => {
                 let _ = out.send(Got::Peek(Box::new(look)));
+            }
+            Ok(Response::Flow(flow)) => {
+                let _ = out.send(Got::Seen {
+                    path: for_seen.unwrap_or_default(),
+                    flow: Box::new(flow),
+                });
             }
             Ok(Response::Copies { others, total, .. }) => {
                 let _ = out.send(Got::Copies {

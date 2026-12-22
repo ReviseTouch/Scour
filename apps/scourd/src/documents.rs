@@ -225,7 +225,9 @@ impl scour_preview::answer::Documents for Documents {
     }
 
     /// A word processor's document as a preview draws it, read by an
-    /// extractor; held to the model's bounds here, whatever it sent.
+    /// extractor; held to the model's bounds here, whatever it sent. A file
+    /// with no reader, one its reader refuses, and one too large to be read
+    /// whole are shown by what can be seen in them.
     fn flow(&self, path: &Path) -> Result<scour_flow::Flow, String> {
         // A file gzipped whole, `ls.1.gz`, is drawn as what is inside it.
         let inside = scour_formats::gzipped(path);
@@ -233,19 +235,55 @@ impl scour_preview::answer::Documents for Documents {
             Some(f) => f.ext,
             None => path.extension().and_then(|e| e.to_str()).unwrap_or(""),
         };
-        if !scour_flow::flows(extension) {
-            return Err("not a document that flows".into());
-        }
         let len = std::fs::metadata(path).map_err(|e| e.to_string())?.len();
-        if len > MOST_FLOW_BYTES {
-            return Err("too large to draw".into());
+        let row = scour_formats::of(extension);
+        if !row.is_some_and(|f| f.flows) {
+            return self.seen(path, len);
         }
-        let mut bytes = std::fs::read(path).map_err(|e| e.to_string())?;
-        if inside.is_some() {
-            bytes = scour_extract::gunzip(&bytes, MOST_FLOW_BYTES)?;
+        let read = if len > MOST_FLOW_BYTES {
+            Err("too large to draw".to_owned())
+        } else {
+            std::fs::read(path)
+                .map_err(|e| e.to_string())
+                .and_then(|bytes| match inside {
+                    Some(_) => scour_extract::gunzip(&bytes, MOST_FLOW_BYTES),
+                    None => Ok(bytes),
+                })
+                .and_then(|bytes| {
+                    self.ask(&format!("{}{extension}", scour_extract::wire::FLOW), &bytes)
+                })
+        };
+        match read {
+            Err(_) if row.is_some_and(|f| f.binary) => self.seen(path, len),
+            read => read,
         }
-        let format = format!("{}{extension}", scour_extract::wire::FLOW);
-        match self.pool.extract(&format, &bytes) {
+    }
+}
+
+impl Documents {
+    /// What an extractor sees in a file: all of a small one, the two ends of
+    /// a large one.
+    fn seen(&self, path: &Path, len: u64) -> Result<scour_flow::Flow, String> {
+        use scour_extract::wire::{END, SEEN};
+        use std::io::{Read as _, Seek as _, SeekFrom};
+        let read = || -> std::io::Result<Vec<u8>> {
+            let mut file = scour_preview::open_file(path)?;
+            let mut bytes = Vec::with_capacity(len.min(2 * END) as usize);
+            if len <= 2 * END {
+                file.take(2 * END).read_to_end(&mut bytes)?;
+            } else {
+                (&mut file).take(END).read_to_end(&mut bytes)?;
+                file.seek(SeekFrom::Start(len - END))?;
+                file.take(END).read_to_end(&mut bytes)?;
+            }
+            Ok(bytes)
+        };
+        let bytes = read().map_err(|e| e.to_string())?;
+        self.ask(&format!("{SEEN}{len}"), &bytes)
+    }
+
+    fn ask(&self, format: &str, bytes: &[u8]) -> Result<scour_flow::Flow, String> {
+        match self.pool.extract(format, bytes) {
             Answer::Flow(json) => serde_json::from_str::<scour_flow::Flow>(&json)
                 .map(scour_flow::Flow::bounded)
                 .map_err(|e| e.to_string()),

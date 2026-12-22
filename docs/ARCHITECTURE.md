@@ -423,7 +423,20 @@ tests check that it names every extension the code draws.
 | RTF | its pages where a converter is; else drawn by Scour (bold, italics, underlining, tables, in its code page) or its text | as Word's |
 | udf | its text, UYAP's `content.xml` read in process; its pages where a plugin makes them — `scour-udf-pages`, Scour's own, lays them out as SVG in about a tenth of a second | a plugin (below) |
 | anything else whose first 8 KB has no NUL | text: UTF-8; UTF-16 with its mark; else, with almost no control bytes, Windows-1254 as content search reads it | — |
-| anything else | its facts | — |
+| a program, a library or a part of one, whatever its name | drawn by Scour from what its first bytes say it is, never run: a Windows program's or library's picture, name, version, maker, machine, signature (that there is one, not whether it is good) and libraries; a Linux one's name, loader, libraries and what a kernel module says of itself; a Mac one's machines, system, signature and libraries; a static library's parts; a WebAssembly module's imports and exports; a Java class as its declaration; a compiled Python file's Python; an Android app's code by package (`scour-doctext`'s `program`) | a desktop's own thumbnail first, when it has one |
+| anything else | what can be seen in it: the PNG and JPEG pictures in its bytes, its runs of text, its first 256 bytes (`scour-doctext`'s `raw`); of a file past 16 MiB, its first and last 8 are looked at. An empty one, its facts | as a program's |
+
+**A file nothing shows is looked into.** The service says so (`Look::seen`)
+when a file's name and first bytes give a face nothing to draw; the face then
+asks for its flow as it does a document's (`Request::Flow`), once the desktop
+has no thumbnail of it. The extractor tells what it is by its bytes
+(`scour_doctext::seen`): no extension is asked, so a program renamed is still
+one. A `.binary()` row whose reader refuses the file ends here too.
+
+**Scour's words in a flow** — a fact's label, a heading, "not signed" — are
+msgids carried beside their English (`scour_flow::Said`), and the face puts
+them in its reader's language (`Flow::say`); what the file itself says is
+never touched. A test holds every one of them to the shipped catalogue.
 
 **What is packed opens as folders.** A zip by its first bytes, whatever its
 name — a document, a book, an application's package — and every archive the

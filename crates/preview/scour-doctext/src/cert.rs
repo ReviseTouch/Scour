@@ -333,7 +333,7 @@ impl Found {
             };
             f.put("Public key SHA-256", ssh_fingerprint(public));
         }
-        f.0.insert(0, ("Kind".into(), kind));
+        f.first("Kind", kind);
         if count > 1 {
             f.put("Keys", count.to_string());
         }

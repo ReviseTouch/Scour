@@ -581,6 +581,7 @@ impl<'e> Line<'e> {
             marker: look.marker,
             raise: look.raise.unwrap_or(0),
             code: false,
+            said: None,
         };
         let pt = look.pt();
         match self.runs.last_mut() {

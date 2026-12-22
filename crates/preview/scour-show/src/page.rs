@@ -176,6 +176,11 @@ impl<'a> Sent<'a> {
         }
     }
 
+    /// A picture of it is kept already, or the system makes one now.
+    pub fn has_picture(&self) -> bool {
+        crate::picture::best(self.file, false, 512).is_some()
+    }
+
     /// Whether a picture can stand where the browser fails to draw the file;
     /// `kind` is its kind's token.
     pub fn has_stand_in(&self, kind: &str) -> bool {

@@ -726,6 +726,7 @@ fn run(t: &TextSpan) -> Run {
             _ => 0,
         },
         code: false,
+        said: None,
     }
 }
 

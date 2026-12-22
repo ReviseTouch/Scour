@@ -882,7 +882,7 @@
               stack.appendChild(img);
             }
             shown(stack);
-          } else if (meta.flow && !officeText()) {
+          } else if ((meta.flow && !officeText()) || meta.seen) {
             /* A word processor's document, as it flows: a page of its own that
                runs nothing (the frame and the answer are both sandboxed). */
             const frame = document.createElement("iframe");

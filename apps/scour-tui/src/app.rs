@@ -248,6 +248,8 @@ pub enum Want {
     /// Show what can be shown of this file; with a size, list the other
     /// files of it too.
     Peek(String, Option<u64>),
+    /// What can be seen in it: nothing else of it is shown.
+    Seen(String),
     /// Hold the other files of this size against this file.
     Compare {
         path: String,

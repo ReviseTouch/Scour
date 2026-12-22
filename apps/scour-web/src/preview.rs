@@ -64,7 +64,9 @@ pub(super) fn api_preview(
                 archive: false,
             },
         ) {
-            Ok(Response::Flow(flow)) => {
+            Ok(Response::Flow(mut flow)) => {
+                let cat = scour_i18n::Catalogue::for_language(req.param("lang").unwrap_or("en"));
+                flow.say(&|msgid| cat.get(msgid).into_owned());
                 let locale = scour_show::flow::Locale::of(req.param("lang").unwrap_or("en"));
                 // The search's finds in this file, a line each: marked in it.
                 let words: Vec<&str> = req
@@ -203,6 +205,9 @@ pub(super) fn api_preview(
                 "native": QUICKLOOK.get().and_then(|q| q.as_ref()).is_some(),
                 // A word processor's document that flows: `?flow=1`.
                 "flow": look.flow,
+                // What can be seen in a file nothing draws, asked for the same
+                // way, where there is no picture of it.
+                "seen": look.seen && !sent.has_picture(),
                 // A packed file whose entries open as folders: `?archive=1`.
                 "opens": look.opens,
                 // Pages that are pictures: how many, and the first one's

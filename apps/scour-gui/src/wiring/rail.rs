@@ -708,6 +708,16 @@ pub(crate) fn wire(wiring: &Wiring) {
         });
     }
 
+    {
+        let weak = window.as_weak();
+        let link = Rc::clone(link);
+        window.on_peek_unpictured(move || {
+            if let Some(w) = weak.upgrade() {
+                crate::peeking::ask_flow(&link, &w.get_peek_path());
+            }
+        });
+    }
+
     // The desktop's own previewer, for what the panel cannot draw.
     {
         let weak = window.as_weak();

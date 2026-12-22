@@ -3966,3 +3966,556 @@ msgstr "Klasörün yolunu kopyala"
 
 msgid "Copy their folders' paths"
 msgstr "Klasörlerinin yollarını kopyala"
+
+# --- what a preview says of a file it reads (scour-doctext) ---
+msgid "32-bit ARM"
+msgstr "32 bit ARM"
+
+msgid "32-bit Intel and AMD (x86)"
+msgstr "32 bit Intel ve AMD (x86)"
+
+msgid "64-bit ARM (arm64)"
+msgstr "64 bit ARM (arm64)"
+
+msgid "64-bit Intel and AMD (x86-64)"
+msgstr "64 bit Intel ve AMD (x86-64)"
+
+msgid "Address"
+msgstr "Adres"
+
+msgid "And {} more, not listed."
+msgstr "Listelenmeyen {} tane daha var."
+
+msgid "Areas"
+msgstr "Alanlar"
+
+msgid "Arguments"
+msgstr "Parametreler"
+
+msgid "Author"
+msgstr "Yazar"
+
+msgid "Average speed"
+msgstr "Ortalama hız"
+
+msgid "Birthday"
+msgstr "Doğum günü"
+
+msgid "Build number"
+msgstr "Yapı numarası"
+
+msgid "Built"
+msgstr "Derlenme zamanı"
+
+msgid "Built with"
+msgstr "Derleyen"
+
+msgid "Centre"
+msgstr "Merkez"
+
+msgid "Certificates"
+msgstr "Sertifikalar"
+
+msgid "Certificates read"
+msgstr "Okunan sertifikalar"
+
+msgid "Channel"
+msgstr "Kanal"
+
+msgid "Classes"
+msgstr "Sınıflar"
+
+msgid "Code of an Android app"
+msgstr "Android uygulamasının kodu"
+
+msgid "Comment"
+msgstr "Açıklama"
+
+msgid "Compiled Java class"
+msgstr "Derlenmiş Java sınıfı"
+
+msgid "Compiled Python code"
+msgstr "Derlenmiş Python kodu"
+
+msgid "Compiled part of a program, not linked yet"
+msgstr "Programın derlenmiş, henüz bağlanmamış parçası"
+
+msgid "Contributor"
+msgstr "Katkıda bulunan"
+
+msgid "Coordinates"
+msgstr "Koordinatlar"
+
+msgid "Copyright"
+msgstr "Telif hakkı"
+
+msgid "Created by"
+msgstr "Oluşturan"
+
+msgid "Debug names"
+msgstr "Hata ayıklama adları"
+
+msgid "Debug names of a program"
+msgstr "Programın hata ayıklama adları"
+
+msgid "Disk"
+msgstr "Disk"
+
+msgid "Due"
+msgstr "Son tarih"
+
+msgid "E-mail"
+msgstr "E-posta"
+
+msgid "Elevation"
+msgstr "Yükselti"
+
+msgid "Ended"
+msgstr "Bitiş"
+
+msgid "Extended key usage"
+msgstr "Genişletilmiş anahtar kullanımı"
+
+msgid "Extra parts"
+msgstr "Ek bölümler"
+
+msgid "Fields"
+msgstr "Alanlar"
+
+msgid "First named"
+msgstr "İlk adı"
+
+msgid "For the kernel"
+msgstr "Çekirdek sürümü"
+
+msgid "Function"
+msgstr "İşlev"
+
+msgid "Functions"
+msgstr "İşlevler"
+
+msgid "Functions it offers"
+msgstr "Sunduğu işlevler"
+
+msgid "Functions offered"
+msgstr "Sunulan işlev sayısı"
+
+msgid "Guests"
+msgstr "Davetliler"
+
+msgid "ISBN"
+msgstr "ISBN"
+
+msgid "Icon"
+msgstr "Simge"
+
+msgid "Identifier"
+msgstr "Kimlik"
+
+msgid "Info hash"
+msgstr "Bilgi özeti"
+
+msgid "Info hash (v2)"
+msgstr "Bilgi özeti (v2)"
+
+msgid "Installed as"
+msgstr "Kurulduğu yer"
+
+msgid "Installed by"
+msgstr "Kuran"
+
+msgid "Instrument"
+msgstr "Çalgı"
+
+msgid "Instruments"
+msgstr "Çalgılar"
+
+msgid "Integrity"
+msgstr "Bütünlük"
+
+msgid "Issued by"
+msgstr "Veren"
+
+msgid "Issuer"
+msgstr "Veren kurum"
+
+msgid "Issuer's certificate"
+msgstr "Veren kurumun sertifikası"
+
+msgid "Its first bytes"
+msgstr "İlk baytları"
+
+msgid "Kernel extension"
+msgstr "Çekirdek uzantısı"
+
+msgid "Key"
+msgstr "Anahtar"
+
+msgid "Key usage"
+msgstr "Anahtar kullanımı"
+
+msgid "Latitude"
+msgstr "Enlem"
+
+msgid "Libraries"
+msgstr "Kitaplıklar"
+
+msgid "Libraries it uses"
+msgstr "Kullandığı kitaplıklar"
+
+msgid "Library"
+msgstr "Kitaplık"
+
+msgid "License"
+msgstr "Lisans"
+
+msgid "Line"
+msgstr "Satır"
+
+msgid "Lines"
+msgstr "Çizgiler"
+
+msgid "Link"
+msgstr "Bağlantı"
+
+msgid "Linux kernel module"
+msgstr "Linux çekirdek modülü"
+
+msgid "Longitude"
+msgstr "Boylam"
+
+msgid "Looks for libraries in"
+msgstr "Kitaplıkları aradığı yer"
+
+msgid "Made by"
+msgstr "Yapan"
+
+msgid "Made on"
+msgstr "Yapıldığı bilgisayar"
+
+msgid "Made with"
+msgstr "Yapıldığı araç"
+
+msgid "Magnet link"
+msgstr "Magnet bağlantısı"
+
+msgid "Memory of a program that crashed"
+msgstr "Çöken bir programın belleği"
+
+msgid "Methods"
+msgstr "Yöntemler"
+
+msgid "Name in the store"
+msgstr "Depodaki adı"
+
+msgid "Names"
+msgstr "Adlar"
+
+msgid "Names it offers"
+msgstr "Sunduğu adlar"
+
+msgid "Names offered"
+msgstr "Sunulan ad sayısı"
+
+msgid "Needs"
+msgstr "Gerektirdiği"
+
+msgid "Needs modules"
+msgstr "Gerektirdiği modüller"
+
+msgid "Next update"
+msgstr "Sonraki güncelleme"
+
+msgid "Nickname"
+msgstr "Takma ad"
+
+msgid "Note"
+msgstr "Not"
+
+msgid "Notes"
+msgstr "Notlar"
+
+msgid "OCSP"
+msgstr "OCSP"
+
+msgid "Open parts"
+msgstr "Açık parçalar"
+
+msgid "Organisation"
+msgstr "Kurum"
+
+msgid "Organiser"
+msgstr "Düzenleyen"
+
+msgid "Packages in it"
+msgstr "İçindeki paketler"
+
+msgid "Part"
+msgstr "Parça"
+
+msgid "Parts"
+msgstr "Parçalar"
+
+msgid "Phone"
+msgstr "Telefon"
+
+msgid "Pictures in it"
+msgstr "İçindeki resimler"
+
+msgid "Pieces"
+msgstr "Dilimler"
+
+msgid "Plug-in"
+msgstr "Eklenti"
+
+msgid "Points"
+msgstr "Noktalar"
+
+msgid "Private"
+msgstr "Özel"
+
+msgid "Private key"
+msgstr "Özel anahtar"
+
+msgid "Product"
+msgstr "Ürün"
+
+msgid "Product version"
+msgstr "Ürün sürümü"
+
+msgid "Program"
+msgstr "Program"
+
+msgid "Program file"
+msgstr "Program dosyası"
+
+msgid "Program started before the system (UEFI)"
+msgstr "Sistemden önce başlayan program (UEFI)"
+
+msgid "Protection"
+msgstr "Koruma"
+
+msgid "Public key SHA-256"
+msgstr "Açık anahtar SHA-256"
+
+msgid "Published"
+msgstr "Yayımlanma"
+
+msgid "Publisher"
+msgstr "Yayımcı"
+
+msgid "Read"
+msgstr "Okunan"
+
+msgid "Relative path"
+msgstr "Göreli yol"
+
+msgid "Repeats"
+msgstr "Yineleme"
+
+msgid "Revocation list"
+msgstr "İptal listesi"
+
+msgid "Revocation lists"
+msgstr "İptal listeleri"
+
+msgid "Revoked"
+msgstr "İptal edilen"
+
+msgid "Rights"
+msgstr "Haklar"
+
+msgid "Runs"
+msgstr "Çalıştırma"
+
+msgid "Runs on"
+msgstr "Çalıştığı işlemci"
+
+msgid "SHA-1"
+msgstr "SHA-1"
+
+msgid "SHA-256"
+msgstr "SHA-256"
+
+msgid "Sealed"
+msgstr "Mühürlü"
+
+msgid "Sealed parts"
+msgstr "Mühürlü parçalar"
+
+msgid "Serial number"
+msgstr "Seri numarası"
+
+msgid "Shared library"
+msgstr "Paylaşılan kitaplık"
+
+msgid "Shortcut key"
+msgstr "Kısayol tuşu"
+
+msgid "Shown"
+msgstr "Gösterilen"
+
+msgid "Signature"
+msgstr "İmza"
+
+msgid "Signers"
+msgstr "İmzalayanlar"
+
+msgid "Source"
+msgstr "Kaynak"
+
+msgid "Source changed"
+msgstr "Kaynağın değişme zamanı"
+
+msgid "Source file"
+msgstr "Kaynak dosyası"
+
+msgid "Source size"
+msgstr "Kaynağın boyutu"
+
+msgid "Start in"
+msgstr "Başlangıç klasörü"
+
+msgid "Started"
+msgstr "Başlangıç"
+
+msgid "Started by"
+msgstr "Başlatan"
+
+msgid "Static library: compiled parts to link"
+msgstr "Durağan kitaplık: bağlanacak derlenmiş parçalar"
+
+msgid "Status"
+msgstr "Durum"
+
+msgid "Subject"
+msgstr "Konu"
+
+msgid "System"
+msgstr "Sistem"
+
+msgid "Target"
+msgstr "Hedef"
+
+msgid "Target changed"
+msgstr "Hedefin değişme zamanı"
+
+msgid "Target created"
+msgstr "Hedefin oluşturulma zamanı"
+
+msgid "Target opened"
+msgstr "Hedefin açılma zamanı"
+
+msgid "Target's size"
+msgstr "Hedefin boyutu"
+
+msgid "Target, as written"
+msgstr "Hedef, yazıldığı gibi"
+
+msgid "Tempo"
+msgstr "Tempo"
+
+msgid "Text in it"
+msgstr "İçindeki metin"
+
+msgid "Their size"
+msgstr "Toplam boyut"
+
+msgid "There is no readable text in it."
+msgstr "İçinde okunabilir metin yok."
+
+msgid "This update"
+msgstr "Bu güncelleme"
+
+msgid "Time signature"
+msgstr "Ölçü"
+
+msgid "Took"
+msgstr "Süre"
+
+msgid "Toolkit"
+msgstr "Araç takımı"
+
+msgid "Track"
+msgstr "Parça"
+
+msgid "Trackers"
+msgstr "İzleyiciler"
+
+msgid "Valid from"
+msgstr "Geçerlilik başlangıcı"
+
+msgid "Valid until"
+msgstr "Geçerlilik bitişi"
+
+msgid "Version"
+msgstr "Sürüm"
+
+msgid "Web"
+msgstr "Web"
+
+msgid "Web seeds"
+msgstr "Web kaynakları"
+
+msgid "WebAssembly component"
+msgstr "WebAssembly bileşeni"
+
+msgid "WebAssembly module"
+msgstr "WebAssembly modülü"
+
+msgid "What"
+msgstr "Ne"
+
+msgid "What it asks for"
+msgstr "İstedikleri"
+
+msgid "What it offers"
+msgstr "Sundukları"
+
+msgid "When"
+msgstr "Ne zaman"
+
+msgid "Windows driver"
+msgstr "Windows sürücüsü"
+
+msgid "Windows library"
+msgstr "Windows kitaplığı"
+
+msgid "Windows program"
+msgstr "Windows programı"
+
+msgid "Windows program for the command line"
+msgstr "Komut satırı için Windows programı"
+
+msgid "Written in"
+msgstr "Yazıldığı dil"
+
+msgid "all of them, with their source lines"
+msgstr "hepsi duruyor, kaynak satırlarıyla"
+
+msgid "encrypted by the App Store"
+msgstr "App Store tarafından şifrelenmiş"
+
+msgid "names only"
+msgstr "yalnız adlar duruyor"
+
+msgid "none: all it needs is inside it"
+msgstr "yok: gerekenlerin hepsi içinde"
+
+msgid "not signed"
+msgstr "imzasız"
+
+msgid "only the start of it: it is large"
+msgstr "yalnız başı: dosya büyük"
+
+msgid "signed by its maker; not checked here"
+msgstr "yapımcısı imzalamış; imza burada denetlenmedi"
+
+msgid "signed by no named developer"
+msgstr "imzalı, ama geliştiricisinin adı yok"
+
+msgid "signed by the developer team {}; not checked here"
+msgstr "{} geliştirici ekibi imzalamış; imza burada denetlenmedi"
+
+msgid "taken out"
+msgstr "çıkarılmış"
