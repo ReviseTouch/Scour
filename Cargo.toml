@@ -13,6 +13,7 @@ members = [
     "crates/scour-client",
     "crates/scour-i18n",
     "crates/preview/scour-preview",
+    "crates/preview/scour-show",
     "crates/preview/scour-flow",
     "crates/preview/scour-filetype",
     "crates/preview/scour-formats",
@@ -93,6 +94,7 @@ scour-source-fs     = { path = "crates/scour-source-fs" }
 scour-config        = { path = "crates/scour-config" }
 scour-i18n          = { path = "crates/scour-i18n" }
 scour-preview       = { path = "crates/preview/scour-preview" }
+scour-show          = { path = "crates/preview/scour-show" }
 scour-flow          = { path = "crates/preview/scour-flow" }
 scour-filetype      = { path = "crates/preview/scour-filetype" }
 scour-formats       = { path = "crates/preview/scour-formats" }

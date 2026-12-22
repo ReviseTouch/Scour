@@ -105,7 +105,7 @@ fn main() -> Result<()> {
     let token = token();
     let url = format!("http://127.0.0.1:{port}/?t={token}");
 
-    let _ = QUICKLOOK.set(scour_preview::quicklook(args.quicklook.as_deref()));
+    let _ = QUICKLOOK.set(scour_show::quicklook(args.quicklook.as_deref()));
     // The applications, read before anyone types.
     apps::warm();
 
@@ -365,7 +365,7 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         "/api/texts" => disks::api_texts(&mut stream, client, &req),
         "/api/means" => http::json(
             &mut stream,
-            &serde_json::to_value(scour_preview::means(
+            &serde_json::to_value(scour_show::means(
                 QUICKLOOK.get().and_then(|q| q.as_deref()),
             ))
             .unwrap_or_default(),

@@ -6059,6 +6059,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "scour-show"
+version = "0.2.0-alpha.14"
+dependencies = [
+ "image",
+ "scour-extract",
+ "scour-filetype",
+ "scour-flow",
+ "scour-formats",
+ "scour-media",
+ "scour-preview",
+ "scour-tags",
+ "scour-thumbs",
+]
+
+[[package]]
 name = "scour-source-fs"
 version = "0.2.0-alpha.14"
 dependencies = [
@@ -6203,21 +6218,16 @@ dependencies = [
  "scour-client",
  "scour-config",
  "scour-core",
- "scour-extract",
- "scour-filetype",
- "scour-flow",
  "scour-hotkey",
  "scour-i18n",
  "scour-icon",
  "scour-ipc",
  "scour-launch",
- "scour-media",
  "scour-name",
  "scour-openers",
- "scour-preview",
  "scour-proto",
  "scour-sendto",
- "scour-thumbs",
+ "scour-show",
  "scour-trash",
  "scour-ui",
  "serde_json",

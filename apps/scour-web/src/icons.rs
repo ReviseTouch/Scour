@@ -1,9 +1,10 @@
 //! The thumbnail a file already has, and nothing else.
 //!
 //! The file manager writes one into `~/.cache/thumbnails` under the MD5 of the
-//! file's URI; naming lives in `scour-thumbs`, so reader and writer agree. The
+//! file's URI; naming lives in `scour_show::thumbs`, so reader and writer agree. The
 //! only paths leaving this module are ones it built itself, from a hash.
 
+use scour_show::{File, thumbs, tile};
 use std::path::Path;
 
 /// What a browser is handed, and what it may keep.
@@ -15,21 +16,7 @@ pub struct Picture {
 /// The thumbnail somebody has already made in the freedesktop cache.
 /// `path` is only hashed, never opened directly.
 pub fn thumbnail(path: &str) -> Option<Picture> {
-    read(&scour_thumbs::cache::existing(path)?)
-}
-
-/// On Windows and macOS, ask the OS shell / Quick Look for a thumbnail of a
-/// path the caller has already fenced through `stat`.
-pub fn native_thumbnail(fenced_path: &str) -> Option<Picture> {
-    if !scour_thumbs::native::available() {
-        return None;
-    }
-    let native = scour_core::path::to_path(fenced_path);
-    let bytes = scour_thumbs::native::png(&native, 256)?;
-    Some(Picture {
-        bytes,
-        kind: "image/png",
-    })
+    read(&thumbs::cache::existing(path)?)
 }
 
 pub fn is_video_path(path: &str) -> bool {
@@ -37,22 +24,21 @@ pub fn is_video_path(path: &str) -> bool {
     scour_core::kind_of(false, leaf, 0) == scour_core::Kind::Video
 }
 
-/// Built-in fallback thumbnail for a path already fenced through `stat` when
-/// neither the freedesktop cache nor the OS shell has a codec for it.
-pub fn direct_thumbnail(fenced_path: &str) -> Option<Picture> {
-    let native = scour_core::path::to_path(fenced_path);
-    let img = scour_preview::picture::draw(&native, 256).or_else(|| {
-        if !is_video_path(fenced_path) {
-            return None;
-        }
-        let f = scour_media::first_frame(&native, 256)?;
-        Some(scour_preview::doc::PageImage {
-            width: f.width,
-            height: f.height,
-            rgba: f.rgba,
-        })
-    })?;
-    let bytes = scour_preview::pages::png(&img)?;
+/// A listed file, to the door that shows it. `path` is `listed`'s own place
+/// on the disk.
+pub fn file<'a>(listed: &'a str, path: &'a Path) -> File<'a> {
+    File {
+        name: listed,
+        path,
+        member: scour_core::path::split_archive_member(listed).is_some(),
+        video: is_video_path(listed),
+    }
+}
+
+/// A picture made for a path already fenced through `stat`, when the desktop
+/// keeps none.
+pub fn made(fenced: &str) -> Option<Picture> {
+    let bytes = tile::png(file(fenced, &scour_core::path::to_path(fenced)))?;
     Some(Picture {
         bytes,
         kind: "image/png",
@@ -62,24 +48,13 @@ pub fn direct_thumbnail(fenced_path: &str) -> Option<Picture> {
 /// Is there one, without reading it? Asked once per row, so the page requests
 /// only the pictures that exist.
 pub fn has_thumbnail(path: &str, kind: scour_core::Kind) -> bool {
-    if scour_core::path::split_archive_member(path).is_some() {
-        return false;
-    }
-    scour_thumbs::has(path, kind.token())
+    tile::is_kept(file(path, Path::new(path)), kind.token())
 }
 
 /// Nothing has made one — but could something be asked to? Zero I/O, so it is
 /// asked before [`has_thumbnail`]'s four `stat` calls.
 pub fn may_thumbnail(path: &str, kind: scour_core::Kind) -> bool {
-    if scour_core::path::split_archive_member(path).is_some() {
-        return false;
-    }
-    let token = kind.token();
-    scour_thumbs::may(path, token)
-        || scour_thumbs::may_native(path, token)
-        || (!scour_thumbs::never_for(token)
-            && !scour_thumbs::is_one(path)
-            && (kind == scour_core::Kind::Video || scour_preview::picture::draws(Path::new(path))))
+    tile::may_be_made(file(path, Path::new(path)), kind.token())
 }
 
 fn read(p: &Path) -> Option<Picture> {

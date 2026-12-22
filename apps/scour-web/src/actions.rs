@@ -99,7 +99,9 @@ pub(super) fn api_openers(stream: &mut TcpStream, client: &Pool, req: &http::Req
         return;
     }
     let name = path.rsplit('/').next().unwrap_or(path);
-    let mime = scour_thumbs::known::known().mime_of(name).unwrap_or("");
+    let mime = scour_show::thumbs::known::known()
+        .mime_of(name)
+        .unwrap_or("");
     let list: Vec<serde_json::Value> = scour_openers::openers(mime)
         .into_iter()
         .map(|o| serde_json::json!({ "id": o.id, "name": o.name, "preferred": o.preferred }))
@@ -138,7 +140,9 @@ pub(super) fn api_open_with(stream: &mut TcpStream, client: &Pool, req: &http::R
         return;
     }
     let name = path.rsplit('/').next().unwrap_or(path);
-    let mime = scour_thumbs::known::known().mime_of(name).unwrap_or("");
+    let mime = scour_show::thumbs::known::known()
+        .mime_of(name)
+        .unwrap_or("");
     match scour_openers::openers(mime)
         .into_iter()
         .find(|o| o.id == id)
@@ -478,11 +482,11 @@ pub(super) fn api_open(stream: &mut TcpStream, client: &Pool, req: &http::Req, m
         }
         let max_bytes = match call(client, Request::Settings {}) {
             Ok(Response::Settings(s)) => s.zip_preview_max_bytes(),
-            _ => scour_extract::member::DEFAULT_PREVIEW_MAX,
+            _ => scour_show::member::DEFAULT_PREVIEW_MAX,
         }
-        .max(scour_extract::member::MAX_OPEN_BYTES);
+        .max(scour_show::member::MAX_OPEN_BYTES);
         let tag = format!("web-open-{}", std::process::id());
-        let staged = match scour_extract::member::stage_single_member(
+        let staged = match scour_show::member::stage_single_member(
             &scour_core::path::to_path(arch),
             inner,
             max_bytes,
@@ -490,7 +494,7 @@ pub(super) fn api_open(stream: &mut TcpStream, client: &Pool, req: &http::Req, m
             &tag,
         ) {
             Ok(s) => s,
-            Err(scour_extract::member::MemberError::TooLarge { .. }) => {
+            Err(scour_show::member::MemberError::TooLarge { .. }) => {
                 http::fail(
                     stream,
                     "413 Content Too Large",
