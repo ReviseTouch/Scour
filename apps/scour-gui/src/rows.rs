@@ -301,6 +301,17 @@ fn cell_of(h: &Hit, id: &str, shape: &Shape, terms: &[String]) -> Cell {
                     ..mono(full)
                 }
             }
+            None if cfg!(target_os = "macos") => {
+                static HOME: std::sync::LazyLock<String> =
+                    std::sync::LazyLock::new(crate::qwire::home);
+                let folder = h.parent();
+                let short = scour_ui::path::home_form(&HOME, folder);
+                let mut cell = mono(short);
+                if cell.text.as_str() != folder {
+                    cell.hint = folder.into();
+                }
+                cell
+            }
             None => mono(h.parent().to_owned()),
         },
         "mtime" => when(h.meta.mtime),

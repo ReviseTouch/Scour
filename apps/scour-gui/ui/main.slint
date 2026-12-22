@@ -8,7 +8,7 @@ import { Theme, Fonts } from "theme.slint";
 export { Theme, Fonts }
 import { DragTray } from "tray.slint";
 export { DragTray }
-import { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow, GrepInk, GrepPill, GrepMenu } from "grep-parts.slint";
+import { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow, GrepInk, GrepFlag, GrepPill, GrepMenu } from "grep-parts.slint";
 export { GrepRun, GrepCap, GrepBit, GrepSel, GrepRow }
 import { ListView, ScrollView } from "std-widgets.slint";
 import { Cell, HeadInfo, Found, PeekCrumb, PeekAct, PeekHeavy, PeekNew, PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, ScopeDot, TreeLine, PlaceWords, GrepItem, GrepSlot, Row, Slot, Fact, PeekPage, Bar, MenuItem, Rule, Disk, Kid, Seg, Slice, Big, Dupe, Span, Cap, QMeasure, QBit, QFrame, Sel, Reach, CalDay, CalMonth, LensRow, FolderRow, Facet, Spliced, FlowRow, GridRowView, GridCellView, KeyLine, AppLine, PeekCopy } from "types.slint";
@@ -90,8 +90,27 @@ export component MainWindow inherits Window {
     in property <length> lens-x;
     /// One line of the query: tall enough that a capsule is easy to hit.
     out property <length> q-pitch: 36px;
-    // The line under the field that searches inside the files, when open.
-    out property <length> q-inside: root.grep-open ? 36px : 0px;
+    private property <bool> show-strip: !root.mac || root.fix-said != "" || root.reading-warn || root.grep-open
+        || (!root.apps-alone && (root.chips.length > 0 || root.reading != ""));
+    // Keep a full search line once tabs or a narrow window need the space.
+    // The Report tab keeps it too: leaving it moved the Search|Report control
+    // 156 px from under the pointer that had just pressed it.
+    private property <bool> unified-search: root.mac && root.width >= 1080px
+        && (!root.tabs-on || root.tab-labels.length <= 1);
+    // The rail is not drawn in the Report tab, so neither is its island.
+    private property <length> sidebar-width: root.unified-search && root.tab != "report"
+        && root.disk-question == "" ? root.rail-w : 0px;
+    private property <length> field-height: root.mac && root.height >= 520px ? 54px : 46px;
+    // A Mac toolbar's two sizes: in the band beside the field, and in the
+    // strip over it, which is the traffic lights' line (centre 17 of 34) —
+    // 36 px groups there sat 4 px under the window's top edge.
+    private property <length> bar: root.unified-search ? Theme.bar-h : 28px;
+    private property <length> bar-in: root.unified-search ? Theme.bar-inner : 24px;
+    // The line under the field that searches inside the files, when open: the
+    // second line of the same box.
+    out property <length> q-inside: root.grep-open ? (root.mac ? 42px : 36px) : 0px;
+    // Keep the sidebar rim below both the native buttons and the tab controls.
+    private property <length> sidebar-top: 54px;
     /// One character of the query's face, for Rust to place things with.
     out property <length> q-advance: ruler.preferred-width / 40;
     /// The column under a point of a shown line; `round` for the gap nearest.
@@ -231,6 +250,11 @@ export component MainWindow inherits Window {
     // Databases read for their words: SQLite and dBase by their rows.
     in property <bool> grep-databases;
     in property <string> word-grep-databases: "Search databases";
+    in property <string> word-grep-case;
+    in property <string> word-grep-binary;
+    in property <string> word-grep-markup;
+    /// What the query's line holds, beside `word-inside` for the one under it.
+    in property <string> word-files;
     in property <bool> grep-markup;
     // The content field as drawn: its letters, capsules and what they hold,
     // the selection and the caret, placed by Rust (`grep_field.rs`).
@@ -353,6 +377,7 @@ export component MainWindow inherits Window {
     in property <string> meter-count;
     in property <string> meter-ms;
     in property <string> meter-rows;
+    private property <bool> show-cost: !root.mac || root.query != "" || root.reading-stage > 0;
     /// A `content:` query's reading: 0 none, 1 running, 2 stopped half-way,
     /// 3 every file read.
     in property <int> reading-stage;
@@ -619,7 +644,7 @@ export component MainWindow inherits Window {
     /// The sidebar's width, which the header's mark matches so the field
     /// starts where the list does.
     // Put away, the rail leaves nothing: Settings → List brings it back.
-    out property <length> rail-w: root.rail-shown ? 180px : 0px;
+    out property <length> rail-w: root.rail-shown ? (root.mac ? clamp(root.width * 0.16, 180px, 236px) : 180px) : 0px;
     /// The rail and the time ribbon, each put away or brought back by a person;
     /// kept in the shared settings.
     in-out property <bool> rail-shown: false;
@@ -645,6 +670,7 @@ export component MainWindow inherits Window {
     callback tree-key(string, bool) -> bool;
     // The narrowing line under the bar: what the results hold, each a term.
     in property <[Facet]> chips;
+    in property <[Facet]> quick-chips;
     in property <string> word-narrow;
     in property <string> word-filter-button;
     // The button at the query line's start, and the list at the narrowing
@@ -665,6 +691,7 @@ export component MainWindow inherits Window {
     in property <string> set-ribbon-note;
     callback panes-changed();
     in property <string> word-show-rail;
+    in property <string> word-hide-rail;
     in property <string> word-show-ribbon;
     // One gap between each pair of headings, and one more before the picker.
     // Counted, because how many columns there are is a choice.
@@ -679,7 +706,12 @@ export component MainWindow inherits Window {
     in property <length> peek-max: 600px;
     /// Let go after a drag; zero is a double-click, back to the usual width.
     callback peek-resized(int);
-    property <length> peek-w: root.peeking ? root.peek-width : 0px;
+    // Keep a readable list when the window shrinks, preserving the saved width.
+    out property <length> preview-room: root.mac
+        ? max(root.peek-min, root.width - root.rail-w - 420px) : root.peek-max;
+    out property <length> preview-width: min(root.peek-width, root.preview-room);
+    out property <length> preview-margin: root.mac ? 8px : 0px;
+    property <length> peek-w: root.peeking ? root.preview-width : 0px;
 
     /// What there is for the columns to divide up.
     out property <length> lane: max(0px,
@@ -843,6 +875,21 @@ export component MainWindow inherits Window {
     /// is drawn, after a moment's rest or on a click.
     in-out property <string> tip-pending;
     in-out property <string> tip-text;
+    // A button's word, once the pointer rests on it; `owner` is its own.
+    function tip-on(owner: int, text: string, x: length, y: length) {
+        root.tip-owner = owner;
+        root.tip-mono = false;
+        root.tip-pending = text;
+        root.tip-x = x;
+        root.tip-y = y;
+    }
+    function tip-off(owner: int) {
+        if (root.tip-owner == owner) {
+            root.tip-owner = -1;
+            root.tip-pending = "";
+            root.tip-text = "";
+        }
+    }
     in-out property <length> tip-x;
     in-out property <length> tip-y;
     in-out property <bool> tip-mono;
@@ -1422,6 +1469,11 @@ export component MainWindow inherits Window {
     // A Mac's window: ⌘ is Slint's control there, and the column keys are
     // ⌥⌘ and a digit, as Option and a digit types a character.
     in property <bool> mac;
+    in property <bool> blur-panels;
+    in property <bool> unified-title;
+    in property <length> controls-end: 74px;
+    in property <length> title-inset: 86px;
+    in property <bool> key-window: true;
     // The key in force that opens a tab, as the window shows keys.
     in property <string> tab-new-key: "Ctrl+T";
     in property <string> set-tabs;
@@ -1432,6 +1484,8 @@ export component MainWindow inherits Window {
     in property <string> word-tab-close;
     in property <string> word-tab-reset;
     callback tab-new();
+    // A Mac: a double press on the title bar, which the system answers.
+    callback title-double-clicked();
     callback tab-picked(int);
     callback tab-closed(int);
     callback tab-reset();
@@ -1517,28 +1571,80 @@ export component MainWindow inherits Window {
         background: Theme.panel;
         clip: true;
 
+        // A Mac's chrome, one tone: the bar over the list and the column the
+        // sidebar's island stands in. The list is the white sheet beside them.
+        if root.mac: Rectangle {
+            y: 0px;
+            height: title-slot.height + search-row.height;
+            background: Theme.chrome;
+            Rectangle {
+                x: root.sidebar-width;
+                y: parent.height - 1px;
+                width: parent.width - self.x;
+                height: 1px;
+                background: Theme.rim;
+            }
+        }
+        if root.sidebar-width > 0px: Rectangle {
+            x: 0px;
+            y: title-slot.height + search-row.height;
+            width: root.sidebar-width;
+            height: max(0px, parent.height - self.y - 28px - (root.ribbon-shown ? 76px : 0px));
+            background: Theme.chrome;
+            Rectangle {
+                x: parent.width - 1px;
+                width: 1px;
+                background: Theme.rim;
+            }
+        }
+
+        if root.sidebar-width > 0px: Rectangle {
+            x: 8px;
+            y: root.sidebar-top;
+            width: root.sidebar-width - 12px;
+            height: max(0px, parent.height - self.y - 36px - (root.ribbon-shown ? 76px : 0px));
+            border-radius: Theme.island-radius;
+            background: Theme.sidebar;
+            border-width: Theme.hair;
+            border-color: Theme.rim;
+            drop-shadow-blur: Theme.island-blur;
+            drop-shadow-offset-y: 2px;
+            drop-shadow-color: Theme.island-shade;
+        }
+
     VerticalLayout {
         spacing: 0px;
 
-        // The search tabs, always: a strip that appears only with a second tab
-        // was never found (17 November). One tab has no ×. On its right what
-        // the list is and how it is shown, and the window's own two buttons.
-        Rectangle {
-            height: 36px;
-            background: Theme.ground;
+        // The toolbar shares the first search line on wide Mac windows.
+        // Keep the new-tab button reachable even when the single tab is hidden.
+        title-slot := Rectangle {
+            height: root.unified-search ? 0px : root.mac ? 34px : 36px;
+            Rectangle {
+            y: 0px;
+            height: root.unified-search ? root.field-height + 20px : parent.height;
+            background: root.mac ? transparent : Theme.ground;
 
             Rectangle {
                 y: parent.height - 1px;
                 height: 1px;
-                background: Theme.line;
+                background: root.mac ? transparent : Theme.line;
             }
-            // Under the tabs: a double-click on the empty strip opens one.
-            TouchArea {
-                double-clicked => { root.tab-new(); }
+            WindowMoveArea {
+                enabled: root.unified-title;
+                TouchArea {
+                    double-clicked => {
+                        if (root.mac) {
+                            root.title-double-clicked();
+                        } else {
+                            root.tab-new();
+                        }
+                    }
+                }
             }
             HorizontalLayout {
-                padding-left: 12px;
-                padding-right: 6px;
+                // Leave the native close, minimise and zoom controls uncovered.
+                padding-left: root.unified-title ? root.title-inset : 12px;
+                padding-right: root.mac ? 12px : 6px;
                 spacing: 2px;
                 // The mark at the start of the strip: the desktop's icon and
                 // the name. The query line below is left to the query.
@@ -1562,11 +1668,12 @@ export component MainWindow inherits Window {
                         vertical-alignment: center;
                     }
                 }
-                if root.tabs-on && root.tab != "report": HorizontalLayout {
+                if root.tabs-on && root.tab != "report" && !root.unified-search: HorizontalLayout {
                 spacing: 2px;
                 for label[i] in root.tab-labels: VerticalLayout {
                     alignment: center;
                     SearchTabChip {
+                        mac: root.mac;
                         label: label;
                         on: i == root.tab-active;
                         closable: root.tab-labels.length > 1;
@@ -1589,7 +1696,7 @@ export component MainWindow inherits Window {
                     Rectangle {
                         width: 28px;
                         height: 28px;
-                        border-radius: 7px;
+                        border-radius: root.mac ? 14px : 7px;
                         background: plus-touch.has-hover ? Theme.panel-2 : transparent;
                         Image {
                             width: 14px;
@@ -1612,7 +1719,7 @@ export component MainWindow inherits Window {
                 }
                 }
                 Rectangle { horizontal-stretch: 1; }
-                HorizontalLayout {
+                main-tools := HorizontalLayout {
                     // Its own width, whatever the chips leave.
                     horizontal-stretch: 0;
                     padding-left: 10px;
@@ -1621,7 +1728,8 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         alignment: center;
                         Choice {
-                            height: 24px;
+                            glass: root.mac;
+                            height: root.mac ? root.bar : 24px;
                             horizontal-stretch: 0;
                             labels: [root.tab-search, root.tab-report];
                             values: ["search", "report"];
@@ -1642,13 +1750,46 @@ export component MainWindow inherits Window {
                             clicked => { root.report-in-browser(); }
                         }
                     }
+                    Rectangle {
+                        width: !root.mac ? (root.tab == "report" ? 24px : 102px)
+                            : root.unified-search && root.tabs-on ? 3 * root.bar-in + 22px : 2 * root.bar-in + 16px;
+                        // A track with an edge, as every group: no shadow, which
+                        // the software renderer may not draw.
+                        if root.mac: Rectangle {
+                            height: root.bar;
+                            y: (parent.height - self.height) / 2;
+                            border-radius: self.height / 2;
+                            background: Theme.control;
+                            border-color: Theme.rim;
+                            border-width: Theme.hair;
+                        }
+                        HorizontalLayout {
+                        padding-left: root.mac ? 5px : 0px;
+                        padding-right: root.mac ? 5px : 0px;
+                        spacing: root.mac ? 6px : 8px;
+                    if root.unified-search && root.tabs-on: VerticalLayout {
+                        alignment: center;
+                        Tool {
+                            glass: true;
+                            width: root.bar-in;
+                            height: root.bar-in;
+                            has-icon: true;
+                            icon: @image-url("icons/tools/plus.svg");
+                            tip: root.key-tip("tab-new", root.key-held);
+                            clicked => { root.tab-new(); }
+                        }
+                    }
                     // How the list is shown: the one chosen, as one button;
                     // pressed, the three to pick from.
-                    if root.tab != "report": VerticalLayout {
+                    // On a Mac kept in the Report tab, dimmed: a toolbar whose
+                    // members come and go moves the rest under the pointer.
+                    if root.tab != "report" || root.mac: VerticalLayout {
                         alignment: center;
                         view-button := Tool {
-                            width: 30px;
-                            height: 26px;
+                            glass: root.mac;
+                            enabled: root.tab != "report";
+                            width: root.mac ? root.bar-in : 30px;
+                            height: root.mac ? root.bar-in : 26px;
                             has-icon: true;
                             icon: root.view-mode == "icons" ? @image-url("icons/tools/icons.svg")
                                 : root.view-mode == "large" ? @image-url("icons/tools/large.svg")
@@ -1656,13 +1797,13 @@ export component MainWindow inherits Window {
                             clicked => { view-list.show(); }
                         }
                         view-list := PopupWindow {
-                            x: (view-button.width - 100px) / 2;
-                            y: view-button.height + 4px;
-                            width: 100px;
-                            height: 36px;
+                            x: (view-button.width - self.width) / 2;
+                            y: view-button.height + 4px + (root.mac ? view-button.y : 0px);
+                            width: root.mac ? 108px : 100px;
+                            height: root.mac ? 38px : 36px;
                             Rectangle {
                                 background: Theme.panel;
-                                border-radius: 8px;
+                                border-radius: root.mac ? 19px : 8px;
                                 border-width: Theme.hair;
                                 border-color: Theme.line;
                                 drop-shadow-blur: 12px;
@@ -1672,24 +1813,27 @@ export component MainWindow inherits Window {
                                     padding: 4px;
                                     spacing: 4px;
                                     Tool {
-                                        width: 28px;
-                                        height: 28px;
+                                        glass: root.mac;
+                                        width: root.mac ? 30px : 28px;
+                                        height: root.mac ? 30px : 28px;
                                         icon: @image-url("icons/tools/detail.svg");
                                         has-icon: true;
                                         on: root.view-mode == "detail";
                                         clicked => { root.view-clicked("detail"); view-list.close(); }
                                     }
                                     Tool {
-                                        width: 28px;
-                                        height: 28px;
+                                        glass: root.mac;
+                                        width: root.mac ? 30px : 28px;
+                                        height: root.mac ? 30px : 28px;
                                         icon: @image-url("icons/tools/icons.svg");
                                         has-icon: true;
                                         on: root.view-mode == "icons";
                                         clicked => { root.view-clicked("icons"); view-list.close(); }
                                     }
                                     Tool {
-                                        width: 28px;
-                                        height: 28px;
+                                        glass: root.mac;
+                                        width: root.mac ? 30px : 28px;
+                                        height: root.mac ? 30px : 28px;
                                         icon: @image-url("icons/tools/large.svg");
                                         has-icon: true;
                                         on: root.view-mode == "large";
@@ -1703,8 +1847,9 @@ export component MainWindow inherits Window {
                     VerticalLayout {
                         alignment: center;
                         Tool {
-                            width: 24px;
-                            height: 24px;
+                            glass: root.mac;
+                            width: root.mac ? root.bar-in : 24px;
+                            height: root.mac ? root.bar-in : 24px;
                             icon: @image-url("icons/tools/settings.svg");
                             has-icon: true;
                             tip: root.key-tip("settings", root.key-held);
@@ -1712,9 +1857,7 @@ export component MainWindow inherits Window {
                             clicked => { root.tool-clicked("settings"); }
                         }
                     }
-                    // The preview beside the list, at the right edge it opens
-                    // on: its picture, as the rail's is at the left.
-                    if root.tab != "report": VerticalLayout {
+                    if !root.mac && root.tab != "report": VerticalLayout {
                         alignment: center;
                         Tool {
                             width: 32px;
@@ -1726,24 +1869,78 @@ export component MainWindow inherits Window {
                             clicked => { root.peek-toggled(); }
                         }
                     }
+                        }
+                    }
+                    // The two pane switches stay put even as the search field grows.
+                    if root.mac: Rectangle {
+                        width: 2 * root.bar-in + 16px;
+                        Rectangle {
+                            y: (parent.height - self.height) / 2;
+                            height: root.bar;
+                            border-radius: self.height / 2;
+                            background: Theme.control;
+                            border-color: Theme.rim;
+                            border-width: Theme.hair;
+                            for side in [0, 1]: Tool {
+                                x: 5px + side * (root.bar-in + 6px);
+                                y: (root.bar - root.bar-in) / 2;
+                                width: root.bar-in;
+                                height: root.bar-in;
+                                glass: true;
+                                enabled: root.tab != "report";
+                                has-icon: true;
+                                icon: side == 0 ? @image-url("icons/tools/sidebar-left.svg")
+                                    : @image-url("icons/tools/sidebar-right.svg");
+                                tip: root.key-tip(side == 0 ? "sidebar" : "details", root.key-held);
+                                on: side == 0 ? root.rail-shown : root.peeking;
+                                accessible-role: button;
+                                accessible-label: side == 0
+                                    ? (root.rail-shown ? root.word-hide-rail : root.word-show-rail)
+                                    : root.word-peek;
+                                accessible-action-default => { self.clicked(); }
+                                clicked => {
+                                    root.tip-pending = "";
+                                    root.tip-text = "";
+                                    if (side == 0) {
+                                        root.rail-shown = !root.rail-shown;
+                                        root.panes-changed();
+                                    } else {
+                                        root.peek-toggled();
+                                    }
+                                }
+                                changed hover => {
+                                    if (self.hover) {
+                                        root.tip-owner = -10 - side;
+                                        root.tip-mono = false;
+                                        root.tip-pending = self.accessible-label;
+                                        root.tip-x = self.absolute-position.x;
+                                        root.tip-y = self.absolute-position.y + self.height + 6px;
+                                    } else if (root.tip-owner == -10 - side) {
+                                        root.tip-owner = -1;
+                                        root.tip-pending = "";
+                                        root.tip-text = "";
+                                    }
+                                }
+                            }
+                        }
+                    }
                 }
+            }
             }
         }
 
         // The query line. Slint's `TextInput` has no range colouring (upstream
         // #9560 puts editable text out of scope), so the colours are a second
         // layer under a transparent input.
-        Rectangle {
-            // 16px above the box, 12px below, the box 26px of 20px monospace.
-            // Taller when the query is read back — see `reading`.
+        search-row := Rectangle {
             // The bar, a line taller for each line the query wraps onto, and
-            // the narrowing line under it, which is always there.
-            height: (root.q-shown - 1) * root.q-pitch + 100px + root.q-inside;
-            background: Theme.ground;
+            // the narrowing line when it has choices.
+            height: (root.q-shown - 1) * root.q-pitch + root.field-height + (root.show-strip ? 54px : 20px) + root.q-inside;
+            background: root.mac ? transparent : Theme.ground;
 
             // The line between the query and what is under it. A plain rule:
             // the field's own border is what says where the keyboard is.
-            Rectangle {
+            if !root.mac: Rectangle {
                 y: parent.height - 1px;
                 height: 1px;
                 background: Theme.line;
@@ -1754,9 +1951,10 @@ export component MainWindow inherits Window {
 
             HorizontalLayout {
                 // The box's own height, so the line under it moves nothing.
-                height: 66px + (root.q-shown - 1) * root.q-pitch + root.q-inside;
-                padding-left: 12px;
-                padding-right: 12px;
+                height: root.field-height + 20px + (root.q-shown - 1) * root.q-pitch + root.q-inside;
+                padding-left: root.unified-search
+                    ? max(root.sidebar-width, root.title-inset) + 10px : root.sidebar-width + 12px;
+                padding-right: root.unified-search ? main-tools.width + 16px : 12px;
                 padding-top: 10px;
                 padding-bottom: 10px;
                 spacing: 10px;
@@ -1769,11 +1967,13 @@ export component MainWindow inherits Window {
                 // A button the size of a capsule, on the first line, drawn only
                 // when pointed at or open: two 46 px boxes either side of the
                 // field were heavier than the field (29 November, the owner).
-                Rectangle {
+                // A Mac has it at the field's end, inside, with the filters':
+                // the two circles took 90 px of the field's own line.
+                if !root.mac: Rectangle {
                     width: root.rail-shown ? max(34px, root.rail-w + 1px - 10px) : 34px;
                     grep-button := Rectangle {
                         x: 0px;
-                        y: 6px;
+                        y: (root.field-height - self.height) / 2;
                         width: 34px;
                         height: 34px;
                         border-radius: 7px;
@@ -1807,8 +2007,32 @@ export component MainWindow inherits Window {
                 // that searches what the files hold. As wide as the window
                 // lets it be: held to 760 px it looked short on a wide one
                 // (29 November, the owner).
-                VerticalLayout {
+                search-box := Rectangle {
                 horizontal-stretch: 1;
+                min-width: 0px;
+                // A Mac: one box round both lines, and one ring, wherever in
+                // it the keyboard is. Two capsules passed the ring between
+                // them, and the query's lost its edge with it.
+                property <bool> live: root.key-window && (input.has-focus || grep-input.has-focus);
+                if root.mac && search-box.live: Rectangle {
+                    x: -3px;
+                    y: -3px;
+                    width: parent.width + 6px;
+                    height: parent.height + 6px;
+                    border-radius: Theme.island-radius + 3px;
+                    border-width: 3px;
+                    border-color: Theme.focus-ring;
+                }
+                if root.mac: Rectangle {
+                    border-radius: Theme.island-radius;
+                    background: Theme.search-surface;
+                    border-width: Theme.hair;
+                    border-color: search-box.live ? Theme.finder-selection : Theme.rim;
+                    drop-shadow-blur: Theme.island-blur;
+                    drop-shadow-offset-y: 2px;
+                    drop-shadow-color: Theme.island-shade;
+                }
+                VerticalLayout {
                 spacing: 0px;
                 // The box and its placeholder, stacked: Slint's `TextInput` has
                 // no placeholder, so the hint is drawn under it and hidden the
@@ -1819,25 +2043,30 @@ export component MainWindow inherits Window {
                     // Nothing else reaches past it — lines past the third are
                     // not drawn, and the text never scrolls sideways.
                     clip: false;
-                    height: 46px + (root.q-shown - 1) * root.q-pitch;
-                    background: Theme.panel;
+                    height: root.field-height + (root.q-shown - 1) * root.q-pitch;
+                    background: root.mac ? transparent : Theme.panel;
                     border-top-left-radius: 8px;
                     border-top-right-radius: 8px;
                     border-bottom-left-radius: root.grep-open ? 0px : 8px;
                     border-bottom-right-radius: root.grep-open ? 0px : 8px;
-                    border-width: Theme.hair;
+                    border-width: root.mac ? 0px : Theme.hair;
                     border-color: input.has-focus ? Theme.focus : Theme.line;
                     // One number for every layer: the runs, the capsules, the
                     // caret and a press are all placed from it.
-                    // Past the scope chip, which stands at the start of the
-                    // first line; the lines under it start as far in.
-                    property <length> pad: scope-chip.x + scope-chip.width + 8px;
+                    // On Mac the scope sits at the trailing edge, so changing
+                    // folders leaves the first letter beside the magnifier.
+                    property <length> pad: !root.mac ? 6px + scope-chip.width + 8px
+                        : field.named ? 46px + max(files-word.preferred-width, inside-word.preferred-width) + 16px : 50px;
+                    // With both lines out each says what it holds, in a column
+                    // of its own, so the two texts start at one edge.
+                    property <bool> named: root.mac && root.grep-open && !inside.compact;
                     // What a line holds: the width less the padding.
                     property <length> room: max(0px, field.width - field.pad - 9px - field.tools);
                     // Kept for the two buttons at the line's end whether they
                     // show or not: the first letter brings the ×, and the text
                     // must not move when it does.
-                    property <length> tools: 58px;
+                    // On a Mac the scope and the two ways in stand there too.
+                    property <length> tools: root.mac ? scope-chip.width + (root.has-past ? 4 : 3) * 28px + 22px : 58px;
                     // One character's width, measured over forty because a
                     // layout rounds each run to whole pixels and the error
                     // accumulates. One width for every character: the query's
@@ -1989,8 +2218,8 @@ export component MainWindow inherits Window {
                             y: 6px;
                             height: parent.height - 12px;
                             border-radius: 5px;
-                            background: Theme.panel;
-                            border-width: b.kind == 4 ? (input.has-focus ? 1.5px : 0px) : 1px;
+                            background: root.mac && b.kind == 0 && !b.struck ? transparent : Theme.panel;
+                            border-width: b.kind == 4 ? (input.has-focus ? 1.5px : 0px) : root.mac && !b.struck ? 0px : 1px;
                             border-color: b.kind == 4 ? Theme.focus : b.struck ? Theme.cap-neg-ring : Theme.cap-ring;
                         }
                         if b.kind == 1: Text {
@@ -2091,7 +2320,9 @@ export component MainWindow inherits Window {
                                  : sp.role == 2 ? Theme.q-val
                                  : sp.role == 3 ? Theme.q-glob
                                  : sp.role == 4 ? Theme.q-not
-                                 : sp.role == 6 ? Theme.q-term
+                                 // What is typed, on a Mac, is text: the accent
+                                 // is the ring's and the caret's.
+                                 : sp.role == 6 ? (root.mac ? Theme.ink : Theme.q-term)
                                  : sp.role == 7 ? Theme.ink-3
                                  : sp.role == 8 ? Theme.q-key
                                  : Theme.ink;
@@ -2186,8 +2417,8 @@ export component MainWindow inherits Window {
                         width: field.room;
                         text: root.hint;
                         color: Theme.ink-3;
-                        opacity: 0.52;
-                        font-family: Fonts.mono;
+                        opacity: root.mac ? 0.85 : 0.52;
+                        font-family: root.mac ? root.default-font-family : Fonts.mono;
                         font-size: 16px;
                         font-weight: 400;
                         vertical-alignment: center;
@@ -2745,8 +2976,28 @@ export component MainWindow inherits Window {
 
                     // Over the presses that place the caret: a press on it opens
                     // the place lens, as the launcher's Location line does.
+                    if root.mac: Image {
+                        x: 15px;
+                        y: field.top + (root.q-pitch - self.height) / 2;
+                        width: 26px;
+                        height: self.width;
+                        source: @image-url("icons/tools/search.svg");
+                        colorize: input.has-focus ? Theme.q-key : Theme.ink-2;
+                    }
+                    files-word := Text {
+                        visible: field.named;
+                        x: 46px;
+                        y: field.top;
+                        height: root.q-pitch;
+                        text: root.word-files;
+                        color: input.has-focus ? Theme.q-key : Theme.ink-2;
+                        font-size: 13px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
                     scope-chip := ScopeChip {
-                        x: 6px;
+                        x: root.mac ? field.width - field.tools + 4px : 6px;
+                        mac: root.mac;
                         y: field.top + (root.q-pitch - self.height) / 2;
                         dots: root.where-dots;
                         low: root.where-dots-low;
@@ -2772,7 +3023,7 @@ export component MainWindow inherits Window {
                     if root.plus-asked && input.has-focus && root.sels.length == 0 && !root.lens-open
                         && root.caret-line >= root.q-first && root.caret-line < root.q-first + root.q-shown: Rectangle {
                         x: clamp(field.pad + root.caret-x - 11px, 0px, field.width - 22px);
-                        y: field.top + (root.caret-line - root.q-first) * root.q-pitch - 22px;
+                        y: max(root.unified-search ? -9px : -22px, field.top + (root.caret-line - root.q-first) * root.q-pitch - 22px);
                         width: 22px;
                         height: 20px;
                         border-radius: 10px;
@@ -2827,7 +3078,7 @@ export component MainWindow inherits Window {
                         visible: root.hov-on || self.over || field.pair-keep;
                         // Placed by its buttons: the effect grows to their right.
                         x: clamp(field.pad + root.hov-x - pair-btns.preferred-width - 4px + 5px, 0px, field.width - self.width);
-                        y: field.top + root.hov-line * root.q-pitch - 24px;
+                        y: max(root.unified-search ? -9px : -24px, field.top + root.hov-line * root.q-pitch - 24px);
                         width: pair-row.preferred-width + 4px;
                         height: 26px;
                         border-radius: 13px;
@@ -2885,7 +3136,66 @@ export component MainWindow inherits Window {
                     // At the first line's end: the whole query taken away, and
                     // what was searched before. The clock stays put; the ×
                     // comes beside it with the first letter.
-                    HorizontalLayout {
+                    // A Mac: the filters and what the files hold, the clock, and
+                    // the × last, in a place of its own whether it shows or not.
+                    if root.mac: HorizontalLayout {
+                        x: field.width - self.width - 10px;
+                        y: field.top + (root.q-pitch - 28px) / 2;
+                        height: 28px;
+                        spacing: 0px;
+                        alignment: end;
+                        for way in [0, 1]: Tool {
+                            glass: true;
+                            icon: way == 0 ? @image-url("icons/tools/filter.svg") : @image-url("icons/tools/lens-content.svg");
+                            has-icon: true;
+                            tip: root.key-tip(way == 0 ? "add-filter" : "grep", root.key-held);
+                            on: way == 1 && root.grep-open;
+                            accessible-role: button;
+                            accessible-label: way == 0 ? root.word-add-filter : root.word-grep-button;
+                            accessible-action-default => { self.clicked(); }
+                            clicked => {
+                                root.tip-off(-20 - way);
+                                if (way == 0) {
+                                    input.focus();
+                                    root.lens-launch();
+                                } else {
+                                    root.grep-toggled();
+                                }
+                            }
+                            changed hover => {
+                                if (self.hover) {
+                                    root.tip-on(-20 - way, self.accessible-label,
+                                        self.absolute-position.x, self.absolute-position.y + self.height + 6px);
+                                } else {
+                                    root.tip-off(-20 - way);
+                                }
+                            }
+                        }
+                        if root.has-past: Tool {
+                            glass: true;
+                            icon: @image-url("icons/tools/history.svg");
+                            has-icon: true;
+                            tip: root.key-tip("past", root.key-held);
+                            on: root.past-open;
+                            clicked => {
+                                input.focus();
+                                root.past-toggled();
+                            }
+                        }
+                        Rectangle {
+                            width: 28px;
+                            if root.query != "": Tool {
+                                glass: true;
+                                icon: @image-url("icons/tools/close.svg");
+                                has-icon: true;
+                                clicked => {
+                                    root.query-cleared();
+                                    input.focus();
+                                }
+                            }
+                        }
+                    }
+                    if !root.mac: HorizontalLayout {
                         x: field.width - self.width - 6px;
                         y: field.top + (root.q-pitch - 26px) / 2;
                         height: 26px;
@@ -2920,33 +3230,71 @@ export component MainWindow inherits Window {
                 // What the files hold is written, not chosen: it is a line
                 // of its own under the field, in the same box, with the ways
                 // of reading beside it. Hidden until asked for.
-                Rectangle {
+                inside := Rectangle {
                     visible: root.grep-open;
+                    min-width: 0px;
                     height: root.q-inside;
-                    background: Theme.cap-read;
+                    // By the line's room, which in the toolbar is the window less
+                    // the sidebar and the tools (about 380 px): beside a sidebar
+                    // its term was scrolled down to "use" of "lighthouse". Not
+                    // its own width, which its contents decide.
+                    property <bool> compact: root.mac
+                        && root.width - (root.unified-search ? max(root.sidebar-width, root.title-inset) + 380px : 0px) < 560px;
+                    background: root.mac ? transparent : Theme.cap-read;
                     border-bottom-left-radius: 8px;
                     border-bottom-right-radius: 8px;
-                    border-width: Theme.hair;
+                    border-width: root.mac ? 0px : Theme.hair;
                     border-color: grep-input.has-focus ? Theme.q-bad : Theme.cap-read-ring;
                     clip: true;
+
+                    // The two lines of one box, told apart by a rule that
+                    // starts where their texts do.
+                    if root.mac: Rectangle {
+                        x: field.pad;
+                        y: 0px;
+                        width: parent.width - self.x - Theme.hair;
+                        height: 1px;
+                        background: Theme.line-soft;
+                    }
 
                     // Inside the border, and the tint's corner as round as the
                     // box's: `clip` does not follow a radius, and a square
                     // tint showed past the corner.
                     HorizontalLayout {
-                        padding-left: Theme.hair;
+                        padding-left: root.mac ? 0px : Theme.hair;
                         padding-top: Theme.hair;
                         padding-bottom: Theme.hair;
-                        padding-right: 6px;
+                        padding-right: root.mac ? 10px : 6px;
                         spacing: 6px;
+                        // On a Mac as wide as the query's own margin, less the
+                        // spacing and the edge a capsule has round its word.
                         Rectangle {
-                            width: inside-head.preferred-width + 22px;
-                            Rectangle {
+                            width: root.mac ? field.pad - 9px : inside-head.preferred-width + 22px;
+                            if root.mac: Image {
+                                x: 19px;
+                                y: (parent.height - self.height) / 2;
+                                width: 18px;
+                                height: 18px;
+                                source: @image-url("icons/tools/lens-content.svg");
+                                colorize: grep-input.has-focus ? Theme.q-key : Theme.ink-2;
+                            }
+                            inside-word := Text {
+                                visible: field.named;
+                                x: 46px;
+                                height: parent.height;
+                                text: root.word-inside;
+                                color: grep-input.has-focus ? Theme.q-key : Theme.ink-2;
+                                font-size: 13px;
+                                font-weight: 600;
+                                vertical-alignment: center;
+                            }
+                            if !root.mac: Rectangle {
                                 opacity: 0.55;
                                 background: Theme.cap-read-ring;
                                 border-bottom-left-radius: 8px - Theme.hair;
                             }
                             inside-head := HorizontalLayout {
+                                visible: !root.mac;
                                 alignment: center;
                                 spacing: 6px;
                                 VerticalLayout {
@@ -2972,6 +3320,8 @@ export component MainWindow inherits Window {
                         // holds the text, the keys and the input method, as
                         // the query does. Rust places every part.
                         grep-area := Rectangle {
+                            // The hidden font rulers must not push the controls off screen.
+                            min-width: 0px;
                             horizontal-stretch: 1;
                             clip: true;
                             // Slid left so the caret stays in sight.
@@ -3010,13 +3360,14 @@ export component MainWindow inherits Window {
                                 height: parent.height;
                                 text: root.word-grep-ph;
                                 color: Theme.ink-3;
-                                opacity: 0.52;
-                                font-family: Fonts.mono;
+                                opacity: root.mac ? 0.85 : 0.52;
+                                font-family: root.mac ? "" : Fonts.mono;
                                 font-size: 14px;
                                 vertical-alignment: center;
                                 overflow: elide;
                             }
                             GrepInk {
+                                mac: root.mac;
                                 width: parent.width;
                                 height: parent.height;
                                 runs: root.grep-runs;
@@ -3145,7 +3496,7 @@ export component MainWindow inherits Window {
                                 y: (parent.height - self.height) / 2;
                                 width: 2px;
                                 height: 18px;
-                                background: Theme.q-bad;
+                                background: root.mac ? Theme.focus : Theme.q-bad;
                                 visible: grep-input.has-focus && grep-area.lit && root.grep-sels.length == 0;
                             }
                         }
@@ -3153,9 +3504,21 @@ export component MainWindow inherits Window {
                         // line's height: a layout sets its children's `y`.
                         VerticalLayout {
                             alignment: center;
+                            horizontal-stretch: 0;
                             HorizontalLayout {
-                                spacing: 6px;
-                                for m in [
+                                spacing: root.mac ? 0px : 6px;
+                                // One of three, so on a Mac the control that
+                                // says so; the four after it are each on or off.
+                                if root.mac: Choice {
+                                    glass: true;
+                                    height: 26px;
+                                    labels: [root.word-text, root.word-regex, root.word-hex];
+                                    values: ["text", "regex", "hex"];
+                                    value: root.grep-mode;
+                                    picked(v) => { root.grep-mode-picked(v); }
+                                }
+                                if root.mac: Rectangle { width: inside.compact ? 4px : 10px; }
+                                for m in root.mac ? [] : [
                                     { id: "text", label: root.word-text },
                                     { id: "regex", label: root.word-regex },
                                     { id: "hex", label: root.word-hex },
@@ -3180,95 +3543,42 @@ export component MainWindow inherits Window {
                                         clicked => { root.grep-mode-picked(m.id); }
                                     }
                                 }
-                                Rectangle {
-                                    height: 22px;
-                                    width: 24px;
-                                    border-radius: 5px;
-                                    background: root.grep-case ? Theme.cap-read-ring : ctouch.has-hover ? Theme.hover : transparent;
-                                    border-width: Theme.hair;
-                                    border-color: Theme.cap-read-ring;
-                                    Text {
-                                        text: "Aa";
-                                        color: root.grep-case ? Theme.ink : Theme.ink-3;
-                                        font-family: Fonts.mono;
-                                        font-size: 10.5px;
-                                        font-weight: 700;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
+                                for f[i] in [
+                                    { label: "Aa", word: root.word-grep-case, on: root.grep-case },
+                                    { label: "01", word: root.word-grep-binary, on: root.grep-binary },
+                                    { label: "DB", word: root.word-grep-databases, on: root.grep-databases },
+                                    { label: "<>", word: root.word-grep-markup, on: root.grep-markup },
+                                ]: GrepFlag {
+                                    mac: root.mac;
+                                    compact: inside.compact;
+                                    label: f.label;
+                                    word: f.word;
+                                    on: f.on;
+                                    clicked => {
+                                        root.tip-off(-30 - i);
+                                        if (i == 0) {
+                                            root.grep-case-toggled();
+                                        } else if (i == 1) {
+                                            root.grep-bin-toggled();
+                                        } else if (i == 2) {
+                                            root.grep-db-toggled();
+                                        } else {
+                                            root.grep-markup-toggled();
+                                        }
                                     }
-                                    ctouch := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.grep-case-toggled(); }
-                                    }
-                                }
-                                Rectangle {
-                                    height: 22px;
-                                    width: 24px;
-                                    border-radius: 5px;
-                                    background: root.grep-binary ? Theme.cap-read-ring : btouch.has-hover ? Theme.hover : transparent;
-                                    border-width: Theme.hair;
-                                    border-color: Theme.cap-read-ring;
-                                    Text {
-                                        text: "01";
-                                        color: root.grep-binary ? Theme.ink : Theme.ink-3;
-                                        font-family: Fonts.mono;
-                                        font-size: 10.5px;
-                                        font-weight: 700;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
-                                    btouch := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.grep-bin-toggled(); }
-                                    }
-                                }
-                                Rectangle {
-                                    height: 22px;
-                                    width: 24px;
-                                    border-radius: 5px;
-                                    background: root.grep-databases ? Theme.cap-read-ring : dtouch.has-hover ? Theme.hover : transparent;
-                                    border-width: Theme.hair;
-                                    border-color: Theme.cap-read-ring;
-                                    accessible-role: button;
-                                    accessible-label: root.word-grep-databases;
-                                    Text {
-                                        text: "DB";
-                                        color: root.grep-databases ? Theme.ink : Theme.ink-3;
-                                        font-family: Fonts.mono;
-                                        font-size: 10.5px;
-                                        font-weight: 700;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
-                                    dtouch := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.grep-db-toggled(); }
-                                    }
-                                }
-                                Rectangle {
-                                    height: 22px;
-                                    width: 24px;
-                                    border-radius: 5px;
-                                    background: root.grep-markup ? Theme.cap-read-ring : xtouch.has-hover ? Theme.hover : transparent;
-                                    border-width: Theme.hair;
-                                    border-color: Theme.cap-read-ring;
-                                    Text {
-                                        text: "<>";
-                                        color: root.grep-markup ? Theme.ink : Theme.ink-3;
-                                        font-family: Fonts.mono;
-                                        font-size: 10.5px;
-                                        font-weight: 700;
-                                        horizontal-alignment: center;
-                                        vertical-alignment: center;
-                                    }
-                                    xtouch := TouchArea {
-                                        mouse-cursor: pointer;
-                                        clicked => { root.grep-markup-toggled(); }
+                                    changed hovered => {
+                                        if (self.hovered) {
+                                            root.tip-on(-30 - i, f.word,
+                                                self.absolute-position.x, self.absolute-position.y + self.height + 6px);
+                                        } else {
+                                            root.tip-off(-30 - i);
+                                        }
                                     }
                                 }
                             }
                         }
-                        VerticalLayout {
+                        // A Mac says it over the headings, with what was read.
+                        if !root.mac: VerticalLayout {
                             alignment: center;
                             Rectangle {
                                 height: 22px;
@@ -3280,6 +3590,8 @@ export component MainWindow inherits Window {
                                 meter-text := Text {
                                     x: root.grep-reading ? 9px : 0px;
                                     text: root.grep-meter;
+                                    width: max(0px, parent.width - 2 * self.x);
+                                    overflow: elide;
                                     color: Theme.q-bad;
                                     font-size: 12px;
                                     font-weight: root.grep-reading ? 650 : 400;
@@ -3292,7 +3604,13 @@ export component MainWindow inherits Window {
                             alignment: center;
                             HorizontalLayout {
                                 spacing: 6px;
-                                Rectangle {
+                                if root.mac: Tool {
+                                    glass: true;
+                                    icon: @image-url("icons/tools/close.svg");
+                                    has-icon: true;
+                                    clicked => { root.grep-toggled(); }
+                                }
+                                if !root.mac: Rectangle {
                                     height: 22px;
                                     width: 20px;
                                     border-radius: 5px;
@@ -3314,14 +3632,15 @@ export component MainWindow inherits Window {
                     }
                 }
                 }
+                }
 
                 // One way into the filters, the same list `:` opens: where,
                 // when, what kind, how big, a letter off, inside the file.
-                Rectangle {
+                if !root.mac: Rectangle {
                 width: 34px;
                 filter-button := Rectangle {
                     x: 0px;
-                    y: 6px;
+                    y: (root.field-height - self.height) / 2;
                     height: 34px;
                     width: 34px;
                     border-radius: 7px;
@@ -3355,20 +3674,17 @@ export component MainWindow inherits Window {
                 }
             }
 
-                // Under the bar, always one line: what would narrow the list on
-                // the left; on the right what is being read and how it is shown.
-                Rectangle {
+                // Suggestions or the service's reading of the query.
+                if root.show-strip: Rectangle {
                     height: 34px;
-                    Rectangle {
+                    if !root.mac: Rectangle {
                         y: 0px;
                         height: 1px;
                         background: Theme.line;
                     }
                     HorizontalLayout {
                         spacing: 0px;
-                        // In the window's own corner: the rail on the left put
-                        // out and back, as » in the other corner opens the list.
-                        VerticalLayout {
+                        if !root.mac: VerticalLayout {
                             alignment: center;
                             padding-left: 8px;
                             Tool {
@@ -3386,7 +3702,7 @@ export component MainWindow inherits Window {
                         }
                         HorizontalLayout {
                             horizontal-stretch: 1;
-                            padding-left: 8px;
+                            padding-left: root.mac ? root.sidebar-width + 12px : 8px;
                             padding-right: 12px;
                             spacing: 8px;
                         if root.fix-said != "": Rectangle {
@@ -3410,7 +3726,7 @@ export component MainWindow inherits Window {
                                 clicked => { root.fix-taken(); }
                             }
                         }
-                        if root.chips.length > 0 && root.fix-said == "" && !root.reading-warn && !root.apps-alone: Text {
+                        if !root.mac && root.chips.length > 0 && root.fix-said == "" && !root.reading-warn && !root.apps-alone: Text {
                             text: root.word-narrow;
                             color: Theme.ink-3;
                             font-size: 12px;
@@ -3435,11 +3751,12 @@ export component MainWindow inherits Window {
                                 padding-bottom: 6px;
                                 // Every chip is one click: the term goes in, with Alt it
                                 // goes in excluded. Where a kind of chip begins, its picture.
-                                for c[ci] in root.chips: Rectangle {
-                                    property <bool> lead: ci == 0 || root.chips[ci - 1].icon != c.icon;
-                                    property <length> lead-w: self.lead ? (ci == 0 ? 22px : 30px) : 0px;
+                                for c[ci] in root.quick-chips: Rectangle {
+                                    property <bool> lead: ci == 0 || root.quick-chips[ci - 1].icon != c.icon;
+                                    property <length> lead-w: self.lead ? (ci == 0 ? 22px : 30px) + (root.mac ? 6px : 0px) : 0px;
                                     height: 22px;
-                                    width: self.lead-w + chip-text.preferred-width + chip-n.preferred-width + 21px;
+                                    // 8 px either side; elsewhere 5 more before the count.
+                                    width: self.lead-w + chip-text.preferred-width + chip-n.preferred-width + (root.mac ? 16px : 21px);
                                     if self.lead: Rectangle {
                                         x: 0px;
                                         width: parent.lead-w;
@@ -3467,8 +3784,9 @@ export component MainWindow inherits Window {
                                     Rectangle {
                                         x: parent.lead-w;
                                         width: parent.width - parent.lead-w;
-                                        border-radius: 6px;
-                                        background: chip-touch.has-hover ? Theme.panel-2 : transparent;
+                                        border-radius: root.mac ? 11px : 6px;
+                                        background: root.mac ? (chip-touch.has-hover ? Theme.control-hover : Theme.control)
+                                            : chip-touch.has-hover ? Theme.panel-2 : transparent;
                                         chip-text := Text {
                                             x: 8px;
                                             text: c.label;
@@ -3478,7 +3796,7 @@ export component MainWindow inherits Window {
                                         }
                                         chip-n := Text {
                                             x: 8px + chip-text.preferred-width + 5px;
-                                            text: c.count;
+                                            text: root.mac ? "" : c.count;
                                             color: Theme.ink-3;
                                             font-size: 12px;
                                             vertical-alignment: center;
@@ -3521,17 +3839,21 @@ export component MainWindow inherits Window {
                             more := Rectangle {
                                 width: more-word.preferred-width + 34px;
                                 height: 22px;
-                                border-radius: 6px;
-                                // Opaque, the row's own ground: the chips run on under it.
-                                background: more-hit.has-hover ? Theme.panel-2 : Theme.ground;
+                                border-radius: root.mac ? 11px : 6px;
+                                background: root.mac ? (more-hit.has-hover ? Theme.control-hover : Theme.control)
+                                    : more-hit.has-hover ? Theme.panel-2 : Theme.ground;
                                 accessible-role: button;
                                 accessible-label: root.word-narrow-all;
                                 accessible-action-default => { more-list.show(); }
-                                // Drawn after the chips, so over their end.
+                                // Drawn after the chips, so over their end: faded, not
+                                // cut — a chip sliced to "last" read as a defect.
                                 Rectangle {
-                                    x: -28px;
-                                    width: 28px;
-                                    background: @linear-gradient(90deg, Theme.ground.with-alpha(0) 0%, Theme.ground 100%);
+                                    x: root.mac ? -34px : -28px;
+                                    width: root.mac ? 34px : 28px;
+                                    // Into what the strip stands on, or it is a patch.
+                                    background: root.mac
+                                        ? @linear-gradient(90deg, Theme.chrome.with-alpha(0) 0%, Theme.chrome 100%)
+                                        : @linear-gradient(90deg, Theme.ground.with-alpha(0) 0%, Theme.ground 100%);
                                 }
                                 more-word := Text {
                                     x: 10px;
@@ -3616,6 +3938,27 @@ export component MainWindow inherits Window {
                                             }
                                         }
                                     }
+                                }
+                            }
+                        }
+                        // What the files' line is reading, or read and found.
+                        if root.mac && root.grep-open: HorizontalLayout {
+                            horizontal-stretch: 0;
+                            padding-right: 14px;
+                            spacing: 10px;
+                            Text {
+                                text: root.grep-active && !root.grep-reading ? root.grep-summary : root.grep-meter;
+                                color: Theme.ink-2;
+                                font-size: 12px;
+                                vertical-alignment: center;
+                            }
+                            if root.grep-active && root.grep-more-on: VerticalLayout {
+                                alignment: center;
+                                Push {
+                                    height: 24px;
+                                    label: root.word-read-more + " →";
+                                    asking: true;
+                                    clicked => { root.grep-more(); }
                                 }
                             }
                         }
@@ -3745,12 +4088,26 @@ export component MainWindow inherits Window {
                 // A fixed track: it carries counts that must not reflow while
                 // the list beside it does.
                 width: root.rail-w;
-                background: Theme.ground;
+                background: root.mac ? transparent : Theme.ground;
+
+                if root.mac && root.rail-shown && root.sidebar-width == 0px: Rectangle {
+                    x: 8px;
+                    y: 8px;
+                    width: parent.width - 12px;
+                    height: max(0px, parent.height - 16px);
+                    border-radius: Theme.island-radius;
+                    background: Theme.sidebar;
+                    border-color: Theme.rim;
+                    border-width: Theme.hair;
+                    drop-shadow-blur: Theme.island-blur;
+                    drop-shadow-offset-y: 2px;
+                    drop-shadow-color: Theme.island-shade;
+                }
 
                 Rectangle {
                     x: parent.width - 1px;
                     width: 1px;
-                    background: Theme.line;
+                    background: root.mac ? transparent : Theme.line;
                 }
 
                 // The rail put away: its whole edge brings it back.
@@ -3778,18 +4135,23 @@ export component MainWindow inherits Window {
                 // at a time, the rail being too narrow for two halves.
                 Rectangle {
                     visible: root.rail-shown;
+                    // The sidebar starts below the traffic lights, alongside the search.
+                    y: root.sidebar-width > 0px ? root.sidebar-top - title-slot.height - search-row.height : 0px;
+                    height: parent.height - self.y;
                     width: parent.width - 1px;
                 VerticalLayout {
+                    padding-bottom: root.mac ? 14px : 0px;
                     spacing: 0px;
 
                     HorizontalLayout {
-                        padding-top: 10px;
-                        padding-left: 10px;
-                        padding-right: 6px;
+                        padding-top: root.mac ? 16px : 10px;
+                        padding-left: root.mac ? 15px : 10px;
+                        padding-right: root.mac ? 15px : 6px;
                         padding-bottom: 2px;
                         spacing: 2px;
                         Choice {
-                            height: 26px;
+                            glass: root.mac;
+                            height: root.mac ? 30px : 26px;
                             horizontal-stretch: 1;
                             labels: [root.word-rail-filters, root.word-rail-folders];
                             values: ["", "folders"];
@@ -3801,7 +4163,7 @@ export component MainWindow inherits Window {
                             }
                         }
                         // Put the rail away; the status bar brings it back.
-                        rail-x := TouchArea {
+                        if !root.mac: rail-x := TouchArea {
                             width: 20px;
                             mouse-cursor: pointer;
                             clicked => {
@@ -3834,8 +4196,8 @@ export component MainWindow inherits Window {
                     height: self.preferred-height;
                     padding-top: 8px;
                     padding-bottom: 12px;
-                    padding-left: 0px;
-                    padding-right: 0px;
+                    padding-left: root.mac ? 12px : 0px;
+                    padding-right: root.mac ? 12px : 0px;
                     spacing: 1px;
                     alignment: start;
 
@@ -3849,7 +4211,7 @@ export component MainWindow inherits Window {
                             text: root.scope-heading;
                             color: Theme.ink-3;
                             font-size: 12px;
-                            font-weight: 500;
+                            font-weight: root.mac ? 600 : 500;
                             overflow: elide;
                             height: 18px;
                             horizontal-stretch: 1;
@@ -3859,7 +4221,8 @@ export component MainWindow inherits Window {
                     Rectangle { height: 8px; }
 
                     for sc[i] in root.scopes: FacetRow {
-                        icon: "place";
+                        mac: root.mac;
+                        icon: sc.icon;
                         label: sc.label;
                         count: sc.count;
                         share: sc.share;
@@ -3878,7 +4241,7 @@ export component MainWindow inherits Window {
                             text: root.scope-label;
                             color: Theme.ink-3;
                             font-size: 12px;
-                            font-weight: 500;
+                            font-weight: root.mac ? 600 : 500;
                             overflow: elide;
                             height: 18px;
                         }
@@ -3887,6 +4250,7 @@ export component MainWindow inherits Window {
                     Rectangle { height: 8px; }
 
                     for f[i] in root.facets: FacetRow {
+                        mac: root.mac;
                         icon: f.icon;
                         label: f.label;
                         count: f.count;
@@ -3906,7 +4270,7 @@ export component MainWindow inherits Window {
                             text: root.size-heading;
                             color: Theme.ink-3;
                             font-size: 12px;
-                            font-weight: 500;
+                            font-weight: root.mac ? 600 : 500;
                             overflow: elide;
                             height: 18px;
                         }
@@ -3915,6 +4279,7 @@ export component MainWindow inherits Window {
                     Rectangle { height: 8px; }
 
                     for sz[i] in root.sizes: FacetRow {
+                        mac: root.mac;
                         icon: "size";
                         label: sz.label;
                         count: sz.count;
@@ -4142,6 +4507,7 @@ export component MainWindow inherits Window {
                         spacing: 8px;
 
                         for h[i] in root.heads: Head {
+                            mac: root.mac;
                             which: h.id;
                             text: h.label;
                             sort: h.sort;
@@ -4213,6 +4579,8 @@ export component MainWindow inherits Window {
                         for slot in root.slots: slot-box := Rectangle {
                             property <int> i: slot.i;
                             property <Row> here: slot.row;
+                            property <bool> highlighted: root.mac && root.key-window
+                                && (here.picked || i == root.selected);
                             property <bool> path-hovered: false;
                             // Over a size's `×N`, which a press opens.
                             property <bool> note-hovered: false;
@@ -4224,9 +4592,16 @@ export component MainWindow inherits Window {
                             // Never animated: selecting is where you are, not an
                             // event that happened to the list. The arrival wash is
                             // a separate layer with its own clock, below.
-                            background: (here.picked || i == root.selected) ? Theme.selection
-                                : rowtouch.has-hover ? Theme.hover
-                                : transparent;
+                            Rectangle {
+                                x: root.mac ? 4px : 0px;
+                                width: parent.width - 2 * self.x;
+                                border-radius: root.mac ? 6px : 0px;
+                                background: slot-box.highlighted ? Theme.finder-selection
+                                    : (here.picked || i == root.selected) ? (root.mac ? Theme.ink.with-alpha(0.14) : Theme.selection)
+                                    : rowtouch.has-hover ? Theme.hover
+                                    : root.mac && Math.mod(i, 2) == 1 ? Theme.ink.with-alpha(0.025)
+                                    : transparent;
+                            }
 
                             // The grid, when the settings ask for it: shown, not
                             // built, so a slot is never rebuilt — see `pool`.
@@ -4257,7 +4632,10 @@ export component MainWindow inherits Window {
                             // "more selected", which is not a thing.
                             // Shown, not built: a slot is never rebuilt, see `pool`.
                             Rectangle {
-                                visible: i == root.selected && !here.picked;
+                                visible: i == root.selected && !here.picked && !root.mac;
+                                x: root.mac ? 4px : 0px;
+                                width: parent.width - 2 * self.x;
+                                border-radius: root.mac ? 6px : 0px;
                                 background: transparent;
                                 border-width: Theme.hair;
                                 border-color: Theme.line;
@@ -4326,7 +4704,7 @@ export component MainWindow inherits Window {
                                     width: 44px;
                                     height: parent.height;
                                     text: here.found.length > 0 ? here.found[0].line : "";
-                                    color: Theme.ink-3;
+                                    color: slot-box.highlighted ? #ffffff : Theme.ink-3;
                                     font-family: Fonts.mono;
                                     font-size: 11.5px;
                                     vertical-alignment: center;
@@ -4342,7 +4720,8 @@ export component MainWindow inherits Window {
                                     mid2: here.found.length > 0 ? here.found[0].mid2 : "";
                                     hit3: here.found.length > 0 ? here.found[0].hit3 : "";
                                     post: here.found.length > 0 ? here.found[0].post : "";
-                                    colour: Theme.ink-2;
+                                    colour: slot-box.highlighted ? #ffffff : Theme.ink-2;
+                                    hit-colour: slot-box.highlighted ? #ffffff : Theme.mark-ink;
                                 }
                             }
 
@@ -4374,17 +4753,17 @@ export component MainWindow inherits Window {
                                         }
                                         // Over the icon's corner, as `FileBadge`
                                         // would have said it.
-                                        if here.ext != "": ExtCorner {
+                                        if !root.mac && here.ext != "": ExtCorner {
                                             x: min(15px, parent.width - self.width);
                                             y: 10px;
                                             ext: here.ext;
-                                            tint: here.tint;
+                                            tint: slot-box.highlighted ? #ffffff : here.tint;
                                         }
                                     }
                                     if !(root.system-icons && here.has-sys-icon): FileBadge {
                                         ktoken: here.ktoken;
-                                        tint: here.tint;
-                                        ext: here.ext;
+                                        tint: slot-box.highlighted ? #ffffff : here.tint;
+                                        ext: root.mac ? "" : here.ext;
                                     }
                                 }
 
@@ -4408,10 +4787,13 @@ export component MainWindow inherits Window {
                                         mid2: c.mid2;
                                         hit3: c.hit3;
                                         post: c.post;
-                                        colour: Theme.ink;
+                                        colour: slot-box.highlighted ? #ffffff : Theme.ink;
+                                        hit-colour: slot-box.highlighted ? #ffffff : Theme.mark-ink;
                                         mono: false;
                                         size: 14px;
-                                        weight: 500;
+                                        // One weight in both states: 400 → 500 on selection
+                                        // re-measured the name and moved its marks 4 px.
+                                        weight: root.mac ? 400 : 500;
                                         width: parent.width;
                                         property <bool> under: rowtouch.has-hover
                                             && rowtouch.mouse-x >= root.cx[ci]
@@ -4493,7 +4875,7 @@ export component MainWindow inherits Window {
                                                         width: max(0px, parent.width - 10px);
                                                         height: parent.height;
                                                         text: c.pre;
-                                                        color: Theme.q-bad;
+                                                        color: slot-box.highlighted ? #ffffff : Theme.q-bad;
                                                         font-family: Fonts.mono;
                                                         font-size: 12px;
                                                         font-weight: 600;
@@ -4505,7 +4887,7 @@ export component MainWindow inherits Window {
                                             if c.mid != "": Text {
                                                 height: parent.height;
                                                 text: c.mid;
-                                                color: rowtouch.has-hover ? Theme.ink-2 : Theme.ink-3;
+                                                color: slot-box.highlighted ? #ffffff : rowtouch.has-hover ? Theme.ink-2 : Theme.ink-3;
                                                 font-family: Fonts.mono;
                                                 font-size: 12px;
                                                 vertical-alignment: center;
@@ -4515,7 +4897,7 @@ export component MainWindow inherits Window {
                                                 min-width: 0px;
                                                 height: parent.height;
                                                 text: c.post;
-                                                color: cell-box.under ? Theme.q-key
+                                                color: slot-box.highlighted ? #ffffff : cell-box.under ? Theme.q-key
                                                      : rowtouch.has-hover ? Theme.q-key.with-alpha(0.88)
                                                      : Theme.ink-2;
                                                 font-family: Fonts.mono;
@@ -4532,14 +4914,13 @@ export component MainWindow inherits Window {
                                             width: parent.width - parent.slot;
                                             height: parent.height;
                                             text: c.text;
-                                            // Only the folder is monospace: a path is read
-                                            // a character at a time, a date or a size at a glance.
-                                            color: parent.is-path && parent.under ? Theme.q-key
+                                            color: slot-box.highlighted ? #ffffff
+                                                 : parent.is-path && parent.under ? Theme.q-key
                                                  : parent.is-path && rowtouch.has-hover ? Theme.q-key.with-alpha(0.88)
                                                  : c.dim ? Theme.ink-3
                                                  : c.mono ? Theme.ink-2 : Theme.ink-3;
-                                            font-family: parent.is-path ? Fonts.mono : "";
-                                            font-size: parent.is-path ? 12px : c.mono ? 12.5px : Fonts.small;
+                                            font-family: parent.is-path && !root.mac ? Fonts.mono : "";
+                                            font-size: parent.is-path ? (root.mac ? 13px : 12px) : c.mono ? 12.5px : Fonts.small;
                                             horizontal-alignment: c.right ? right : left;
                                             vertical-alignment: center;
                                             overflow: elide;
@@ -4549,14 +4930,14 @@ export component MainWindow inherits Window {
                                             y: parent.height / 2 + 7px;
                                             width: min(cell-txt.preferred-width, parent.width);
                                             height: 1px;
-                                            background: Theme.q-key.with-alpha(0.75);
+                                            background: slot-box.highlighted ? #ffffff : Theme.q-key.with-alpha(0.75);
                                         }
                                         if self.slot > 0px && c.note != "": Text {
                                             x: parent.width - parent.slot + 6px;
                                             width: parent.slot - 6px;
                                             height: parent.height;
                                             text: c.note;
-                                            color: Theme.ink-3;
+                                            color: slot-box.highlighted ? #ffffff : Theme.ink-3;
                                             font-size: 11px;
                                             vertical-alignment: center;
                                             overflow: clip;
@@ -4718,7 +5099,10 @@ export component MainWindow inherits Window {
                     max-height: root.grep-active ? 100000px : 0px;
                     vertical-stretch: root.grep-active ? 1 : 0;
 
-                    Rectangle {
+                    // On a Mac what was read is said at the end of the line
+                    // over the headings: one more grey bar under them was the
+                    // fifth line before the first file.
+                    if !root.mac: Rectangle {
                         height: 36px;
                         background: Theme.ground;
                         Rectangle {
@@ -4774,14 +5158,29 @@ export component MainWindow inherits Window {
                         content-height: root.grep-tall;
                         changed content-y => { root.grep-moved(); }
                         changed height => { root.grep-moved(); }
-                        for gs in root.grep-slots: Rectangle {
+                        for gs in root.grep-slots: gslot := Rectangle {
                             property <GrepItem> gitem: gs.item;
+                            // A Mac: the file's line takes the list's accent, as a
+                            // result row does; its found lines a wash under it.
+                            property <bool> picked: gitem.file-idx == root.grep-sel;
+                            property <bool> accent: root.mac && root.key-window && self.picked && gitem.header;
                             visible: gs.shown;
                             y: gs.y;
                             width: parent.width;
                             height: gs.h;
-                            background: gitem.file-idx == root.grep-sel ? Theme.selection
+                            background: root.mac ? transparent
+                                : self.picked ? Theme.selection
                                 : ghit.has-hover ? Theme.hover : gitem.header ? Theme.ground : transparent;
+                            if root.mac: Rectangle {
+                                x: 4px;
+                                y: gitem.header ? 2px : 0px;
+                                width: parent.width - 8px;
+                                height: parent.height - (gitem.header ? 2px : 0px);
+                                border-radius: gitem.header ? 6px : 0px;
+                                background: gslot.accent ? Theme.finder-selection
+                                    : gslot.picked ? Theme.ink.with-alpha(gitem.header ? 0.14 : 0.05)
+                                    : ghit.has-hover ? Theme.hover : transparent;
+                            }
                             if gitem.header: Rectangle {
                                 y: 0px;
                                 height: 1px;
@@ -4796,8 +5195,8 @@ export component MainWindow inherits Window {
                                     width: 34px;
                                     FileBadge {
                                         ktoken: gitem.ktoken;
-                                        tint: gitem.tint;
-                                        ext: gitem.ext;
+                                        tint: gslot.accent ? #ffffff : gitem.tint;
+                                        ext: root.mac ? "" : gitem.ext;
                                     }
                                 }
                                 for h[ci] in root.heads: HorizontalLayout {
@@ -4806,19 +5205,21 @@ export component MainWindow inherits Window {
                                     if h.id == "name": Text {
                                         width: parent.width;
                                         text: gc.pre + gc.hit + gc.mid + gc.hit2 + gc.mid2 + gc.hit3 + gc.post + "  (" + gitem.count + ")";
-                                        color: Theme.ink;
-                                        font-family: Fonts.mono;
-                                        font-size: 12.5px;
-                                        font-weight: 650;
+                                        color: gslot.accent ? #ffffff : Theme.ink;
+                                        // A name in the face names are in on a Mac;
+                                        // monospace is for the lines found.
+                                        font-family: root.mac ? "" : Fonts.mono;
+                                        font-size: root.mac ? 14px : 12.5px;
+                                        font-weight: root.mac ? 500 : 650;
                                         vertical-alignment: center;
                                         overflow: elide;
                                     }
                                     if h.id != "name": Text {
                                         width: parent.width;
                                         text: gc.text;
-                                        color: h.id == "path" ? Theme.ink-3 : Theme.ink-2;
-                                        font-family: gc.mono ? Fonts.mono : "";
-                                        font-size: gc.mono ? 11.5px : Fonts.small;
+                                        color: gslot.accent ? #ffffff : h.id == "path" ? Theme.ink-3 : Theme.ink-2;
+                                        font-family: gc.mono && !root.mac ? Fonts.mono : "";
+                                        font-size: gc.mono && !root.mac ? 11.5px : Fonts.small;
                                         horizontal-alignment: gc.right ? right : left;
                                         vertical-alignment: center;
                                         overflow: elide;
@@ -4928,8 +5329,11 @@ export component MainWindow inherits Window {
                 Rectangle {
                     height: 31px;
                     background: Theme.panel;
+                    // At the headings' own height on a Mac, and not at all with
+                    // the programs' lines over them.
                     Rectangle {
-                        y: parent.height - 1px;
+                        visible: !root.mac || root.grep-active || (root.apps.length == 0 && !root.apps-alone);
+                        y: root.mac ? 27px : parent.height - 1px;
                         height: 1px;
                         background: Theme.line;
                     }
@@ -5131,7 +5535,7 @@ export component MainWindow inherits Window {
         // foot, as a desktop puts it; the answer's count is its first word.
         Rectangle {
             height: 28px;
-            background: Theme.ground;
+            background: root.mac ? Theme.panel : Theme.ground;
 
             Rectangle {
                 y: 0px;
@@ -5154,6 +5558,8 @@ export component MainWindow inherits Window {
                     vertical-alignment: center;
                 }
 
+                // The cost's parts are left out, not hidden: hidden, they kept
+                // their width and left 187 px of nothing after the count.
                 if root.notice == "" && root.meter-count != "": HorizontalLayout {
                     spacing: 6px;
 
@@ -5164,20 +5570,20 @@ export component MainWindow inherits Window {
                         font-weight: 600;
                         vertical-alignment: center;
                     }
-                    Text {
+                    if root.show-cost: Text {
                         text: root.meter-ms == "" ? "" : "·";
                         color: Theme.line;
                         font-size: 11.5px;
                         vertical-alignment: center;
                     }
-                    Text {
+                    if root.show-cost: Text {
                         text: root.meter-ms;
                         color: Theme.ink-3;
                         font-size: 11.5px;
                         font-weight: 600;
                         vertical-alignment: center;
                     }
-                    Text {
+                    if root.show-cost: Text {
                         text: root.meter-rows == "" ? "" : "·";
                         color: Theme.line;
                         font-size: 11.5px;
@@ -5198,7 +5604,7 @@ export component MainWindow inherits Window {
                             triggered => { parent.turn = Math.mod(parent.turn + 1, 10); }
                         }
                     }
-                    Text {
+                    if root.show-cost: Text {
                         text: root.meter-rows;
                         color: root.reading-stage == 1 ? Theme.q-key : Theme.ink-3;
                         font-size: 11.5px;
@@ -5416,7 +5822,7 @@ export component MainWindow inherits Window {
                         }
                     }
                 }
-                Text {
+                if !root.mac || root.width >= 1150px: Text {
                     text: ":  " + root.word-filter-key + "    " + root.tab-new-key + "  " + root.word-tab-key;
                     color: Theme.ink-3;
                     font-size: 11.5px;
@@ -5456,23 +5862,29 @@ export component MainWindow inherits Window {
         // The preview panel: 380px, shut by default, and the width and the
         // bounds are `scour_ui::preview`'s so every face agrees. Drawn over its
         // slot in the row — or, made full, over the whole window.
-        if root.peeking: Rectangle {
+        if root.peeking: inspector := Rectangle {
             // The row it stands in is put away for the report; so is it.
             visible: root.tab != "report";
             property <length> inset: 24px;
+            property <bool> stacked: root.mac && !root.peek-full && root.preview-width < 320px;
             x: root.peek-full ? self.inset : peek-slot.absolute-position.x - parent.absolute-position.x;
             y: root.peek-full ? self.inset : peek-slot.absolute-position.y - parent.absolute-position.y;
-            width: root.peek-full ? parent.width - 2 * self.inset : peek-slot.width;
-            height: root.peek-full ? parent.height - 2 * self.inset : peek-slot.height;
-            background: Theme.panel-2;
-            border-width: root.peek-full ? Theme.hair : 0px;
-            border-color: Theme.line;
+            width: root.peek-full ? parent.width - 2 * self.inset : peek-slot.width - root.preview-margin;
+            height: root.peek-full ? parent.height - 2 * self.inset : max(0px, peek-slot.height - root.preview-margin);
+            background: root.mac ? Theme.inspector : Theme.panel-2;
+            border-width: root.peek-full || root.mac ? Theme.hair : 0px;
+            border-radius: root.mac ? Theme.island-radius : 0px;
+            border-color: root.mac ? Theme.rim : Theme.line;
+            drop-shadow-blur: root.mac ? Theme.island-blur : 0px;
+            drop-shadow-offset-y: root.mac ? 2px : 0px;
+            drop-shadow-color: root.mac ? Theme.island-shade : transparent;
 
             Rectangle {
                 x: 0;
                 width: peekgrip.has-hover || peekgrip.pressed ? 2px : 1px;
-                height: parent.height;
-                background: peekgrip.has-hover || peekgrip.pressed ? Theme.focus : Theme.line;
+                height: root.mac ? min(56px, parent.height) : parent.height;
+                y: (parent.height - self.height) / 2;
+                background: peekgrip.has-hover || peekgrip.pressed ? Theme.focus : root.mac ? transparent : Theme.line;
             }
 
             VerticalLayout {
@@ -5485,37 +5897,49 @@ export component MainWindow inherits Window {
                 // The name wraps rather than cuts: its end is what tells
                 // two versions apart.
                 Rectangle {
-                    background: Theme.panel-2;
+                    background: root.mac ? transparent : Theme.panel-2;
 
                     Rectangle {
+                        x: root.mac ? 18px : 0px;
+                        width: parent.width - 2 * self.x;
                         y: parent.height - 1px;
                         height: 1px;
-                        background: Theme.line;
+                        background: root.mac ? Theme.ink.with-alpha(0.08) : Theme.line;
                     }
 
                     VerticalLayout {
-                        padding-left: 14px;
-                        padding-right: 6px;
-                        padding-top: 6px;
-                        padding-bottom: 5px;
-                        spacing: 0px;
+                        padding-left: inspector.stacked ? 10px : root.mac ? 20px : 14px;
+                        padding-right: root.mac ? 10px : 6px;
+                        padding-top: root.mac ? 12px : 6px;
+                        padding-bottom: root.mac ? 11px : 5px;
+                        spacing: root.mac ? 3px : 0px;
 
+                        if inspector.stacked: Text {
+                            text: root.peek-name;
+                            color: Theme.ink;
+                            font-size: 14px;
+                            font-weight: 600;
+                            height: 20px;
+                            overflow: elide;
+                        }
                         HorizontalLayout {
                             spacing: 1px;
 
-                            Text {
+                            if !inspector.stacked: Text {
                                 text: root.peek-name;
                                 color: Theme.ink;
-                                font-size: 12.5px;
+                                // A Mac: one line, cut at its end — wrapped at a hyphen
+                                // with room for one line it kept "2026-06-08-…" only.
+                                font-size: root.mac ? 14px : 12.5px;
                                 font-weight: 600;
-                                wrap: word-wrap;
+                                wrap: root.mac ? no-wrap : word-wrap;
                                 overflow: elide;
                                 vertical-alignment: center;
                                 max-height: 34px;
                                 horizontal-stretch: 1;
                             }
 
-                            Rectangle {
+                            if !inspector.stacked: Rectangle {
                                 width: 6px;
                             }
 
@@ -5790,7 +6214,7 @@ export component MainWindow inherits Window {
                     }
 
                     if root.peek-pages.length == 0 && root.peek-has-shot: VerticalLayout {
-                        padding: 12px;
+                        padding: root.mac && !root.peek-full ? clamp(self.width * 0.08, 12px, 44px) : 12px;
                         spacing: 8px;
                         Image {
                             source: root.peek-shot;
@@ -5840,7 +6264,7 @@ export component MainWindow inherits Window {
                             content-height: body.preferred-height;
 
                             body := VerticalLayout {
-                                padding: 12px;
+                                padding: root.mac ? 20px : 12px;
                                 alignment: start;
                                 // A field that cannot be typed into, so the text
                                 // can be selected and copied.
@@ -5883,9 +6307,9 @@ export component MainWindow inherits Window {
                                         return reject;
                                     }
                                     single-line: false;
-                                    color: Theme.ink-2;
+                                    color: root.mac ? Theme.ink : Theme.ink-2;
                                     font-family: Fonts.mono;
-                                    font-size: 11.5px;
+                                    font-size: root.mac ? 13px : 11.5px;
                                     wrap: word-wrap;
                                     selection-background-color: Theme.selection;
                                     selection-foreground-color: Theme.ink;
@@ -5945,10 +6369,12 @@ export component MainWindow inherits Window {
 
                     // A folder: what the index knows of it, no file read.
                     if root.peek-dir && root.peek-dir-said != "": Rectangle {
-                        background: Theme.panel;
+                        // The island's own tone on a Mac: white ran past its edge.
+                        background: root.mac ? transparent : Theme.panel;
                         VerticalLayout {
-                            padding-left: 14px;
-                            padding-right: 14px;
+                            // The header's edge on a Mac: its white hid a 6 px step.
+                            padding-left: root.mac ? 20px : 14px;
+                            padding-right: root.mac ? 20px : 14px;
                             padding-top: 12px;
                             padding-bottom: 12px;
                             spacing: 2px;
@@ -6079,11 +6505,26 @@ export component MainWindow inherits Window {
                             alignment: center;
                             KindIcon {
                                 ktoken: root.peek-ktoken;
-                                width: 56px;
-                                height: 56px;
-                                colorize: Theme.ink-3;
-                                opacity: 0.55;
+                                width: root.mac ? 76px : 56px;
+                                height: self.width;
+                                colorize: root.mac ? Theme.q-key : Theme.ink-3;
+                                opacity: root.mac ? 0.85 : 0.55;
                             }
+                        }
+                        if root.mac && root.peek-note != "" && root.peek-name != "": Text {
+                            text: root.peek-name;
+                            color: Theme.ink;
+                            font-size: 17px;
+                            font-weight: 600;
+                            overflow: elide;
+                            horizontal-alignment: center;
+                        }
+                        if root.mac && root.peek-note != "" && root.peek-sum-rest != "": Text {
+                            text: root.peek-sum-rest;
+                            color: Theme.ink-2;
+                            font-size: 13px;
+                            horizontal-alignment: center;
+                            wrap: word-wrap;
                         }
                         if root.peek-note != "": Text {
                             text: root.peek-note;
@@ -6433,12 +6874,14 @@ export component MainWindow inherits Window {
                 // `preferred-height` from its parent is a circle.
                 if !root.peek-many: Rectangle {
                     vertical-stretch: 0;
-                    background: Theme.panel;
+                    background: root.mac ? transparent : Theme.panel;
 
                     Rectangle {
+                        x: root.mac ? 18px : 0px;
+                        width: parent.width - 2 * self.x;
                         y: 0;
                         height: 1px;
-                        background: Theme.line;
+                        background: root.mac ? Theme.ink.with-alpha(0.08) : Theme.line;
                     }
 
                     VerticalLayout {
@@ -6621,7 +7064,7 @@ export component MainWindow inherits Window {
                 moved => {
                     if (self.pressed) {
                         root.peek-width = max(root.peek-min,
-                            min(root.peek-max, root.peek-width - (self.mouse-x - self.pressed-x)));
+                            min(root.peek-max, root.preview-width - (self.mouse-x - self.pressed-x)));
                     }
                 }
                 pointer-event(event) => {
@@ -6638,15 +7081,19 @@ export component MainWindow inherits Window {
 
         // What is selected, flush on top of the status bar at the left edge
         // like a browser's link preview: never hides the status line.
+        // A Mac: at the list's edge, not over the sidebar's island.
         if root.sel-shown: Rectangle {
-            x: -Theme.hair;
+            property <length> from: root.mac
+                ? (root.sidebar-width > 0px ? root.sidebar-width : root.rail-shown ? root.rail-w : 0px) : 0px;
+            x: self.from - Theme.hair;
             y: root.sel-top;
-            width: min(sel-line.preferred-width, max(180px, parent.width - root.peek-w - 12px));
+            width: min(sel-line.preferred-width, max(180px, parent.width - self.from - root.peek-w - 12px));
             height: 28px;
             background: Theme.dark ? Theme.panel-2 : Theme.panel;
             border-width: Theme.hair;
-            border-color: Theme.line;
+            border-color: root.mac ? Theme.rim : Theme.line;
             border-top-right-radius: 6px;
+            border-top-left-radius: self.from > 0px ? 6px : 0px;
             drop-shadow-blur: 10px;
             drop-shadow-offset-y: -2px;
             drop-shadow-color: #0000001a;
@@ -6748,15 +7195,16 @@ export component MainWindow inherits Window {
             Shade {
                 width: parent.width;
                 height: parent.height;
-                radius: 8px;
+                radius: root.mac ? 16px : 8px;
             }
             Rectangle {
                 width: parent.width;
                 height: parent.height;
-                background: Theme.panel-2;
+                background: root.blur-panels ? Theme.panel-2.with-alpha(0.80) : Theme.panel-2;
+                backdrop-blur: root.blur-panels ? 12px : 0px;
                 border-width: Theme.hair;
                 border-color: Theme.line;
-                border-radius: 8px;
+                border-radius: root.mac ? 16px : 8px;
                 clip: true;
 
                 TouchArea {}
@@ -6915,7 +7363,8 @@ export component MainWindow inherits Window {
             Rectangle {
                 width: parent.width;
                 height: parent.height;
-                background: Theme.panel-2;
+                background: root.blur-panels ? Theme.panel-2.with-alpha(0.80) : Theme.panel-2;
+                backdrop-blur: root.blur-panels ? 12px : 0px;
                 border-width: Theme.hair;
                 border-color: Theme.line;
                 border-radius: 10px;

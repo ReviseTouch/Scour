@@ -327,6 +327,7 @@ export component ScopeChip inherits Rectangle {
     in property <[ScopeDot]> dots;
     in property <[ScopeDot]> low;
     in property <string> label;
+    in property <bool> mac;
     callback pressed();
     height: 26px;
     // As wide as what it says, to a limit: "Everywhere" in a fixed 124px was
@@ -334,8 +335,8 @@ export component ScopeChip inherits Rectangle {
     width: min(160px, chip-row.preferred-width);
     border-radius: 7px;
     border-width: Theme.hair;
-    border-color: chip-hit.has-hover ? Theme.ink-3 : Theme.line;
-    background: chip-hit.has-hover ? Theme.hover : Theme.ground;
+    border-color: chip-hit.has-hover ? Theme.ink-3 : root.mac ? transparent : Theme.line;
+    background: chip-hit.has-hover ? Theme.hover : root.mac ? transparent : Theme.ground;
     chip-row := HorizontalLayout {
         padding-left: 8px;
         padding-right: 9px;
@@ -363,6 +364,15 @@ export component ScopeChip inherits Rectangle {
             font-weight: 600;
             vertical-alignment: center;
             overflow: elide;
+        }
+        if root.mac: VerticalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("icons/tools/chevron.svg");
+                colorize: Theme.ink-2;
+                width: 12px;
+                height: 12px;
+            }
         }
     }
     chip-hit := TouchArea {

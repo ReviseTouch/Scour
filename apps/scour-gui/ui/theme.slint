@@ -67,6 +67,44 @@ export global Theme {
     // The one place the choice is made; everything below reads through it.
     out property <Scheme> c: dark ? dark-scheme : light-scheme;
 
+    // A Mac window's own surfaces. Measured against the ground, not picked:
+    // a white rim on a white bar measured 1.00:1 and left every light island
+    // to a shadow the software renderer may not draw (20 December).
+    out property <brush> search-surface: dark
+        ? @linear-gradient(174deg, #393a40 0%, #2d2e32 100%)
+        : #ffffff;
+    // What the toolbar, the search box and the sidebar stand on, the list being
+    // the white sheet beside it. White as well, it measured 1.01:1 against the
+    // box, which only its ring told from the bar: with the ring on the other
+    // line there was no box to see (22 December).
+    out property <brush> chrome: dark ? c.panel : c.ground;
+    // The ring outside whatever has the keyboard, as wide as a Mac's own.
+    out property <color> focus-ring: dark ? #3d8bfd66 : #0864d445;
+    // Every track a control sits in — groups, segments, chips, round buttons:
+    // one role, one fill. Hover and press darken it in the ink, not a new tone.
+    out property <brush> control: dark ? #ffffff14 : #1717260b;
+    out property <color> control-hover: dark ? #ffffff1a : #1a1a1c1a;
+    out property <color> control-press: dark ? #ffffff2e : #1a1a1c2e;
+    out property <brush> inspector: dark ? #232326 : #f8f8fa;
+    // Neutral, as the rest: a blue-to-lilac sweep was the one tinted surface
+    // and took the sidebar's labels under 4.5:1.
+    out property <brush> sidebar: dark
+        ? @linear-gradient(180deg, #2c2d31 0%, #28292d 100%)
+        : @linear-gradient(180deg, #f6f7f9 0%, #f5f6f8 100%);
+    // The raised segment, only ever over a `control` track.
+    out property <brush> glass: dark
+        ? @linear-gradient(175deg, #ffffff26 0%, #ffffff12 100%)
+        : #ffffff;
+    out property <color> finder-selection: dark ? #145bb9 : #0864d4;
+    // The hairline round an island or a capsule: 1.27:1 light, 1.44:1 dark.
+    out property <color> rim: dark ? #ffffff1f : #1a1a1c1f;
+    // One island, one recipe: the sidebar, the inspector and the field.
+    out property <length> island-radius: 18px;
+    out property <length> island-blur: dark ? 0px : 10px;
+    out property <color> island-shade: dark ? transparent : #0000000a;
+    // The toolbar's one height, and the button inside a group.
+    out property <length> bar-h: 36px;
+    out property <length> bar-inner: 30px;
     out property <brush> ground: c.ground;
     out property <brush> panel: c.panel;
     out property <brush> panel-2: c.panel-2;

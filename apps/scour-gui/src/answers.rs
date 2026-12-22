@@ -965,22 +965,26 @@ pub(super) fn places(cx: &Cx, got: Got) {
         return;
     };
     state.borrow_mut().mounts = p.mounts.clone();
-    state.borrow_mut().qb.places = p
-        .places
-        .iter()
-        .map(|pl| (pl.label.clone(), pl.path.clone()))
-        .collect();
+    let mut choices = Vec::new();
     let scopes: Vec<Facet> = p
         .places
         .iter()
-        .map(|place| Facet {
-            label: place.label.as_str().into(),
-            token: format!("under:{}", place.path).into(),
-            count: slint::SharedString::new(),
-            share: 0.0,
-            icon: Default::default(),
+        .map(|place| {
+            let (label, icon) = if w.get_mac() {
+                mac_place(cat, &place.label)
+            } else {
+                (place.label.clone(), "place")
+            };
+            choices.push((label.clone(), place.path.clone()));
+            Facet {
+                label: label.into(),
+                token: format!("under:{}", place.path).into(),
+                icon: icon.into(),
+                ..Default::default()
+            }
         })
         .collect();
+    state.borrow_mut().qb.places = choices;
     w.set_scopes(ModelRc::new(VecModel::from(scopes)));
 }
 
@@ -1124,4 +1128,36 @@ pub(super) fn facets(cx: &Cx, got: Got) {
         let s = &mut state.borrow_mut();
         crate::qwire::narrowed(w, s, cat, query_revision, 0, Response::Facets(f));
     }
+}
+
+/// Finder names are localised only for the fixed home folders in MAC_DIRS.
+fn mac_place(cat: &Catalogue, name: &str) -> (String, &'static str) {
+    let (key, icon) = match name {
+        "Desktop" => ("Desktop", "desktop"),
+        "Documents" => ("Documents", "doc"),
+        "Downloads" => ("Downloads", "downloads"),
+        "Movies" => ("Movies", "video"),
+        "Music" => ("Music", "audio"),
+        "Pictures" => ("Pictures folder", "image"),
+        "Public" => ("Public", "place"),
+        _ => return (name.to_owned(), "place"),
+    };
+    let label = if cat.has(key) {
+        cat.get(key).into_owned()
+    } else {
+        name.to_owned()
+    };
+    (label, icon)
+}
+
+#[test]
+fn mac_places_keep_unknown_names_and_distinguish_the_pictures_folder() {
+    let tr = Catalogue::for_language("tr");
+    assert_eq!(mac_place(&tr, "Pictures").1, "image");
+    assert_ne!(mac_place(&tr, "Pictures").0, tr.get("Pictures"));
+    assert_eq!(mac_place(&tr, "Personal").0, "Personal");
+    assert_eq!(
+        mac_place(&Catalogue::for_language("en"), "Pictures").0,
+        "Pictures"
+    );
 }

@@ -62,6 +62,70 @@ fn window() -> Option<MainWindow> {
     WINDOW.with(|cell| cell.borrow().as_ref().and_then(slint::Weak::upgrade))
 }
 
+pub(crate) fn with_view<T>(
+    w: &MainWindow,
+    f: impl FnOnce(&objc2_app_kit::NSView) -> T,
+) -> Option<T> {
+    use i_slint_backend_winit::WinitWindowAccessor;
+    use i_slint_backend_winit::winit::raw_window_handle::{HasWindowHandle, RawWindowHandle};
+    use objc2_app_kit::NSView;
+
+    MainThreadMarker::new()?;
+    w.window().with_winit_window(|native| {
+        let handle = native.window_handle().ok()?;
+        let RawWindowHandle::AppKit(appkit) = handle.as_raw() else {
+            return None;
+        };
+        // SAFETY: the main thread borrows winit's NSView only while the handle lives.
+        let view = unsafe { appkit.ns_view.cast::<NSView>().as_ref() };
+        Some(f(view))
+    })?
+}
+
+/// AppKit positions its traffic lights in points, independent of Scour's zoom.
+pub fn measure_title(w: &MainWindow) {
+    use objc2_app_kit::NSWindowButton;
+
+    if !w.get_unified_title() {
+        return;
+    }
+    with_view(w, |view| {
+        let Some(win) = view.window() else { return };
+        let Some(button) = win.standardWindowButton(NSWindowButton::ZoomButton) else {
+            return;
+        };
+        let rect = button.convertRect_toView(button.bounds(), Some(view));
+        let right = (rect.origin.x + rect.size.width) as f32;
+        if right > 0.0 && rect.size.width > 0.0 {
+            crate::trace(&format!("native window controls end at {right}pt"));
+            w.set_controls_end(right);
+        }
+    });
+}
+
+/// A double press on the title bar does what the person chose in System
+/// Settings (Desktop & Dock, "Double-click a window's title bar to"): zoom,
+/// minimise, or nothing. Zoom when nothing was ever chosen, as AppKit does.
+pub fn title_double_clicked(w: &MainWindow) {
+    use objc2_foundation::{NSString, NSUserDefaults};
+
+    with_view(w, |view| {
+        let Some(win) = view.window() else { return };
+        let defaults = NSUserDefaults::standardUserDefaults();
+        let action = defaults
+            .stringForKey(&NSString::from_str("AppleActionOnDoubleClick"))
+            .map(|s| s.to_string());
+        // Before the menu had three choices, a switch said "minimise".
+        let minimise = defaults.boolForKey(&NSString::from_str("AppleMiniaturizeOnDoubleClick"));
+        match action.as_deref() {
+            Some("None") => {}
+            Some("Minimize") => win.performMiniaturize(None),
+            None if minimise => win.performMiniaturize(None),
+            _ => win.performZoom(None),
+        }
+    });
+}
+
 /// Scour out of hiding and in front, as a press of its key asks.
 pub fn bring_forward() {
     let Some(mtm) = MainThreadMarker::new() else {

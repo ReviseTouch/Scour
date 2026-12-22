@@ -1115,6 +1115,9 @@ pub(crate) fn wire(wiring: &Wiring) {
             // because it is worded where it arrives.
             *held.borrow_mut() = Rc::new(Catalogue::for_language(&speak));
             words(&w, &held.borrow());
+            if w.get_mac() {
+                link.send(Ask::Places);
+            }
             set_heads(&w, &table.borrow(), &held.borrow());
             link.send(Ask::Remember {
                 change: scour_settings::Change {

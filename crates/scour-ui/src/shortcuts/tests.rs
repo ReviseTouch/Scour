@@ -344,7 +344,7 @@ fn a_mac_refuses_what_macos_takes_and_what_option_types() {
 
 #[test]
 fn a_mac_shows_its_keys_in_its_own_signs() {
-    assert_eq!(shown_on("Ctrl+Shift+P  Alt+Enter", true), "⇧⌘P  ⌥↩");
+    assert_eq!(shown_on("Ctrl+Shift+P  Alt+Enter", true), "⇧⌘P  ⌥⏎");
     assert_eq!(shown_on("Ctrl+Backspace  Delete", true), "⌘⌫  ⌦");
     assert_eq!(shown_on("Ctrl+Alt+1 … 9", true), "⌥⌘1 … 9");
     assert_eq!(shown_on("Ctrl+=  Ctrl+-  Ctrl+0", true), "⌘=  ⌘-  ⌘0");
@@ -375,7 +375,7 @@ fn a_macs_sentences_name_its_keys() {
         ("Ctrl+G'yi bas, Ctrl+T.", "⌘G'yi bas, ⌘T."),
         (
             "Space or Enter adds; Alt+Enter leaves it out",
-            "Space or Enter adds; ⌥↩ leaves it out",
+            "Space or Enter adds; ⌥⏎ leaves it out",
         ),
         // A lone Alt with no lone Ctrl beside it is a word.
         ("Alt klasörler", "Alt klasörler"),

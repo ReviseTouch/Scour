@@ -412,6 +412,12 @@ struct Args {
     drag: Vec<String>,
 }
 
+const SEARCH_HINT: &str = if cfg!(target_os = "macos") {
+    "Search by name, or type : for filters"
+} else {
+    "file name  ·  ext:pdf  ·  kind:image dm:7d  ·  size:>10mb"
+};
+
 fn main() -> Result<()> {
     // `--version` and `--help` answer and leave, before any socket or window.
     let args = <Args as clap::Parser>::parse();
@@ -452,7 +458,7 @@ fn main() -> Result<()> {
     if quiet {
         wait_turn(&args.socket.clone().unwrap_or_else(|| config.socket()));
     }
-    still_caret(quiet);
+    let unified = still_caret(quiet, args.drag.is_empty());
     // Not the one window: the page and the terminal open one per drag, and it
     // needs no service.
     if !args.drag.is_empty() {
@@ -482,6 +488,13 @@ fn main() -> Result<()> {
     ))));
     let window = MainWindow::new().context("the window could not be created")?;
     window.set_mac(scour_ui::shortcuts::ON_MAC);
+    window.set_unified_title(unified);
+    window.set_blur_panels(
+        cfg!(all(target_os = "macos", feature = "skia"))
+            && !std::env::var("SLINT_BACKEND")
+                .unwrap_or_default()
+                .contains("software"),
+    );
     still_motion();
     // `scour`, the desktop entry's own name: that is how a Wayland desktop
     // finds the icon and the menu entry for a window. **After `new`, before
@@ -666,10 +679,7 @@ fn main() -> Result<()> {
     window.set_rules_added(ModelRc::from(rules[0].clone()));
     window.set_rules_config(ModelRc::from(rules[1].clone()));
     window.set_rules_builtin(ModelRc::from(rules[2].clone()));
-    window.set_hint(t(
-        &cat.borrow(),
-        "file name  ·  ext:pdf  ·  kind:image dm:7d  ·  size:>10mb",
-    ));
+    window.set_hint(t(&cat.borrow(), SEARCH_HINT));
     said(&window, t(&cat.borrow(), "connecting…"));
     // `""` is "whatever the desktop says", as in the config file.
     window.set_language(language(&kept, &config).as_str().into());
@@ -709,8 +719,8 @@ fn main() -> Result<()> {
     window.set_texts_on(!kept.texts_off);
     window.set_texts_ahead_on(kept.texts_ahead);
     window.set_check_updates_on(!kept.updates_off);
-    // Windows' title bar says "Scour" beside the icon already.
-    window.set_mark_shown(!cfg!(windows));
+    // Windows and macOS already name the app in their own chrome.
+    window.set_mark_shown(!cfg!(any(windows, target_os = "macos")));
     window.set_texts_max_choice(kept.texts_max_mb.to_string().into());
     window.set_content_max_choice(kept.content_max_mb.to_string().into());
     window.set_database_max_choice(kept.database_max_mb.to_string().into());
@@ -973,8 +983,15 @@ fn main() -> Result<()> {
     #[cfg(target_os = "macos")]
     {
         let _held = resident::keep(&window, quiet);
+        let weak = window.as_weak();
+        window.on_title_double_clicked(move || {
+            if let Some(w) = weak.upgrade() {
+                resident::title_double_clicked(&w);
+            }
+        });
         if !quiet {
             window.show().context("the window could not be shown")?;
+            resident::measure_title(&window);
         }
         slint::run_event_loop_until_quit().context("the event loop failed")?;
         let _ = window.hide();
@@ -1114,10 +1131,7 @@ fn apply(
             if let Some(limit) = again {
                 send_search(state, link, 0, limit);
             }
-            w.set_hint(t(
-                cat,
-                "file name  ·  ext:pdf  ·  kind:image dm:7d  ·  size:>10mb",
-            ));
+            w.set_hint(t(cat, SEARCH_HINT));
         }
         // The empty list is right: there is nothing to show until a service
         // answers. Only the line under it changes.
