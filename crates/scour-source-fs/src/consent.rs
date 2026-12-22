@@ -300,6 +300,8 @@ pub(crate) mod tests {
         assert!(!a.is_place(Path::new("/Volumes/USB/DCIM")));
     }
 
+    // Windows joins a path with its own separator.
+    #[cfg(not(windows))]
     #[test]
     fn a_home_s_places_are_known_by_both_of_its_paths() {
         let quiet = Arc::new(|_: &Path| {});
