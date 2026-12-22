@@ -32,6 +32,7 @@ pub fn flow(bytes: &[u8], extension: &str) -> Result<Flow, String> {
         "md" => return crate::markdown::flow(bytes),
         "html" => return crate::html::flow(bytes),
         "epub" => return crate::epub::flow(bytes),
+        "eyp" => return crate::eyp::flow(bytes),
         "chm" => return crate::chm::flow(bytes),
         "eml" => return crate::mail::flow(bytes),
         "msg" => return crate::msg::flow(bytes),

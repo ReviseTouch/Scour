@@ -270,6 +270,7 @@ pub static FORMATS: &[Format] = &[
     f("erf").direct().binary(),
     f("exe").binary(),
     f("exr").direct().binary(),
+    f("eyp").flows().zip(),
     f("f4v").streamed("video/mp4").thumbed().binary(),
     // FictionBook: its sections, poems, and the pictures it carries.
     f("fb2").flows(),

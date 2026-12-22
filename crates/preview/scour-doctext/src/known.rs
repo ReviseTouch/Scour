@@ -1,6 +1,7 @@
 //! A file that is neither text nor a document, by what its own bytes say it
 //! is: a program, a compiled part of one, a file packed on its own, a
-//! compound file, or — when nothing here knows it — what can be seen in it.
+//! compound file, a font for a page, a model, a machine's own package, a
+//! locked file, or — when nothing here knows it — what can be seen in it.
 
 use scour_flow::Flow;
 
@@ -9,7 +10,19 @@ use crate::ends::Ends;
 type Reader = fn(&Ends) -> Option<Result<Flow, String>>;
 
 /// The readers told apart by a file's first bytes, or its last.
-const READERS: &[Reader] = &[crate::program::flow, crate::compound::flow, by_its_name];
+const READERS: &[Reader] = &[
+    crate::program::flow,
+    crate::compound::flow,
+    by_its_name,
+    crate::woff::flow,
+    crate::catalogue::flow,
+    crate::sealed::flow,
+    crate::profile::flow,
+    crate::boxes::flow,
+    crate::data::flow,
+    // Last: a network's file says least of what it is.
+    crate::weights::flow,
+];
 
 /// What can be shown of a file `len` bytes long, from `bytes`: all of it, or
 /// as much of its start as of its end. Always something: a file its reader

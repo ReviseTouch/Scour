@@ -166,6 +166,9 @@ const FIXED_PAGES: &[&str] = &["oxps", "xps"];
 const DJVU: &[&str] = &["djv", "djvu"];
 /// Since 2026-12-06, compiled help: its topics flow; its words compressed.
 const HELP: &[&str] = &["chm"];
+/// Since 2026-12-22, a letter between Turkish offices: a zip of the letter,
+/// what is said of it and its attachments.
+const LETTERS: &[&str] = &["eyp"];
 
 /// Of `DRAWN`, those that are text: read for their words like any.
 const DRAWN_TEXT: &[&str] = &[
@@ -318,6 +321,7 @@ fn the_same_documents_are_made_into_pages_and_flow() {
                 ARCHIVES,
                 APP_ZIPS,
                 HELP,
+                LETTERS,
             ]
             .concat()
         )
@@ -373,7 +377,7 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
             &[
                 "udf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip", "jar", "whl"
             ],
-            &[ZIPPED, &["kmz"], APP_ZIPS, FIXED_PAGES].concat()
+            &[ZIPPED, &["kmz"], APP_ZIPS, FIXED_PAGES, LETTERS].concat()
         )
     );
     assert_eq!(

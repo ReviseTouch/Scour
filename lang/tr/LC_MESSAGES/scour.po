@@ -4567,3 +4567,201 @@ msgstr "İçindeki"
 
 msgid "Windows installer"
 msgstr "Windows kurulum paketi"
+
+msgid "An effect"
+msgstr "Bir efekt"
+
+msgid "Architecture"
+msgstr "Mimari"
+
+msgid "Blocks"
+msgstr "Blok sayısı"
+
+msgid "CPIO archive"
+msgstr "CPIO arşivi"
+
+msgid "Colour profile"
+msgstr "Renk profili"
+
+msgid "Colour space"
+msgstr "Renk uzayı"
+
+msgid "Colours"
+msgstr "Renkler"
+
+msgid "Comes out"
+msgstr "Çıkan"
+
+msgid "Device"
+msgstr "Aygıt"
+
+msgid "Electron program's files (ASAR)"
+msgstr "Electron programının dosyaları (ASAR)"
+
+msgid "Encrypted disk (BitLocker)"
+msgstr "Şifreli disk (BitLocker)"
+
+msgid "Encrypted disk (LUKS)"
+msgstr "Şifreli disk (LUKS)"
+
+msgid "Encrypted disk image"
+msgstr "Şifreli disk görüntüsü"
+
+msgid "File encrypted with OpenSSL"
+msgstr "OpenSSL ile şifrelenmiş dosya"
+
+msgid "File encrypted with age"
+msgstr "age ile şifrelenmiş dosya"
+
+msgid "File system pressed into a file (SquashFS)"
+msgstr "Bir dosyaya sıkıştırılmış dosya sistemi (SquashFS)"
+
+msgid "For"
+msgstr "Ne için"
+
+msgid "From one device to another"
+msgstr "Bir aygıttan ötekine"
+
+msgid "Goes in"
+msgstr "Giren"
+
+msgid "Installs to"
+msgstr "Kurulduğu yer"
+
+msgid "It is locked with a password or a key: what is in it cannot be shown."
+msgstr "Parola ya da anahtarla kilitli: içindekiler gösterilemez."
+
+msgid "KeePass password database"
+msgstr "KeePass parola veritabanı"
+
+msgid "Kinds of step"
+msgstr "Adım türleri"
+
+msgid "Language model (GGUF)"
+msgstr "Dil modeli (GGUF)"
+
+msgid "Layers"
+msgstr "Katmanlar"
+
+msgid "Licence"
+msgstr "Lisans"
+
+msgid "Mac disk image"
+msgstr "Mac disk görüntüsü"
+
+msgid "Mac installer"
+msgstr "Mac kurulum paketi"
+
+msgid "Measured in"
+msgstr "Ölçüldüğü uzay"
+
+msgid "Model weights (safetensors)"
+msgstr "Model ağırlıkları (safetensors)"
+
+msgid "Named colours"
+msgstr "Adlandırılmış renkler"
+
+msgid "Neural network (ONNX)"
+msgstr "Yapay sinir ağı (ONNX)"
+
+msgid "Operations' version"
+msgstr "İşlem kümesi sürümü"
+
+msgid "Parameters"
+msgstr "Parametre sayısı"
+
+msgid "Partitions"
+msgstr "Bölümler"
+
+msgid "Password Safe database"
+msgstr "Password Safe veritabanı"
+
+msgid "Printer"
+msgstr "Yazıcı"
+
+msgid "Reads at once"
+msgstr "Bir seferde okuduğu"
+
+msgid "Scanner or camera"
+msgstr "Tarayıcı ya da kamera"
+
+msgid "Screen"
+msgstr "Ekran"
+
+msgid "Shape"
+msgstr "Boyutlar"
+
+msgid "Signed"
+msgstr "İmzalı"
+
+msgid "Steps"
+msgstr "Adım sayısı"
+
+msgid "Texts"
+msgstr "Metinler"
+
+msgid "Translation"
+msgstr "Çeviri"
+
+msgid "Translation catalogue"
+msgstr "Çeviri kataloğu"
+
+msgid "Width"
+msgstr "Genişlik"
+
+msgid "Words it knows"
+msgstr "Bildiği sözcük sayısı"
+
+msgid "XAR archive"
+msgstr "XAR arşivi"
+
+msgid "Official letter (e-Yazışma)"
+msgstr "Resmî yazı (e-Yazışma)"
+
+msgid "Number"
+msgstr "Sayı"
+
+msgid "Date"
+msgstr "Tarih"
+
+msgid "From"
+msgstr "Gönderen"
+
+msgid "To"
+msgstr "Dağıtım"
+
+msgid "Secrecy"
+msgstr "Gizlilik"
+
+msgid "Attachments"
+msgstr "Ekler"
+
+msgid "The letter"
+msgstr "Yazı"
+
+msgid "Parquet table"
+msgstr "Parquet tablosu"
+
+msgid "Rows"
+msgstr "Satır sayısı"
+
+msgid "MATLAB data"
+msgstr "MATLAB verisi"
+
+msgid "Kept as"
+msgstr "Saklama biçimi"
+
+msgid "Variables"
+msgstr "Değişkenler"
+
+msgid "Recorded network traffic"
+msgstr "Kaydedilmiş ağ trafiği"
+
+msgid "Recorded on"
+msgstr "Kaydedilen bağlantı"
+
+msgid "Packets"
+msgstr "Paket sayısı"
+
+msgid "References"
+msgstr "İlgi"
