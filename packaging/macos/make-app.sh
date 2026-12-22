@@ -109,7 +109,15 @@ sign "$app" "$id"
 # stop it, so the first face to open starts this one. Asked of the new
 # bundle's own command, since there may be no old one. Nothing listening is
 # not an error.
+was=$(pgrep -f "^$app/Contents/MacOS/scourd" || true)
 "$app/Contents/MacOS/scour" stop >/dev/null 2>&1 || true
+# It writes what it knows before it goes, seconds with a large index, and the
+# index is its own until then: a service started sooner finds it busy and gives up.
+waited=0
+while [ -n "$was" ] && [ "$waited" -lt 60 ] && kill -0 $was 2>/dev/null; do
+    sleep 1
+    waited=$((waited + 1))
+done
 # Finder and the Dock learn the new icon and version without a logout.
 touch "$app"
 lsregister=/System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister
