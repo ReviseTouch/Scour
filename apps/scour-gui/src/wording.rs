@@ -114,6 +114,10 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         "Entries larger than this inside a .zip archive show a size warning instead of being unpacked for preview.",
     ));
     w.set_word_grep_databases(t(cat, "Search databases"));
+    w.set_word_grep_case(t(cat, "Match case"));
+    w.set_word_grep_binary(t(cat, "Include binary files"));
+    w.set_word_grep_markup(t(cat, "Search documents' XML, tags included"));
+    w.set_word_files(t(cat, "Files"));
     w.set_set_index_reset(t(cat, "Reset and scan again"));
     w.set_set_index_reset_note(t(
         cat,

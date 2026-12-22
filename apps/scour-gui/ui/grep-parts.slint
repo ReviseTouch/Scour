@@ -143,6 +143,44 @@ export component GrepInk inherits Rectangle {
     }
 }
 
+/// One way of reading, on or off, at the end of the content line. On a Mac a
+/// round wash and the interface's face, elsewhere a framed key.
+export component GrepFlag inherits Rectangle {
+    in property <bool> mac;
+    in property <bool> compact;
+    in property <string> label;
+    in property <string> word;
+    in property <bool> on;
+    out property <bool> hovered: hit.has-hover;
+    callback clicked();
+    height: root.mac ? 26px : 22px;
+    width: root.mac && !root.compact ? 30px : 24px;
+    border-radius: root.mac ? 13px : 5px;
+    background: root.on ? (root.mac ? Theme.cap : Theme.cap-read-ring)
+        : hit.has-hover ? Theme.hover : transparent;
+    border-width: root.mac ? 0px : Theme.hair;
+    border-color: Theme.cap-read-ring;
+    accessible-role: button;
+    accessible-label: root.word;
+    accessible-checkable: true;
+    accessible-checked: root.on;
+    accessible-action-default => { root.clicked(); }
+    Text {
+        text: root.label;
+        color: root.on ? (root.mac ? Theme.q-key : Theme.ink)
+            : root.mac && hit.has-hover ? Theme.ink : root.mac ? Theme.ink-2 : Theme.ink-3;
+        font-family: root.mac ? "" : Fonts.mono;
+        font-size: root.mac ? 12px : 10.5px;
+        font-weight: root.mac ? 500 : 700;
+        horizontal-alignment: center;
+        vertical-alignment: center;
+    }
+    hit := TouchArea {
+        mouse-cursor: pointer;
+        clicked => { root.clicked(); }
+    }
+}
+
 // Over a capsule: take it out, exclude it or not, a letter off or not. The
 // buttons press on the way down, so the field keeps the keyboard.
 export component GrepPill inherits Rectangle {
