@@ -3,9 +3,9 @@
 
 use super::*;
 use crate::reconcile::Pulses;
-use scour_core::{Result, ScanOptions};
+use scour_core::ScanOptions;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::Ordering;
 use std::time::{Duration, Instant};
 
 /// Reduce a set of requested walks to the ones not already covered: walking `/a`
@@ -113,6 +113,7 @@ impl PendingWalks {
 pub(super) fn scan(
     shared: &Arc<Shared>,
     pulses: &mut Pulses,
+    intake: &mut Intake,
     source: usize,
     subtree: Option<String>,
     gentle: bool,
@@ -120,6 +121,12 @@ pub(super) fn scan(
     let Some(src) = shared.sources.get(source).cloned() else {
         return true;
     };
+    if is_stuck(shared, source) {
+        return false;
+    }
+    if subtree.is_none() {
+        merging::wait(shared, intake);
+    }
     let began = Instant::now();
     let read_before = disk_read_bytes();
     // A generation the index could not open cannot reconcile: its rows would carry
@@ -140,27 +147,6 @@ pub(super) fn scan(
         st.scanning_source = Some(src.id());
         st.scanned = 0;
     }
-    if subtree.is_none() {
-        shared.walking[source].store(true, Ordering::Relaxed);
-    }
-
-    // A disk the index holds nothing of shows its rows as they are found: nothing
-    // else can answer for it until this walk does. Any other walk only corrects
-    // what is already there. Per disk, not per index: the second disk of a first
-    // run was minutes of nothing (eight on a Windows machine, 17 November).
-    let first = subtree.is_none() && holds_nothing(&*shared.index, &src.describe().roots);
-    let mut sink = ToIndex {
-        index: Arc::clone(&shared.index),
-        seen: 0,
-        buffer: Vec::with_capacity(BATCH),
-        stop: Arc::clone(shared),
-        failed: false,
-        show: first.then(|| Show {
-            at: Instant::now() + SHOW_FIRST,
-            every: SHOW_FIRST,
-        }),
-        counter: Arc::new(AtomicU64::new(0)),
-    };
     // Read once, here: a walk skips by one set of rules from beginning to end, and
     // a rule saved halfway through takes effect on the scan that follows.
     let mut opts = ScanOptions {
@@ -171,12 +157,19 @@ pub(super) fn scan(
     if gentle {
         opts.threads = 1;
     }
-    let report = src.scan(&opts, &mut sink);
+    intake.walk_begins();
+    let Some(LaneWalk {
+        report,
+        seen,
+        failed,
+        ..
+    }) = lanes::walk(shared, vec![vec![source]], &opts, intake).pop()
+    else {
+        return false;
+    };
     if let Err(e) = &report {
         scour_core::note!("scourd: a scan of {} failed: {e}", src.describe().name);
     }
-    sink.flush();
-    let seen = sink.seen;
 
     // Anything under the walked subtree this pass did not stamp is gone. Never run
     // where the walk could not look or the index refused: both delete living files.
@@ -187,7 +180,7 @@ pub(super) fn scan(
     let spare =
         scour_core::PrefixSet::new(report.as_ref().map(|r| r.blind.clone()).unwrap_or_default());
     let could_look = !vouched.is_empty();
-    let trustworthy = report.as_ref().is_ok_and(|r| !r.cancelled) && could_look && !sink.failed;
+    let trustworthy = report.as_ref().is_ok_and(|r| !r.cancelled) && could_look && !failed;
     let mut ended = true;
     let mut gone = 0;
     if trustworthy {
@@ -295,14 +288,13 @@ pub(super) fn scan(
     }
 
     shared.scanning.store(false, Ordering::Relaxed);
-    shared.walking[source].store(false, Ordering::Relaxed);
     let mut st = shared.status.write();
     st.scanning_source = None;
     st.scanned = seen;
     st.last_scan_ms = report.map(|r| r.took_ms).unwrap_or(0);
     // A missing subtree alone is not a missing source. Any incomplete pass or
     // failed write needs a retry of the source to recover what it could not see.
-    !sink.failed && ended && finished && (subtree.is_some() || (could_look && all_roots))
+    !failed && ended && finished && (subtree.is_some() || (could_look && all_roots))
 }
 
 /// Whole walks of these sources, each disk's one after another and the disks
@@ -311,9 +303,12 @@ pub(super) fn scan(
 pub(super) fn scan_all(
     shared: &Arc<Shared>,
     pulses: &mut Pulses,
+    intake: &mut Intake,
     list: Vec<usize>,
 ) -> Vec<(usize, bool)> {
     let mut lanes: Vec<(Option<String>, Vec<usize>)> = Vec::new();
+    let (stuck, list): (Vec<usize>, Vec<usize>) =
+        list.into_iter().partition(|&i| is_stuck(shared, i));
     for i in list {
         let Some(src) = shared.sources.get(i) else {
             continue;
@@ -324,23 +319,23 @@ pub(super) fn scan_all(
             None => lanes.push((disk, vec![i])),
         }
     }
+    let mut out: Vec<(usize, bool)> = stuck.into_iter().map(|i| (i, false)).collect();
     if lanes.len() <= 1 {
-        return lanes
+        let walked: Vec<_> = lanes
             .into_iter()
             .flat_map(|(_, lane)| lane)
-            .map(|i| (i, scan(shared, pulses, i, None, false)))
+            .map(|i| (i, scan(shared, pulses, intake, i, None, false)))
             .collect();
+        out.extend(walked);
+        return out;
     }
-    scan_lanes(shared, pulses, lanes.into_iter().map(|(_, l)| l).collect())
-}
-
-/// What one walk of a shared pass brought back.
-struct LaneWalk {
-    source: usize,
-    report: Result<scour_core::ScanReport>,
-    seen: u64,
-    failed: bool,
-    took: Duration,
+    out.extend(scan_lanes(
+        shared,
+        pulses,
+        intake,
+        lanes.into_iter().map(|(_, l)| l).collect(),
+    ));
+    out
 }
 
 /// The walks of several disks at once, in one generation: the index keeps one
@@ -349,8 +344,10 @@ struct LaneWalk {
 fn scan_lanes(
     shared: &Arc<Shared>,
     pulses: &mut Pulses,
+    intake: &mut Intake,
     lanes: Vec<Vec<usize>>,
 ) -> Vec<(usize, bool)> {
+    merging::wait(shared, intake);
     let began = Instant::now();
     let generation = match shared.index.begin_generation() {
         Ok(g) => g,
@@ -369,55 +366,13 @@ fn scan_lanes(
             .map(|s| s.id());
         st.scanned = 0;
     }
-    let counter = Arc::new(AtomicU64::new(0));
     let opts = ScanOptions {
         subtree: None,
         ..(*shared.scan()).clone()
     };
-    let walks: Vec<LaneWalk> = std::thread::scope(|scope| {
-        let handles: Vec<_> = lanes
-            .iter()
-            .map(|lane| {
-                let (counter, opts) = (Arc::clone(&counter), &opts);
-                scope.spawn(move || {
-                    lane.iter()
-                        .map(|&i| {
-                            let src = Arc::clone(&shared.sources[i]);
-                            let started = Instant::now();
-                            shared.walking[i].store(true, Ordering::Relaxed);
-                            let first = holds_nothing(&*shared.index, &src.describe().roots);
-                            let mut sink = ToIndex {
-                                index: Arc::clone(&shared.index),
-                                seen: 0,
-                                buffer: Vec::with_capacity(BATCH),
-                                stop: Arc::clone(shared),
-                                failed: false,
-                                show: first.then(|| Show {
-                                    at: Instant::now() + SHOW_FIRST,
-                                    every: SHOW_FIRST,
-                                }),
-                                counter: Arc::clone(&counter),
-                            };
-                            let report = src.scan(opts, &mut sink);
-                            sink.flush();
-                            shared.walking[i].store(false, Ordering::Relaxed);
-                            LaneWalk {
-                                source: i,
-                                report,
-                                seen: sink.seen,
-                                failed: sink.failed,
-                                took: started.elapsed(),
-                            }
-                        })
-                        .collect::<Vec<_>>()
-                })
-            })
-            .collect();
-        handles
-            .into_iter()
-            .flat_map(|h| h.join().unwrap_or_default())
-            .collect()
-    });
+    let disks = lanes.len();
+    intake.walk_begins();
+    let walks = lanes::walk(shared, lanes, &opts, intake);
 
     // One sweep for every walk that may judge what it did not see.
     let trusted = |w: &LaneWalk| {
@@ -471,7 +426,7 @@ fn scan_lanes(
     let total: u64 = walks.iter().map(|w| w.seen).sum();
     scour_core::note!(
         "scourd: walked {} disks at once in {:.1} s — {total} entries, {fresh} new or changed, {gone} gone",
-        lanes.len(),
+        disks,
         began.elapsed().as_secs_f64()
     );
 
@@ -526,12 +481,6 @@ fn scan_lanes(
             w.source,
             !w.failed && ended && finished && could_look && all_roots,
         ));
-    }
-    // A lane that panicked brought nothing back: its sources are walked again.
-    for i in lanes.iter().flatten() {
-        if !out.iter().any(|(s, _)| s == i) {
-            out.push((*i, false));
-        }
     }
     shared.index.release_memory();
     shared.scanning.store(false, Ordering::Relaxed);

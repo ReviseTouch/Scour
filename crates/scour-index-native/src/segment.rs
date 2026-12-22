@@ -97,6 +97,17 @@ pub struct Live {
     paths: Arc<crate::search::PathCache>,
 }
 
+/// Why a part the manifest names could not be read. One that is not there is a
+/// damaged index, which is built again, not a service that never starts.
+fn lost(e: &std::io::Error, path: &Path) -> Error {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => Error::IndexCorrupt {
+            detail: format!("{} is missing", path.display()),
+        },
+        _ => Error::io(e, &path.to_string_lossy()),
+    }
+}
+
 impl Live {
     /// Write a segment and open it.
     pub fn write(dir: &Path, number: u64, generation: u64, bytes: &SegmentBytes) -> Result<Live> {
@@ -149,7 +160,7 @@ impl Live {
         let mut maps = Vec::with_capacity(PARTS.len());
         for ext in PARTS {
             let p = part_path(dir, number, ext);
-            let f = std::fs::File::open(&p).map_err(|e| Error::io(&e, &p.to_string_lossy()))?;
+            let f = std::fs::File::open(&p).map_err(|e| lost(&e, &p))?;
             // SAFETY: a segment is written once and then only deleted, so no
             // one rewrites the file underneath the mapping.
             let m = unsafe { Mmap::map(&f) }.map_err(|e| Error::io(&e, &p.to_string_lossy()))?;
@@ -182,7 +193,7 @@ impl Live {
             Err(e) => return Err(Error::io(&e, &p.to_string_lossy())),
         };
         let p = part_path(dir, number, "alive");
-        let alive = std::fs::read(&p).map_err(|e| Error::io(&e, &p.to_string_lossy()))?;
+        let alive = std::fs::read(&p).map_err(|e| lost(&e, &p))?;
         Live::assemble(number, generation, maps, porder, norder, eorder, alive)
     }
 

@@ -114,6 +114,7 @@ pub fn engine(
             // ceiling leaves rows that never arrive.
             result_limit: config.ui.result_limit.max(scour_core::PAGE_ROWS),
             first_revision,
+            on_death: Some(indexing_died),
             ..EngineOptions::default()
         },
     );
@@ -125,6 +126,16 @@ pub fn engine(
         engine.read_documents_with(Arc::clone(documents) as Arc<dyn scour_grep::Texts>);
     }
     engine
+}
+
+/// The engine's own thread has died of a bug, and what it said is in the journal.
+/// Leaving is what gets a new one: a unit starts the service again, and so does
+/// the next face; a service that goes on answers from an index nothing updates.
+fn indexing_died() {
+    scour_core::note!(
+        "scourd: indexing has stopped because of a bug; leaving, to be started again"
+    );
+    std::process::exit(70);
 }
 
 /// How queries are read, as a person set it: [`scour_settings::Settings`]'s

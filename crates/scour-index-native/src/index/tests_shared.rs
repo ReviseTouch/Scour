@@ -170,6 +170,78 @@ fn kept_rows_answer_only_for_what_they_were_made_of() {
     check(&index);
 }
 
+/// A segment built with the lock let go, and one of its rows written again and
+/// another removed by a buffer that overflowed meanwhile: when it lands, neither
+/// comes back.
+#[test]
+fn what_changes_under_a_build_is_changed_when_it_lands() {
+    let tmp = tempfile::tempdir().expect("tmpdir");
+    let index = NativeIndex::open_or_create(tmp.path()).expect("open");
+    let rows = (0..3).map(|n| Change::Upsert(row(0, &format!("/w/{n}"), n)));
+    index
+        .apply(&mut rows.collect::<Vec<_>>().into_iter())
+        .expect("apply");
+    let (pending, airborne) = {
+        let mut inner = index.writing();
+        let pending = index
+            .flush_prepare(&mut inner, false, false)
+            .expect("prepare");
+        let (number, _, staged) = pending.staged.as_ref().expect("staged");
+        let airborne = index.depart(*number, staged);
+        (pending, airborne)
+    };
+    let (number, generation, staged) = pending.staged.expect("staged");
+    let mut live =
+        Live::from_bytes(number, generation, crate::build::build(&staged)).expect("build");
+    let changes = vec![
+        Change::Upsert(row(0, "/w/0", 77)),
+        Change::RemoveSubtree {
+            path: "/w/1".into(),
+        },
+    ];
+    index.apply(&mut changes.into_iter()).expect("apply");
+    index.flush(&mut index.writing()).expect("flush");
+    {
+        let mut inner = index.writing();
+        assert!(airborne.land(&mut live).expect("land"));
+        inner.segments.push(live);
+        inner.unwritten.insert(number);
+    }
+    assert_eq!(paths(&index), ["/w/0", "/w/2"]);
+    assert_eq!(hits(&index).iter().map(|h| h.meta.size).max(), Some(77));
+}
+
+/// Many threads writing the same few files' rows, publishing, committing and
+/// merging at once leave one row a file, whoever was last.
+#[test]
+fn threads_writing_the_same_files_leave_one_row_each() {
+    let tmp = tempfile::tempdir().expect("tmpdir");
+    let index = NativeIndex::open_or_create(tmp.path()).expect("open");
+    std::thread::scope(|scope| {
+        for t in 0..4i64 {
+            let index = &index;
+            scope.spawn(move || {
+                for round in 0..20i64 {
+                    let rows = (0..40).map(|n| row(0, &format!("/w/{n:02}"), round * 10 + t));
+                    match (t, round % 7) {
+                        (0, 6) => {
+                            index.maintain(Maintenance::Compact).expect("compact");
+                        }
+                        (1, _) => commit_rows(index, rows),
+                        _ => publish_rows(index, rows),
+                    }
+                }
+            });
+        }
+    });
+    index.commit().expect("commit");
+    let want: Vec<String> = (0..40).map(|n| format!("/w/{n:02}")).collect();
+    assert_eq!(paths(&index), want);
+    drop(index);
+    let reopened = NativeIndex::open_or_create(tmp.path()).expect("reopen");
+    assert_eq!(paths(&reopened), want);
+}
+
 /// A batch that removes a path and then brings it back shows it, and one the
 /// other way round does not.
 #[test]
@@ -192,4 +264,23 @@ fn removals_of_one_batch_keep_their_order() {
     );
     index.publish().expect("publish");
     assert_eq!(paths(&index), ["/w/0", "/w/3"]);
+}
+
+/// A part of a segment that went missing is a damaged index, which the service
+/// sets aside and builds again; reported as anything else it never started.
+#[test]
+fn a_missing_part_is_a_damaged_index() {
+    for part in [0usize, 5] {
+        let tmp = tempfile::tempdir().expect("tmpdir");
+        drop(two_segment_index(tmp.path()));
+        let files = segment_files(tmp.path());
+        let kept = |f: &&String| !f.ends_with("order");
+        let gone = files.iter().filter(kept).nth(part).expect("a part");
+        std::fs::remove_file(tmp.path().join(gone)).expect("remove");
+        let error = NativeIndex::open_or_create(tmp.path()).expect_err("damaged");
+        assert!(
+            matches!(error, Error::IndexCorrupt { .. }),
+            "{gone}: {error}"
+        );
+    }
 }

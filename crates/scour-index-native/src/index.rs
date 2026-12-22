@@ -4,6 +4,7 @@
 //! is staged and invisible until [`Index::commit`]; a removal goes into an
 //! overlay every search consults at once; a commit turns both into files.
 
+mod airborne;
 mod commit;
 mod doomed;
 mod facets;

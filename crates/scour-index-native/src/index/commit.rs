@@ -186,7 +186,13 @@ impl NativeIndex {
         self.settle()?;
         #[cfg(feature = "memory-trace")]
         let trace_settled = CommitStamp::now();
-        let mut pending = self.flush_prepare(&mut self.writing(), false, true)?;
+        let (mut pending, airborne) = {
+            let mut inner = self.writing();
+            let pending = self.flush_prepare(&mut inner, false, true)?;
+            let staged = pending.staged.as_ref();
+            let airborne = staged.map(|(number, _, rows)| self.depart(*number, rows));
+            (pending, airborne)
+        };
         #[cfg(feature = "memory-trace")]
         let trace_prepared = CommitStamp::now();
         // How long a search could have been waiting, printed rather than guessed
@@ -202,12 +208,18 @@ impl NativeIndex {
         // failure from here hands the rows back**: they are out of the staging
         // buffer and this is the only copy.
         if let Err(e) = pending.write_alive(&self.dir, &self.disk_bytes) {
-            Self::restore(&mut self.writing(), pending);
+            let mut inner = self.writing();
+            if let (Some((_, _, staged)), Some(airborne)) = (&mut pending.staged, airborne) {
+                *staged = airborne.turn_back(std::mem::take(staged));
+            }
+            Self::restore(&mut inner, pending);
             return Err(e);
         }
         #[cfg(feature = "memory-trace")]
         let trace_alive = CommitStamp::now();
-        let Some((number, generation, staged)) = pending.staged.take() else {
+        let (Some((number, generation, staged)), Some(airborne)) =
+            (pending.staged.take(), airborne)
+        else {
             #[cfg(feature = "memory-trace")]
             trace_commit(
                 0,
@@ -226,14 +238,15 @@ impl NativeIndex {
         let bytes = build(&staged);
         #[cfg(feature = "memory-trace")]
         let trace_built = CommitStamp::now();
-        let live = match self
+        let mut live = match self
             .disk_bytes
             .changing(|| Live::write(&self.dir, number, generation, &bytes))
         {
             Ok(live) => live,
             Err(e) => {
-                pending.staged = Some((number, generation, staged));
-                Self::restore(&mut self.writing(), pending);
+                let mut inner = self.writing();
+                pending.staged = Some((number, generation, airborne.turn_back(staged)));
+                Self::restore(&mut inner, pending);
                 return Err(e);
             }
         };
@@ -243,10 +256,16 @@ impl NativeIndex {
         drop(bytes);
 
         let mut inner = self.writing();
+        let late = airborne.land(&mut live)?;
         inner.next_segment = inner.next_segment.max(number + 1);
         inner.segments.push(live);
         inner.segments.sort_by_key(|s| s.number);
         inner.meta_dirty = true;
+        if late {
+            // Before the manifest names it, or a crash brings back what went.
+            inner.dirty_alive.insert(number);
+            self.write_dirty_alive(&mut inner)?;
+        }
         let saved = self.save_meta(&mut inner);
         drop(inner);
         #[cfg(feature = "memory-trace")]

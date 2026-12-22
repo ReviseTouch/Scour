@@ -89,6 +89,65 @@ pub struct FsSource {
     asking: Option<std::sync::Arc<crate::consent::Asking>>,
 }
 
+/// How long the filesystems under a source may take to say what they are. A mount
+/// whose server is gone never says, and the service asks before it answers anybody.
+const PROMISES_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// What the filesystems under a source's roots say of themselves.
+struct Promises {
+    traits: FsTraits,
+    medium: crate::fs::Medium,
+    probes: Vec<crate::pulse::Probe>,
+    nested: Vec<PathBuf>,
+    disk: Option<String>,
+}
+
+impl Promises {
+    /// [`Promises::ask`] on a thread of its own, or the least anything promises when
+    /// it does not answer in time: on a disk no other source is on, so that none
+    /// waits for a walk of it.
+    fn within(wait: std::time::Duration, roots: &[PathBuf]) -> Promises {
+        let (tell, told) = std::sync::mpsc::channel();
+        let asked = roots.to_vec();
+        let thread = std::thread::Builder::new().spawn(move || {
+            let _ = tell.send(Promises::ask(&asked));
+        });
+        let answer = thread.ok().and_then(|_| told.recv_timeout(wait).ok());
+        answer.unwrap_or_else(|| Promises {
+            traits: FsTraits::UNKNOWN,
+            medium: crate::fs::Medium::Unknown,
+            probes: roots.iter().map(|_| crate::pulse::Probe::None).collect(),
+            nested: Vec::new(),
+            disk: roots.first().map(|r| format!("silent:{}", r.display())),
+        })
+    }
+
+    fn ask(roots: &[PathBuf]) -> Promises {
+        // One `statfs` per root. A source spanning two takes the narrower promise.
+        let traits = roots
+            .iter()
+            .map(|r| crate::fs::traits_of(r))
+            .reduce(FsTraits::and)
+            .unwrap_or(FsTraits::UNKNOWN);
+        // The slowest root decides: one spinning disk makes twenty threads wrong for all.
+        let medium = roots
+            .iter()
+            .map(|r| crate::fs::medium_of(r))
+            .reduce(|a, b| if a.threads(64) <= b.threads(64) { a } else { b })
+            .unwrap_or(crate::fs::Medium::Unknown);
+        let probes = roots.iter().map(|r| crate::pulse::probe_for(r)).collect();
+        let nested = roots.iter().flat_map(|r| crate::pulse::nested(r)).collect();
+        let disk = roots.first().and_then(|r| crate::fs::disk_of(r));
+        Promises {
+            traits,
+            medium,
+            probes,
+            nested,
+            disk,
+        }
+    }
+}
+
 /// An identity a walker thread takes before it reads anything: a service on
 /// Windows reads a network share as the person who added it, since the share
 /// does not know SYSTEM. Impersonation belongs to a thread, so it is asked for
@@ -106,21 +165,13 @@ impl std::fmt::Debug for WalkAs {
 
 impl FsSource {
     pub fn new(id: SourceId, name: impl Into<String>, roots: Vec<PathBuf>) -> Self {
-        // One `statfs` per root. A source spanning two takes the narrower promise.
-        let traits = roots
-            .iter()
-            .map(|r| crate::fs::traits_of(r))
-            .reduce(FsTraits::and)
-            .unwrap_or(FsTraits::UNKNOWN);
-        // The slowest root decides: one spinning disk makes twenty threads wrong for all.
-        let medium = roots
-            .iter()
-            .map(|r| crate::fs::medium_of(r))
-            .reduce(|a, b| if a.threads(64) <= b.threads(64) { a } else { b })
-            .unwrap_or(crate::fs::Medium::Unknown);
-        let probes = roots.iter().map(|r| crate::pulse::probe_for(r)).collect();
-        let nested = roots.iter().flat_map(|r| crate::pulse::nested(r)).collect();
-        let disk = roots.first().and_then(|r| crate::fs::disk_of(r));
+        let Promises {
+            traits,
+            medium,
+            probes,
+            nested,
+            disk,
+        } = Promises::within(PROMISES_WAIT, &roots);
         Self {
             id,
             name: name.into(),

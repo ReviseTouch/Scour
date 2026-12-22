@@ -25,7 +25,7 @@ pub(super) fn commit_rows(index: &NativeIndex, rows: impl IntoIterator<Item = En
     index.commit().expect("commit rows");
 }
 
-fn hits(index: &NativeIndex) -> Vec<Hit> {
+pub(super) fn hits(index: &NativeIndex) -> Vec<Hit> {
     index
         .search(&SearchRequest {
             page: scour_core::Page::new(0, 100),
@@ -48,7 +48,7 @@ pub(super) fn paths(index: &NativeIndex) -> Vec<String> {
     out
 }
 
-fn segment_files(dir: &Path) -> Vec<String> {
+pub(super) fn segment_files(dir: &Path) -> Vec<String> {
     let mut out: Vec<String> = std::fs::read_dir(dir)
         .expect("read dir")
         .filter_map(|e| e.ok()?.file_name().into_string().ok())

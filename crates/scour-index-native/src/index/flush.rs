@@ -597,29 +597,35 @@ impl NativeIndex {
     /// none of it synced. [`NativeIndex::persist_unwritten`] writes it down.
     pub(super) fn publish_now(&self) -> Result<()> {
         self.settle()?;
-        let mut pending = {
+        let (mut pending, airborne) = {
             let mut inner = self.writing();
             let pending = self.flush_prepare(&mut inner, false, false)?;
             // Killed in memory; the bitmaps are written with the next persist.
             for (number, _) in &pending.alive {
                 inner.dirty_alive.insert(*number);
             }
-            pending
+            let staged = pending.staged.as_ref();
+            let airborne = staged.map(|(number, _, rows)| self.depart(*number, rows));
+            (pending, airborne)
         };
         pending.alive.clear();
-        let Some((number, generation, staged)) = pending.staged.take() else {
+        let (Some((number, generation, staged)), Some(airborne)) =
+            (pending.staged.take(), airborne)
+        else {
             return Ok(());
         };
-        let live = match Live::from_bytes(number, generation, build(&staged)) {
+        let mut live = match Live::from_bytes(number, generation, build(&staged)) {
             Ok(live) => live,
             Err(e) => {
-                pending.staged = Some((number, generation, staged));
-                Self::restore(&mut self.writing(), pending);
+                let mut inner = self.writing();
+                pending.staged = Some((number, generation, airborne.turn_back(staged)));
+                Self::restore(&mut inner, pending);
                 return Err(e);
             }
         };
         drop(staged);
         let mut inner = self.writing();
+        airborne.land(&mut live)?;
         inner.next_segment = inner.next_segment.max(number + 1);
         inner.segments.push(live);
         inner.segments.sort_by_key(|s| s.number);

@@ -308,7 +308,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
     } else {
         live::Walk::Nothing
     };
-    live::start(live.engine(), walk);
+    live::start(live.engine(), walk, None);
     live::follow_disks(Arc::clone(&live), Arc::clone(&kept));
     documents::ahead::start(Arc::clone(&live), Arc::clone(&kept));
     update::start(Arc::clone(&kept));
