@@ -398,10 +398,10 @@ impl Geo {
             );
         }
         if !self.areas.is_empty() {
-            f.put("Areas", scour_mesh::grouped(self.areas.len()));
+            f.put("Areas", crate::facts::number(self.areas.len()));
         }
         if !self.marks.is_empty() {
-            f.put("Places", scour_mesh::grouped(self.marks.len()));
+            f.put("Places", crate::facts::number(self.marks.len()));
         }
         if length > 0.0 {
             f.put("Length", metres(length));

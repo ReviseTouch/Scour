@@ -4765,3 +4765,6 @@ msgstr "Paket sayısı"
 
 msgid "References"
 msgstr "İlgi"
+
+msgid "1,000"
+msgstr "1.000"

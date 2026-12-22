@@ -66,7 +66,7 @@ pub(crate) fn flow(bytes: &[u8]) -> Result<Flow, String> {
         .iter()
         .map(|(name, size)| vec![name.clone(), scour_extract::size(*size)])
         .collect();
-    out.part("Files");
+    out.part("Contents");
     let aligns = vec![Align::Left, Align::Right];
     listed(&mut out, &["Name", "Size"], aligns, &rows);
     Ok(out.finish())

@@ -2,6 +2,7 @@
 
 use super::{Layer, MOST, Model};
 use crate::ends::{Ends, Order::Little};
+use crate::program::count;
 
 /// How a number is kept, by its number in ggml.
 const KINDS: &[&str] = &[
@@ -90,9 +91,10 @@ pub(super) fn read(b: &Ends) -> Option<Model> {
             "general.license" => m.facts.put("Licence", value),
             "general.author" | "general.organization" => m.facts.put("Made by", value),
             "general.size_label" => m.facts.put("Size", value),
-            "tokenizer.ggml.tokens" => m
-                .facts
-                .put("Words it knows", value.trim_matches(['[', ']'])),
+            "tokenizer.ggml.tokens" => {
+                let words = value.trim_matches(['[', ']']).parse().unwrap_or(0);
+                count(&mut m.facts, "Words it knows", words);
+            }
             k if k.ends_with(".context_length") => m.facts.put("Reads at once", value),
             k if k.ends_with(".block_count") => m.facts.put("Blocks", value),
             k if k.ends_with(".embedding_length") => m.facts.put("Width", value),

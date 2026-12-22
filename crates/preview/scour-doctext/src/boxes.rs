@@ -36,7 +36,7 @@ pub(crate) fn flow(b: &Ends) -> Option<Result<Flow, String>> {
 /// Files by name and size under their heading.
 fn files(out: &mut Builder, rows: &[Vec<String>]) {
     if !rows.is_empty() {
-        out.part("Files");
+        out.part("Contents");
         let aligns = vec![Align::Left, Align::Right];
         listed(out, &["Name", "Size"], aligns, rows);
     }

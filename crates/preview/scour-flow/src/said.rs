@@ -40,6 +40,16 @@ impl Said {
         out
     }
 
+    /// The same, its counts written as the catalogue's language does.
+    fn numbered(&self, catalogue: &dyn Fn(&str) -> String) -> Said {
+        let mut out = self.clone();
+        for value in out.with.iter_mut().filter(|v| is_count(v)) {
+            let mark = catalogue(THOUSAND);
+            *value = value.replace(',', mark.trim_matches(|c: char| c.is_ascii_digit()));
+        }
+        out
+    }
+
     pub fn english(&self) -> String {
         self.filled(&self.msgid)
     }
@@ -71,9 +81,24 @@ fn say_all(blocks: &mut [Block], catalogue: &dyn Fn(&str) -> String) {
 fn say_para(p: &mut Para, catalogue: &dyn Fn(&str) -> String) {
     for run in &mut p.runs {
         if let Some(said) = &run.said {
-            run.text = said.filled(&catalogue(&said.msgid));
+            run.text = said.numbered(catalogue).filled(&catalogue(&said.msgid));
         }
     }
+}
+
+/// A number as a catalogue is asked how its reader's language writes one:
+/// what stands between the thousands is taken from the answer.
+pub const THOUSAND: &str = "1,000";
+
+/// Digits by threes with a comma between: a count, as a reader writes it.
+fn is_count(s: &str) -> bool {
+    let mut parts = s.split(',');
+    let digits = |p: &str| p.bytes().all(|b| b.is_ascii_digit());
+    parts
+        .next()
+        .is_some_and(|p| (1..=3).contains(&p.len()) && digits(p))
+        && s.contains(',')
+        && parts.all(|p| p.len() == 3 && digits(p))
 }
 
 #[cfg(test)]
@@ -104,6 +129,13 @@ mod tests {
         assert_eq!(flow.text(), "And 3 more of a{}b\nAnd {} more of {}\n");
         flow.say(&|m| m.replace("And {} more of {}", "{} tane daha: {}"));
         assert_eq!(flow.text(), "3 tane daha: a{}b\nAnd {} more of {}\n");
+        let mut count = Flow {
+            blocks: vec![para(Some(Said::new("{}").with("834,971")), "834,971")],
+            cut: false,
+        };
+        count.say(&|m| m.replace(THOUSAND, "1.000"));
+        assert_eq!(count.text(), "834.971\n");
+        assert!(!is_count("1,00") && !is_count("a,000") && !is_count("1000"));
         // A translation that lost a place says what it can.
         flow.say(&|_| "yalnız {}".into());
         assert!(flow.text().starts_with("yalnız 3\n"));

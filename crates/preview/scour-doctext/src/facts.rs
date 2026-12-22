@@ -36,6 +36,11 @@ pub(crate) fn said(msgid: &str) -> Said {
     Said::new(msgid)
 }
 
+/// A count, its thousands parted as its reader's language does.
+pub(crate) fn number(n: usize) -> Said {
+    Said::new("{}").with(scour_mesh::grouped(n))
+}
+
 /// Labels and values, in order; an empty value is not a row.
 #[derive(Default)]
 pub(crate) struct Facts(Vec<(String, Value)>);

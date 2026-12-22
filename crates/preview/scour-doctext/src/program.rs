@@ -61,7 +61,7 @@ pub(crate) fn names(out: &mut Builder, part: &str, head: &str, names: &[String])
 /// How many, as a fact; nothing for none.
 pub(crate) fn count(f: &mut Facts, label: &str, n: usize) {
     if n > 0 {
-        f.put(label, scour_mesh::grouped(n));
+        f.put(label, crate::facts::number(n));
     }
 }
 

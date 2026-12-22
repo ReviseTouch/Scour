@@ -96,6 +96,9 @@ fn every_word_a_reader_says_is_translated() {
         }
     }
     assert!(found > 100, "only {found} words found: is a call renamed?");
+    // How the language parts a number's thousands.
+    let parted = format!("msgid \"{}\"\n", scour_flow::THOUSAND);
+    assert!(catalogue.contains(&parted));
     let list: Vec<String> = missing.into_iter().collect();
     assert!(
         list.is_empty(),
