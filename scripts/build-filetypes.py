@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build `crates/scour-filetype/src/catalog.deflate` from open sources:
+"""Build `crates/preview/scour-filetype/src/catalog.deflate` from open sources:
 1. freedesktop.org `shared-mime-info` XML (extensions, magic bytes, TR/EN names,
    expanded acronyms, and container inheritance).
 2. Wikidata (`CC0`, SPARQL `wdt:P1195` extensions, `P1163` MIME, `P178` developer,
@@ -55,7 +55,7 @@ import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-OUT_PATH = ROOT / "crates" / "scour-filetype" / "src" / "catalog.deflate"
+OUT_PATH = ROOT / "crates" / "preview" / "scour-filetype" / "src" / "catalog.deflate"
 MIME_XML = Path("/usr/share/mime/packages/freedesktop.org.xml")
 
 CONTAINER_IDS = {

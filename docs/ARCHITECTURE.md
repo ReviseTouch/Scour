@@ -301,7 +301,7 @@ The measuring rule is at the top of `docs/MEASUREMENTS.md`: run two binaries
    and write it to `docs/MEASUREMENTS.md` with the command.
 5. If there is a correctness claim, compare against brute force.
 
-**A new file format is a row in `scour-formats`** (`crates/scour-formats/src/table.rs`):
+**A new file format is a row in `scour-formats`** (`crates/preview/scour-formats/src/table.rs`):
 whether the preview draws or streams it and under what type, whether its pages
 are made, whether it flows, where its words are read, what it is inside a zip,
 and whether thumbnailers are asked for it. The preview, the flow, the document

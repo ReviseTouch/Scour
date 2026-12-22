@@ -270,7 +270,7 @@ fn what_previews_here_is_said_by_name() {
 /// reads: every extension the code draws is named in it.
 #[test]
 fn the_written_rule_names_every_extension_drawn() {
-    let doc = include_str!("../../../docs/ARCHITECTURE.md");
+    let doc = include_str!("../../../../docs/ARCHITECTURE.md");
     let heading = doc
         .find("**What is shown of a file**")
         .expect("the table's heading");
