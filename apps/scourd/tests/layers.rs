@@ -112,8 +112,12 @@ const SHOWS: &[&str] = &[
 /// The faces that draw no picture, and so take from [`SHOWS`] without the
 /// door, which would bring them every decoder: the terminal names the
 /// service's answer and a file's type, the command prints the format table.
+/// The phone shows files with Android's own decoders: it takes the format
+/// table and the tags alone.
 const WITHOUT_THE_DOOR: &[(&str, &str)] = &[
     ("scour", "scour-formats"),
+    ("scour-android", "scour-formats"),
+    ("scour-android", "scour-tags"),
     ("scour-tui", "scour-preview"),
     ("scour-tui", "scour-thumbs"),
 ];

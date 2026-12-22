@@ -149,14 +149,13 @@ impl SymlinkExists for PathBuf {
 mod tests {
     use super::*;
 
+    /// Counted, not timed: two tests can start in one tick of the clock.
     fn sandbox() -> PathBuf {
+        static MADE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
         let at = std::env::temp_dir().join(format!(
             "scour-name-test-{}-{}",
             std::process::id(),
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .unwrap()
-                .subsec_nanos()
+            MADE.fetch_add(1, std::sync::atomic::Ordering::Relaxed)
         ));
         std::fs::create_dir_all(&at).unwrap();
         at
