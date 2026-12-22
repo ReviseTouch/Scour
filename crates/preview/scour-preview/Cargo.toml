@@ -23,6 +23,10 @@ workspace = true
 [dependencies]
 serde = { workspace = true }
 scour-extract = { workspace = true }
+# What a document is drawn as, and what plays by its bytes: for `answer`,
+# which a service gives its faces.
+scour-flow    = { workspace = true }
+scour-tags    = { workspace = true }
 # Which extensions are drawn and which are made into pages: one table for all.
 scour-formats = { workspace = true }
 # A plugin is a TOML file in the config folder (`plugins`): read with what

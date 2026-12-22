@@ -111,6 +111,11 @@ pub fn shared() -> Option<&'static Arc<Documents>> {
     SHARED.get()
 }
 
+/// The reader as a preview asks for it.
+pub fn reader() -> Option<&'static dyn scour_preview::answer::Documents> {
+    SHARED.get().map(|d| &**d as _)
+}
+
 impl Documents {
     /// The cache as the settings say: off, or in a place, at a size.
     pub fn configure(&self, settings: &scour_settings::Settings, state_dir: &Path) {
@@ -177,9 +182,34 @@ impl Documents {
         }
     }
 
+    /// Every text taken so far written out: on the way down, so the last
+    /// minutes' documents are not read again after a restart.
+    pub fn flush(&self) {
+        if let Some(k) = self.keep.read().as_ref()
+            && let Err(e) = k.store.flush()
+        {
+            scour_core::note!("scourd: documents' text could not be written: {e}");
+        }
+    }
+
+    fn tidy(&self) {
+        if let Some(k) = self.keep.read().as_ref() {
+            let _ = k.store.flush();
+            match k.store.compact() {
+                Ok(true) => {
+                    scour_core::note!("scourd: documents' text written again without the dead")
+                }
+                Ok(false) => {}
+                Err(e) => scour_core::note!("scourd: documents' text could not be compacted: {e}"),
+            }
+        }
+    }
+}
+
+impl scour_preview::answer::Documents for Documents {
     /// The words of a legacy Office document, for a preview that has no pages
     /// to show: the in-process reader does not read these.
-    pub fn words(&self, path: &Path) -> Option<String> {
+    fn words(&self, path: &Path) -> Option<String> {
         let extension = path.extension()?.to_str()?.to_ascii_lowercase();
         if !matches!(extension.as_str(), "doc" | "xls" | "ppt") {
             return None;
@@ -196,7 +226,7 @@ impl Documents {
 
     /// A word processor's document as a preview draws it, read by an
     /// extractor; held to the model's bounds here, whatever it sent.
-    pub fn flow(&self, path: &Path) -> Result<scour_flow::Flow, String> {
+    fn flow(&self, path: &Path) -> Result<scour_flow::Flow, String> {
         // A file gzipped whole, `ls.1.gz`, is drawn as what is inside it.
         let inside = scour_formats::gzipped(path);
         let extension = match inside {
@@ -221,29 +251,6 @@ impl Documents {
                 .map_err(|e| e.to_string()),
             Answer::Failed(why) => Err(why),
             Answer::Words(_) | Answer::NoText => Err("the extractor did not draw it".into()),
-        }
-    }
-
-    /// Every text taken so far written out: on the way down, so the last
-    /// minutes' documents are not read again after a restart.
-    pub fn flush(&self) {
-        if let Some(k) = self.keep.read().as_ref()
-            && let Err(e) = k.store.flush()
-        {
-            scour_core::note!("scourd: documents' text could not be written: {e}");
-        }
-    }
-
-    fn tidy(&self) {
-        if let Some(k) = self.keep.read().as_ref() {
-            let _ = k.store.flush();
-            match k.store.compact() {
-                Ok(true) => {
-                    scour_core::note!("scourd: documents' text written again without the dead")
-                }
-                Ok(false) => {}
-                Err(e) => scour_core::note!("scourd: documents' text could not be compacted: {e}"),
-            }
         }
     }
 }
