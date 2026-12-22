@@ -264,6 +264,28 @@ fn a_key_that_opens_scour_is_told_what_it_costs() {
     assert!(after.inside.is_none());
 }
 
+/// A Mac's window answers ⌘ where the table says Ctrl, and none of its keys
+/// hold ⌃.
+#[test]
+#[cfg(target_os = "macos")]
+fn on_a_mac_a_key_that_opens_scour_costs_what_command_costs() {
+    let none = Custom::new();
+    let g = |sup, ctrl, alt, shift, key| given(Face::Window, &none, sup, ctrl, alt, shift, key);
+    let grep = g(true, false, false, true, "F");
+    assert_eq!(grep.inside.map(|s| s.id), Some("grep"));
+    assert!(!grep.everywhere);
+    let full = g(true, false, true, false, "F");
+    assert_eq!(full.inside.map(|s| s.id), Some("full"));
+    assert!(g(true, false, false, false, "H").everywhere);
+    let free = |x: Given| x.refused.is_none() && !x.everywhere && x.inside.is_none();
+    assert!(free(g(false, true, true, false, "F")));
+    assert!(free(g(false, true, false, false, "C")));
+    assert_eq!(
+        g(false, false, false, true, "F").refused,
+        Some(GIVEN_ALONE_MAC)
+    );
+}
+
 #[test]
 fn a_key_reads_back_from_the_desktops_spelling() {
     // `scour-hotkey`'s spelling of each, after it has read the table's name.
