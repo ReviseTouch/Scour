@@ -306,6 +306,22 @@ pub fn state_dir(config: &Config) -> std::path::PathBuf {
     config.state_dir()
 }
 
+/// The state folder and, where it is the usual one, the folder it is in with the
+/// index and what was started from Scour: made if missing, and its owner's alone.
+/// Best effort, as some mounts have no modes.
+pub fn keep_private(state: &std::path::Path) {
+    let data = scour_config::data_dir();
+    let usual = (state.parent() == Some(data.as_path())).then_some(data.as_path());
+    for dir in [Some(state), usual].into_iter().flatten() {
+        let _ = std::fs::create_dir_all(dir);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        }
+    }
+}
+
 /// What `config.toml` itself asks to skip — no built-ins, nothing a window
 /// added. Reported rather than used: a panel shows these as their own group,
 /// because they can be switched off but not deleted from a hand-edited file.

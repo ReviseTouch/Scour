@@ -233,6 +233,9 @@ pub(crate) fn run(args: Args) -> Result<()> {
         .state
         .clone()
         .unwrap_or_else(|| wire::state_dir(&config));
+    if args.state.is_none() {
+        wire::keep_private(&state);
+    }
     let kept = handle::Kept::open(state, config.clone());
     let plan = kept.plan();
     documents::start(

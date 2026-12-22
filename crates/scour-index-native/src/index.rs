@@ -127,7 +127,7 @@ impl NativeIndex {
 
     /// Open the index in `dir`, creating an empty one if there is none.
     pub fn open_or_create(dir: &Path) -> Result<NativeIndex> {
-        std::fs::create_dir_all(dir).map_err(|e| Error::io(&e, &dir.to_string_lossy()))?;
+        crate::durable::private_dir(dir)?;
         // Before anything is read: a second writer here does not merely lose an
         // update, it calls `File::create` on a file the first one has mmapped.
         let lock = DirLock::acquire(dir)?;

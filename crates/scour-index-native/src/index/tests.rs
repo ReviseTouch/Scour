@@ -221,6 +221,42 @@ fn a_pass_counts_what_it_wrote_and_not_what_it_found_unchanged() {
     assert_eq!(index.fresh(generation + 1), 0);
 }
 
+/// A walk whose `stat` of a file failed knows the name and nothing else: the row
+/// keeps what it had, and a name not seen before is still found.
+#[test]
+fn a_failed_stat_leaves_the_row_it_could_not_read() {
+    let tmp = tempfile::tempdir().expect("tmpdir");
+    let index = NativeIndex::open_or_create(tmp.path()).expect("create");
+    commit_rows(&index, [row(0, "/w/a.txt", 7)]);
+    let generation = index.begin_generation().expect("generation");
+    publish_rows(&index, [row(0, "/w/a.txt", 0), row(0, "/w/b.txt", 0)]);
+    index
+        .sweep(
+            SourceId(0),
+            &["/w".to_string()],
+            generation,
+            &scour_core::PrefixSet::default(),
+        )
+        .expect("sweep");
+    assert_eq!(paths(&index), ["/w/a.txt", "/w/b.txt"]);
+    let a = hits(&index).into_iter().find(|h| h.path == "/w/a.txt");
+    assert_eq!(a.expect("a.txt").meta.size, 7);
+}
+
+/// Every file's name is in here, and an index an older version made is mended.
+#[cfg(unix)]
+#[test]
+fn the_index_is_its_owners_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let tmp = tempfile::tempdir().expect("tmpdir");
+    let dir = tmp.path().join("native");
+    std::fs::create_dir(&dir).expect("mkdir");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let _index = NativeIndex::open_or_create(&dir).expect("open");
+    let mode = std::fs::metadata(&dir).expect("stat").permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+}
+
 #[test]
 fn traced_rows_are_counted_by_the_folder_six_levels_down() {
     let paths: Vec<String> = [
