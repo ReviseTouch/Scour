@@ -1,7 +1,7 @@
 //! What a sound or a video says about itself, above its bar — title, artist,
 //! album, length, codec, its languages — its cover where no picture stands,
-//! and a sound's waveform in its track. Read off this thread (`scour-tags`,
-//! `scour_media::waveform`); what comes for a row already left is dropped.
+//! and a sound's waveform in its track. Read off this thread (`scour_show::tags`,
+//! `scour_show::media::waveform`); what comes for a row already left is dropped.
 
 use super::*;
 use slint::{ModelRc, SharedString, VecModel};
@@ -98,7 +98,7 @@ pub(crate) fn offer(w: &MainWindow, cat: &Catalogue, path: &str, kind: &str) {
                     if stop.load(Ordering::Relaxed) {
                         return;
                     }
-                    let bars = scour_media::waveform(&native, BARS, &stop);
+                    let bars = scour_show::media::waveform(&native, BARS, &stop);
                     if let (Some(b), Ok(mut d)) = (&bars, DRAWN.lock()) {
                         *d = Some((path.clone(), b.clone()));
                     }
@@ -155,17 +155,18 @@ fn show(w: &MainWindow, path: &str, s: Shown) {
         && !w.get_peek_playing()
         && w.get_peek_media_clock().is_empty()
     {
-        w.set_peek_media_clock(scour_media::clock(d).into());
+        w.set_peek_media_clock(scour_show::media::clock(d).into());
     }
 }
 
 fn read(path: &std::path::Path, words: &Words, sound: bool, px: u32) -> Shown {
-    let mut info = scour_tags::read(path).unwrap_or_default();
+    let mut info = scour_show::tags::read(path).unwrap_or_default();
     let bytes = std::fs::metadata(path).map_or(0, |m| m.len());
     let picture = info.picture.take();
     let cover = picture
         .as_ref()
-        .and_then(|p| pixels::from_bytes(&p.data, px));
+        .and_then(|p| scour_show::picture::from_bytes(&p.data, px))
+        .and_then(pixels::of);
     let mut shown = if sound {
         let held = picture.map_or(0, |p| p.data.len() as u64);
         sound_lines(&info, bytes.saturating_sub(held), words)
@@ -194,9 +195,11 @@ fn year(y: Option<&str>) -> String {
     }
 }
 
-fn sound_lines(info: &scour_tags::Info, sound_bytes: u64, words: &Words) -> Shown {
+fn sound_lines(info: &scour_show::tags::Info, sound_bytes: u64, words: &Words) -> Shown {
     let length = info.duration.filter(|d| !d.is_zero());
-    let codec = info.first(scour_tags::Kind::Audio).map(|s| s.codec.clone());
+    let codec = info
+        .first(scour_show::tags::Kind::Audio)
+        .map(|s| s.codec.clone());
     let lossy = codec
         .as_deref()
         .is_some_and(|c| matches!(c, "MP3" | "MP2" | "AAC" | "Vorbis" | "Opus"));
@@ -215,7 +218,7 @@ fn sound_lines(info: &scour_tags::Info, sound_bytes: u64, words: &Words) -> Show
             year(info.year.as_deref()),
         ]),
         facts: joined(&[
-            length.map(scour_media::clock).unwrap_or_default(),
+            length.map(scour_show::media::clock).unwrap_or_default(),
             codec.unwrap_or_default(),
             kbps,
         ]),
@@ -225,8 +228,8 @@ fn sound_lines(info: &scour_tags::Info, sound_bytes: u64, words: &Words) -> Show
     }
 }
 
-fn video_lines(info: &scour_tags::Info, path: &std::path::Path, words: &Words) -> Shown {
-    use scour_tags::Kind;
+fn video_lines(info: &scour_show::tags::Info, path: &std::path::Path, words: &Words) -> Shown {
+    use scour_show::tags::Kind;
     let length = info.duration.filter(|d| !d.is_zero());
     let video = info.first(Kind::Video);
     let langs = |kind: Kind, template: &str| {
@@ -275,7 +278,7 @@ fn video_lines(info: &scour_tags::Info, path: &std::path::Path, words: &Words) -
                 .map(|(w, h)| format!("{w}×{h}"))
                 .unwrap_or_default(),
             video.map(|v| v.codec.clone()).unwrap_or_default(),
-            length.map(scour_media::clock).unwrap_or_default(),
+            length.map(scour_show::media::clock).unwrap_or_default(),
         ]),
         langs: joined(&[
             langs(Kind::Audio, &words.sound),

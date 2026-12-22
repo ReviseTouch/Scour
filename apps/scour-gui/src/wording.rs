@@ -700,9 +700,9 @@ pub(crate) fn language(kept: &scour_settings::Settings, cfg: &scour_config::Conf
 }
 
 /// What shows previews here, as the settings say it: the same words as the
-/// page's, from `scour_preview::means`.
+/// page's, from `scour_show::means`.
 fn peek_means(cat: &Catalogue) -> String {
-    let m = scour_preview::means(scour_preview::quicklook(None).as_deref());
+    let m = scour_show::means(scour_show::quicklook(None).as_deref());
     let or = |s: &str, none: &str| {
         if s.is_empty() {
             t(cat, none).to_string()

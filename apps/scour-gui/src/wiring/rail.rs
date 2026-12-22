@@ -714,7 +714,7 @@ pub(crate) fn wire(wiring: &Wiring) {
         window.on_peek_native_open(move || {
             let Some(w) = weak.upgrade() else { return };
             let path = w.get_peek_path().to_string();
-            let Some(cmd) = scour_preview::quicklook(None) else {
+            let Some(cmd) = scour_show::quicklook(None) else {
                 return;
             };
             std::thread::spawn(move || {

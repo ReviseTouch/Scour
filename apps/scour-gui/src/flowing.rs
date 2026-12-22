@@ -10,8 +10,9 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use i_slint_common::styled_text::{FormattedSpan, Style, StyledTextParagraph};
-use scour_flow::{Align, Block, Flow, Locale, Marks, Para, Sheet};
+use scour_show::flow::{Align, Block, Flow, Locale, Marks, Para, Sheet};
 
+use crate::pixels::{self, RgbaBuf};
 use crate::ui::{FlowCell, FlowRow, GridCellView, GridRowView, MainWindow};
 use std::sync::atomic::{AtomicU64, Ordering};
 
@@ -311,7 +312,7 @@ pub fn pick(w: &MainWindow, index: usize) {
 /// A row's cells across every column, the missing ones blank, so the grid's
 /// lines run the whole width.
 fn cells(
-    r: &scour_flow::GridRow,
+    r: &scour_show::flow::GridRow,
     px: &[f32],
     locale: &Locale,
     marks: &Marks,
@@ -390,21 +391,8 @@ fn cells(
 }
 
 /// A picture's bytes as pixels, if they are a kind this window decodes.
-fn decode(data: &str) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
-    let bytes = scour_flow::decode(data)?;
-    let img = image::load_from_memory(&bytes).ok()?;
-    // The panel is narrow: no picture needs more than this across.
-    let img = if img.width() > 1200 {
-        img.resize(1200, 1200 * 4, image::imageops::FilterType::Triangle)
-    } else {
-        img
-    };
-    let rgba = img.to_rgba8();
-    Some(slint::SharedPixelBuffer::clone_from_slice(
-        rgba.as_raw(),
-        rgba.width(),
-        rgba.height(),
-    ))
+fn decode(data: &str) -> Option<RgbaBuf> {
+    scour_show::picture::in_a_document(&scour_show::flow::decode(data)?).and_then(pixels::of)
 }
 
 fn rows_of(block: &Block) -> Vec<FlowRow> {

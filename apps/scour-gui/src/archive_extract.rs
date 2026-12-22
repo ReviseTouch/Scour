@@ -5,11 +5,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
-use scour_extract::member::{
+use scour_i18n::Catalogue;
+use scour_show::member::{
     DEFAULT_PREVIEW_MAX, MAX_OPEN_BYTES, ScopedMember, clear_staged_members,
     purge_legacy_member_dirs, scoped_member, stage_single_member,
 };
-use scour_i18n::Catalogue;
 use slint::{ComponentHandle, SharedString};
 
 use crate::ui::MainWindow;

@@ -240,36 +240,11 @@ fn about(app: &App, cat: &Catalogue) -> String {
 
 /// The icon its entry names, from the theme or from the file it points at.
 fn icon_of(app: &App) -> (slint::Image, bool) {
-    use scour_thumbs::sysicon::{SystemIcon, lookup};
+    use scour_show::thumbs::sysicon::lookup;
     let image = if app.icon.starts_with('/') {
         slint::Image::load_from_path(std::path::Path::new(&app.icon)).ok()
     } else if !app.icon.is_empty() {
-        lookup(&format!("app:{}", app.icon), 64).and_then(|ic| match ic {
-            SystemIcon::Svg(bytes) => slint::Image::load_from_svg_data(&bytes).ok(),
-            SystemIcon::Png(bytes) => {
-                image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
-                    .ok()
-                    .map(|i| i.into_rgba8())
-                    .filter(|i| i.width() > 0 && i.height() > 0)
-                    .map(|i| {
-                        slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(
-                            i.as_raw(),
-                            i.width(),
-                            i.height(),
-                        ))
-                    })
-            }
-            SystemIcon::Rgba {
-                width,
-                height,
-                rgba,
-            } => (width > 0 && height > 0 && rgba.len() == width as usize * height as usize * 4)
-                .then(|| {
-                    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(
-                        &rgba, width, height,
-                    ))
-                }),
-        })
+        lookup(&format!("app:{}", app.icon), 64).and_then(crate::pixels::icon)
     } else {
         None
     };

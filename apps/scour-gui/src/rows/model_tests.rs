@@ -469,7 +469,7 @@ fn failed_system_thumbnails_fall_back_immediately_for_direct_images() {
     assert_eq!(direct.len(), 2);
     assert_eq!(direct[0].0, "/a/shot.heic");
     assert_eq!(direct[1].0, "/a/clip.avi");
-    assert!(matches!(direct[0].1, crate::tiles::TileSource::DirectImage));
+    assert!(matches!(direct[0].1, Tile::Direct));
 
     let pages = rows.pages.borrow();
     assert_eq!(pages.at(0).unwrap().pic, Pic::Missing);

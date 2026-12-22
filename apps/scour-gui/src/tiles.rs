@@ -2,22 +2,15 @@
 //! into direct RGBA pixel buffers for grid tiles, answered through [`Got::Tile`].
 
 use std::collections::VecDeque;
-use std::path::PathBuf;
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
 use crate::link::Got;
 use crate::pixels::{self, RgbaBuf};
+use scour_show::tile::Tile;
 
 const WORKERS: usize = 4;
 const QUEUE_CAP: usize = 64;
 const TILE_PX: u32 = 256;
-
-#[derive(Debug, Clone)]
-pub enum TileSource {
-    CachedPng(PathBuf),
-    DirectImage,
-    Native,
-}
 
 #[derive(Clone)]
 pub enum TileOutcome {
@@ -27,7 +20,7 @@ pub enum TileOutcome {
 
 struct Entry {
     path: String,
-    source: TileSource,
+    source: Tile,
 }
 
 struct Shared {
@@ -81,20 +74,11 @@ fn pool() -> &'static Arc<Shared> {
                 .spawn(move || {
                     loop {
                         let entry = s.pop();
-                        let buf = match &entry.source {
-                            TileSource::CachedPng(png) => pixels::load_cached_png(png),
-                            TileSource::DirectImage => {
-                                let native = scour_core::path::to_path(&entry.path);
-                                pixels::load_direct_image(&native, TILE_PX)
-                            }
-                            TileSource::Native => {
-                                let native = scour_core::path::to_path(&entry.path);
-                                scour_thumbs::native::picture_cached(&native, TILE_PX)
-                                    .or_else(|| scour_thumbs::native::picture(&native, TILE_PX))
-                                    .and_then(pixels::from_picture)
-                                    .or_else(|| pixels::load_direct_image(&native, TILE_PX))
-                            }
-                        };
+                        let native = scour_core::path::to_path(&entry.path);
+                        let buf = entry
+                            .source
+                            .draw(pixels::file(&entry.path, &native), TILE_PX)
+                            .and_then(pixels::of);
                         let outcome = match buf {
                             Some(px) => TileOutcome::Pixels(px),
                             None => TileOutcome::Nothing,
@@ -112,7 +96,7 @@ fn pool() -> &'static Arc<Shared> {
 
 /// Submit a batch of visible tiles for off-thread pixel decoding. Returns any
 /// queued paths evicted because the viewport scrolled past [`QUEUE_CAP`].
-pub fn submit(batch: Vec<(String, TileSource)>) -> Vec<String> {
+pub fn submit(batch: Vec<(String, Tile)>) -> Vec<String> {
     if batch.is_empty() {
         return Vec::new();
     }
@@ -133,7 +117,7 @@ mod tests {
         let items: Vec<Entry> = (0..(QUEUE_CAP + 3))
             .map(|i| Entry {
                 path: format!("/p/{i}"),
-                source: TileSource::Native,
+                source: Tile::System,
             })
             .collect();
         let evicted = shared.push(items);

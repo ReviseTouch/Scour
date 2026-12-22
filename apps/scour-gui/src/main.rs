@@ -1285,12 +1285,14 @@ fn apply(
                         at: None,
                         line: None,
                     });
-                } else if asked.contains(&waiting) && can_decode_locally(&waiting) {
+                } else if asked.contains(&waiting)
+                    && (pixels::is_video(&waiting) || scour_show::picture::is_direct(&waiting))
+                {
                     peek::request(
                         w,
                         peek::Request {
                             path: &waiting,
-                            is_image: has_direct_image_ext(&waiting),
+                            is_image: scour_show::picture::is_direct(&waiting),
                             px: shot_px(w),
                             waiting_on_service: false,
                             reading_note: String::new(),

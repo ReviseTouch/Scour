@@ -75,9 +75,12 @@ fn whole(width: u32, height: u32, rgba: Vec<u8>) -> Option<Pixels> {
 
 /// A thumbnail the desktop keeps: a PNG.
 pub(crate) fn kept(path: &Path) -> Option<Pixels> {
-    let bytes = read_bounded(path, KEPT_CAP)?;
-    let img = image::load_from_memory_with_format(&bytes, ImageFormat::Png).ok()?;
-    pixels(img)
+    from_png(&read_bounded(path, KEPT_CAP)?)
+}
+
+/// A PNG in memory, as it is: a desktop's icon.
+pub fn from_png(bytes: &[u8]) -> Option<Pixels> {
+    pixels(image::load_from_memory_with_format(bytes, ImageFormat::Png).ok()?)
 }
 
 /// A picture decoded here at preview resolution, a photograph turned as its

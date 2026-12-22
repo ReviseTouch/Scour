@@ -294,7 +294,7 @@ pub enum Got {
     /// What a packed file holds, or why it could not be read.
     Archive {
         path: String,
-        outcome: Result<scour_flow::Flow, String>,
+        outcome: Result<scour_show::flow::Flow, String>,
     },
     Thumbnails {
         asked: Vec<String>,
@@ -1181,12 +1181,14 @@ fn spawn_lane(
                     } else if matches!(facets, Lane::Thumbnails) {
                         sink(Got::Thumbnails {
                             asked: thumb_asked,
-                            reply: Box::new(Response::Thumbnails(scour_thumbs::Made::default())),
+                            reply: Box::new(Response::Thumbnails(
+                                scour_show::thumbs::Made::default(),
+                            )),
                         });
                     } else if matches!(facets, Lane::Peek) && is_preview {
                         sink(Got::Peek {
                             path: weighed,
-                            reply: Box::new(Response::Preview(scour_preview::Look::default())),
+                            reply: Box::new(Response::Preview(scour_show::Look::default())),
                         });
                     } else {
                         let revision = match facets {

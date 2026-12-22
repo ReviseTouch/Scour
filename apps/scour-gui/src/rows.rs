@@ -8,6 +8,7 @@
 use std::cell::{Cell as Flag, RefCell};
 
 use scour_core::{Hit, Kind, text::Folder};
+use scour_show::tile::{self, Tile};
 
 use crate::{Cell, Found, Row};
 
@@ -484,7 +485,7 @@ fn found_of(h: &Hit) -> slint::ModelRc<Found> {
 }
 
 fn cached_system_icon(h: &Hit) -> (slint::Image, bool) {
-    use scour_thumbs::sysicon::{SystemIcon, key_for_entry, lookup};
+    use scour_show::thumbs::sysicon::{key_for_entry, lookup};
     use std::collections::HashMap;
 
     thread_local! {
@@ -500,32 +501,7 @@ fn cached_system_icon(h: &Hit) -> (slint::Image, bool) {
             };
         }
         // Request 64px so vector SVGs stay vector and raster OS icons stay sharp on HiDPI and grid views.
-        let built = lookup(&key, 64).and_then(|ic| match ic {
-            SystemIcon::Svg(bytes) => slint::Image::load_from_svg_data(&bytes).ok(),
-            SystemIcon::Png(bytes) => {
-                let rgba = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
-                    .ok()?
-                    .into_rgba8();
-                let (w, h) = rgba.dimensions();
-                (w > 0 && h > 0).then(|| {
-                    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(
-                        rgba.as_raw(),
-                        w,
-                        h,
-                    ))
-                })
-            }
-            SystemIcon::Rgba {
-                width,
-                height,
-                rgba,
-            } => (width > 0 && height > 0 && rgba.len() == (width as usize * height as usize * 4))
-                .then(|| {
-                    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(
-                        &rgba, width, height,
-                    ))
-                }),
-        });
+        let built = lookup(&key, 64).and_then(crate::pixels::icon);
         let mut map = cell.borrow_mut();
         if map.len() >= 1024 {
             map.clear();
@@ -1116,7 +1092,7 @@ impl Rows {
         from: usize,
         to: usize,
         batch: usize,
-    ) -> (Vec<(String, crate::tiles::TileSource)>, Vec<String>) {
+    ) -> (Vec<(String, Tile)>, Vec<String>) {
         if self.unlooked.get() == 0 {
             return (Vec::new(), Vec::new());
         }
@@ -1144,27 +1120,11 @@ impl Rows {
             self.unlooked.set(self.unlooked.get().saturating_sub(1));
             let path = kept.row.path.to_string();
             let token = kept.row.ktoken.to_string();
-            if scour_thumbs::never_for(&token) {
-                kept.pic = Pic::Nothing;
-            } else if crate::is_drawing(&path) {
-                kept.pic = Pic::Missing;
-                decode.push((path, crate::tiles::TileSource::DirectImage));
-            } else if let Some(picture) = scour_thumbs::cache::existing(&path) {
-                kept.pic = Pic::Missing;
-                decode.push((path, crate::tiles::TileSource::CachedPng(picture)));
-            } else if scour_thumbs::may_native(&path, &token) {
-                kept.pic = Pic::Missing;
-                decode.push((path, crate::tiles::TileSource::Native));
-            } else if scour_thumbs::may(&path, &token)
-                && !scour_thumbs::cache::failure(&path).is_file()
-            {
-                kept.pic = Pic::Missing;
-                ask.push(path);
-            } else if crate::can_decode_locally(&path) {
-                kept.pic = Pic::Missing;
-                decode.push((path, crate::tiles::TileSource::DirectImage));
-            } else {
-                kept.pic = Pic::Nothing;
+            kept.pic = Pic::Missing;
+            match tile::of(&path, &token, crate::pixels::is_video(&path)) {
+                Tile::Nothing => kept.pic = Pic::Nothing,
+                Tile::Asked => ask.push(path),
+                made => decode.push((path, made)),
             }
             row += 1;
         }
@@ -1232,11 +1192,7 @@ impl Rows {
 
     /// For paths a desktop thumbnailer failed to draw, fall back immediately to
     /// built-in decoding where supported, or mark them `Nothing`.
-    pub fn fallback_pictures(
-        &self,
-        asked: &[String],
-        ready: &[String],
-    ) -> Vec<(String, crate::tiles::TileSource)> {
+    pub fn fallback_pictures(&self, asked: &[String], ready: &[String]) -> Vec<(String, Tile)> {
         let made: std::collections::HashSet<&str> = ready.iter().map(String::as_str).collect();
         let failed: std::collections::HashSet<&str> = asked
             .iter()
@@ -1259,12 +1215,13 @@ impl Rows {
                 if kept.pic != Pic::Missing || !failed.contains(p) {
                     continue;
                 }
-                if crate::can_decode_locally(p) {
-                    if seen.insert(p.to_owned()) {
-                        direct.push((p.to_owned(), crate::tiles::TileSource::DirectImage));
+                match tile::without_a_thumbnailer(p, crate::pixels::is_video(p)) {
+                    Tile::Nothing => kept.pic = Pic::Nothing,
+                    made => {
+                        if seen.insert(p.to_owned()) {
+                            direct.push((p.to_owned(), made));
+                        }
                     }
-                } else {
-                    kept.pic = Pic::Nothing;
                 }
             }
         }
