@@ -16,7 +16,8 @@ pub(crate) const PER_FILE: Duration = Duration::from_secs(30);
 /// An extractor idle this long is let go: a library keeps what it parsed,
 /// and four idle readers held 430 MB between two searches.
 const IDLE: Duration = Duration::from_secs(20);
-/// Address space an extractor may take.
+/// Memory an extractor may take: address space on Linux, committed memory on
+/// Windows, its footprint on a Mac, which refuses a limit on address space.
 const MEMORY: u64 = 2 << 30;
 /// Text sent back at most, and never more than this many times the input.
 const TEXT_CAP: u64 = 256 << 20;
@@ -73,7 +74,7 @@ impl Pool {
         };
         let cap = cap_for(bytes.len());
         let answer = match wire::write_request(&mut worker.input, extension, cap, bytes) {
-            Ok(()) => worker.answers.recv_timeout(PER_FILE),
+            Ok(()) => wait(&worker.answers, worker.child.id(), MEMORY),
             Err(e) => Ok(Err(e)),
         };
         match answer {
@@ -134,6 +135,46 @@ impl Pool {
         end(worker);
         self.held.idle.lock().count -= 1;
         self.held.freed.notify_one();
+    }
+}
+
+/// The answer, waited for at most [`PER_FILE`].
+#[cfg(not(target_os = "macos"))]
+fn wait<T>(answers: &Receiver<T>, _pid: u32, _most: u64) -> Result<T, RecvTimeoutError> {
+    answers.recv_timeout(PER_FILE)
+}
+
+/// The answer, waited for at most [`PER_FILE`], the process at `pid` measured
+/// ten times a second meanwhile. Past `most` bytes it is given up as one that
+/// stopped; the caller ends it.
+#[cfg(target_os = "macos")]
+fn wait<T>(answers: &Receiver<T>, pid: u32, most: u64) -> Result<T, RecvTimeoutError> {
+    let until = Instant::now() + PER_FILE;
+    loop {
+        let left = until.saturating_duration_since(Instant::now());
+        match answers.recv_timeout(left.min(Duration::from_millis(100))) {
+            Err(RecvTimeoutError::Timeout) if left.is_zero() => {
+                return Err(RecvTimeoutError::Timeout);
+            }
+            Err(RecvTimeoutError::Timeout) => {
+                if footprint(pid).is_some_and(|held| held > most) {
+                    return Err(RecvTimeoutError::Disconnected);
+                }
+            }
+            done => return done,
+        }
+    }
+}
+
+/// What the process holds of the machine's memory, as Activity Monitor counts it.
+#[cfg(target_os = "macos")]
+fn footprint(pid: u32) -> Option<u64> {
+    // SAFETY: a zeroed `rusage_info_v0` is valid, and the flavour names its layout.
+    unsafe {
+        let mut info: libc::rusage_info_v0 = std::mem::zeroed();
+        let to = (&raw mut info).cast::<libc::rusage_info_t>();
+        (libc::proc_pid_rusage(pid as libc::c_int, libc::RUSAGE_INFO_V0, to) == 0)
+            .then_some(info.ri_phys_footprint)
     }
 }
 
@@ -232,11 +273,15 @@ fn bound(command: &mut Command) {
     // SAFETY: between fork and exec only async-signal-safe calls are made.
     unsafe {
         command.pre_exec(|| {
-            let limit = libc::rlimit {
-                rlim_cur: MEMORY as _,
-                rlim_max: MEMORY as _,
-            };
-            libc::setrlimit(libc::RLIMIT_AS, &limit);
+            // A Mac answers `EINVAL`; there [`wait`] does the measuring.
+            #[cfg(not(target_os = "macos"))]
+            {
+                let limit = libc::rlimit {
+                    rlim_cur: MEMORY as _,
+                    rlim_max: MEMORY as _,
+                };
+                libc::setrlimit(libc::RLIMIT_AS, &limit);
+            }
             libc::setpriority(libc::PRIO_PROCESS, 0, 10);
             Ok(())
         });
@@ -294,6 +339,25 @@ mod tests {
         let mut s = "ğ".repeat(10);
         cut(&mut s, 5);
         assert_eq!(s, "ğğ");
+    }
+
+    /// A reader that never answers is given up once it holds more than it may,
+    /// and not while it holds less.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn a_reader_past_its_memory_is_not_waited_for() {
+        let mut child = Command::new("/bin/sleep").arg("60").spawn().expect("sleep");
+        let (tell, answers) = channel::<u8>();
+        let began = Instant::now();
+        let over = wait(&answers, child.id(), 1);
+        let took = began.elapsed();
+        tell.send(7).expect("send");
+        let under = wait(&answers, child.id(), MEMORY);
+        let _ = child.kill();
+        let _ = child.wait();
+        assert_eq!(over, Err(RecvTimeoutError::Disconnected));
+        assert!(took < Duration::from_secs(5), "{took:?}");
+        assert_eq!(under, Ok(7));
     }
 
     #[test]

@@ -65,6 +65,12 @@ pub fn to_pdf(path: &Path) -> Option<PathBuf> {
     let base = cache_root();
     let pdf_dir = base.join("doc-pdf");
     std::fs::create_dir_all(&pdf_dir).ok()?;
+    // A document's pages are as private as the document.
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(&pdf_dir, std::fs::Permissions::from_mode(0o700));
+    }
     let target = pdf_dir.join(format!("{:016x}.pdf", key_of(path, meta.len(), mtime)));
     if target.is_file() {
         return Some(target);
@@ -138,28 +144,36 @@ fn ms_office_available() -> bool {
     false
 }
 
-#[cfg(windows)]
-fn convert_via_ms_office(input: &Path, target: &Path) -> bool {
-    // By the reader the format table names: a template opens in its
-    // document's program (`scour_formats`).
-    let ext = scour_formats::of_path(input).map_or("", |f| f.like);
-    let script = match ext {
+/// The PowerShell that has Office write a document as a PDF, by the reader the
+/// format table names. **Macros off before anything is opened**: a document
+/// opened by automation runs them otherwise. 3 is `msoAutomationSecurityForceDisable`.
+#[cfg(any(windows, test))]
+fn office_script(like: &str) -> Option<&'static str> {
+    Some(match like {
         "doc" | "docx" | "rtf" | "odt" => {
             "$app = New-Object -ComObject Word.Application; $app.Visible = $false; $app.DisplayAlerts = 0; \
-             try { $d = $app.Documents.Open($env:SCOUR_IN, $false, $true); $d.ExportAsFixedFormat($env:SCOUR_OUT, 17); $d.Close($false) } \
+             try { $app.AutomationSecurity = 3; if ($app.AutomationSecurity -ne 3) { throw 'macros' }; $d = $app.Documents.Open($env:SCOUR_IN, $false, $true); $d.ExportAsFixedFormat($env:SCOUR_OUT, 17); $d.Close($false) } \
              finally { $app.Quit() }"
         }
         "ppt" | "pptx" | "odp" => {
             "$app = New-Object -ComObject PowerPoint.Application; \
-             try { $p = $app.Presentations.Open($env:SCOUR_IN, -1, 0, 0); $p.SaveAs($env:SCOUR_OUT, 32); $p.Close() } \
+             try { $app.AutomationSecurity = 3; if ($app.AutomationSecurity -ne 3) { throw 'macros' }; $p = $app.Presentations.Open($env:SCOUR_IN, -1, 0, 0); $p.SaveAs($env:SCOUR_OUT, 32); $p.Close() } \
              finally { $app.Quit() }"
         }
         "xls" | "xlsx" | "ods" => {
             "$app = New-Object -ComObject Excel.Application; $app.Visible = $false; $app.DisplayAlerts = $false; \
-             try { $b = $app.Workbooks.Open($env:SCOUR_IN, 0, $true); $b.ExportAsFixedFormat(0, $env:SCOUR_OUT); $b.Close($false) } \
+             try { $app.AutomationSecurity = 3; if ($app.AutomationSecurity -ne 3) { throw 'macros' }; $b = $app.Workbooks.Open($env:SCOUR_IN, 0, $true); $b.ExportAsFixedFormat(0, $env:SCOUR_OUT); $b.Close($false) } \
              finally { $app.Quit() }"
         }
-        _ => return false,
+        _ => return None,
+    })
+}
+
+#[cfg(windows)]
+fn convert_via_ms_office(input: &Path, target: &Path) -> bool {
+    // A template opens in its document's program (`scour_formats`).
+    let Some(script) = office_script(scour_formats::of_path(input).map_or("", |f| f.like)) else {
+        return false;
     };
     let mut cmd = Command::new("powershell.exe");
     cmd.args([
@@ -324,5 +338,17 @@ mod tests {
         assert!(is_office(Path::new("/a/sheet.xlsx")));
         assert!(!is_office(Path::new("/a/book.pdf")));
         assert!(!is_office(Path::new("/a/notes.txt")));
+    }
+
+    #[test]
+    fn office_opens_nothing_before_its_macros_are_off() {
+        for like in [
+            "doc", "docx", "rtf", "odt", "ppt", "pptx", "odp", "xls", "xlsx", "ods",
+        ] {
+            let script = office_script(like).expect(like);
+            let off = script.find("AutomationSecurity = 3").expect(like);
+            assert!(off < script.find(".Open(").expect(like), "{like}");
+        }
+        assert!(office_script("pdf").is_none());
     }
 }
