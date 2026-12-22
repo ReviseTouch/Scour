@@ -532,6 +532,8 @@ impl Source for FsSource {
         let want_meta = !opts.skip_metadata;
         let real_modes = self.traits.real_modes;
         let rules = &rules;
+        #[cfg(target_os = "macos")]
+        let bulk = std::env::var_os("SCOUR_WALK_LSTAT").is_none();
         let asking = self.asking.as_ref();
         // Places gone around, from the reading threads.
         let waiting = std::sync::Mutex::new(Vec::<String>::new());
@@ -563,6 +565,16 @@ impl Source for FsSource {
                 // rather than ten; sizes and dates arrive in a second pass.
                 // Refused, the entry goes on as `Meta::UNKNOWN`, which the index
                 // never writes over a row it already knows.
+                #[cfg(target_os = "macos")]
+                if want_meta
+                    && bulk
+                    && found.file_type().is_file()
+                    && !found.path_is_symlink()
+                    && let Some(meta) = crate::bulk::meta(found.path())
+                {
+                    let entry = entry_from(src_id, &normalised, meta, false, false, real_modes);
+                    return Visit::Take(entry);
+                }
                 let md = match want_meta.then(|| found.metadata()) {
                     Some(Ok(md)) => Some(md),
                     // Gone since it was listed: not a row.
@@ -702,13 +714,26 @@ pub(crate) fn entry_of(
     is_dir: bool,
     real_modes: bool,
 ) -> Entry {
+    let meta = md
+        .map(|m| Meta::from_std(m, is_dir))
+        .unwrap_or(Meta::UNKNOWN);
+    let is_link = md.is_some_and(|m| m.file_type().is_symlink());
+    entry_from(source, path, meta, is_dir, is_link, real_modes)
+}
+
+/// [`entry_of`], with the metadata read already.
+pub(crate) fn entry_from(
+    source: SourceId,
+    path: &str,
+    mut meta: Meta,
+    is_dir: bool,
+    is_link: bool,
+    real_modes: bool,
+) -> Entry {
     // **The path, always.** A row is a name, not an object: save-by-rename leaves
     // the old inode's row with nothing able to say it is gone. Measured on the
     // live index, 267 rows at one path — one per save.
     let id = EntryId::path_hash(source, path);
-    let mut meta = md
-        .map(|m| Meta::from_std(m, is_dir))
-        .unwrap_or(Meta::UNKNOWN);
     // A mode the mount invented is not a mode: `/mnt/depo` is mounted 0022, so
     // 293,811 files there classified `exec` against 21,342 beside it. Replaced
     // rather than zeroed, so `mode_string` still prints something true — the
@@ -716,7 +741,7 @@ pub(crate) fn entry_of(
     // (Colpan, 19 November: 90 of them). Windows says no kind in the mode.
     if !real_modes && meta != Meta::UNKNOWN {
         let kind = match meta.mode & 0o170000 {
-            0 if md.is_some_and(|m| m.file_type().is_symlink()) => 0o120000,
+            0 if is_link => 0o120000,
             0 if is_dir => 0o040000,
             0 => 0o100000,
             kind => kind,

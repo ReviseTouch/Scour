@@ -14,12 +14,21 @@ struct Count {
     entries: u64,
     /// Summed so the entry cannot be optimised away unbuilt.
     bytes: u64,
+    /// Every row and all it says, in whatever order they came: two ways of
+    /// walking one tree agree on it.
+    digest: u64,
 }
 
 impl EntrySink for Count {
     fn push(&mut self, entry: Entry) -> Flow {
         self.entries += 1;
         self.bytes += entry.path.len() as u64;
+        if std::env::var_os("SCOUR_WALK_DIGEST").is_some() {
+            use std::hash::{Hash as _, Hasher as _};
+            let mut h = std::hash::DefaultHasher::new();
+            format!("{entry:?}").hash(&mut h);
+            self.digest = self.digest.wrapping_add(h.finish());
+        }
         Flow::Continue
     }
 }
@@ -69,6 +78,9 @@ fn main() {
         took.as_secs_f64() * 1e6 / n as f64,
         sink.bytes,
     );
+    if sink.digest != 0 {
+        println!("  digest {:016x}", sink.digest);
+    }
     if let Err(e) = report {
         println!("  uyari: {e}");
     }
