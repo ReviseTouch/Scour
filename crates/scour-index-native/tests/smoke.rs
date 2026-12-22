@@ -111,6 +111,7 @@ impl Fixture {
             norder: NameOrder::open(&self.bytes.norder),
             eorder: ExtensionOrder::open(&self.bytes.eorder),
             alive: &self.bytes.alive,
+            paths: None,
         }
     }
 
@@ -564,6 +565,7 @@ fn a_dead_row_disappears_without_the_files_being_rewritten() {
         norder: NameOrder::open(&f.bytes.norder),
         eorder: ExtensionOrder::open(&f.bytes.eorder),
         alive: &alive,
+        paths: None,
     };
     let plan = Plan::compile(&parse_at("", NOW), &seg).expect("compile");
     let found = run(
@@ -855,6 +857,7 @@ fn an_abbreviated_name_key_still_orders_by_the_whole_name() {
         norder: NameOrder::open(&bytes.norder),
         eorder: ExtensionOrder::open(&bytes.eorder),
         alive: &bytes.alive,
+        paths: None,
     };
     let plan = Plan::compile(&parse_at("", NOW), &seg).expect("compile");
     let got: Vec<String> = run(

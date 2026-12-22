@@ -3,7 +3,9 @@
 use crate::catalog::{self, Catalog, RawFormat};
 use crate::types::{Container, FileTypeInfo};
 
-const GENERIC_EXTS: &[&str] = &["bin", "dat", "raw", "tmp", "bak", "old", "img", "pak", "out"];
+const GENERIC_EXTS: &[&str] = &[
+    "bin", "dat", "raw", "tmp", "bak", "old", "img", "pak", "out",
+];
 
 /// `(formats, extensions, magic_rules)` present in the embedded catalog.
 pub fn catalog_counts() -> (usize, usize, usize) {
@@ -44,7 +46,9 @@ pub fn identify(file_name: &str, head: Option<&[u8]>, lang: &str) -> Option<File
     let lower = leaf.to_ascii_lowercase();
 
     let (name_idx, matched_ext) = resolve_name_or_ext(cat, &lower);
-    let magic_idx = head.filter(|b| b.len() >= 2).and_then(|b| cat.find_magic(b));
+    let magic_idx = head
+        .filter(|b| b.len() >= 2)
+        .and_then(|b| cat.find_magic(b));
 
     match (name_idx, magic_idx) {
         (None, None) => None,
@@ -120,16 +124,64 @@ fn are_compatible(cat: &Catalog, declared: &RawFormat, magic: &RawFormat) -> boo
     let m_ext = cat.str_at(magic.ext);
     // Magic detected the underlying container of the declared format (e.g. APK/DOCX/UDF inside ZIP).
     match declared.container {
-        Container::Zip if magic.container == Container::Zip || m_ext == "zip" || m_mime == "application/zip" => return true,
-        Container::Xml if magic.container == Container::Xml || m_ext == "xml" || m_mime.contains("xml") => return true,
-        Container::Text if magic.container == Container::Text || m_mime.starts_with("text/") => return true,
-        Container::Gzip if magic.container == Container::Gzip || m_ext == "gz" || m_mime.contains("gzip") => return true,
-        Container::Sqlite if magic.container == Container::Sqlite || m_mime.contains("sqlite") => return true,
-        Container::Elf if magic.container == Container::Elf || m_mime.contains("executable") || m_mime.contains("sharedlib") => return true,
-        Container::Pe if magic.container == Container::Pe || m_ext == "exe" || m_mime.contains("executable") => return true,
-        Container::Riff if magic.container == Container::Riff || m_mime.contains("riff") => return true,
-        Container::IsoBmff if magic.container == Container::IsoBmff || m_mime.starts_with("video/") || m_mime.starts_with("audio/") || m_mime.starts_with("image/heic") || m_mime.starts_with("image/avif") => return true,
-        Container::Ole2 if magic.container == Container::Ole2 || m_mime.contains("ole") || m_mime.contains("msword") || m_mime.contains("ms-excel") || m_mime.contains("ms-powerpoint") => return true,
+        Container::Zip
+            if magic.container == Container::Zip
+                || m_ext == "zip"
+                || m_mime == "application/zip" =>
+        {
+            return true;
+        }
+        Container::Xml
+            if magic.container == Container::Xml || m_ext == "xml" || m_mime.contains("xml") =>
+        {
+            return true;
+        }
+        Container::Text if magic.container == Container::Text || m_mime.starts_with("text/") => {
+            return true;
+        }
+        Container::Gzip
+            if magic.container == Container::Gzip || m_ext == "gz" || m_mime.contains("gzip") =>
+        {
+            return true;
+        }
+        Container::Sqlite if magic.container == Container::Sqlite || m_mime.contains("sqlite") => {
+            return true;
+        }
+        Container::Elf
+            if magic.container == Container::Elf
+                || m_mime.contains("executable")
+                || m_mime.contains("sharedlib") =>
+        {
+            return true;
+        }
+        Container::Pe
+            if magic.container == Container::Pe
+                || m_ext == "exe"
+                || m_mime.contains("executable") =>
+        {
+            return true;
+        }
+        Container::Riff if magic.container == Container::Riff || m_mime.contains("riff") => {
+            return true;
+        }
+        Container::IsoBmff
+            if magic.container == Container::IsoBmff
+                || m_mime.starts_with("video/")
+                || m_mime.starts_with("audio/")
+                || m_mime.starts_with("image/heic")
+                || m_mime.starts_with("image/avif") =>
+        {
+            return true;
+        }
+        Container::Ole2
+            if magic.container == Container::Ole2
+                || m_mime.contains("ole")
+                || m_mime.contains("msword")
+                || m_mime.contains("ms-excel")
+                || m_mime.contains("ms-powerpoint") =>
+        {
+            return true;
+        }
         Container::Tar if magic.container == Container::Tar || m_ext == "tar" => return true,
         Container::Pdf if magic.container == Container::Pdf || m_ext == "pdf" => return true,
         _ => {}
@@ -177,7 +229,11 @@ fn materialize(cat: &Catalog, idx: usize, ext: &str, turkish: bool) -> FileTypeI
     let full = cat.str_at(f.full_name);
     let full_name = if !full.is_empty() && !full.eq_ignore_ascii_case(name) {
         full.to_owned()
-    } else if turkish && !name_tr.is_empty() && !name_en.is_empty() && !name_tr.eq_ignore_ascii_case(name_en) {
+    } else if turkish
+        && !name_tr.is_empty()
+        && !name_en.is_empty()
+        && !name_tr.eq_ignore_ascii_case(name_en)
+    {
         name_en.to_owned()
     } else {
         String::new()

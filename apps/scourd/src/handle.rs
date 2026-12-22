@@ -30,6 +30,8 @@ pub struct Kept {
     /// back into what the walk skips by [`crate::wire`], from the same function
     /// the service started with, so the engine and the panel cannot drift.
     pub config: scour_config::Config,
+    /// The disks as they were last found. See [`Kept::plan`].
+    volumes: Mutex<Vec<scour_volumes::Volume>>,
     /// Disks put off until the service starts again, by id. Not a setting:
     /// "not now" is forgotten on purpose.
     pub later: Mutex<std::collections::HashSet<String>>,
@@ -48,7 +50,13 @@ impl Kept {
             .unwrap_or_else(|p| p.into_inner())
             .clone();
         let later = self.later.lock().unwrap_or_else(|p| p.into_inner()).clone();
-        crate::disks::plan(&self.config, &scour_volumes::look(), &settings, &later)
+        let mut volumes = self.volumes.lock().unwrap_or_else(|p| p.into_inner());
+        // A machine that could not be asked has the disks it had: taken for one
+        // with none, every disk's rows would go.
+        if let Some(found) = scour_volumes::try_look() {
+            *volumes = found;
+        }
+        crate::disks::plan(&self.config, &volumes, &settings, &later)
     }
 
     /// See [`crate::wire::apply_reading`].
@@ -65,6 +73,7 @@ impl Kept {
             dir,
             maker: scour_thumbs::Maker::default(),
             config,
+            volumes: Mutex::default(),
             later: Mutex::default(),
             newer: Mutex::default(),
             update_wake: Mutex::default(),

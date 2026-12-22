@@ -1,7 +1,7 @@
 //! Turning entries into the files of a segment: one pass to intern directories
 //! and collect names, one to write the columns. Rows come out newest-first.
 
-use scour_core::Entry;
+use scour_core::{Entry, Result};
 
 use crate::columns::{ColumnWriter, Field};
 use crate::dirs::DirWriter;
@@ -61,20 +61,69 @@ pub fn build(entries: &[Entry]) -> SegmentBytes {
     })
 }
 
+/// The files of a segment, as [`build_into`] finishes them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum File {
+    Spell,
+    Fnames,
+    Cols,
+    Dirs,
+    Ids,
+    TriDict,
+    TriPost,
+    Alive,
+    Porder,
+    Norder,
+    Eorder,
+}
+
 /// Build a segment from entries already in the stored order. `pass` is invoked
 /// **twice** and must yield the same entries in the same order both times; out
 /// of order corrupts nothing, it costs only the early exit a search assumes.
 pub fn build_sorted(pass: &mut dyn FnMut(&mut dyn FnMut(&Entry))) -> SegmentBytes {
+    let mut out = SegmentBytes::default();
+    let built = build_into(pass, &mut |file, bytes| {
+        *match file {
+            File::Spell => &mut out.spell,
+            File::Fnames => &mut out.fnames,
+            File::Cols => &mut out.cols,
+            File::Dirs => &mut out.dirs,
+            File::Ids => &mut out.ids,
+            File::TriDict => &mut out.tri_dict,
+            File::TriPost => &mut out.tri_post,
+            File::Alive => &mut out.alive,
+            File::Porder => &mut out.porder,
+            File::Norder => &mut out.norder,
+            File::Eorder => &mut out.eorder,
+        } = bytes;
+        Ok(())
+    });
+    debug_assert!(built.is_ok(), "keeping a part cannot fail");
+    out
+}
+
+/// [`build_sorted`], handing each file over as soon as it is whole, so a caller
+/// that writes them holds one at a time. Every file comes once, `Alive` last; a
+/// refusal ends the build. Answers how many rows there were.
+pub(crate) fn build_into(
+    pass: &mut dyn FnMut(&mut dyn FnMut(&Entry)),
+    keep: &mut dyn FnMut(File, Vec<u8>) -> Result<()>,
+) -> Result<usize> {
     let mut dirs = DirWriter::new();
     let mut names = NameWriter::new();
     let mut tri = TrigramWriter::new();
+    let mut ids = IdWriter::new();
     let mut dir_of: Vec<u32> = Vec::new();
     pass(&mut |e: &Entry| {
+        ids.push(e.id.source, &e.path, dir_of.len() as u32);
         dir_of.push(dirs.intern(e.parent()));
-        let name = e.name();
-        tri.push_folded(names.push_and_fold(name));
+        tri.push_folded(names.push_and_fold(e.name()));
     });
+    let rows = dir_of.len();
+    keep(File::Ids, ids.finish())?;
     let (tri_dict, tri_post) = tri.finish();
+    keep(File::TriDict, tri_dict)?;
+    keep(File::TriPost, tri_post)?;
     let (dir_bytes, remap) = dirs.finish();
     // `intern` hands out provisional numbers; the table is sorted when written.
     // Remapped in place — the path order below wants the final numbers.
@@ -90,15 +139,27 @@ pub fn build_sorted(pass: &mut dyn FnMut(&mut dyn FnMut(&Entry))) -> SegmentByte
         // No order for an unreadable table; a search falls back to building keys.
         None => Vec::new(),
     };
+    keep(File::Dirs, dir_bytes)?;
+    keep(File::Porder, porder)?;
+
+    // Names are folded once in `NameWriter`, so a query never folds the corpus
+    // again. Both name orders come before the columns: the names go with them.
+    let (norder, order) = crate::name_order::build_reusing(rows, names.folded(), Vec::new());
+    keep(File::Norder, norder)?;
+    let eorder = crate::extension_order::build(rows, names.spelled(), names.folded(), order);
+    keep(File::Eorder, eorder)?;
+    // The block table is prepended in place, so finishing never holds a second
+    // copy of the fold.
+    let (spell, folded) = names.finish_both();
+    keep(File::Spell, spell)?;
+    keep(File::Fnames, folded)?;
+
     let mut cols = ColumnWriter::new();
-    let mut ids = IdWriter::new();
-    let mut rows = 0usize;
+    let mut row = 0usize;
     pass(&mut |e: &Entry| {
-        let i = rows;
-        rows += 1;
-        ids.push(e.id.source, &e.path, i as u32);
         let mut r = [0i64; Field::ALL.len()];
-        r[Field::DirId.index()] = dir_of[i] as i64;
+        r[Field::DirId.index()] = dir_of[row] as i64;
+        row += 1;
         r[Field::Size.index()] = e.meta.size;
         r[Field::Mtime.index()] = e.meta.mtime;
         r[Field::Ctime.index()] = e.meta.ctime;
@@ -114,29 +175,11 @@ pub fn build_sorted(pass: &mut dyn FnMut(&mut dyn FnMut(&Entry))) -> SegmentByte
         r[Field::Links.index()] = e.meta.links.max(1);
         cols.push(r);
     });
-
-    // Names are folded once in `NameWriter`, so a query never folds the corpus
-    // again. `dir_of` is dead after the column pass and becomes the row list.
-    let (norder, order) = crate::name_order::build_reusing(rows, names.folded(), dir_of);
-    let eorder = crate::extension_order::build(rows, names.spelled(), names.folded(), order);
-
-    // The block table is prepended in place, so finishing never holds a second
-    // copy of the fold.
-    let (spell, folded_bytes) = names.finish_both();
-    SegmentBytes {
-        fnames: folded_bytes,
-        spell,
-        cols: cols.finish(),
-        dirs: dir_bytes,
-        ids: ids.finish(),
-        tri_dict,
-        tri_post,
-        // Every row starts alive. A removal clears a bit; nothing is rewritten.
-        alive: alive_bits(rows),
-        porder,
-        norder,
-        eorder,
-    }
+    drop(dir_of);
+    keep(File::Cols, cols.finish())?;
+    // Every row starts alive. A removal clears a bit; nothing is rewritten.
+    keep(File::Alive, alive_bits(rows))?;
+    Ok(rows)
 }
 
 /// A bitmap with exactly `rows` bits set. The last byte is masked: whatever
@@ -226,6 +269,7 @@ mod tests {
             norder: NameOrder::open(&b.norder),
             eorder: ExtensionOrder::open(&b.eorder),
             alive: &b.alive,
+            paths: None,
         };
         let got = seg.entry(0).expect("row 0");
         assert_eq!(got.path, "/home/u/Projeler/main.rs");
@@ -250,6 +294,7 @@ mod tests {
             norder: NameOrder::open(&b.norder),
             eorder: ExtensionOrder::open(&b.eorder),
             alive: &b.alive,
+            paths: None,
         };
         assert_eq!(seg.entry(0).expect("row").path, "/lonely.txt");
     }

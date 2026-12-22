@@ -56,8 +56,8 @@ struct Song {
 
 pub fn flow(bytes: &[u8]) -> Result<Flow, String> {
     // A RIFF wrapper's song, or the song itself.
-    let start = memchr::memmem::find(&bytes[..bytes.len().min(64)], b"MThd")
-        .ok_or("not a MIDI song")?;
+    let start =
+        memchr::memmem::find(&bytes[..bytes.len().min(64)], b"MThd").ok_or("not a MIDI song")?;
     let song = read(&bytes[start..])?;
     if song.notes.is_empty() && song.tracks.is_empty() {
         return Err("no tracks in it".into());
@@ -164,7 +164,13 @@ pub fn flow(bytes: &[u8]) -> Result<Flow, String> {
         listed(
             &mut b,
             &["Track", "Name", "Instrument", "Channel", "Notes"],
-            vec![Align::Right, Align::Left, Align::Left, Align::Left, Align::Right],
+            vec![
+                Align::Right,
+                Align::Left,
+                Align::Left,
+                Align::Left,
+                Align::Right,
+            ],
             &rows,
         );
     }
@@ -212,7 +218,9 @@ fn read(b: &[u8]) -> Result<Song, String> {
         let Some(id) = b.get(at..at + 4) else { break };
         let size = be32(b, at + 4).ok_or("cut short")? as usize;
         let start = at + 8;
-        let body = b.get(start..start.saturating_add(size).min(b.len())).unwrap_or_default();
+        let body = b
+            .get(start..start.saturating_add(size).min(b.len()))
+            .unwrap_or_default();
         at = start.saturating_add(size);
         if id != b"MTrk" {
             continue;
@@ -234,7 +242,9 @@ impl Song {
         // Notes sounding: key and channel to start tick and velocity.
         let mut on: Vec<(u8, u8, u64, u8)> = Vec::new();
         while at < b.len() {
-            let Some((delta, n)) = vlq(&b[at..]) else { break };
+            let Some((delta, n)) = vlq(&b[at..]) else {
+                break;
+            };
             at += n;
             tick += delta;
             let Some(&first) = b.get(at) else { break };
@@ -245,7 +255,9 @@ impl Song {
             match status {
                 0xff => {
                     let Some(&kind) = b.get(at) else { break };
-                    let Some((n, k)) = vlq(&b[at + 1..]) else { break };
+                    let Some((n, k)) = vlq(&b[at + 1..]) else {
+                        break;
+                    };
                     let start = at + 1 + k;
                     let data = b.get(start..start + n as usize).unwrap_or_default();
                     at = start + n as usize;
@@ -274,7 +286,8 @@ impl Song {
                             track.channels |= 1 << ch;
                         }
                         0x80 | 0x90 => {
-                            if let Some(i) = on.iter().position(|&(k, c, _, _)| k == d1 && c == ch) {
+                            if let Some(i) = on.iter().position(|&(k, c, _, _)| k == d1 && c == ch)
+                            {
                                 let (key, channel, start, velocity) = on.remove(i);
                                 self.note(Note {
                                     start,
@@ -323,8 +336,11 @@ impl Song {
 
     fn meta(&mut self, kind: u8, data: &[u8], tick: u64, track: &mut Track) {
         let text = || {
-            String::from_utf8(data.to_vec())
-                .unwrap_or_else(|_| data.iter().map(|&c| scour_extract::cp1252_char(c)).collect())
+            String::from_utf8(data.to_vec()).unwrap_or_else(|_| {
+                data.iter()
+                    .map(|&c| scour_extract::cp1252_char(c))
+                    .collect()
+            })
         };
         match kind {
             0x01 => {
@@ -335,7 +351,8 @@ impl Song {
                     self.karaoke_file = true;
                 } else if !t.starts_with('@') {
                     if self.karaoke.len() < MOST_LYRICS {
-                        self.karaoke.push_str(&t.replace('\\', "\n\n").replace('/', "\n"));
+                        self.karaoke
+                            .push_str(&t.replace('\\', "\n\n").replace('/', "\n"));
                     }
                     if tick == 0 && self.texts.len() < 8 && !t.trim().is_empty() {
                         self.texts.push(t.trim().to_owned());
@@ -349,13 +366,18 @@ impl Song {
                 self.lyrics.push_str(&t);
             }
             0x51 if data.len() == 3 => {
-                let us = (u32::from(data[0]) << 16) | (u32::from(data[1]) << 8) | u32::from(data[2]);
+                let us =
+                    (u32::from(data[0]) << 16) | (u32::from(data[1]) << 8) | u32::from(data[2]);
                 if us > 0 {
                     self.tempos.push((tick, us));
                 }
             }
             0x58 if data.len() >= 2 => {
-                self.metres.push((tick, data[0], 1u8.checked_shl(u32::from(data[1])).unwrap_or(0)));
+                self.metres.push((
+                    tick,
+                    data[0],
+                    1u8.checked_shl(u32::from(data[1])).unwrap_or(0),
+                ));
             }
             0x59 if data.len() >= 2 => self.keys.push((data[0] as i8, data[1] == 1)),
             _ => {}
@@ -423,7 +445,14 @@ impl Song {
         // Each octave's C, then each bar.
         for k in lo..=hi {
             if k % 12 == 0 {
-                c.rect(0.0, y(k) + row_h - 1.0, WIDTH as f32, y(k) + row_h, LINE, 0.7);
+                c.rect(
+                    0.0,
+                    y(k) + row_h - 1.0,
+                    WIDTH as f32,
+                    y(k) + row_h,
+                    LINE,
+                    0.7,
+                );
             }
         }
         if !self.smpte {
@@ -499,30 +528,134 @@ fn be32(b: &[u8], at: usize) -> Option<u32> {
 
 /// General MIDI's instruments, by program.
 const GM: [&str; 128] = [
-    "Acoustic Grand Piano", "Bright Acoustic Piano", "Electric Grand Piano", "Honky-tonk Piano",
-    "Electric Piano 1", "Electric Piano 2", "Harpsichord", "Clavinet", "Celesta", "Glockenspiel",
-    "Music Box", "Vibraphone", "Marimba", "Xylophone", "Tubular Bells", "Dulcimer",
-    "Drawbar Organ", "Percussive Organ", "Rock Organ", "Church Organ", "Reed Organ", "Accordion",
-    "Harmonica", "Tango Accordion", "Acoustic Guitar (nylon)", "Acoustic Guitar (steel)",
-    "Electric Guitar (jazz)", "Electric Guitar (clean)", "Electric Guitar (muted)",
-    "Overdriven Guitar", "Distortion Guitar", "Guitar Harmonics", "Acoustic Bass",
-    "Electric Bass (finger)", "Electric Bass (pick)", "Fretless Bass", "Slap Bass 1",
-    "Slap Bass 2", "Synth Bass 1", "Synth Bass 2", "Violin", "Viola", "Cello", "Contrabass",
-    "Tremolo Strings", "Pizzicato Strings", "Orchestral Harp", "Timpani", "String Ensemble 1",
-    "String Ensemble 2", "Synth Strings 1", "Synth Strings 2", "Choir Aahs", "Voice Oohs",
-    "Synth Voice", "Orchestra Hit", "Trumpet", "Trombone", "Tuba", "Muted Trumpet", "French Horn",
-    "Brass Section", "Synth Brass 1", "Synth Brass 2", "Soprano Sax", "Alto Sax", "Tenor Sax",
-    "Baritone Sax", "Oboe", "English Horn", "Bassoon", "Clarinet", "Piccolo", "Flute", "Recorder",
-    "Pan Flute", "Blown Bottle", "Shakuhachi", "Whistle", "Ocarina", "Lead 1 (square)",
-    "Lead 2 (sawtooth)", "Lead 3 (calliope)", "Lead 4 (chiff)", "Lead 5 (charang)",
-    "Lead 6 (voice)", "Lead 7 (fifths)", "Lead 8 (bass + lead)", "Pad 1 (new age)",
-    "Pad 2 (warm)", "Pad 3 (polysynth)", "Pad 4 (choir)", "Pad 5 (bowed)", "Pad 6 (metallic)",
-    "Pad 7 (halo)", "Pad 8 (sweep)", "FX 1 (rain)", "FX 2 (soundtrack)", "FX 3 (crystal)",
-    "FX 4 (atmosphere)", "FX 5 (brightness)", "FX 6 (goblins)", "FX 7 (echoes)", "FX 8 (sci-fi)",
-    "Sitar", "Banjo", "Shamisen", "Koto", "Kalimba", "Bagpipe", "Fiddle", "Shanai",
-    "Tinkle Bell", "Agogo", "Steel Drums", "Woodblock", "Taiko Drum", "Melodic Tom", "Synth Drum",
-    "Reverse Cymbal", "Guitar Fret Noise", "Breath Noise", "Seashore", "Bird Tweet",
-    "Telephone Ring", "Helicopter", "Applause", "Gunshot",
+    "Acoustic Grand Piano",
+    "Bright Acoustic Piano",
+    "Electric Grand Piano",
+    "Honky-tonk Piano",
+    "Electric Piano 1",
+    "Electric Piano 2",
+    "Harpsichord",
+    "Clavinet",
+    "Celesta",
+    "Glockenspiel",
+    "Music Box",
+    "Vibraphone",
+    "Marimba",
+    "Xylophone",
+    "Tubular Bells",
+    "Dulcimer",
+    "Drawbar Organ",
+    "Percussive Organ",
+    "Rock Organ",
+    "Church Organ",
+    "Reed Organ",
+    "Accordion",
+    "Harmonica",
+    "Tango Accordion",
+    "Acoustic Guitar (nylon)",
+    "Acoustic Guitar (steel)",
+    "Electric Guitar (jazz)",
+    "Electric Guitar (clean)",
+    "Electric Guitar (muted)",
+    "Overdriven Guitar",
+    "Distortion Guitar",
+    "Guitar Harmonics",
+    "Acoustic Bass",
+    "Electric Bass (finger)",
+    "Electric Bass (pick)",
+    "Fretless Bass",
+    "Slap Bass 1",
+    "Slap Bass 2",
+    "Synth Bass 1",
+    "Synth Bass 2",
+    "Violin",
+    "Viola",
+    "Cello",
+    "Contrabass",
+    "Tremolo Strings",
+    "Pizzicato Strings",
+    "Orchestral Harp",
+    "Timpani",
+    "String Ensemble 1",
+    "String Ensemble 2",
+    "Synth Strings 1",
+    "Synth Strings 2",
+    "Choir Aahs",
+    "Voice Oohs",
+    "Synth Voice",
+    "Orchestra Hit",
+    "Trumpet",
+    "Trombone",
+    "Tuba",
+    "Muted Trumpet",
+    "French Horn",
+    "Brass Section",
+    "Synth Brass 1",
+    "Synth Brass 2",
+    "Soprano Sax",
+    "Alto Sax",
+    "Tenor Sax",
+    "Baritone Sax",
+    "Oboe",
+    "English Horn",
+    "Bassoon",
+    "Clarinet",
+    "Piccolo",
+    "Flute",
+    "Recorder",
+    "Pan Flute",
+    "Blown Bottle",
+    "Shakuhachi",
+    "Whistle",
+    "Ocarina",
+    "Lead 1 (square)",
+    "Lead 2 (sawtooth)",
+    "Lead 3 (calliope)",
+    "Lead 4 (chiff)",
+    "Lead 5 (charang)",
+    "Lead 6 (voice)",
+    "Lead 7 (fifths)",
+    "Lead 8 (bass + lead)",
+    "Pad 1 (new age)",
+    "Pad 2 (warm)",
+    "Pad 3 (polysynth)",
+    "Pad 4 (choir)",
+    "Pad 5 (bowed)",
+    "Pad 6 (metallic)",
+    "Pad 7 (halo)",
+    "Pad 8 (sweep)",
+    "FX 1 (rain)",
+    "FX 2 (soundtrack)",
+    "FX 3 (crystal)",
+    "FX 4 (atmosphere)",
+    "FX 5 (brightness)",
+    "FX 6 (goblins)",
+    "FX 7 (echoes)",
+    "FX 8 (sci-fi)",
+    "Sitar",
+    "Banjo",
+    "Shamisen",
+    "Koto",
+    "Kalimba",
+    "Bagpipe",
+    "Fiddle",
+    "Shanai",
+    "Tinkle Bell",
+    "Agogo",
+    "Steel Drums",
+    "Woodblock",
+    "Taiko Drum",
+    "Melodic Tom",
+    "Synth Drum",
+    "Reverse Cymbal",
+    "Guitar Fret Noise",
+    "Breath Noise",
+    "Seashore",
+    "Bird Tweet",
+    "Telephone Ring",
+    "Helicopter",
+    "Applause",
+    "Gunshot",
 ];
 
 #[cfg(test)]

@@ -230,15 +230,14 @@ pub(super) fn search(cx: &Cx, got: Got) {
         let moved_to =
             (from..from + n).find(|&row| rows.path_at(row).as_deref() == Some(path.as_str()));
         if let Some(to) = moved_to {
-            let by = to as f32 - first as f32;
-            let step = w.global::<Theme>().get_row_height();
-            w.invoke_scroll_to((w.get_list_down() + by * step).max(0.0));
+            let by = (to as i64 - first as i64) as i32;
+            w.invoke_shift_rows(by);
             let selected = w.get_selected();
             if selected >= 0 {
-                w.set_selected((selected as f32 + by).max(0.0) as i32);
+                w.set_selected((selected + by).max(0));
             }
-            if by > 0.0 {
-                w.set_new_above(w.get_new_above() + by as i32);
+            if by > 0 {
+                w.set_new_above(w.get_new_above() + by);
             }
             trace(&format!("kept {path:?} in place: {by:+} rows"));
         }
@@ -252,8 +251,8 @@ pub(super) fn search(cx: &Cx, got: Got) {
             }
             if sel_pinned && sel_was_visible {
                 let bar = !picks.borrow().rows.is_empty();
-                if let Some(want_down) = scroll_to_keep_row(w, to, bar) {
-                    w.invoke_scroll_to(want_down);
+                if let Some(by) = scroll_to_keep_row(w, to, bar) {
+                    w.invoke_scroll_by(by);
                 }
             }
         } else {

@@ -8,6 +8,30 @@
 
 use std::net::SocketAddr;
 
+/// Whether the connection is another account's. One nobody owns is a stranger's
+/// too, wherever the kernel does answer: it hides what it will not name. Where it
+/// cannot be asked at all, the token is the only fence there is.
+pub fn is_stranger(peer: SocketAddr, local: SocketAddr) -> bool {
+    use std::sync::OnceLock;
+    static ME: OnceLock<Option<u32>> = OnceLock::new();
+    static ANSWERS: OnceLock<bool> = OnceLock::new();
+    let me = *ME.get_or_init(me);
+    match owner(peer, local) {
+        Some(theirs) => Some(theirs) != me,
+        None => *ANSWERS.get_or_init(|| me.is_some() && own_connection_is_known(me)),
+    }
+}
+
+/// Asked once about a connection of our own, whose answer is known.
+fn own_connection_is_known(me: Option<u32>) -> bool {
+    let known = || -> std::io::Result<bool> {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0")?;
+        let ours = std::net::TcpStream::connect(listener.local_addr()?)?;
+        Ok(owner(ours.local_addr()?, ours.peer_addr()?) == me)
+    };
+    known().unwrap_or(false)
+}
+
 /// The account that owns the socket at `peer` connected to `local`, or `None`
 /// when the kernel cannot be asked. One exact `sock_diag` lookup: the table in
 /// `/proc/net/tcp` costs 1.5 ms a read here and grows with every socket.
@@ -122,5 +146,12 @@ mod tests {
         let local = listener.local_addr().expect("addr");
         let nobody: SocketAddr = "127.0.0.1:9".parse().expect("addr");
         assert_eq!(owner(nobody, local), None);
+        assert!(
+            is_stranger(nobody, local),
+            "the kernel answers for the rest"
+        );
+        let _client = TcpStream::connect(local).expect("connect");
+        let (_served, peer) = listener.accept().expect("accept");
+        assert!(!is_stranger(peer, local));
     }
 }

@@ -25,7 +25,12 @@ pub(crate) fn draw(b: &[u8]) -> Option<Drawing> {
     // Micrometres where they say what the millimetres say, more finely: a
     // writer that put something else there is not believed.
     let fine = |um: f64, mm: f64| um > 0.0 && (um / 1000.0 - mm).abs() <= 1.0;
-    let ppmm = if header >= 108 && fine(micro.0, mm.0) && fine(micro.1, mm.1) && device.0 > 0.0 && device.1 > 0.0 {
+    let ppmm = if header >= 108
+        && fine(micro.0, mm.0)
+        && fine(micro.1, mm.1)
+        && device.0 > 0.0
+        && device.1 > 0.0
+    {
         (device.0 * 1000.0 / micro.0, device.1 * 1000.0 / micro.1)
     } else if device.0 > 0.0 && device.1 > 0.0 && mm.0 > 0.0 && mm.1 > 0.0 {
         (device.0 / mm.0, device.1 / mm.1)
@@ -61,16 +66,30 @@ pub(crate) fn draw(b: &[u8]) -> Option<Drawing> {
             (frame[3] - frame[1]) * ppmm.1 / 100.0,
         ]
     });
-    let from_bounds = (bounds[2] > bounds[0] && bounds[3] > bounds[1])
-        .then(|| [bounds[0], bounds[1], bounds[2] - bounds[0] + 1.0, bounds[3] - bounds[1] + 1.0]);
-    let from_reach = reach
-        .is_some()
-        .then(|| [reach.x0, reach.y0, (reach.x1 - reach.x0).max(1.0), (reach.y1 - reach.y0).max(1.0)]);
+    let from_bounds = (bounds[2] > bounds[0] && bounds[3] > bounds[1]).then(|| {
+        [
+            bounds[0],
+            bounds[1],
+            bounds[2] - bounds[0] + 1.0,
+            bounds[3] - bounds[1] + 1.0,
+        ]
+    });
+    let from_reach = reach.is_some().then(|| {
+        [
+            reach.x0,
+            reach.y0,
+            (reach.x1 - reach.x0).max(1.0),
+            (reach.y1 - reach.y0).max(1.0),
+        ]
+    });
     // The frame, unless what was drawn is nowhere in it: a writer's frame
     // in the wrong units is not the picture's.
     let meets = |v: &[f64; 4]| {
         !reach.is_some()
-            || (v[0] <= reach.x1 && v[0] + v[2] >= reach.x0 && v[1] <= reach.y1 && v[1] + v[3] >= reach.y0)
+            || (v[0] <= reach.x1
+                && v[0] + v[2] >= reach.x0
+                && v[1] <= reach.y1
+                && v[1] + v[3] >= reach.y0)
     };
     let view = [from_frame, from_bounds, from_reach]
         .into_iter()
@@ -125,7 +144,9 @@ fn points(r: &[u8], at: usize, n: usize, wide: bool) -> Vec<(f64, f64)> {
 fn polys(r: &[u8], wide: bool) -> Vec<Vec<(f64, f64)>> {
     let n = (r.u32_at(24) as usize).min(MOST_POINTS);
     let total = r.u32_at(28) as usize;
-    let counts: Vec<usize> = (0..n.min(r.len() / 4)).map(|i| r.u32_at(32 + i * 4) as usize).collect();
+    let counts: Vec<usize> = (0..n.min(r.len() / 4))
+        .map(|i| r.u32_at(32 + i * 4) as usize)
+        .collect();
     let all = points(r, 32 + n * 4, total, wide);
     let mut out = Vec::with_capacity(counts.len());
     let mut from = 0usize;
@@ -184,7 +205,15 @@ fn logfont(r: &[u8], at: usize) -> Font {
 /// `n` palette entries from `at`: red, green, blue and a flag.
 fn palette_entries(r: &[u8], at: usize, n: usize) -> Vec<Rgb> {
     let room = r.len().saturating_sub(at) / 4;
-    (0..n.min(room).min(256)).map(|i| [r.u8_at(at + i * 4), r.u8_at(at + i * 4 + 1), r.u8_at(at + i * 4 + 2)]).collect()
+    (0..n.min(room).min(256))
+        .map(|i| {
+            [
+                r.u8_at(at + i * 4),
+                r.u8_at(at + i * 4 + 1),
+                r.u8_at(at + i * 4 + 2),
+            ]
+        })
+        .collect()
 }
 
 fn brush(style: u32, color: Rgb, hatch: u32) -> Brush {
@@ -225,9 +254,17 @@ fn record(p: &mut Player, kind: u32, r: &[u8]) {
         12 => p.dc.vp_org = point(r, 8),
         31 | 32 => {
             let scale = |v: f64, num: i32, den: i32| {
-                if den == 0 { v } else { v * f64::from(num) / f64::from(den) }
+                if den == 0 {
+                    v
+                } else {
+                    v * f64::from(num) / f64::from(den)
+                }
             };
-            let ext = if kind == 31 { &mut p.dc.vp_ext } else { &mut p.dc.win_ext };
+            let ext = if kind == 31 {
+                &mut p.dc.vp_ext
+            } else {
+                &mut p.dc.win_ext
+            };
             *ext = (
                 scale(ext.0, r.i32_at(8), r.i32_at(12)),
                 scale(ext.1, r.i32_at(16), r.i32_at(20)),
@@ -315,7 +352,15 @@ fn record(p: &mut Player, kind: u32, r: &[u8]) {
         }
         93 | 94 => {
             let picture = bitmap(r, 16).and_then(|(bmi, bits)| {
-                dib::picture(bmi, bits, r.u32_at(12), &Options { palette: &p.palette, ..Options::default() })
+                dib::picture(
+                    bmi,
+                    bits,
+                    r.u32_at(12),
+                    &Options {
+                        palette: &p.palette,
+                        ..Options::default()
+                    },
+                )
             });
             let b = match picture {
                 Some(pic) => Brush::Pattern(Rc::new(pic)),
@@ -326,7 +371,10 @@ fn record(p: &mut Player, kind: u32, r: &[u8]) {
         82 => p.put_object(r.u32_at(8) as usize, Object::Font(logfont(r, 12))),
         49 => {
             let n = usize::from(r.u16_at(14));
-            p.put_object(r.u32_at(8) as usize, Object::Palette(palette_entries(r, 16, n)));
+            p.put_object(
+                r.u32_at(8) as usize,
+                Object::Palette(palette_entries(r, 16, n)),
+            );
         }
         48 => {
             let slot = r.u32_at(8);
@@ -437,7 +485,16 @@ fn record(p: &mut Player, kind: u32, r: &[u8]) {
                 i64::from(r.i32_at(44)),
             ];
             let picture = bitmap(r, 48).and_then(|(bmi, bits)| {
-                dib::picture(bmi, bits, r.u32_at(64), &Options { part: Some(part), palette: &p.palette, ..Options::default() })
+                dib::picture(
+                    bmi,
+                    bits,
+                    r.u32_at(64),
+                    &Options {
+                        part: Some(part),
+                        palette: &p.palette,
+                        ..Options::default()
+                    },
+                )
             });
             if let Some(pic) = picture {
                 p.image(x, y, part[2] as f64, part[3] as f64, &pic, 0x00CC_0020, 1.0);
@@ -555,7 +612,15 @@ fn mask_blit(p: &mut Player, r: &[u8]) {
     let mask = bitmap(r, 112);
     let picture = match mask {
         Some((mbmi, mbits)) => dib::masked(bmi, bits, r.u32_at(80), mbmi, mbits),
-        None => dib::picture(bmi, bits, r.u32_at(80), &Options { palette: &p.palette, ..Options::default() }),
+        None => dib::picture(
+            bmi,
+            bits,
+            r.u32_at(80),
+            &Options {
+                palette: &p.palette,
+                ..Options::default()
+            },
+        ),
     };
     if let Some(pic) = picture {
         p.image(x, y, w, h, &pic, 0x00CC_0020, 1.0);
@@ -598,7 +663,10 @@ fn gradient(p: &mut Player, r: &[u8]) {
             p.gradient_triangle([a.0, b.0, c.0], [a.1, b.1, c.1]);
         } else {
             let o = at + i * 8;
-            let (Some(a), Some(b)) = (vertex(r.u32_at(o) as usize), vertex(r.u32_at(o + 4) as usize)) else {
+            let (Some(a), Some(b)) = (
+                vertex(r.u32_at(o) as usize),
+                vertex(r.u32_at(o + 4) as usize),
+            ) else {
                 continue;
             };
             p.gradient_rect(a.0, b.0, a.1, b.1, mode == 1);
@@ -617,7 +685,10 @@ fn text(p: &mut Player, r: &[u8], at: usize, wide: bool) {
     let off_dx = r.u32_at(at + 36) as usize;
     let string = if wide {
         let units: Vec<u16> = (0..n)
-            .map_while(|i| r.get(off + i * 2..off + i * 2 + 2).map(|b| u16::from_le_bytes([b[0], b[1]])))
+            .map_while(|i| {
+                r.get(off + i * 2..off + i * 2 + 2)
+                    .map(|b| u16::from_le_bytes([b[0], b[1]]))
+            })
             .collect();
         String::from_utf16_lossy(&units)
     } else {
@@ -627,7 +698,10 @@ fn text(p: &mut Player, r: &[u8], at: usize, wide: bool) {
     let per = if options & 0x2000 != 0 { 2 } else { 1 };
     let dx: Vec<f64> = if off_dx > 0 {
         (0..n * per)
-            .map_while(|i| r.get(off_dx + i * 4..off_dx + i * 4 + 4).map(|_| f64::from(r.i32_at(off_dx + i * 4))))
+            .map_while(|i| {
+                r.get(off_dx + i * 4..off_dx + i * 4 + 4)
+                    .map(|_| f64::from(r.i32_at(off_dx + i * 4)))
+            })
             .collect()
     } else {
         Vec::new()

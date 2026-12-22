@@ -24,6 +24,11 @@ notify            = { workspace = true }
 [target.'cfg(unix)'.dependencies]
 libc = { workspace = true }
 
+# FSEvents itself, for its history: `notify` listens from now only. In the tree
+# already, underneath `notify`.
+[target.'cfg(target_os = "macos")'.dependencies]
+fsevent-sys = "4.1"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true, features = ["Win32_System_Threading"] }
 

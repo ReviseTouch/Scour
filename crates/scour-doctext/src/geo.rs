@@ -73,7 +73,11 @@ pub fn flow(bytes: &[u8], like: &str) -> Result<Flow, String> {
 fn kml_in_zip(bytes: &[u8]) -> Result<Vec<u8>, String> {
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| e.to_string())?;
     let name = (0..zip.len())
-        .filter_map(|i| zip.name_for_index(i).and_then(Result::ok).map(|n| n.to_string()))
+        .filter_map(|i| {
+            zip.name_for_index(i)
+                .and_then(Result::ok)
+                .map(|n| n.to_string())
+        })
         .filter(|n| n.to_ascii_lowercase().ends_with(".kml"))
         .min_by_key(|n| (n != "doc.kml", n.len()))
         .ok_or("no KML inside")?;
@@ -268,7 +272,10 @@ fn xml(bytes: &[u8]) -> Result<Geo, String> {
                         }
                     }
                     (_, "coord") => {
-                        let v: Vec<f64> = t.split_whitespace().filter_map(|n| n.parse().ok()).collect();
+                        let v: Vec<f64> = t
+                            .split_whitespace()
+                            .filter_map(|n| n.parse().ok())
+                            .collect();
                         if v.len() >= 2 {
                             let i = gx_start;
                             gx_start += 1;
@@ -384,7 +391,9 @@ impl Geo {
                 format!(
                     "{} · {} points",
                     scour_mesh::grouped(segs),
-                    scour_mesh::grouped(self.lines.iter().flat_map(|l| &l.segs).map(Vec::len).sum())
+                    scour_mesh::grouped(
+                        self.lines.iter().flat_map(|l| &l.segs).map(Vec::len).sum()
+                    )
                 ),
             );
         }
@@ -483,7 +492,13 @@ impl Geo {
             listed(
                 &mut b,
                 &["Name", "Kind", "Latitude", "Longitude", "Elevation"],
-                vec![Align::Left, Align::Left, Align::Right, Align::Right, Align::Right],
+                vec![
+                    Align::Left,
+                    Align::Left,
+                    Align::Right,
+                    Align::Right,
+                    Align::Right,
+                ],
                 &rows,
             );
         }
@@ -493,9 +508,11 @@ impl Geo {
     fn bounds(&self) -> Option<(f64, f64, f64, f64)> {
         let mut it = self.all().filter(|p| p.x.is_finite() && p.y.is_finite());
         let first = it.next()?;
-        Some(it.fold((first.x, first.y, first.x, first.y), |(a, b, c, d), p| {
-            (a.min(p.x), b.min(p.y), c.max(p.x), d.max(p.y))
-        }))
+        Some(
+            it.fold((first.x, first.y, first.x, first.y), |(a, b, c, d), p| {
+                (a.min(p.x), b.min(p.y), c.max(p.x), d.max(p.y))
+            }),
+        )
     }
 
     /// How far it reaches east to west, along its middle.
@@ -802,9 +819,15 @@ fn geometry(v: &serde_json::Value, name: &str, g: &mut Geo, depth: usize) {
 /// A shapefile's shapes: points, lines and polygons, with or without
 /// heights; their names are in the `.dbf` beside it.
 fn shapefile(b: &[u8]) -> Result<Geo, String> {
-    let be = |at: usize| -> Option<i32> { Some(i32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?)) };
-    let le = |at: usize| -> Option<i32> { Some(i32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?)) };
-    let f64le = |at: usize| -> Option<f64> { Some(f64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?)) };
+    let be = |at: usize| -> Option<i32> {
+        Some(i32::from_be_bytes(b.get(at..at + 4)?.try_into().ok()?))
+    };
+    let le = |at: usize| -> Option<i32> {
+        Some(i32::from_le_bytes(b.get(at..at + 4)?.try_into().ok()?))
+    };
+    let f64le = |at: usize| -> Option<f64> {
+        Some(f64::from_le_bytes(b.get(at..at + 8)?.try_into().ok()?))
+    };
     if be(0) != Some(9994) || le(28) != Some(1000) {
         return Err("not a shapefile".into());
     }
@@ -814,10 +837,7 @@ fn shapefile(b: &[u8]) -> Result<Geo, String> {
         ..Geo::default()
     };
     let bbox = [f64le(36), f64le(44), f64le(52), f64le(60)];
-    g.planar = bbox
-        .iter()
-        .flatten()
-        .any(|v| v.abs() > 180.0 + 1e-9)
+    g.planar = bbox.iter().flatten().any(|v| v.abs() > 180.0 + 1e-9)
         || bbox[1].is_some_and(|y| y.abs() > 90.0)
         || bbox[3].is_some_and(|y| y.abs() > 90.0);
     let mut at = 100;
@@ -843,7 +863,8 @@ fn shapefile(b: &[u8]) -> Result<Geo, String> {
             8 | 18 | 28 => {
                 let n = le(rec + 36).unwrap_or(0).max(0) as usize;
                 for i in 0..n.min(MOST_POINTS) {
-                    if let (Some(x), Some(y)) = (f64le(rec + 40 + i * 16), f64le(rec + 48 + i * 16)) {
+                    if let (Some(x), Some(y)) = (f64le(rec + 40 + i * 16), f64le(rec + 48 + i * 16))
+                    {
                         g.marks.push(Mark {
                             name: String::new(),
                             kind: "Point",
@@ -976,6 +997,12 @@ mod tests {
     fn what_is_no_place_is_refused() {
         assert!(flow(b"<html></html>", "gpx").is_err());
         assert!(flow(b"{}", "geojson").is_err());
-        assert!(flow(b"not a shapefile at all, not even close to 100 bytes", "shp").is_err());
+        assert!(
+            flow(
+                b"not a shapefile at all, not even close to 100 bytes",
+                "shp"
+            )
+            .is_err()
+        );
     }
 }

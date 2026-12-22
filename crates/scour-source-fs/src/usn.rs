@@ -139,17 +139,17 @@ pub(crate) fn under(path: &str, roots: &[String]) -> bool {
 
 /// How old a journal position must be before it is written down: longer than
 /// the index takes to keep what it was told (`persist_every`, thirty seconds).
-const KEEP_LAG: std::time::Duration = std::time::Duration::from_secs(45);
+pub(crate) const KEEP_LAG: std::time::Duration = std::time::Duration::from_secs(45);
 
 /// `journal-id usn`, as [`write_kept`] leaves it.
-fn read_kept(path: &std::path::Path) -> Option<(u64, i64)> {
+pub(crate) fn read_kept(path: &std::path::Path) -> Option<(u64, i64)> {
     let text = std::fs::read_to_string(path).ok()?;
     let mut it = text.split_whitespace();
     Some((it.next()?.parse().ok()?, it.next()?.parse().ok()?))
 }
 
 /// Replaced whole, through a rename: a half-written position is no position.
-fn write_kept(path: &std::path::Path, journal: u64, usn: i64) {
+pub(crate) fn write_kept(path: &std::path::Path, journal: u64, usn: i64) {
     let tmp = path.with_extension("tmp");
     if std::fs::write(&tmp, format!("{journal} {usn}\n")).is_ok() {
         let _ = std::fs::rename(&tmp, path);
@@ -165,7 +165,7 @@ const WALK_AT_LEAST: std::time::Duration = std::time::Duration::from_secs(24 * 6
 /// Whether the source is owed a start walk whatever the journal says: no walk
 /// noted within [`WALK_AT_LEAST`], by the clock on the wall — an uptime clock
 /// starts again with every boot, and a machine shut down daily never got one.
-fn walk_due(stamp: &std::path::Path) -> bool {
+pub(crate) fn walk_due(stamp: &std::path::Path) -> bool {
     std::fs::metadata(stamp)
         .and_then(|m| m.modified())
         .ok()
@@ -173,9 +173,8 @@ fn walk_due(stamp: &std::path::Path) -> bool {
         .is_none_or(|age| age >= WALK_AT_LEAST)
 }
 
-/// Noted as the start walk is queued. A walk cut short by a shutdown still
-/// counts, which bounds the cost to a day rather than closing the gap.
-fn walked_now(stamp: &std::path::Path) {
+/// Noted once a whole walk has ended and its rows are on disk.
+pub(crate) fn walked_now(stamp: &std::path::Path) {
     let _ = std::fs::write(stamp, b"");
 }
 
@@ -292,12 +291,11 @@ mod imp {
             }
             _ => (journal.NextUsn, false),
         };
-        let stamp = source
-            .journal_dir()
-            .map(|d| d.join(format!("walked-{}", source.source_id().0)));
+        let stamp = source.walk_stamp();
         let caught_up = caught_up && stamp.as_deref().is_some_and(|s| !super::walk_due(s));
         if !caught_up && let Some(s) = &stamp {
-            super::walked_now(s);
+            // Until a walk ends, the next start owes one.
+            let _ = std::fs::remove_file(s);
         }
         let name = scour_core::Source::describe(source).name;
         scour_core::note!(

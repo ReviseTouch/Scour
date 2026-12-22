@@ -46,10 +46,7 @@ pub(super) fn head_of(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark:
                     format!(" {}", look.kind),
                     Style::new().fg(theme.key()).add_modifier(Modifier::BOLD),
                 ),
-                Span::styled(
-                    format!("  ·  {shape_said}"),
-                    Style::new().fg(theme.ink_3()),
-                ),
+                Span::styled(format!("  ·  {shape_said}"), Style::new().fg(theme.ink_3())),
             ]));
             copies_of(&mut lines, body, app, theme, mark);
             // What a terminal can always say about a file, for the ones with no

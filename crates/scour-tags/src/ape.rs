@@ -108,7 +108,10 @@ fn musepack8<R: Read + Seek>(src: &mut Src<R>, at: u64) -> io::Result<Option<(u6
                 break;
             };
             let Some(&f) = body.get(5 + a + c) else { break };
-            let rate = MUSEPACK_RATES.get(usize::from(f >> 5)).copied().unwrap_or(0);
+            let rate = MUSEPACK_RATES
+                .get(usize::from(f >> 5))
+                .copied()
+                .unwrap_or(0);
             return Ok(Some((samples.saturating_sub(silence), rate)));
         }
         if size < 3 || !key.iter().all(u8::is_ascii_uppercase) {
@@ -158,7 +161,10 @@ fn apply(b: &[u8], count: u32, found: &mut Found) {
         let (Some(len), Some(flags)) = (le32(b, pos), le32(b, pos + 4)) else {
             return;
         };
-        let Some(key_len) = b.get(pos + 8..).and_then(|k| k.iter().position(|&x| x == 0)) else {
+        let Some(key_len) = b
+            .get(pos + 8..)
+            .and_then(|k| k.iter().position(|&x| x == 0))
+        else {
             return;
         };
         let key = String::from_utf8_lossy(&b[pos + 8..pos + 8 + key_len]).to_ascii_lowercase();
@@ -174,7 +180,9 @@ fn apply(b: &[u8], count: u32, found: &mut Found) {
                 && z + 1 < v.len()
             {
                 let kind = if key.contains("front") { 3 } else { 0 };
-                found.pictures.push((kind, crate::info::picture(v[z + 1..].to_vec(), "")));
+                found
+                    .pictures
+                    .push((kind, crate::info::picture(v[z + 1..].to_vec(), "")));
             }
             continue;
         }

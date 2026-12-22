@@ -89,6 +89,65 @@ pub struct FsSource {
     asking: Option<std::sync::Arc<crate::consent::Asking>>,
 }
 
+/// How long the filesystems under a source may take to say what they are. A mount
+/// whose server is gone never says, and the service asks before it answers anybody.
+const PROMISES_WAIT: std::time::Duration = std::time::Duration::from_secs(5);
+
+/// What the filesystems under a source's roots say of themselves.
+struct Promises {
+    traits: FsTraits,
+    medium: crate::fs::Medium,
+    probes: Vec<crate::pulse::Probe>,
+    nested: Vec<PathBuf>,
+    disk: Option<String>,
+}
+
+impl Promises {
+    /// [`Promises::ask`] on a thread of its own, or the least anything promises when
+    /// it does not answer in time: on a disk no other source is on, so that none
+    /// waits for a walk of it.
+    fn within(wait: std::time::Duration, roots: &[PathBuf]) -> Promises {
+        let (tell, told) = std::sync::mpsc::channel();
+        let asked = roots.to_vec();
+        let thread = std::thread::Builder::new().spawn(move || {
+            let _ = tell.send(Promises::ask(&asked));
+        });
+        let answer = thread.ok().and_then(|_| told.recv_timeout(wait).ok());
+        answer.unwrap_or_else(|| Promises {
+            traits: FsTraits::UNKNOWN,
+            medium: crate::fs::Medium::Unknown,
+            probes: roots.iter().map(|_| crate::pulse::Probe::None).collect(),
+            nested: Vec::new(),
+            disk: roots.first().map(|r| format!("silent:{}", r.display())),
+        })
+    }
+
+    fn ask(roots: &[PathBuf]) -> Promises {
+        // One `statfs` per root. A source spanning two takes the narrower promise.
+        let traits = roots
+            .iter()
+            .map(|r| crate::fs::traits_of(r))
+            .reduce(FsTraits::and)
+            .unwrap_or(FsTraits::UNKNOWN);
+        // The slowest root decides: one spinning disk makes twenty threads wrong for all.
+        let medium = roots
+            .iter()
+            .map(|r| crate::fs::medium_of(r))
+            .reduce(|a, b| if a.threads(64) <= b.threads(64) { a } else { b })
+            .unwrap_or(crate::fs::Medium::Unknown);
+        let probes = roots.iter().map(|r| crate::pulse::probe_for(r)).collect();
+        let nested = roots.iter().flat_map(|r| crate::pulse::nested(r)).collect();
+        let disk = roots.first().and_then(|r| crate::fs::disk_of(r));
+        Promises {
+            traits,
+            medium,
+            probes,
+            nested,
+            disk,
+        }
+    }
+}
+
 /// An identity a walker thread takes before it reads anything: a service on
 /// Windows reads a network share as the person who added it, since the share
 /// does not know SYSTEM. Impersonation belongs to a thread, so it is asked for
@@ -106,21 +165,13 @@ impl std::fmt::Debug for WalkAs {
 
 impl FsSource {
     pub fn new(id: SourceId, name: impl Into<String>, roots: Vec<PathBuf>) -> Self {
-        // One `statfs` per root. A source spanning two takes the narrower promise.
-        let traits = roots
-            .iter()
-            .map(|r| crate::fs::traits_of(r))
-            .reduce(FsTraits::and)
-            .unwrap_or(FsTraits::UNKNOWN);
-        // The slowest root decides: one spinning disk makes twenty threads wrong for all.
-        let medium = roots
-            .iter()
-            .map(|r| crate::fs::medium_of(r))
-            .reduce(|a, b| if a.threads(64) <= b.threads(64) { a } else { b })
-            .unwrap_or(crate::fs::Medium::Unknown);
-        let probes = roots.iter().map(|r| crate::pulse::probe_for(r)).collect();
-        let nested = roots.iter().flat_map(|r| crate::pulse::nested(r)).collect();
-        let disk = roots.first().and_then(|r| crate::fs::disk_of(r));
+        let Promises {
+            traits,
+            medium,
+            probes,
+            nested,
+            disk,
+        } = Promises::within(PROMISES_WAIT, &roots);
         Self {
             id,
             name: name.into(),
@@ -219,6 +270,12 @@ impl FsSource {
         self.journal_dir.as_deref()
     }
 
+    /// The file whose age is that of the last whole walk that ended.
+    pub(crate) fn walk_stamp(&self) -> Option<PathBuf> {
+        let dir = self.journal_dir.as_ref()?;
+        Some(dir.join(format!("walked-{}", self.id.0)))
+    }
+
     /// See [`WalkAs`].
     pub fn with_walk_as(mut self, walk_as: Option<WalkAs>) -> Self {
         self.walk_as = walk_as;
@@ -295,6 +352,16 @@ impl Source for FsSource {
 
     fn disk(&self) -> Option<String> {
         self.disk.clone()
+    }
+
+    fn walked(&self, whole: bool) {
+        match self.walk_stamp() {
+            Some(stamp) if whole => crate::usn::walked_now(&stamp),
+            Some(stamp) => {
+                let _ = std::fs::remove_file(stamp);
+            }
+            None => {}
+        }
     }
 
     fn pulse(&self) -> Option<u64> {
@@ -428,14 +495,18 @@ impl Source for FsSource {
 
         // An unreadable root and a genuinely empty one both come back `entries: 0`,
         // and reconciling the first deletes the source; an unmounted mount is a
-        // readable, empty directory. Distrusted per root, and for whole sources only.
+        // readable, empty directory. Distrusted per root, also when a root is walked
+        // by name — what an unmount asks for — and never for a folder inside one.
         let whole_source = opts.subtree.is_none();
         let before: Vec<(PathBuf, Option<u64>)> = roots
             .iter()
             .map(|r| {
                 let ok = match std::fs::read_dir(r) {
                     Err(_) => false,
-                    Ok(mut entries) => !(whole_source && entries.next().is_none()),
+                    Ok(mut entries) => {
+                        let is_root = whole_source || self.roots.contains(r);
+                        !(is_root && entries.next().is_none())
+                    }
                 };
                 (r.clone(), ok.then(|| device_of(r)).flatten())
             })
@@ -477,6 +548,8 @@ impl Source for FsSource {
         let want_meta = !opts.skip_metadata;
         let real_modes = self.traits.real_modes;
         let rules = &rules;
+        #[cfg(target_os = "macos")]
+        let bulk = std::env::var_os("SCOUR_WALK_LSTAT").is_none();
         let asking = self.asking.as_ref();
         // Places gone around, from the reading threads.
         let waiting = std::sync::Mutex::new(Vec::<String>::new());
@@ -506,10 +579,25 @@ impl Source for FsSource {
 
                 // Skipping the per-entry `stat` is a usable index in a minute
                 // rather than ten; sizes and dates arrive in a second pass.
-                let md = if want_meta {
-                    found.metadata().ok()
-                } else {
-                    None
+                // Refused, the entry goes on as `Meta::UNKNOWN`, which the index
+                // never writes over a row it already knows.
+                #[cfg(target_os = "macos")]
+                if want_meta
+                    && bulk
+                    && found.file_type().is_file()
+                    && !found.path_is_symlink()
+                    && let Some(meta) = crate::bulk::meta(found.path())
+                {
+                    let entry = entry_from(src_id, &normalised, meta, false, false, real_modes);
+                    return Visit::Take(entry);
+                }
+                let md = match want_meta.then(|| found.metadata()) {
+                    Some(Ok(md)) => Some(md),
+                    // Gone since it was listed: not a row.
+                    Some(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                        return Visit::Prune;
+                    }
+                    _ => None,
                 };
                 let entry = entry_of(src_id, &normalised, md.as_ref(), is_dir, real_modes);
                 // Its own `stat` is the parent's to give; what is inside waits.
@@ -642,13 +730,26 @@ pub(crate) fn entry_of(
     is_dir: bool,
     real_modes: bool,
 ) -> Entry {
+    let meta = md
+        .map(|m| Meta::from_std(m, is_dir))
+        .unwrap_or(Meta::UNKNOWN);
+    let is_link = md.is_some_and(|m| m.file_type().is_symlink());
+    entry_from(source, path, meta, is_dir, is_link, real_modes)
+}
+
+/// [`entry_of`], with the metadata read already.
+pub(crate) fn entry_from(
+    source: SourceId,
+    path: &str,
+    mut meta: Meta,
+    is_dir: bool,
+    is_link: bool,
+    real_modes: bool,
+) -> Entry {
     // **The path, always.** A row is a name, not an object: save-by-rename leaves
     // the old inode's row with nothing able to say it is gone. Measured on the
     // live index, 267 rows at one path — one per save.
     let id = EntryId::path_hash(source, path);
-    let mut meta = md
-        .map(|m| Meta::from_std(m, is_dir))
-        .unwrap_or(Meta::UNKNOWN);
     // A mode the mount invented is not a mode: `/mnt/depo` is mounted 0022, so
     // 293,811 files there classified `exec` against 21,342 beside it. Replaced
     // rather than zeroed, so `mode_string` still prints something true — the
@@ -656,7 +757,7 @@ pub(crate) fn entry_of(
     // (Colpan, 19 November: 90 of them). Windows says no kind in the mode.
     if !real_modes && meta != Meta::UNKNOWN {
         let kind = match meta.mode & 0o170000 {
-            0 if md.is_some_and(|m| m.file_type().is_symlink()) => 0o120000,
+            0 if is_link => 0o120000,
             0 if is_dir => 0o040000,
             0 => 0o100000,
             kind => kind,

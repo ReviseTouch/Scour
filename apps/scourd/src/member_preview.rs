@@ -76,7 +76,9 @@ fn scoped_fenced(
             path: full.to_owned(),
         }),
         Err(MemberError::TooLarge { size, limit }) => Ok(Outcome::TooLarge { size, limit }),
-        Err(_) => Err(Error::unsupported("cannot unpack this archive entry for preview")),
+        Err(_) => Err(Error::unsupported(
+            "cannot unpack this archive entry for preview",
+        )),
     }
 }
 

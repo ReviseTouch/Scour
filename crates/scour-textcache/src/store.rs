@@ -364,9 +364,7 @@ impl Store {
     pub fn put(&self, key: &Key, kept: &Kept) -> io::Result<()> {
         let mut inner = self.shared.inner.lock();
         if let Kept::Words(text) = kept
-            && (inner.full
-                || text.len() > u32::MAX as usize
-                || !inner.table.has_room(&key.path))
+            && (inner.full || text.len() > u32::MAX as usize || !inner.table.has_room(&key.path))
         {
             if let Some(old) = inner.table.remove(&key.path) {
                 inner.dead += u64::from(old.len);

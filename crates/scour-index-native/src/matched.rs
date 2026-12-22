@@ -42,36 +42,32 @@ impl Matched {
             let visited = fill_slice(seg, plan, blocks, 0, &mut bits, has_veto, veto);
             return Matched { bits, visited };
         }
-        let per = bits
-            .len()
-            .div_ceil(threads)
-            .div_ceil(SLICE_BYTES)
-            .max(1)
-            * SLICE_BYTES;
-        let visited = std::thread::scope(|scope| {
-            let mut tasks = Vec::with_capacity(threads);
-            for (k, slice) in bits.chunks_mut(per).enumerate() {
-                let byte_offset = k * per;
-                let block_lo = ((byte_offset * 8) / BLOCK) as u32;
-                let block_hi = ((byte_offset + slice.len()) * 8).div_ceil(BLOCK) as u32;
-                let start = blocks.partition_point(|&b| b < block_lo);
-                let end = start + blocks[start..].partition_point(|&b| b < block_hi);
-                let sub = &blocks[start..end];
-                if sub.is_empty() {
-                    continue;
+        let per = bits.len().div_ceil(threads).div_ceil(SLICE_BYTES).max(1) * SLICE_BYTES;
+        let visited =
+            std::thread::scope(|scope| {
+                let mut tasks = Vec::with_capacity(threads);
+                for (k, slice) in bits.chunks_mut(per).enumerate() {
+                    let byte_offset = k * per;
+                    let block_lo = ((byte_offset * 8) / BLOCK) as u32;
+                    let block_hi = ((byte_offset + slice.len()) * 8).div_ceil(BLOCK) as u32;
+                    let start = blocks.partition_point(|&b| b < block_lo);
+                    let end = start + blocks[start..].partition_point(|&b| b < block_hi);
+                    let sub = &blocks[start..end];
+                    if sub.is_empty() {
+                        continue;
+                    }
+                    tasks.push(scope.spawn(move || {
+                        fill_slice(seg, plan, sub, byte_offset, slice, has_veto, veto)
+                    }));
                 }
-                tasks.push(scope.spawn(move || {
-                    fill_slice(seg, plan, sub, byte_offset, slice, has_veto, veto)
-                }));
-            }
-            tasks
-                .into_iter()
-                .map(|t| match t.join() {
-                    Ok(v) => v,
-                    Err(p) => std::panic::resume_unwind(p),
-                })
-                .sum()
-        });
+                tasks
+                    .into_iter()
+                    .map(|t| match t.join() {
+                        Ok(v) => v,
+                        Err(p) => std::panic::resume_unwind(p),
+                    })
+                    .sum()
+            });
         Matched { bits, visited }
     }
 
@@ -95,10 +91,7 @@ fn fill_slice(
         for (from, to) in runs {
             visited += (to - from) as u64;
             for row in from..to {
-                if seg.is_alive(row)
-                    && plan.accepts(seg, row, b"")
-                    && (!has_veto || !veto(row))
-                {
+                if seg.is_alive(row) && plan.accepts(seg, row, b"") && (!has_veto || !veto(row)) {
                     slice[row / 8 - byte_offset] |= 1 << (row % 8);
                 }
             }
@@ -107,10 +100,7 @@ fn fill_slice(
         for (from, to) in runs {
             seg.folded.walk_range(from, to, |row, name| {
                 visited += 1;
-                if seg.is_alive(row)
-                    && plan.accepts(seg, row, name)
-                    && (!has_veto || !veto(row))
-                {
+                if seg.is_alive(row) && plan.accepts(seg, row, name) && (!has_veto || !veto(row)) {
                     slice[row / 8 - byte_offset] |= 1 << (row % 8);
                 }
                 true

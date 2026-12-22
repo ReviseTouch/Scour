@@ -52,7 +52,9 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
 fn content(d: &[u8], found: &mut Found) {
     let mut at = 10;
     for i in 0..4 {
-        let Some(len) = be16(d, at).map(usize::from) else { return };
+        let Some(len) = be16(d, at).map(usize::from) else {
+            return;
+        };
         let v = text::single(d.get(at + 2..at + 2 + len).unwrap_or_default());
         match i {
             0 => put(&mut found.info.title, &v),
@@ -69,22 +71,27 @@ fn media(d: &[u8], found: &mut Found) {
     let Some(&name_len) = d.get(40) else { return };
     let at = 41 + usize::from(name_len);
     let Some(&mime_len) = d.get(at) else { return };
-    let mime = d.get(at + 1..at + 1 + usize::from(mime_len)).unwrap_or_default();
-    let specific = d.get(at + 1 + usize::from(mime_len) + 4..).unwrap_or_default();
+    let mime = d
+        .get(at + 1..at + 1 + usize::from(mime_len))
+        .unwrap_or_default();
+    let specific = d
+        .get(at + 1 + usize::from(mime_len) + 4..)
+        .unwrap_or_default();
     if mime.starts_with(b"audio/") {
         found.stream(Kind::Audio, &audio_codec(specific));
     } else if mime.starts_with(b"video/") {
         let vido = specific.windows(4).position(|w| w == b"VIDO");
-        let codec = vido
-            .and_then(|v| specific.get(v + 4..v + 8))
-            .map_or_else(|| "RealVideo".to_owned(), |c| match c {
+        let codec = vido.and_then(|v| specific.get(v + 4..v + 8)).map_or_else(
+            || "RealVideo".to_owned(),
+            |c| match c {
                 b"RV10" | b"RV13" => "RealVideo 1".to_owned(),
                 b"RV20" => "RealVideo 2".to_owned(),
                 b"RV30" => "RealVideo 3".to_owned(),
                 b"RV40" => "RealVideo 4".to_owned(),
                 b"RV60" => "RealVideo 6".to_owned(),
                 _ => text::single(c),
-            });
+            },
+        );
         let size = vido
             .and_then(|v| be16(specific, v + 8).zip(be16(specific, v + 10)))
             .filter(|&(w, h)| w > 0 && h > 0)

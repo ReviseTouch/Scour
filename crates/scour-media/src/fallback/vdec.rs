@@ -3,8 +3,8 @@
 
 use zune_jpeg::zune_core::bytestream::ZCursor;
 
-use crate::Frame;
 use super::yuv;
+use crate::Frame;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum VideoCodec {
@@ -349,7 +349,13 @@ fn decode_mjpeg(bytes: &[u8], fit: (u32, u32)) -> Option<Frame> {
     let pixels = dec.decode().ok()?;
     let info = dec.info()?;
     let ch = usize::from(info.components);
-    yuv::scale_rgb(&pixels, ch, u32::from(info.width), u32::from(info.height), fit)
+    yuv::scale_rgb(
+        &pixels,
+        ch,
+        u32::from(info.width),
+        u32::from(info.height),
+        fit,
+    )
 }
 
 fn is_annex_b(b: &[u8]) -> bool {

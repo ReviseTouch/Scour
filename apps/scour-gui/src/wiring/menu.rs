@@ -221,7 +221,11 @@ pub(crate) fn wire(wiring: &Wiring) {
                 "open" => open(&path),
                 // The row itself, selected in its folder: opening the folder
                 // alone did nothing to one already open, and showed nothing.
-                "folder" => scour_openers::reveal(&[crate::archive_extract::disk_container_path(&path).as_path()]),
+                "folder" => {
+                    scour_openers::reveal(&[
+                        crate::archive_extract::disk_container_path(&path).as_path()
+                    ])
+                }
                 "folders" => {
                     let native: Vec<std::path::PathBuf> = chosen
                         .iter()

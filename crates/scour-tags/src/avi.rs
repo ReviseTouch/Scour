@@ -34,7 +34,8 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
                                 }
                             }
                             b"LIST" if d.starts_with(b"odml") => {
-                                if let Some((_, dmlh)) = chunks(&d[4..]).find(|(i, _)| *i == b"dmlh")
+                                if let Some((_, dmlh)) =
+                                    chunks(&d[4..]).find(|(i, _)| *i == b"dmlh")
                                 {
                                     frames = frames.max(le32(dmlh, 0).unwrap_or(0));
                                 }
@@ -90,7 +91,10 @@ fn stream(b: &[u8], found: &mut Found) -> Option<f64> {
             (rate > 0).then(|| f64::from(length) * f64::from(scale) / f64::from(rate))
         }
         b"auds" => {
-            found.stream(Kind::Audio, wav::codec(f.get(..2).map(|c| u16::from_le_bytes([c[0], c[1]]))));
+            found.stream(
+                Kind::Audio,
+                wav::codec(f.get(..2).map(|c| u16::from_le_bytes([c[0], c[1]]))),
+            );
             None
         }
         b"txts" => {

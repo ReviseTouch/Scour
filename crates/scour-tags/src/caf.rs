@@ -32,7 +32,11 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
             b"pakt" => valid = be64(&src.at(body, 16)?, 8),
             // A size of all ones runs to the file's end; four bytes count edits.
             b"data" => {
-                let len = if size == u64::MAX { src.len - body } else { size };
+                let len = if size == u64::MAX {
+                    src.len - body
+                } else {
+                    size
+                };
                 data = Some(len.saturating_sub(4));
             }
             b"info" if size <= MAX_CHUNK => info(&src.at(body, size as usize)?, found),
@@ -49,7 +53,9 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
     found.stream(Kind::Audio, &codec(&format));
     let frames = match (valid, data) {
         (Some(v), _) if v > 0 => Some(v as f64),
-        (_, Some(d)) if per_packet > 0 => Some(d as f64 / f64::from(per_packet) * f64::from(frames_per.max(1))),
+        (_, Some(d)) if per_packet > 0 => {
+            Some(d as f64 / f64::from(per_packet) * f64::from(frames_per.max(1)))
+        }
         _ => None,
     };
     if let Some(f) = frames

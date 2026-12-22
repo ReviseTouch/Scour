@@ -157,9 +157,15 @@ pub(super) fn api_preview(
         .then(|| scour_preview::plugins::made(p))
         .flatten()
         // A PDF under another name — Illustrator's — is sent as the PDF it is.
-        .or_else(|| (!entry.is_dir && scour_preview::doc::pdf_by_another_name(p)).then(|| native.clone()))
+        .or_else(|| {
+            (!entry.is_dir && scour_preview::doc::pdf_by_another_name(p)).then(|| native.clone())
+        })
         // An XPS's pages, written as SVG here as the window writes them.
-        .or_else(|| (!entry.is_dir).then(|| scour_preview::xps::pages(p)).flatten());
+        .or_else(|| {
+            (!entry.is_dir)
+                .then(|| scour_preview::xps::pages(p))
+                .flatten()
+        });
     // Pages that are pictures — a plugin's SVG pages, a TIFF of several, a
     // DjVu — are drawn here a page a request, as the window draws them, and
     // sent as PNGs: a browser has neither, and one drawing is shown by both
@@ -214,8 +220,8 @@ pub(super) fn api_preview(
             .and_then(|v| v.parse::<u32>().ok())
             .unwrap_or(1600)
             .clamp(64, 4096);
-        let allow_thumb = side <= 1024
-            || (req.param("w").is_none() && scour_preview::picture::prefers_system(p));
+        let allow_thumb =
+            side <= 1024 || (req.param("w").is_none() && scour_preview::picture::prefers_system(p));
         let px = side.min(1024);
         let cached = allow_thumb
             .then(|| scour_thumbs::cache::existing_for(&entry.path, px))
@@ -307,10 +313,12 @@ pub(super) fn api_preview(
             (look.shape, look.kind)
         };
         let lang = req.param("lang").unwrap_or("tr");
-        let filetype = (!entry.is_dir).then(|| {
-            let head = (!look.magic_head.is_empty()).then_some(look.magic_head.as_slice());
-            scour_filetype::identify(&entry.path, head, lang)
-        }).flatten();
+        let filetype = (!entry.is_dir)
+            .then(|| {
+                let head = (!look.magic_head.is_empty()).then_some(look.magic_head.as_slice());
+                scour_filetype::identify(&entry.path, head, lang)
+            })
+            .flatten();
         http::json(
             stream,
             &serde_json::json!({

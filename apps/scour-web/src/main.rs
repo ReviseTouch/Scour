@@ -142,6 +142,7 @@ fn main() -> Result<()> {
 
     for stream in listener.incoming() {
         let Ok(stream) = stream else { continue };
+        let Some(place) = Place::take() else { continue };
         let client = Arc::clone(&client);
         let addr = Arc::clone(&addr);
         let token = token.clone();
@@ -152,7 +153,10 @@ fn main() -> Result<()> {
             pictures: !args.no_thumbnails,
         };
         // A thread a connection, and the connection closes after one exchange.
-        std::thread::spawn(move || serve(stream, &client, &addr, &token, doing));
+        std::thread::spawn(move || {
+            let _place = place;
+            serve(stream, &client, &addr, &token, doing);
+        });
     }
     Ok(())
 }
@@ -246,31 +250,71 @@ struct Doing {
 /// The desktop's quick-look command, resolved once: it is a `PATH` walk.
 static QUICKLOOK: std::sync::OnceLock<Option<Vec<String>>> = std::sync::OnceLock::new();
 
-fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: Doing) {
-    // Another account's process, holding a token it read off a command line.
-    static ME: std::sync::OnceLock<Option<u32>> = std::sync::OnceLock::new();
-    if let (Ok(peer), Ok(local)) = (stream.peer_addr(), stream.local_addr())
-        && let Some(theirs) = peer::owner(peer, local)
-        && Some(theirs) != *ME.get_or_init(peer::me)
-    {
-        http::fail(&mut stream, "403 Forbidden", "another account's connection");
-        return;
-    }
-    let Some(req) = http::read_request(&stream) else {
-        return;
-    };
-
+/// Why a request is turned away on its head alone, if it is.
+fn refused(req: &http::Req, port: u16, token: &str) -> Option<&'static str> {
     // A browser cannot forge `Origin`: a foreign one is refused unread. Nor
     // `Host`, which a name rebound to 127.0.0.1 still carries.
-    let port = stream.local_addr().map(|a| a.port()).unwrap_or(0);
     if req
         .header("origin")
         .is_some_and(|o| !o.strip_prefix("http://").is_some_and(|h| ours(h, port)))
         || req.header("host").is_some_and(|h| !ours(h, port))
     {
-        http::fail(&mut stream, "403 Forbidden", "cross-origin");
+        return Some("cross-origin");
+    }
+    // Constant work whatever the guess, so nothing leaks about how far it got.
+    let given = req.param("t").unwrap_or_default();
+    let off = given
+        .bytes()
+        .zip(token.bytes())
+        .fold(0u8, |acc, (a, b)| acc | (a ^ b));
+    (given.len() != token.len() || off != 0).then_some("bad or missing token")
+}
+
+/// Connections answered at once. A page holds a few; past this they are closed
+/// rather than given a thread each.
+const AT_ONCE: usize = 128;
+
+/// A place among [`AT_ONCE`], given back when the connection ends.
+struct Place;
+
+static HELD: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+impl Place {
+    fn take() -> Option<Place> {
+        use std::sync::atomic::Ordering;
+        let place = Place;
+        (HELD.fetch_add(1, Ordering::AcqRel) < AT_ONCE).then_some(place)
+    }
+}
+
+impl Drop for Place {
+    fn drop(&mut self) {
+        HELD.fetch_sub(1, std::sync::atomic::Ordering::AcqRel);
+    }
+}
+
+fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: Doing) {
+    // Another account's process, holding a token it read off a command line.
+    if let (Ok(peer), Ok(local)) = (stream.peer_addr(), stream.local_addr())
+        && peer::is_stranger(peer, local)
+    {
+        http::fail(&mut stream, "403 Forbidden", "another account's connection");
         return;
     }
+    let port = stream.local_addr().map(|a| a.port()).unwrap_or(0);
+    let mut refusal = None;
+    let req = http::read_request(&stream, |req| {
+        refusal = refused(req, port, token);
+        refusal.is_none()
+    });
+    if let Some(why) = refusal {
+        http::fail(&mut stream, "403 Forbidden", why);
+        return;
+    }
+    let Some(req) = req else {
+        return;
+    };
+
     // Reading is `GET`, doing is `POST`: an `<img src>` must not open a file.
     let acting = req.path == "/api/open"
         || req.path == "/api/trash"
@@ -305,19 +349,6 @@ fn serve(mut stream: TcpStream, client: &Pool, addr: &str, token: &str, doing: D
         );
         return;
     }
-    // Constant work whatever the guess, so nothing leaks about how far it got.
-    let given = req.param("t").unwrap_or_default();
-    if given.len() != token.len()
-        || given
-            .bytes()
-            .zip(token.bytes())
-            .fold(0u8, |acc, (a, b)| acc | (a ^ b))
-            != 0
-    {
-        http::fail(&mut stream, "403 Forbidden", "bad or missing token");
-        return;
-    }
-
     match req.path.as_str() {
         "/" => http::page(&mut stream, page().as_bytes(), nonce()),
         "/api/search" => api_search(&mut stream, client, &req, doing.preview),

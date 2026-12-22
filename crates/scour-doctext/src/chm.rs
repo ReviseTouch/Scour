@@ -25,10 +25,18 @@ const RESET_TABLE: &str = "::dataspace/storage/mscompressed/transform/{7fc28940-
 /// The help file in `bytes`.
 pub fn flow(bytes: &[u8]) -> Result<Flow, String> {
     let mut chm = Chm::open(bytes)?;
-    let system = chm.read("/#SYSTEM").map(|s| System::read(&s)).unwrap_or_default();
+    let system = chm
+        .read("/#SYSTEM")
+        .map(|s| System::read(&s))
+        .unwrap_or_default();
     let lcid = system.lcid.or(chm.lcid).unwrap_or(0x0409);
     let mut b = Builder::default();
-    if let Some(title) = system.title.as_deref().map(|t| decode(t, lcid)).filter(|t| !t.trim().is_empty()) {
+    if let Some(title) = system
+        .title
+        .as_deref()
+        .map(|t| decode(t, lcid))
+        .filter(|t| !t.trim().is_empty())
+    {
         b.heading(1);
         b.words(title.trim(), false);
         b.end_heading();
@@ -174,25 +182,46 @@ impl<'a> Chm<'a> {
                     break;
                 };
                 at += len as usize;
-                let (Some(section), Some(offset), Some(length)) =
-                    (encint(data, &mut at), encint(data, &mut at), encint(data, &mut at))
-                else {
+                let (Some(section), Some(offset), Some(length)) = (
+                    encint(data, &mut at),
+                    encint(data, &mut at),
+                    encint(data, &mut at),
+                ) else {
                     break;
                 };
                 let name = String::from_utf8_lossy(name).into_owned();
-                names.insert(name.to_lowercase(), Entry { section, offset, length });
+                names.insert(
+                    name.to_lowercase(),
+                    Entry {
+                        section,
+                        offset,
+                        length,
+                    },
+                );
                 order.push(name);
             }
         }
         if names.is_empty() {
             return Err("an empty directory".into());
         }
-        Ok(Chm { bytes: b, content, names, order, lcid, compressed: None, broken: false })
+        Ok(Chm {
+            bytes: b,
+            content,
+            names,
+            order,
+            lcid,
+            compressed: None,
+            broken: false,
+        })
     }
 
     fn entry(&self, name: &str) -> Option<Entry> {
         let lower = name.to_lowercase();
-        let slashed = if lower.starts_with('/') || lower.starts_with("::") { lower } else { format!("/{lower}") };
+        let slashed = if lower.starts_with('/') || lower.starts_with("::") {
+            lower
+        } else {
+            format!("/{lower}")
+        };
         self.names.get(&slashed).copied()
     }
 
@@ -205,13 +234,17 @@ impl<'a> Chm<'a> {
         match e.section {
             0 => {
                 let at = usize::try_from(self.content.checked_add(e.offset)?).ok()?;
-                self.bytes.get(at..at + e.length as usize).map(<[u8]>::to_vec)
+                self.bytes
+                    .get(at..at + e.length as usize)
+                    .map(<[u8]>::to_vec)
             }
             1 => {
                 let end = e.offset.checked_add(e.length)?;
                 let c = self.compressed()?;
                 c.decode_to(end).ok()?;
-                c.out.get(e.offset as usize..end as usize).map(<[u8]>::to_vec)
+                c.out
+                    .get(e.offset as usize..end as usize)
+                    .map(<[u8]>::to_vec)
             }
             _ => None,
         }
@@ -232,7 +265,8 @@ impl<'a> Chm<'a> {
                 return None;
             }
             let at = usize::try_from(chm.content.checked_add(e.offset)?).ok()?;
-            chm.bytes.get(at..at.checked_add(usize::try_from(e.length).ok()?)?)
+            chm.bytes
+                .get(at..at.checked_add(usize::try_from(e.length).ok()?)?)
         };
         let control = raw(self, CONTROL)?;
         let table = raw(self, RESET_TABLE)?;
@@ -241,7 +275,10 @@ impl<'a> Chm<'a> {
             return None;
         }
         let version = u32_at(control, 8)?;
-        let (mut reset, mut window) = (u64::from(u32_at(control, 12)?), u64::from(u32_at(control, 16)?));
+        let (mut reset, mut window) = (
+            u64::from(u32_at(control, 12)?),
+            u64::from(u32_at(control, 16)?),
+        );
         let per_reset = u64::from(u32_at(control, 20).unwrap_or(1).max(1));
         if version == 2 {
             reset *= 0x8000;
@@ -257,7 +294,9 @@ impl<'a> Chm<'a> {
         if frame_len == 0 || total > MOST_CONTENT {
             return None;
         }
-        let frames: Vec<u64> = (0..blocks).map_while(|i| u64_at(table, table_at + i * 8)).collect();
+        let frames: Vec<u64> = (0..blocks)
+            .map_while(|i| u64_at(table, table_at + i * 8))
+            .collect();
         // As chmlib counts it: frames between resets.
         let reset_every = (reset / (window / 2) * per_reset).max(1);
         Some(Compressed {
@@ -286,7 +325,12 @@ impl<'a> Chm<'a> {
             .contents
             .as_deref()
             .map(|c| String::from_utf8_lossy(c).into_owned())
-            .or_else(|| self.order.iter().find(|n| n.to_lowercase().ends_with(".hhc")).cloned());
+            .or_else(|| {
+                self.order
+                    .iter()
+                    .find(|n| n.to_lowercase().ends_with(".hhc"))
+                    .cloned()
+            });
         if let Some(hhc) = contents {
             let base = folder(&hhc);
             if let Some(toc) = self.read(&hhc) {
@@ -328,7 +372,11 @@ impl Compressed<'_> {
         while (self.out.len() as u64) < end {
             let i = self.next;
             let start = *self.frames.get(i).ok_or("no such frame")?;
-            let stop = self.frames.get(i + 1).copied().unwrap_or(self.data.len() as u64);
+            let stop = self
+                .frames
+                .get(i + 1)
+                .copied()
+                .unwrap_or(self.data.len() as u64);
             let input = self
                 .data
                 .get(start as usize..(stop as usize).min(self.data.len()))
@@ -339,7 +387,8 @@ impl Compressed<'_> {
             let want = (self.total - i as u64 * self.frame_len).min(self.frame_len) as usize;
             // What a match ran into this frame from the last is already here.
             let done = (self.out.len() as u64).saturating_sub(i as u64 * self.frame_len) as usize;
-            self.lzx.frame(input, want.saturating_sub(done), &mut self.out)?;
+            self.lzx
+                .frame(input, want.saturating_sub(done), &mut self.out)?;
             self.next += 1;
         }
         Ok(())
@@ -422,7 +471,10 @@ fn attribute<'t>(tag: &'t str, lower: &str, name: &str) -> Option<&'t str> {
         let v = &tag[value_at..];
         return Some(match v.chars().next() {
             Some(q @ ('"' | '\'')) => v[1..].split(q).next().unwrap_or(""),
-            _ => v.split(|c: char| c.is_whitespace() || c == '>').next().unwrap_or(""),
+            _ => v
+                .split(|c: char| c.is_whitespace() || c == '>')
+                .next()
+                .unwrap_or(""),
         });
     }
     None
@@ -444,7 +496,9 @@ fn decode(bytes: &[u8], lcid: u32) -> String {
             .unwrap_or("")
             .to_owned()
     });
-    let charset = named.filter(|c| !c.is_empty() && c != "utf-8").unwrap_or_else(|| code_page(lcid).to_owned());
+    let charset = named
+        .filter(|c| !c.is_empty() && c != "utf-8")
+        .unwrap_or_else(|| code_page(lcid).to_owned());
     match mail_parser::decoders::charsets::map::charset_decoder(charset.as_bytes()) {
         Some(d) => d(bytes),
         None => String::from_utf8_lossy(bytes).into_owned(),

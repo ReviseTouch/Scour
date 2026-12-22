@@ -3,6 +3,8 @@
 //! that panics a library is answered `Failed`; one that kills the process
 //! is the service's to notice, by the pipe closing.
 
+mod confine;
+
 use std::io::{BufReader, BufWriter};
 
 use scour_doctext::{Format, Text};
@@ -14,6 +16,7 @@ fn main() {
     let mut output = BufWriter::new(stdout.lock());
     // A library's own panic message would go to the service's log as noise.
     std::panic::set_hook(Box::new(|_| {}));
+    let _ = confine::confine();
     while let Ok(Some((format, cap, bytes))) = wire::read_request(&mut input) {
         let answer = answer(&format, cap, &bytes);
         if wire::write_answer(&mut output, &answer).is_err() {

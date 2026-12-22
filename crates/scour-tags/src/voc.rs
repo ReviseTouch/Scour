@@ -55,12 +55,15 @@ pub(crate) fn read<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::R
             break;
         }
     }
-    found.stream(Kind::Audio, match codec {
-        Some(0 | 4) | None => "PCM",
-        Some(6) => "A-law",
-        Some(7) => "µ-law",
-        Some(_) => "ADPCM",
-    });
+    found.stream(
+        Kind::Audio,
+        match codec {
+            Some(0 | 4) | None => "PCM",
+            Some(6) => "A-law",
+            Some(7) => "µ-law",
+            Some(_) => "ADPCM",
+        },
+    );
     if secs > 0.0 {
         found.info.duration = Duration::try_from_secs_f64(secs).ok();
     }

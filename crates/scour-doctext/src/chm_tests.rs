@@ -75,7 +75,12 @@ fn chm(plain: &[(&str, &[u8])], packed: &[(&str, &[u8])]) -> Vec<u8> {
     if !packed.is_empty() {
         let mut content: Vec<u8> = Vec::new();
         for (name, data) in packed {
-            entries.push(((*name).to_owned(), 1, content.len() as u64, data.len() as u64));
+            entries.push((
+                (*name).to_owned(),
+                1,
+                content.len() as u64,
+                data.len() as u64,
+            ));
             content.extend(*data);
         }
         let lzx = stored(&content);
@@ -94,13 +99,21 @@ fn chm(plain: &[(&str, &[u8])], packed: &[(&str, &[u8])]) -> Vec<u8> {
         }
         // The one frame's address.
         table.extend(0u64.to_le_bytes());
-        put0("::DataSpace/Storage/MSCompressed/ControlData", &control, &mut entries);
+        put0(
+            "::DataSpace/Storage/MSCompressed/ControlData",
+            &control,
+            &mut entries,
+        );
         put0(
             "::DataSpace/Storage/MSCompressed/Transform/{7FC28940-9D31-11D0-9B27-00A0C91E9C7C}/InstanceData/ResetTable",
             &table,
             &mut entries,
         );
-        put0("::DataSpace/Storage/MSCompressed/Content", &lzx, &mut entries);
+        put0(
+            "::DataSpace/Storage/MSCompressed/Content",
+            &lzx,
+            &mut entries,
+        );
     }
     let chunk_size = 0x1000usize;
     let mut chunk = b"PMGL".to_vec();
@@ -117,7 +130,20 @@ fn chm(plain: &[(&str, &[u8])], packed: &[(&str, &[u8])]) -> Vec<u8> {
     chunk[4..8].copy_from_slice(&free.to_le_bytes());
     chunk.resize(chunk_size, 0);
     let mut itsp = b"ITSP".to_vec();
-    for v in [1u32, 0x54, 0x0a, chunk_size as u32, 2, 1, u32::MAX, 0, 0, u32::MAX, 1, 0x0409] {
+    for v in [
+        1u32,
+        0x54,
+        0x0a,
+        chunk_size as u32,
+        2,
+        1,
+        u32::MAX,
+        0,
+        0,
+        u32::MAX,
+        1,
+        0x0409,
+    ] {
         itsp.extend(v.to_le_bytes());
     }
     itsp.resize(0x54, 0);
@@ -165,19 +191,32 @@ const TOC: &[u8] = br#"<HTML><BODY><UL>
 
 #[test]
 fn topics_are_read_in_the_order_the_contents_list_them() {
-    let sys = system(&[(3, b"Yard\xFDm\0"), (0, b"toc.hhc\0"), (4, &0x041fu32.to_le_bytes())]);
+    let sys = system(&[
+        (3, b"Yard\xFDm\0"),
+        (0, b"toc.hhc\0"),
+        (4, &0x041fu32.to_le_bytes()),
+    ]);
     let bytes = chm(
         &[
             ("/#SYSTEM", &sys),
             ("/toc.hhc", TOC),
             ("/a.htm", b"<html><body><p>\xFEu sayfa</p></body></html>"),
-            ("/pages/b.htm", b"<html><body><h1>Iki</h1><img src=\"../p.png\"></body></html>"),
-            ("/p.png", b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89"),
+            (
+                "/pages/b.htm",
+                b"<html><body><h1>Iki</h1><img src=\"../p.png\"></body></html>",
+            ),
+            (
+                "/p.png",
+                b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR\0\0\0\x01\0\0\0\x01\x08\x06\0\0\0\x1f\x15\xc4\x89",
+            ),
         ],
         &[],
     );
     let flow = flow(&bytes).unwrap();
-    assert_eq!(words(&flow), ["Yardım", "Iki", "[picture]", "---", "şu sayfa"]);
+    assert_eq!(
+        words(&flow),
+        ["Yardım", "Iki", "[picture]", "---", "şu sayfa"]
+    );
 }
 
 #[test]
@@ -196,14 +235,24 @@ fn compressed_topics_are_decoded_from_their_frames() {
 
 #[test]
 fn without_contents_every_page_is_read_in_the_directorys_order() {
-    let bytes = chm(&[("/b.htm", b"<p>ikinci</p>"), ("/a.htm", b"<p>birinci</p>"), ("/x.css", b"p{}")], &[]);
+    let bytes = chm(
+        &[
+            ("/b.htm", b"<p>ikinci</p>"),
+            ("/a.htm", b"<p>birinci</p>"),
+            ("/x.css", b"p{}"),
+        ],
+        &[],
+    );
     let flow = flow(&bytes).unwrap();
     assert_eq!(words(&flow), ["ikinci", "---", "birinci"]);
 }
 
 #[test]
 fn a_link_into_the_file_is_read_past_its_store() {
-    assert_eq!(local("mk:@MSITStore:C:\\h.chm::/x/y.htm#z"), Some("/x/y.htm"));
+    assert_eq!(
+        local("mk:@MSITStore:C:\\h.chm::/x/y.htm#z"),
+        Some("/x/y.htm")
+    );
     assert_eq!(local("y.htm?q"), Some("y.htm"));
     assert_eq!(local("http://example.com/a.htm"), None);
 }

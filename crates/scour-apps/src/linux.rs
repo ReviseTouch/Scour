@@ -90,7 +90,8 @@ pub(crate) fn runs(path: &Path, file: &str) -> bool {
         return false;
     };
     meta.is_file()
-        && (file.to_ascii_lowercase().ends_with(".appimage") || meta.permissions().mode() & 0o111 != 0)
+        && (file.to_ascii_lowercase().ends_with(".appimage")
+            || meta.permissions().mode() & 0o111 != 0)
 }
 
 pub(crate) fn described(_: &Path) -> Option<String> {

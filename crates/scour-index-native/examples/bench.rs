@@ -48,6 +48,7 @@ fn main() {
         norder: NameOrder::open(&bytes.norder),
         eorder: ExtensionOrder::open(&bytes.eorder),
         alive: &bytes.alive,
+        paths: None,
     };
 
     println!(

@@ -78,7 +78,11 @@ fn find_eocd_at(tail: &[u8]) -> Option<(usize, u64, usize, usize)> {
     None
 }
 
-fn read_zip64_eocd(file: &mut File, file_len: u64, loc_abs: u64) -> Option<(usize, u64, usize, u64)> {
+fn read_zip64_eocd(
+    file: &mut File,
+    file_len: u64,
+    loc_abs: u64,
+) -> Option<(usize, u64, usize, u64)> {
     let mut loc = [0u8; 20];
     if !read_at(file, loc_abs, &mut loc) || loc[..4] != LOC64 {
         return None;

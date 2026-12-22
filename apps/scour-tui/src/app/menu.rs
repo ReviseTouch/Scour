@@ -37,8 +37,8 @@ impl App {
                     .picked
                     .keys()
                     .map(|p| {
-                        let disk =
-                            scour_core::path::split_archive_member(p).map_or(p.as_str(), |(a, _)| a);
+                        let disk = scour_core::path::split_archive_member(p)
+                            .map_or(p.as_str(), |(a, _)| a);
                         scour_ui::path::folder(disk)
                     })
                     .collect();
@@ -50,8 +50,8 @@ impl App {
                     .picked
                     .keys()
                     .map(|p| {
-                        let disk =
-                            scour_core::path::split_archive_member(p).map_or(p.as_str(), |(a, _)| a);
+                        let disk = scour_core::path::split_archive_member(p)
+                            .map_or(p.as_str(), |(a, _)| a);
                         scour_core::path::to_path(disk)
                     })
                     .collect();
@@ -250,8 +250,8 @@ impl App {
                 let native: Vec<std::path::PathBuf> = rows
                     .iter()
                     .map(|p| {
-                        let disk =
-                            scour_core::path::split_archive_member(p).map_or(p.as_str(), |(a, _)| a);
+                        let disk = scour_core::path::split_archive_member(p)
+                            .map_or(p.as_str(), |(a, _)| a);
                         scour_core::path::to_path(disk)
                     })
                     .collect();

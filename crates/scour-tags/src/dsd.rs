@@ -72,7 +72,11 @@ pub(crate) fn dff<R: Read + Seek>(src: &mut Src<R>, found: &mut Found) -> io::Re
             break;
         }
     }
-    let codec = if dst.is_some() { "DST".to_owned() } else { name(rate) };
+    let codec = if dst.is_some() {
+        "DST".to_owned()
+    } else {
+        name(rate)
+    };
     found.stream(Kind::Audio, &codec);
     let secs = match (dst, bytes) {
         (Some((frames, per_second)), _) if per_second > 0 => {

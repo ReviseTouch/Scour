@@ -118,12 +118,24 @@ Name=Nothing to run
     // Only actions with something to run, in the order `Actions=` lists them.
     assert_eq!(
         e.actions,
-        [("Yeni Pencere".to_string(), "nautilus --new-window".to_string())]
+        [(
+            "Yeni Pencere".to_string(),
+            "nautilus --new-window".to_string()
+        )]
     );
     // An action's `Exec` is not the entry's.
     assert_eq!(e.exec, "nautilus --new-window %U");
-    assert!(claims::parse_entry("[Desktop Entry]\nName=x\nExec=x\nNoDisplay=true\n", "x.desktop", "en").is_none());
-    assert!(claims::parse_entry("[Desktop Entry]\nType=Link\nName=x\n", "x.desktop", "en").is_none());
+    assert!(
+        claims::parse_entry(
+            "[Desktop Entry]\nName=x\nExec=x\nNoDisplay=true\n",
+            "x.desktop",
+            "en"
+        )
+        .is_none()
+    );
+    assert!(
+        claims::parse_entry("[Desktop Entry]\nType=Link\nName=x\n", "x.desktop", "en").is_none()
+    );
 }
 
 #[test]

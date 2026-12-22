@@ -59,7 +59,8 @@ fn own_info(path: &Path) -> Option<DocInfo> {
                     break;
                 }
                 let size = u64::from(u32::from_be_bytes(c[4..8].try_into().ok()?));
-                if &c[..4] == b"FORM" && f.read_exact(&mut c[8..12]).is_ok() && &c[8..12] == b"DJVU" {
+                if &c[..4] == b"FORM" && f.read_exact(&mut c[8..12]).is_ok() && &c[8..12] == b"DJVU"
+                {
                     pages += 1;
                     if first.is_none() {
                         first = page_size(&mut f, at + 8 + size);
@@ -119,13 +120,20 @@ fn djvused_info(path: &Path) -> Option<DocInfo> {
     )?;
     let text = String::from_utf8_lossy(&out);
     let mut lines = text.lines();
-    let pages = lines.next()?.trim().parse::<u32>().ok().filter(|n| *n > 0)?;
+    let pages = lines
+        .next()?
+        .trim()
+        .parse::<u32>()
+        .ok()
+        .filter(|n| *n > 0)?;
     let number = |key: &str, line: &str| {
         line.split_whitespace()
             .find_map(|kv| kv.strip_prefix(key))
             .and_then(|v| v.parse::<u16>().ok())
     };
-    let size = lines.next().and_then(|l| Some((number("width=", l)?, number("height=", l)?)));
+    let size = lines
+        .next()
+        .and_then(|l| Some((number("width=", l)?, number("height=", l)?)));
     // Its pages could not be read: nothing to draw.
     size.map(|s| DocInfo {
         pages,

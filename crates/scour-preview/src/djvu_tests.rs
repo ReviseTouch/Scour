@@ -54,7 +54,11 @@ fn a_bundled_document_is_counted_by_its_pages_not_its_shared_parts() {
     std::fs::remove_file(&p).unwrap();
     let info = info.unwrap();
     assert_eq!(info.pages, 3);
-    assert!((info.aspect - 3300.0 / 2550.0).abs() < 1e-4, "{}", info.aspect);
+    assert!(
+        (info.aspect - 3300.0 / 2550.0).abs() < 1e-4,
+        "{}",
+        info.aspect
+    );
 }
 
 #[test]
@@ -66,7 +70,11 @@ fn a_page_turned_a_quarter_is_measured_as_it_is_shown() {
     std::fs::remove_file(&p).unwrap();
     let info = info.unwrap();
     assert_eq!(info.pages, 1);
-    assert!((info.aspect - 2550.0 / 3300.0).abs() < 1e-4, "{}", info.aspect);
+    assert!(
+        (info.aspect - 2550.0 / 3300.0).abs() < 1e-4,
+        "{}",
+        info.aspect
+    );
 }
 
 #[test]

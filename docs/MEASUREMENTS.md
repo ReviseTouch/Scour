@@ -2066,6 +2066,39 @@ three tail-end queries followed by six seconds of page-0 refreshes):
 | peak resident (`VmHWM`) during tail-end queries | 929.7 MiB | **340.1 MiB** |
 | resident (`VmRSS`) 6 s later, window polling page 0 | 338.1 MiB | **79.5 MiB** |
 
+## Searches without the lock, deep pages, folder reads and a rebuild's memory (2026-12-22)
+
+Mac mini (12 cores, 16 GB), release builds run in turn over clones of one
+synthetic index of 8,609,024 entries; the answers and the files written are the
+same before and after.
+
+| | before | after |
+|---|---:|---:|
+| worst search while a client has stopped reading its answer | 5,006 ms | **6 ms** |
+| `kind:document`, modified ↓, offset 30,000 | 13.7–14.3 ms | **0.15–0.19 ms** |
+| `kind:document`, name ↑, offset 300,000 | 21.5–23.4 ms | **0.53 ms** |
+| `kind:document`, size ↓, offset 300,000 | 31.4 ms | **3.3 ms** |
+| `rapor`, size ↓, offset 60,000 | 57.5–58.3 ms | **2.4 ms** |
+| (empty), size ↓, offset 4,000,000 | 20.4–22.5 ms | **9.2–9.4 ms** |
+| `path:projeler rapor` | 33.6 ms | **3.7–3.9 ms** |
+| `path:src/main` | 59.3–59.8 ms | **28–29 ms** |
+| rebuild, peak footprint | 877 MB | **738–742 MB** |
+| rebuild, wall | 17.7–17.9 s | 17.7–17.8 s |
+
+```sh
+/usr/bin/time -l target/release/examples/compact_cost <copy of an index> rebuild
+```
+
+A folder's files described by one `getattrlistbulk` instead of an `lstat` each,
+median wall (CPU), `SCOUR_WALK_LSTAT=1` against without, `examples/walkcost.rs`,
+the rows' digests equal over 980,938 rows of five trees:
+
+| | `lstat` | bulk |
+|---|---:|---:|
+| `~/.rustup` | 0.18 s (0.33) | **0.12 s (0.22)** |
+| `~/.cargo` | 1.11 s (1.78) | **0.78 s (1.55)** |
+| `/System/Library` | 3.02 s (5.45) | **2.75 s (4.54)** |
+
 ## Reproducing
 
 ```sh

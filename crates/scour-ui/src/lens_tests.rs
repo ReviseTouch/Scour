@@ -170,7 +170,9 @@ fn the_launcher_lists_narrowing_first_then_how_it_searches() {
     let icons: Vec<&str> = all.iter().map(|s| s.icon).collect();
     assert_eq!(
         icons,
-        ["folder", "clock", "shapes", "ext", "size", "approx", "read", "archive"]
+        [
+            "folder", "clock", "shapes", "ext", "size", "approx", "read", "archive"
+        ]
     );
     assert_eq!(Group::Narrow.heading(), "Narrow");
     assert_eq!(filter_of("parent").map(|f| f.icon), Some("folder"));
@@ -186,7 +188,10 @@ fn a_shortcut_is_the_fewest_letters_that_leave_its_line_alone() {
         [":l", ":m", ":t", ":e", ":siz", ":f", ":i", ":z"]
     );
     // `k` is Konum and `kind:` both, `u` is `under:` and Uzantı both.
-    assert_eq!(keys(turkish), [":ko", ":d", ":t", ":e", ":s", ":f", ":i", ":z"]);
+    assert_eq!(
+        keys(turkish),
+        [":ko", ":d", ":t", ":e", ":s", ":f", ":i", ":z"]
+    );
     for (s, key) in launch("", ":", turkish).iter().zip(keys(turkish)) {
         let only = launch("", &key, turkish);
         assert_eq!(only.len(), 1, "{key}");

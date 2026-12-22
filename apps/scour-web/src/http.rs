@@ -44,14 +44,22 @@ const MAX_HEAD: usize = 16 * 1024;
 /// hundred bytes. Past it the request is refused, never acted on in part.
 const MAX_BODY: usize = 4 * 1024 * 1024;
 
-pub fn read_request(stream: &TcpStream) -> Option<Req> {
-    parse(BufReader::new(stream.try_clone().ok()?))
+/// How long a peer may take over each part of a request: a connection that says
+/// nothing held its thread for as long as it liked.
+const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
+
+/// The request, with its body read only once `allowed` has passed its head:
+/// what a stranger announces is not worth four megabytes. The refusal is
+/// `allowed`'s to answer.
+pub fn read_request(stream: &TcpStream, allowed: impl FnOnce(&Req) -> bool) -> Option<Req> {
+    stream.set_read_timeout(Some(PATIENCE)).ok()?;
+    parse(BufReader::new(stream.try_clone().ok()?), allowed)
 }
 
 /// A request off a reader. `None` for anything past [`MAX_HEAD`] or
 /// [`MAX_BODY`]: refused, not cut — a cut header line read on as if whole, and
 /// a cut body is a JSON array of paths with its end missing.
-fn parse(mut reader: impl BufRead) -> Option<Req> {
+fn parse(mut reader: impl BufRead, allowed: impl FnOnce(&Req) -> bool) -> Option<Req> {
     let mut read = 0usize;
     // Each line out of what is left of the ceiling, so one long line cannot
     // grow the buffer past it; a line that hits the ceiling has no newline.
@@ -88,11 +96,6 @@ fn parse(mut reader: impl BufRead) -> Option<Req> {
     if length > MAX_BODY {
         return None;
     }
-    let mut body = vec![0u8; length];
-    if length > 0 && reader.read_exact(&mut body).is_err() {
-        return None;
-    }
-    let body = String::from_utf8_lossy(&body).into_owned();
 
     let (path, raw) = target.split_once('?').unwrap_or((target.as_str(), ""));
     let mut query = HashMap::new();
@@ -100,13 +103,22 @@ fn parse(mut reader: impl BufRead) -> Option<Req> {
         let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
         query.insert(percent_decode(k), percent_decode(v));
     }
-    Some(Req {
+    let mut req = Req {
         method,
         path: path.to_owned(),
         query,
         headers,
-        body,
-    })
+        body: String::new(),
+    };
+    if !allowed(&req) {
+        return None;
+    }
+    let mut body = vec![0u8; length];
+    if length > 0 && reader.read_exact(&mut body).is_err() {
+        return None;
+    }
+    req.body = String::from_utf8_lossy(&body).into_owned();
+    Some(req)
 }
 
 /// `%XX` and `+`, which is all a query string can carry.
@@ -257,7 +269,21 @@ mod tests {
     }
 
     fn parsed(raw: &str) -> Option<Req> {
-        parse(std::io::Cursor::new(raw.as_bytes().to_vec()))
+        parse(std::io::Cursor::new(raw.as_bytes().to_vec()), |_| true)
+    }
+
+    /// Announced and never sent: the head alone decides.
+    #[test]
+    fn a_refused_request_is_answered_without_its_body() {
+        let raw = b"POST /api/open?t=no HTTP/1.1\r\nContent-Length: 4000000\r\n\r\n[";
+        let mut asked = 0;
+        let got = parse(std::io::Cursor::new(raw.to_vec()), |req| {
+            asked += 1;
+            assert_eq!(req.param("t"), Some("no"));
+            false
+        });
+        assert!(got.is_none());
+        assert_eq!(asked, 1);
     }
 
     #[test]

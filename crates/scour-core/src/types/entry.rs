@@ -358,9 +358,7 @@ impl Kind {
             | "executable"
             | "calistirilabilir"
             | "çaliştirilabilir"
-            | "çalıştırılabilir" => {
-                &[Kind::Exec]
-            }
+            | "çalıştırılabilir" => &[Kind::Exec],
             "audio" | "ses" | "muzik" | "müzik" => &[Kind::Audio],
             "video" | "film" => &[Kind::Video],
             "media" | "medya" => &[Kind::Audio, Kind::Video, Kind::Media],

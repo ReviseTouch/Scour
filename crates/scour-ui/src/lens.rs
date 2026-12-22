@@ -94,7 +94,10 @@ const SPELLINGS: &[(&str, &[&str])] = &[
     ("app", &["app", "apps", "uygulama"]),
     ("zip", &["zip", "arsivde", "arşivde"]),
     ("inzip", &["inzip", "zipte", "ziponly"]),
-    ("withzip", &["withzip", "allzip", "arsivdahil", "arşivdahil"]),
+    (
+        "withzip",
+        &["withzip", "allzip", "arsivdahil", "arşivdahil"],
+    ),
 ];
 
 /// The fields complete as written, the service's `Takes::Nothing`: with

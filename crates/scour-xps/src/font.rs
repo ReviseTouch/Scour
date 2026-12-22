@@ -75,7 +75,11 @@ struct Outline(String);
 
 fn n(v: f32) -> String {
     let r = (v * 100.0).round() / 100.0;
-    if r == r.trunc() { format!("{}", r as i64) } else { format!("{r}") }
+    if r == r.trunc() {
+        format!("{}", r as i64)
+    } else {
+        format!("{r}")
+    }
 }
 
 impl ttf_parser::OutlineBuilder for Outline {
@@ -89,7 +93,16 @@ impl ttf_parser::OutlineBuilder for Outline {
         let _ = write!(self.0, "Q{} {} {} {}", n(x1), n(y1), n(x), n(y));
     }
     fn curve_to(&mut self, x1: f32, y1: f32, x2: f32, y2: f32, x: f32, y: f32) {
-        let _ = write!(self.0, "C{} {} {} {} {} {}", n(x1), n(y1), n(x2), n(y2), n(x), n(y));
+        let _ = write!(
+            self.0,
+            "C{} {} {} {} {} {}",
+            n(x1),
+            n(y1),
+            n(x2),
+            n(y2),
+            n(x),
+            n(y)
+        );
     }
     fn close(&mut self) {
         self.0.push('Z');
@@ -100,7 +113,12 @@ impl ttf_parser::OutlineBuilder for Outline {
 /// named by, read as 16 bytes and taken last first (XPS 9.1.7.3).
 fn deobfuscate(name: &str, data: &mut [u8]) {
     let file = name.rsplit('/').next().unwrap_or(name);
-    let hex: Vec<u8> = file.chars().filter_map(|c| c.to_digit(16)).map(|d| d as u8).take(32).collect();
+    let hex: Vec<u8> = file
+        .chars()
+        .filter_map(|c| c.to_digit(16))
+        .map(|d| d as u8)
+        .take(32)
+        .collect();
     if hex.len() < 32 || data.len() < 32 {
         return;
     }

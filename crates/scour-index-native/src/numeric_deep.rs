@@ -2,7 +2,7 @@
 //! with column zone-map skipping instead of holding every row above the page.
 
 use crate::columns::{BLOCK, Field};
-use crate::search::{Plan, Segment, blocks_worth_opening, runs_of, search_threads, zone_key};
+use crate::search::{Segment, search_threads, zone_key};
 
 /// Mantissa bits a numeric bin keeps: exact below 4,096 and 1/4,096th above.
 const MANTISSA: u32 = 12;
@@ -70,16 +70,22 @@ pub(crate) struct Numeric {
     pub skip: usize,
     /// Total matching rows across all segments.
     pub total: usize,
-    /// Rows inspected during the histogram pass.
-    pub visited: u64,
 }
 
+/// One segment as the passes read it.
 pub(crate) struct NumericSeg<'a, 'h> {
     pub seg: &'a Segment<'a>,
-    pub plan: &'h Plan,
+    /// What each folder holds, by row, for an order by size.
     pub folders: &'h [(u32, i64)],
-    pub has_veto: bool,
-    pub veto: &'h (dyn Fn(usize) -> bool + Sync),
+    /// The rows that match, a bit each.
+    pub bits: &'h [u8],
+}
+
+/// How many matching rows fall in each bin, over every segment.
+#[derive(Debug)]
+pub(crate) struct Histogram {
+    bins: Vec<u32>,
+    total: usize,
 }
 
 #[inline]
@@ -135,48 +141,44 @@ fn block_key_bins(
     (k_min, k_max, bin(k_min), bin(k_max))
 }
 
+/// Every matching row of these blocks, in row order, with its value.
 fn scan_chunk(
     s: &NumericSeg<'_, '_>,
     sub: &[u32],
     field: Field,
     mut on_match: impl FnMut(usize, i64),
-) -> u64 {
-    if sub.is_empty() {
-        return 0;
-    }
-    let first_row = sub[0] as usize * BLOCK;
+) {
+    let Some(&first) = sub.first() else {
+        return;
+    };
     let mut folder_at = s
         .folders
-        .partition_point(|&(r, _)| (r as usize) < first_row);
-    let mut visited = 0u64;
-    let runs = runs_of(sub, s.seg.rows());
-    if !s.plan.needs_name() {
-        for (from, to) in runs {
-            visited += (to - from) as u64;
-            for row in from..to {
-                if s.seg.is_alive(row)
-                    && s.plan.accepts(s.seg, row, b"")
-                    && (!s.has_veto || !(s.veto)(row))
-                {
-                    on_match(row, row_val(s.seg, field, row, s.folders, &mut folder_at));
-                }
-            }
-        }
-    } else {
-        for (from, to) in runs {
-            s.seg.folded.walk_range(from, to, |row, name| {
-                visited += 1;
-                if s.seg.is_alive(row)
-                    && s.plan.accepts(s.seg, row, name)
-                    && (!s.has_veto || !(s.veto)(row))
-                {
-                    on_match(row, row_val(s.seg, field, row, s.folders, &mut folder_at));
-                }
-                true
-            });
+        .partition_point(|&(r, _)| (r as usize) < first as usize * BLOCK);
+    for &block in sub {
+        let mut left = matching_in(s.bits, block);
+        while left != 0 {
+            let row = block as usize * BLOCK + left.trailing_zeros() as usize;
+            left &= left - 1;
+            on_match(row, row_val(s.seg, field, row, s.folders, &mut folder_at));
         }
     }
-    visited
+}
+
+/// The matching rows of one block, its first row lowest.
+fn matching_in(bits: &[u8], block: u32) -> u32 {
+    let at = block as usize * (BLOCK / 8);
+    let mut word = [0u8; BLOCK / 8];
+    for (to, from) in word.iter_mut().zip(bits.get(at..).unwrap_or_default()) {
+        *to = *from;
+    }
+    u32::from_le_bytes(word)
+}
+
+/// The blocks holding any matching row.
+fn matching_blocks(bits: &[u8]) -> Vec<u32> {
+    (0..bits.len().div_ceil(BLOCK / 8) as u32)
+        .filter(|&block| matching_in(bits, block) != 0)
+        .collect()
 }
 
 /// Run `step` over `blks`, splitting across `threads` when large enough.
@@ -187,21 +189,21 @@ fn fold_blocks<T: Send>(
     threads: usize,
     init: impl Fn() -> T + Sync,
     step: impl Fn(&mut T, usize, i64) + Sync,
-) -> (Vec<T>, u64) {
+) -> Vec<T> {
     if blks.len() < PARALLEL_BLOCKS || threads <= 1 {
         let mut state = init();
-        let vis = scan_chunk(s, blks, field, |row, v| step(&mut state, row, v));
-        return (vec![state], vis);
+        scan_chunk(s, blks, field, |row, v| step(&mut state, row, v));
+        return vec![state];
     }
     let per = blks.len().div_ceil(threads).max(1);
-    let parts: Vec<(T, u64)> = std::thread::scope(|scope| {
+    std::thread::scope(|scope| {
         let tasks: Vec<_> = blks
             .chunks(per)
             .map(|sub| {
                 scope.spawn(|| {
                     let mut state = init();
-                    let vis = scan_chunk(s, sub, field, |row, v| step(&mut state, row, v));
-                    (state, vis)
+                    scan_chunk(s, sub, field, |row, v| step(&mut state, row, v));
+                    state
                 })
             })
             .collect();
@@ -209,14 +211,7 @@ fn fold_blocks<T: Send>(
             .into_iter()
             .map(|t| t.join().unwrap_or_else(|p| std::panic::resume_unwind(p)))
             .collect()
-    });
-    let mut states = Vec::with_capacity(parts.len());
-    let mut visited = 0u64;
-    for (st, vis) in parts {
-        states.push(st);
-        visited += vis;
-    }
-    (states, visited)
+    })
 }
 
 /// Parallel two-pass (or three-pass on massive single-value ties) selection.
@@ -226,30 +221,27 @@ pub(crate) fn reach_segments(
     descending: bool,
     offset: usize,
     limit: usize,
+    kept: &Histogram,
 ) -> Option<Numeric> {
-    let blocks: Vec<Vec<u32>> = segs
-        .iter()
-        .map(|s| blocks_worth_opening(s.seg, s.plan))
-        .collect();
+    let blocks: Vec<Vec<u32>> = segs.iter().map(|s| matching_blocks(s.bits)).collect();
     let threads = search_threads();
-    let (mut hist, total, visited) = pass_hist(segs, &blocks, field, descending, threads);
+    let total = kept.total;
     if offset >= total || limit == 0 {
         return Some(Numeric {
             rows: Vec::new(),
             skip: 0,
             total,
-            visited,
         });
     }
     let last = (offset + limit).min(total) - 1;
-    let (b1, b2, mut ahead, mut inside) = bins_for(&hist, offset, last);
+    let (b1, b2, mut ahead, mut inside) = bins_for(&kept.bins, offset, last);
 
     let mut only: Option<(i64, u32, u32)> = None;
     if inside > gather_rows() {
         if b1 != b2 {
             return None;
         }
-        hist.fill(0);
+        let mut hist = vec![0u32; kept.bins.len()];
         let (lo, hi) = pass_tie_hist(segs, &blocks, field, descending, b1, &mut hist, threads);
         if lo != hi {
             return None;
@@ -262,9 +254,17 @@ pub(crate) fn reach_segments(
         inside = within;
         only = Some((lo, m1, m2));
     }
-    drop(hist);
 
-    let mut rows = pass_gather(segs, &blocks, field, descending, (b1, b2), only, inside, threads);
+    let mut rows = pass_gather(
+        segs,
+        &blocks,
+        field,
+        descending,
+        (b1, b2),
+        only,
+        inside,
+        threads,
+    );
     if rows.len() != inside {
         return None;
     }
@@ -290,42 +290,36 @@ pub(crate) fn reach_segments(
         rows,
         skip: first - before,
         total,
-        visited,
     })
 }
 
-fn pass_hist(
-    segs: &[NumericSeg<'_, '_>],
-    blocks: &[Vec<u32>],
-    field: Field,
-    descending: bool,
-    threads: usize,
-) -> (Vec<u32>, usize, u64) {
+/// The first pass: how the matching rows fall over the order's values.
+pub(crate) fn histogram(segs: &[NumericSeg<'_, '_>], field: Field, descending: bool) -> Histogram {
     let bins = 2 * HALF as usize;
-    let mut hist = vec![0u32; bins];
-    let mut total = 0usize;
-    let mut visited = 0u64;
-    for (s, blks) in segs.iter().zip(blocks) {
-        let (parts, vis) = fold_blocks(
+    let mut out = Histogram {
+        bins: vec![0u32; bins],
+        total: 0,
+    };
+    for s in segs {
+        let parts = fold_blocks(
             s,
-            blks,
+            &matching_blocks(s.bits),
             field,
-            threads,
+            search_threads(),
             || (vec![0u32; bins], 0usize),
             |(h, cnt), _, v| {
                 h[bin(zone_key(v, descending)) as usize] += 1;
                 *cnt += 1;
             },
         );
-        visited += vis;
         for (h, cnt) in parts {
-            total += cnt;
-            for (dst, &src) in hist.iter_mut().zip(&h) {
+            out.total += cnt;
+            for (dst, &src) in out.bins.iter_mut().zip(&h) {
                 *dst += src;
             }
         }
     }
-    (hist, total, visited)
+    out
 }
 
 fn pass_tie_hist(
@@ -350,7 +344,7 @@ fn pass_tie_hist(
                 b_lo <= target_bin && target_bin <= b_hi
             })
             .collect();
-        let (parts, _) = fold_blocks(
+        let parts = fold_blocks(
             s,
             &narrowed,
             field,
@@ -412,11 +406,16 @@ fn pass_gather(
                 }
             })
             .collect();
-        let (parts, _) = fold_blocks(s, &narrowed, field, threads, Vec::new, |out, row, v| {
+        let parts = fold_blocks(s, &narrowed, field, threads, Vec::new, |out, row, v| {
             let k = zone_key(v, descending);
             match only {
                 None if (b1..=b2).contains(&bin(k)) => {
-                    out.push((k, zone_key(s.seg.num_of(Field::Mtime, row), true), seg_id, row as u32));
+                    out.push((
+                        k,
+                        zone_key(s.seg.num_of(Field::Mtime, row), true),
+                        seg_id,
+                        row as u32,
+                    ));
                 }
                 Some((val, m1, m2)) if k == val => {
                     let d = zone_key(s.seg.num_of(Field::Mtime, row), true);

@@ -407,7 +407,11 @@ fn fallback() -> resvg::usvg::FallbackSelectionFn<'static> {
 /// whole line again in the face found and keeps it only if every glyph is
 /// there, so a parenthesis in a line of Arabic, found in a face of Latin
 /// alone, is a box.
-fn broad(c: char, used: &[resvg::usvg::fontdb::ID], db: &resvg::usvg::fontdb::Database) -> Option<resvg::usvg::fontdb::ID> {
+fn broad(
+    c: char,
+    used: &[resvg::usvg::fontdb::ID],
+    db: &resvg::usvg::fontdb::Database,
+) -> Option<resvg::usvg::fontdb::ID> {
     use resvg::usvg::fontdb::{Family, Query};
     let base = db.face(*used.first()?)?;
     ["DejaVu Sans", "Noto Sans"].into_iter().find_map(|family| {

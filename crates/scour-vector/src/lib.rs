@@ -42,7 +42,10 @@ pub fn is_emf(head: &[u8]) -> bool {
 /// A Windows Metafile: Aldus' placeable header, or the plain one — a file on
 /// disk (1) or in memory (2), nine words long, version 1 or 3.
 pub fn is_wmf(head: &[u8]) -> bool {
-    let word = |at: usize| head.get(at..at + 2).map(|b| u16::from_le_bytes([b[0], b[1]]));
+    let word = |at: usize| {
+        head.get(at..at + 2)
+            .map(|b| u16::from_le_bytes([b[0], b[1]]))
+    };
     head.starts_with(&[0xD7, 0xCD, 0xC6, 0x9A])
         || (matches!(word(0), Some(1 | 2))
             && word(2) == Some(9)

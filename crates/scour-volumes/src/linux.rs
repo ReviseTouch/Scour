@@ -6,11 +6,20 @@ use std::path::{Path, PathBuf};
 use crate::classify::{self, Probe};
 use crate::volume::Volume;
 
-/// Every volume mounted now.
-pub fn look() -> Vec<Volume> {
-    let text = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
-    let mounts = crate::mountinfo::parse(&text);
-    classify::volumes(&mounts, &Machine::new())
+/// Every volume mounted now. A table that cannot be read, or that says nothing is
+/// mounted at `/`, is no answer: asked again twice, then said to be none.
+pub fn look() -> Option<Vec<Volume>> {
+    for wait in [0, 50, 250] {
+        std::thread::sleep(std::time::Duration::from_millis(wait));
+        let Ok(text) = std::fs::read_to_string("/proc/self/mountinfo") else {
+            continue;
+        };
+        let mounts = crate::mountinfo::parse(&text);
+        if !mounts.is_empty() {
+            return Some(classify::volumes(&mounts, &Machine::new()));
+        }
+    }
+    None
 }
 
 /// `/dev/disk/by-uuid` and `by-label`, read once per look.
@@ -93,9 +102,26 @@ impl Probe for Machine {
     }
 }
 
+/// How long a filesystem may take to say how large it is. A share whose server is
+/// gone never says, and the service asked before it answered anybody.
+const SPACE_WAIT: std::time::Duration = std::time::Duration::from_secs(2);
+
+/// [`ask_space`], without waiting for a filesystem that does not answer.
+pub fn space(at: &str) -> (u64, u64) {
+    let (tell, told) = std::sync::mpsc::channel();
+    let at = at.to_owned();
+    let asked = std::thread::Builder::new().spawn(move || {
+        let _ = tell.send(ask_space(&at));
+    });
+    if asked.is_err() {
+        return (0, 0);
+    }
+    told.recv_timeout(SPACE_WAIT).unwrap_or((0, 0))
+}
+
 /// The filesystem's size and what somebody who is not root may still write,
 /// in bytes: `df`'s two columns. Zeroes when it cannot be asked.
-pub fn space(at: &str) -> (u64, u64) {
+fn ask_space(at: &str) -> (u64, u64) {
     let Ok(path) = std::ffi::CString::new(at) else {
         return (0, 0);
     };

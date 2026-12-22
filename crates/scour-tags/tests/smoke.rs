@@ -492,7 +492,10 @@ fn secs(info: &Info) -> f64 {
 }
 
 fn codecs(info: &Info) -> Vec<(Kind, &str)> {
-    info.streams.iter().map(|s| (s.kind, s.codec.as_str())).collect()
+    info.streams
+        .iter()
+        .map(|s| (s.kind, s.codec.as_str()))
+        .collect()
 }
 
 #[test]
@@ -605,7 +608,11 @@ fn a_wma_gives_its_descriptions_its_codec_and_its_length_less_the_preroll() {
     .concat();
     let info = read(&header);
     assert_eq!(
-        (info.title.as_deref(), info.artist.as_deref(), info.album.as_deref()),
+        (
+            info.title.as_deref(),
+            info.artist.as_deref(),
+            info.album.as_deref()
+        ),
         (Some("Şarkı"), Some("Biri"), Some("Albüm"))
     );
     assert_eq!(secs(&info), 3.0);
@@ -613,7 +620,13 @@ fn a_wma_gives_its_descriptions_its_codec_and_its_length_less_the_preroll() {
 }
 
 fn amf_number(key: &str, n: f64) -> Vec<u8> {
-    [&be16(key.len())[..], key.as_bytes(), &[0], &n.to_bits().to_be_bytes()].concat()
+    [
+        &be16(key.len())[..],
+        key.as_bytes(),
+        &[0],
+        &n.to_bits().to_be_bytes(),
+    ]
+    .concat()
 }
 
 #[test]
@@ -633,11 +646,21 @@ fn a_flash_video_gives_what_its_metadata_says() {
     ]
     .concat();
     let size = meta.len() as u32;
-    let tag = [&[18u8][..], &size.to_be_bytes()[1..], &[0; 7], &meta, &be32(11 + meta.len())].concat();
+    let tag = [
+        &[18u8][..],
+        &size.to_be_bytes()[1..],
+        &[0; 7],
+        &meta,
+        &be32(11 + meta.len()),
+    ]
+    .concat();
     let file = [&b"FLV\x01\x05"[..], &be32(9), &be32(0), &tag].concat();
     let info = read(&file);
     assert_eq!(secs(&info), 12.5);
-    assert_eq!(codecs(&info), [(Kind::Video, "H.264"), (Kind::Audio, "AAC")]);
+    assert_eq!(
+        codecs(&info),
+        [(Kind::Video, "H.264"), (Kind::Audio, "AAC")]
+    );
     assert_eq!(info.first(Kind::Video).unwrap().size, Some((640, 360)));
 }
 
@@ -662,7 +685,15 @@ fn an_avi_gives_its_streams_its_picture_and_its_length() {
     let mut auds = vec![0u8; 56];
     auds[..4].copy_from_slice(b"auds");
     let strl = |h: &[u8], f: &[u8]| {
-        riff_chunk(b"LIST", &[&b"strl"[..], &riff_chunk(b"strh", h), &riff_chunk(b"strf", f)].concat())
+        riff_chunk(
+            b"LIST",
+            &[
+                &b"strl"[..],
+                &riff_chunk(b"strh", h),
+                &riff_chunk(b"strf", f),
+            ]
+            .concat(),
+        )
     };
     let hdrl = [
         &b"hdrl"[..],
@@ -674,14 +705,20 @@ fn an_avi_gives_its_streams_its_picture_and_its_length() {
     let body = [
         &b"AVI "[..],
         &riff_chunk(b"LIST", &hdrl),
-        &riff_chunk(b"LIST", &[&b"INFO"[..], &riff_chunk(b"INAM", b"Film\0")].concat()),
+        &riff_chunk(
+            b"LIST",
+            &[&b"INFO"[..], &riff_chunk(b"INAM", b"Film\0")].concat(),
+        ),
         &riff_chunk(b"LIST", b"movi"),
     ]
     .concat();
     let info = read(&[&b"RIFF"[..], &le32(body.len()), &body].concat());
     assert_eq!(info.title.as_deref(), Some("Film"));
     assert_eq!(secs(&info), 10.0);
-    assert_eq!(codecs(&info), [(Kind::Video, "MPEG-4"), (Kind::Audio, "MP3")]);
+    assert_eq!(
+        codecs(&info),
+        [(Kind::Video, "MPEG-4"), (Kind::Audio, "MP3")]
+    );
     assert_eq!(info.first(Kind::Video).unwrap().size, Some((320, 240)));
 }
 
@@ -717,14 +754,27 @@ fn ts_packet(pid: u16, table: Option<&[u8]>, clock: Option<u64>) -> Vec<u8> {
 /// A table with its length filled in, and four bytes of check after.
 fn section(id: u8, body: &[u8]) -> Vec<u8> {
     let len = body.len() + 5 + 4;
-    [&[id][..], &be16(0xB000 | len), &[0, 1, 0xC1, 0, 0], body, &[0; 4]].concat()
+    [
+        &[id][..],
+        &be16(0xB000 | len),
+        &[0, 1, 0xC1, 0, 0],
+        body,
+        &[0; 4],
+    ]
+    .concat()
 }
 
 #[test]
 fn a_transport_stream_gives_its_programs_streams_languages_and_length() {
     let pat = section(0, &[0, 1, 0xE1, 0x00]);
     let es = |kind: u8, pid: u16, d: &[u8]| {
-        [&[kind][..], &be16(0xE000 | pid as usize), &be16(0xF000 | d.len()), d].concat()
+        [
+            &[kind][..],
+            &be16(0xE000 | pid as usize),
+            &be16(0xF000 | d.len()),
+            d,
+        ]
+        .concat()
     };
     let pmt = section(
         2,
@@ -752,7 +802,11 @@ fn a_transport_stream_gives_its_programs_streams_languages_and_length() {
         let info = read(&file);
         assert_eq!(
             codecs(&info),
-            [(Kind::Video, "H.264"), (Kind::Audio, "AAC"), (Kind::Subtitle, "DVB")],
+            [
+                (Kind::Video, "H.264"),
+                (Kind::Audio, "AAC"),
+                (Kind::Subtitle, "DVB")
+            ],
             "packets of {}",
             188 + prefix
         );
@@ -784,12 +838,20 @@ fn pack(scr: u64) -> Vec<u8> {
 
 /// A packet of an MPEG-2 program stream, its header empty.
 fn pes(id: u8, payload: &[u8]) -> Vec<u8> {
-    [&[0, 0, 1, id][..], &be16(payload.len() + 3), &[0x80, 0, 0], payload].concat()
+    [
+        &[0, 0, 1, id][..],
+        &be16(payload.len() + 3),
+        &[0x80, 0, 0],
+        payload,
+    ]
+    .concat()
 }
 
 #[test]
 fn a_program_stream_gives_its_streams_its_picture_and_its_length() {
-    let sequence = [0, 0, 1, 0xB3, 0x2D, 0x02, 0x40, 0x33, 0, 0, 1, 0xB5, 0x14, 0x8A];
+    let sequence = [
+        0, 0, 1, 0xB3, 0x2D, 0x02, 0x40, 0x33, 0, 0, 1, 0xB5, 0x14, 0x8A,
+    ];
     let file = [
         pack(0),
         pes(0xE0, &sequence),
@@ -801,7 +863,11 @@ fn a_program_stream_gives_its_streams_its_picture_and_its_length() {
     let info = read(&file);
     assert_eq!(
         codecs(&info),
-        [(Kind::Video, "MPEG-2"), (Kind::Audio, "MP2"), (Kind::Audio, "AC-3")]
+        [
+            (Kind::Video, "MPEG-2"),
+            (Kind::Audio, "MP2"),
+            (Kind::Audio, "AC-3")
+        ]
     );
     assert_eq!(info.first(Kind::Video).unwrap().size, Some((720, 576)));
     assert_eq!(secs(&info), 5.0);
@@ -810,7 +876,16 @@ fn a_program_stream_gives_its_streams_its_picture_and_its_length() {
 fn ape_tag(items: &[(&str, &str)]) -> Vec<u8> {
     let body: Vec<u8> = items
         .iter()
-        .flat_map(|(k, v)| [&le32(v.len())[..], &le32(0), k.as_bytes(), &[0], v.as_bytes()].concat())
+        .flat_map(|(k, v)| {
+            [
+                &le32(v.len())[..],
+                &le32(0),
+                k.as_bytes(),
+                &[0],
+                v.as_bytes(),
+            ]
+            .concat()
+        })
         .collect();
     let footer = [
         &b"APETAGEX"[..],
@@ -831,7 +906,12 @@ fn a_wavpack_file_gives_its_length_and_its_ape_tag() {
     block[8..10].copy_from_slice(&le16(0x410));
     block[12..16].copy_from_slice(&le32(88_200));
     block[24..28].copy_from_slice(&le32(9 << 23));
-    let file = [block, vec![0; 100], ape_tag(&[("Title", "Kayıp"), ("Artist", "Biri")])].concat();
+    let file = [
+        block,
+        vec![0; 100],
+        ape_tag(&[("Title", "Kayıp"), ("Artist", "Biri")]),
+    ]
+    .concat();
     let info = read(&file);
     assert_eq!(
         (info.title.as_deref(), info.artist.as_deref()),
@@ -855,7 +935,16 @@ fn monkeys_audio_and_tta_give_their_lengths() {
     assert_eq!(secs(&info), 3.0);
     assert_eq!(codecs(&info), [(Kind::Audio, "Monkey's Audio")]);
 
-    let tta = [&b"TTA1"[..], &le16(1), &le16(2), &le16(16), &le32(48_000), &le32(96_000), &[0; 4]].concat();
+    let tta = [
+        &b"TTA1"[..],
+        &le16(1),
+        &le16(2),
+        &le16(16),
+        &le32(48_000),
+        &le32(96_000),
+        &[0; 4],
+    ]
+    .concat();
     let info = read(&[&b"ID3\x04\0\0"[..], &synchsafe(0), &tta].concat());
     assert_eq!(secs(&info), 2.0);
     assert_eq!(codecs(&info), [(Kind::Audio, "TTA")]);
@@ -906,7 +995,13 @@ fn a_caf_gives_its_information_and_its_counted_frames() {
         &be32(0),
     ]
     .concat();
-    let pakt = [&94u64.to_be_bytes()[..], &96_000u64.to_be_bytes(), &be32(0), &be32(0)].concat();
+    let pakt = [
+        &94u64.to_be_bytes()[..],
+        &96_000u64.to_be_bytes(),
+        &be32(0),
+        &be32(0),
+    ]
+    .concat();
     let info_chunk = [&be32(1)[..], b"title\0Kay\xC4\xB1t\0"].concat();
     let file = [
         &b"caff\0\x01\0\0"[..],
@@ -974,14 +1069,20 @@ fn a_realmedia_file_gives_its_content_streams_and_length() {
         rm_chunk(b"PROP", &prop),
         rm_chunk(b"CONT", &cont),
         rm_chunk(b"MDPR", &media(b"video/x-pn-realvideo", &video)),
-        rm_chunk(b"MDPR", &media(b"audio/x-pn-realaudio", b".ra\xFD\0\x05....cook")),
+        rm_chunk(
+            b"MDPR",
+            &media(b"audio/x-pn-realaudio", b".ra\xFD\0\x05....cook"),
+        ),
         rm_chunk(b"DATA", &[]),
     ]
     .concat();
     let info = read(&file);
     assert_eq!(info.title.as_deref(), Some("Eski film"));
     assert_eq!(secs(&info), 4.0);
-    assert_eq!(codecs(&info), [(Kind::Video, "RealVideo 4"), (Kind::Audio, "Cook")]);
+    assert_eq!(
+        codecs(&info),
+        [(Kind::Video, "RealVideo 4"), (Kind::Audio, "Cook")]
+    );
     assert_eq!(info.first(Kind::Video).unwrap().size, Some((320, 240)));
 }
 
@@ -1013,8 +1114,18 @@ fn a_voc_file_adds_up_its_sound_blocks() {
 
 #[test]
 fn a_wave64_file_is_a_wav_by_its_guids() {
-    let tail = [0xF3, 0xAC, 0xD3, 0x11, 0x8C, 0xD1, 0x00, 0xC0, 0x4F, 0x8E, 0xDB, 0x8A];
-    let fmt = [&le16(1)[..], &le16(1), &le32(8000), &le32(16_000), &le16(2), &le16(16)].concat();
+    let tail = [
+        0xF3, 0xAC, 0xD3, 0x11, 0x8C, 0xD1, 0x00, 0xC0, 0x4F, 0x8E, 0xDB, 0x8A,
+    ];
+    let fmt = [
+        &le16(1)[..],
+        &le16(1),
+        &le32(8000),
+        &le32(16_000),
+        &le16(2),
+        &le16(16),
+    ]
+    .concat();
     let chunk = |id: &[u8], body: &[u8]| [id, &tail, &le64(24 + body.len() as u64), body].concat();
     let file = [
         &b"riff\x2E\x91\xCF\x11\xA5\xD6\x28\xDB\x04\xC1\0\0"[..],

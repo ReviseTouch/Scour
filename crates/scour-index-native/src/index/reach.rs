@@ -82,6 +82,10 @@ fn walk_only() -> bool {
     *ON.get_or_init(|| std::env::var_os("SCOUR_NO_REACH").is_some())
 }
 
+fn compile(query: &scour_core::Ast, views: &[Segment<'_>]) -> Result<Vec<Plan>> {
+    views.iter().map(|seg| Plan::compile(query, seg)).collect()
+}
+
 /// A page **reached** rather than walked to. The walk's cost is everything above
 /// the page — 105 ms and 2,080,974 rows visited for the two hundred at offset two
 /// million — where the start is a binary search plus a rank over a bitmap. `None`
@@ -423,10 +427,74 @@ pub(super) fn merge_rows(segs: &[&Live], views: &[Segment<'_>], emit: &mut dyn F
 }
 
 impl NativeIndex {
+    /// The matching rows of a query a page of whose is deep enough to be found by
+    /// counting: the last page's, or made now where that is cheaper than walking.
+    fn matching_for(
+        &self,
+        req: &SearchRequest,
+        inner: &Snapshot,
+        views: &[Segment<'_>],
+    ) -> Result<Option<std::sync::Arc<super::matching::Matching>>> {
+        use scour_core::SortKey;
+        let offset = req.page.offset as usize;
+        let numeric =
+            req.sort != SortKey::Modified && crate::search::sort_field(req.sort).is_some();
+        // The stored orders of an unfiltered list have a shorter way.
+        if req.query.groups.is_empty() && !numeric {
+            return Ok(None);
+        }
+        let text = matches!(req.sort, SortKey::Name | SortKey::Path | SortKey::Ext);
+        // Ordered by how well a row matches unless no term has a say in that.
+        let mut plans = None;
+        if req.sort == SortKey::Relevance {
+            let made = compile(&req.query, views)?;
+            if made.iter().any(|p| !p.score_terms().is_empty()) {
+                return Ok(None);
+            }
+            plans = Some(made);
+        } else if !numeric && !text && req.sort != SortKey::Modified {
+            return Ok(None);
+        }
+        if let Some(kept) = self.kept_matching(&req.query, inner) {
+            return Ok(Some(kept));
+        }
+        if numeric && offset < numeric_from() {
+            return Ok(None);
+        }
+        let ordered = |seg: &Segment<'_>| {
+            let rows = seg.rows();
+            match req.sort {
+                SortKey::Name => seg.norder.is_some_and(|o| o.rows() == rows),
+                SortKey::Path => seg.porder.is_some_and(|o| o.rows() == rows),
+                SortKey::Ext => seg.eorder.is_some_and(|o| o.rows() == rows),
+                _ => true,
+            }
+        };
+        if !views.iter().all(ordered) {
+            return Ok(None);
+        }
+        let plans = match plans {
+            Some(plans) => plans,
+            None => compile(&req.query, views)?,
+        };
+        let blocks: Vec<Vec<u32>> = views
+            .iter()
+            .zip(&plans)
+            .map(|(seg, plan)| crate::matched::Matched::candidate_blocks(seg, plan))
+            .collect();
+        let candidates = blocks.iter().map(Vec::len).sum::<usize>() * crate::columns::BLOCK;
+        let worth_it = numeric || candidates >= if text { 65_536 } else { offset.max(8_192) };
+        Ok(worth_it.then(|| {
+            self.keep_matching(super::matching::Matching::build(
+                &req.query, inner, views, &plans, &blocks,
+            ))
+        }))
+    }
+
     /// The body of [`Index::search`].
     pub(super) fn search_segments(&self, req: &SearchRequest) -> Result<SearchResponse> {
         let started = Instant::now();
-        let inner = self.inner.read();
+        let inner = self.snapshot();
         let offset = req.page.offset as usize;
         let limit = req.page.limit as usize;
         let need = offset + limit;
@@ -474,79 +542,28 @@ impl NativeIndex {
             return Ok(found);
         }
 
-        let mut filtered_visited = 0u64;
-        let mut filtered_bits: Vec<Vec<u8>> = Vec::new();
-        if offset >= REACH_FROM && limit > 0 && !walk_only() && !req.query.groups.is_empty() {
-            let plans: Vec<Plan> = views
-                .iter()
-                .map(|seg| Plan::compile(&req.query, seg))
-                .collect::<Result<_>>()?;
-            let date_reach = req.sort == scour_core::SortKey::Modified
-                || (req.sort == scour_core::SortKey::Relevance
-                    && plans.iter().all(|p| p.score_terms().is_empty()));
-            let text_deep = matches!(
+        let matching = if offset >= REACH_FROM && limit > 0 && !walk_only() {
+            self.matching_for(req, &inner, &views)?
+        } else {
+            None
+        };
+        if let Some(m) = matching.as_ref().filter(|_| {
+            matches!(
                 req.sort,
-                scour_core::SortKey::Name | scour_core::SortKey::Path | scour_core::SortKey::Ext
-            ) && views.iter().all(|seg| {
-                let r = seg.rows();
-                match req.sort {
-                    scour_core::SortKey::Name => seg.norder.is_some_and(|o| o.rows() == r),
-                    scour_core::SortKey::Path => seg.porder.is_some_and(|o| o.rows() == r),
-                    scour_core::SortKey::Ext => seg.eorder.is_some_and(|o| o.rows() == r),
-                    _ => false,
-                }
-            });
-            if date_reach || text_deep {
-                let cands: Vec<Vec<u32>> = views
-                    .iter()
-                    .zip(&plans)
-                    .map(|(seg, p)| crate::matched::Matched::candidate_blocks(seg, p))
-                    .collect();
-                let cand_rows: usize = cands.iter().map(|b| b.len() * crate::columns::BLOCK).sum();
-                let worth_it = if date_reach {
-                    cand_rows >= offset.max(8_192)
-                } else {
-                    cand_rows >= 65_536
-                };
-                if worth_it {
-                    let dooms: Vec<Doomed<'_>> = views
-                        .iter()
-                        .map(|seg| Doomed::new(seg, &inner.hidden_prefixes))
-                        .collect();
-                    for (i, seg) in views.iter().enumerate() {
-                        let doom = &dooms[i];
-                        let m = crate::matched::Matched::build(
-                            seg,
-                            &plans[i],
-                            &cands[i],
-                            !doom.is_empty(),
-                            &|row| doom.takes(seg, row, seg.dir_id(row)),
-                        );
-                        filtered_visited += m.visited;
-                        filtered_bits.push(m.bits);
-                    }
-                    if date_reach {
-                        let date_desc = if req.sort == scour_core::SortKey::Relevance {
-                            true
-                        } else {
-                            req.descending
-                        };
-                        if let Some(found) = reach(
-                            &inner.segments,
-                            &views,
-                            &inner.hidden_prefixes,
-                            Some((&filtered_bits, filtered_visited)),
-                            date_desc,
-                            offset,
-                            limit,
-                            cap,
-                            started,
-                        ) {
-                            return Ok(found);
-                        }
-                    }
-                }
-            }
+                scour_core::SortKey::Modified | scour_core::SortKey::Relevance
+            )
+        }) && let Some(found) = reach(
+            &inner.segments,
+            &views,
+            &inner.hidden_prefixes,
+            Some((&m.bits, m.visited())),
+            req.descending || req.sort == scour_core::SortKey::Relevance,
+            offset,
+            limit,
+            cap,
+            started,
+        ) {
+            return Ok(found);
         }
 
         // The same for the three stored text orders, where only the place is
@@ -558,21 +575,18 @@ impl NativeIndex {
                 req.sort,
                 scour_core::SortKey::Name | scour_core::SortKey::Path | scour_core::SortKey::Ext
             )
-            && (req.query.groups.is_empty() || !filtered_bits.is_empty()))
+            && (req.query.groups.is_empty() || matching.is_some()))
         .then(|| {
-            if !filtered_bits.is_empty() {
-                let hides = vec![true; views.len()];
-                let hide = |s: usize, row: usize| {
-                    filtered_bits[s].get(row / 8).copied().unwrap_or(0) & (1 << (row % 8)) == 0
-                };
+            if let Some(m) = &matching {
                 return crate::deep::reach(
                     &views,
                     req.sort,
                     req.descending,
                     offset,
                     limit,
-                    &hide,
-                    &hides,
+                    &|s, row| m.hides(s, row),
+                    &vec![true; views.len()],
+                    &m.ranks(req.sort, &views)?,
                 );
             }
             let dooms: Vec<Doomed<'_>> = views
@@ -592,6 +606,7 @@ impl NativeIndex {
                 limit,
                 &hide,
                 &hides,
+                &crate::deep::ranks(&views, req.sort, &hide, &hides)?,
             )
         })
         .flatten();
@@ -689,55 +704,46 @@ impl NativeIndex {
         // four bytes a row even walked backwards.
         let mut gathered = false;
         if deep.is_none()
-            && offset >= numeric_from()
-            && limit > 0
-            && !walk_only()
             && req.sort != scour_core::SortKey::Modified
+            && let Some(m) = &matching
             && let Some(field) = crate::search::sort_field(req.sort)
         {
-            let plans = views
-                .iter()
-                .map(|seg| Plan::compile(&req.query, seg))
-                .collect::<Result<Vec<_>>>()?;
-            let dooms: Vec<Doomed<'_>> = views
-                .iter()
-                .map(|seg| Doomed::new(seg, &inner.hidden_prefixes))
-                .collect();
-            let under: Vec<&[(u32, i64)]> = inner
-                .segments
-                .iter()
-                .map(|live| {
-                    folders
-                        .as_ref()
-                        .and_then(|c| c.rows_of(live.number))
-                        .unwrap_or(&[])
-                })
-                .collect();
-            let vetoes: Vec<Box<dyn Fn(usize) -> bool + Sync + '_>> = views
-                .iter()
-                .zip(&dooms)
-                .map(|(seg, doom)| {
-                    Box::new(move |row: usize| doom.takes(seg, row, seg.dir_id(row)))
-                        as Box<dyn Fn(usize) -> bool + Sync + '_>
-                })
-                .collect();
             let nsegs: Vec<crate::numeric_deep::NumericSeg<'_, '_>> = views
                 .iter()
-                .enumerate()
-                .map(|(which, seg)| crate::numeric_deep::NumericSeg {
+                .zip(&inner.segments)
+                .zip(&m.bits)
+                .map(|((seg, live), bits)| crate::numeric_deep::NumericSeg {
                     seg,
-                    plan: &plans[which],
-                    folders: under[which],
-                    has_veto: !dooms[which].is_empty(),
-                    veto: &*vetoes[which],
+                    folders: folders
+                        .as_ref()
+                        .and_then(|c| c.rows_of(live.number))
+                        .unwrap_or(&[]),
+                    bits,
                 })
                 .collect();
-            if let Some(found) =
-                crate::numeric_deep::reach_segments(&nsegs, field, req.descending, offset, limit)
-            {
+            let order = super::matching::Order {
+                sort: req.sort,
+                descending: req.descending,
+                folders: inner
+                    .segments
+                    .iter()
+                    .map(|live| folders.as_ref().and_then(|c| c.rows_stamp(live.number)))
+                    .collect(),
+            };
+            let histogram = m.histogram(order, || {
+                crate::numeric_deep::histogram(&nsegs, field, req.descending)
+            });
+            if let Some(found) = crate::numeric_deep::reach_segments(
+                &nsegs,
+                field,
+                req.descending,
+                offset,
+                limit,
+                &histogram,
+            ) {
                 counted = found.total as u64;
                 rows = inner.segments.iter().map(|live| live.rows() as u64).sum();
-                visited = found.visited;
+                visited = m.visited();
                 pool.extend(
                     found
                         .rows
@@ -756,7 +762,7 @@ impl NativeIndex {
         }
         if let Some(deep) = &deep {
             counted = deep.total as u64;
-            visited = filtered_visited + deep.read;
+            visited = matching.as_ref().map_or(0, |m| m.visited()) + deep.read;
             rows = inner.segments.iter().map(|live| live.rows() as u64).sum();
             pool.extend(deep.rows.iter().filter_map(|&(which, row)| {
                 let seg = views.get(which as usize)?;

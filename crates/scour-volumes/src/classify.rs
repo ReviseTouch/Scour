@@ -135,8 +135,7 @@ fn is_disk(m: &Mount) -> bool {
 }
 
 fn volume(m: &Mount, probe: &dyn Probe) -> Volume {
-    let network =
-        NETWORK.contains(&m.fs.as_str()) || m.fs == "fuse" || m.fs.starts_with("fuse.");
+    let network = NETWORK.contains(&m.fs.as_str()) || m.fs == "fuse" || m.fs.starts_with("fuse.");
     let (uuid, label) = if network {
         (None, None)
     } else {

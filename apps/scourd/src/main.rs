@@ -233,6 +233,9 @@ pub(crate) fn run(args: Args) -> Result<()> {
         .state
         .clone()
         .unwrap_or_else(|| wire::state_dir(&config));
+    if args.state.is_none() {
+        wire::keep_private(&state);
+    }
     let kept = handle::Kept::open(state, config.clone());
     let plan = kept.plan();
     documents::start(
@@ -305,7 +308,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
     } else {
         live::Walk::Nothing
     };
-    live::start(live.engine(), walk);
+    live::start(live.engine(), walk, None);
     live::follow_disks(Arc::clone(&live), Arc::clone(&kept));
     documents::ahead::start(Arc::clone(&live), Arc::clone(&kept));
     update::start(Arc::clone(&kept));

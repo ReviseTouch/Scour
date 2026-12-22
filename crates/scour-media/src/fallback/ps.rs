@@ -162,7 +162,11 @@ fn scan_seq_header(buf: &[u8]) -> Option<(Option<(u32, u32)>, f64)> {
             let w = (u32::from(buf[i + 4]) << 4) | (u32::from(buf[i + 5]) >> 4);
             let h = (u32::from(buf[i + 5] & 0x0f) << 8) | u32::from(buf[i + 6]);
             let rate_code = usize::from(buf[i + 7] & 0x0f);
-            let fps = RATES.get(rate_code).copied().filter(|&r| r > 0.0).unwrap_or(25.0);
+            let fps = RATES
+                .get(rate_code)
+                .copied()
+                .filter(|&r| r > 0.0)
+                .unwrap_or(25.0);
             let size = (w > 0 && h > 0).then_some((w, h));
             return Some((size, fps));
         }
@@ -185,9 +189,7 @@ fn has_audio_pes(buf: &[u8]) -> bool {
 }
 
 fn count_picture_starts(buf: &[u8]) -> u64 {
-    buf.windows(4)
-        .filter(|w| **w == [0, 0, 1, 0x00])
-        .count() as u64
+    buf.windows(4).filter(|w| **w == [0, 0, 1, 0x00]).count() as u64
 }
 
 fn find_first_pts(buf: &[u8]) -> Option<u64> {

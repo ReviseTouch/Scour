@@ -199,14 +199,23 @@ impl Expr {
         state: &mut StreamState,
     ) -> bool {
         if let Some(forbid) = &self.forbid
-            && forbid
-                .finds(kind, hay)
-                .any(|(start, _)| eof || start < cut)
+            && forbid.finds(kind, hay).any(|(start, _)| eof || start < cut)
         {
             return false;
         }
         for (idx, pat) in self.must.iter().enumerate() {
-            collect_clause(pat, idx, hay, cut, eof, base, lines_before, kind, options, state);
+            collect_clause(
+                pat,
+                idx,
+                hay,
+                cut,
+                eof,
+                base,
+                lines_before,
+                kind,
+                options,
+                state,
+            );
         }
         true
     }

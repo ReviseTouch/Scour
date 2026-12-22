@@ -10,6 +10,18 @@ use std::path::Path;
 
 use scour_core::{Error, Result};
 
+/// The index's own directory, made if missing, readable by its owner alone: it
+/// holds the name of every file. Best effort, as some mounts have no modes.
+pub fn private_dir(dir: &Path) -> Result<()> {
+    std::fs::create_dir_all(dir).map_err(|e| Error::io(&e, &dir.to_string_lossy()))?;
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+    }
+    Ok(())
+}
+
 /// Write a file and flush it to the device. Not `std::fs::write`, which returns
 /// once the kernel has the bytes.
 pub fn write_synced(path: &Path, bytes: &[u8]) -> Result<()> {

@@ -177,6 +177,25 @@ fn a_service_that_never_answers_gives_up_and_names_the_log() {
     assert!(!outcome.running());
 }
 
+/// The log names files, and one an older version left readable is mended.
+#[cfg(unix)]
+#[test]
+fn the_log_is_its_owners_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let home = tempfile::tempdir().expect("temp");
+    let exe = stub(home.path(), "#!/bin/sh\nexit 1\n");
+    let log = home.path().join("scourd.log");
+    std::fs::write(&log, "old\n").expect("write");
+    std::fs::set_permissions(&log, std::fs::Permissions::from_mode(0o644)).expect("chmod");
+    let _ = Autostart::new("nowhere", log.clone(), &|_| false)
+        .binary(exe)
+        .within(Duration::from_millis(200))
+        .every(Duration::from_millis(50))
+        .run();
+    let mode = std::fs::metadata(&log).expect("stat").permissions().mode();
+    assert_eq!(mode & 0o777, 0o600);
+}
+
 /// The service is started with the address the face resolved, not with
 /// whatever the configuration would have given it.
 #[cfg(unix)]

@@ -174,13 +174,7 @@ impl Archive {
         out
     }
 
-    fn push(
-        &self,
-        n: usize,
-        depth: u32,
-        tallies: Option<&[(usize, usize)]>,
-        out: &mut Vec<Row>,
-    ) {
+    fn push(&self, n: usize, depth: u32, tallies: Option<&[(usize, usize)]>, out: &mut Vec<Row>) {
         for &k in &self.nodes[n].kids {
             let node = &self.nodes[k];
             let open = node.folder && self.open.contains(&node.path);

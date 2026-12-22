@@ -86,7 +86,11 @@ fn caches_once_persists_with_zstd_and_reuses_without_reopening_zip() {
     let zip_os = dir.path().join("2024_yedek.zip");
     let bytes = make_zip(&[
         ("faturalar/mart_fatura.pdf", 8, b"%PDF-1.4 fake"),
-        ("notlar/kira_sozlesmesi.txt", 8, b"Istanbul kira bedeli 25000 TL\n"),
+        (
+            "notlar/kira_sozlesmesi.txt",
+            8,
+            b"Istanbul kira bedeli 25000 TL\n",
+        ),
         ("__MACOSX/._mart_fatura.pdf", 0, b"junk"),
         ("node_modules/pkg/index.js", 0, b"junk"),
     ]);
@@ -125,7 +129,11 @@ fn caches_once_persists_with_zstd_and_reuses_without_reopening_zip() {
         .filter_map(|m| eval.test(&zf, &from_snap[0].1, m))
         .collect();
     assert_eq!(hits.len(), 1);
-    assert!(hits[0].path.ends_with("2024_yedek.zip!/faturalar/mart_fatura.pdf"));
+    assert!(
+        hits[0]
+            .path
+            .ends_with("2024_yedek.zip!/faturalar/mart_fatura.pdf")
+    );
 
     // Changing mtime invalidates the cached snapshot entry.
     let changed = ZipFile {
@@ -252,7 +260,11 @@ fn streams_deflate_text_and_caches_nested_documents_across_searches() {
         &candidates,
     );
     assert_eq!(settled, 3);
-    assert_eq!(hits.len(), 3, "txt, nested docx, and pdf all hold 'tahliye'");
+    assert_eq!(
+        hits.len(),
+        3,
+        "txt, nested docx, and pdf all hold 'tahliye'"
+    );
     assert_eq!(texts.reads.load(Ordering::SeqCst), 1);
 
     // Delete the .zip on disk: the second document search for `.docx` and `.pdf`
@@ -273,5 +285,9 @@ fn streams_deflate_text_and_caches_nested_documents_across_searches() {
     );
     assert_eq!(settled2, 2);
     assert_eq!(hits2.len(), 2);
-    assert_eq!(texts.reads.load(Ordering::SeqCst), 1, "pdf was not extracted twice");
+    assert_eq!(
+        texts.reads.load(Ordering::SeqCst),
+        1,
+        "pdf was not extracted twice"
+    );
 }

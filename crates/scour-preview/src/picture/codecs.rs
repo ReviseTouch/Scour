@@ -83,7 +83,9 @@ pub(super) fn jxl(bytes: &[u8]) -> Option<DynamicImage> {
     let mut stream = render.stream();
     let (w, h) = (stream.width(), stream.height());
     let ch = stream.channels() as usize;
-    let count = usize::try_from(w).ok()?.checked_mul(usize::try_from(h).ok()?)?;
+    let count = usize::try_from(w)
+        .ok()?
+        .checked_mul(usize::try_from(h).ok()?)?;
     if w == 0 || h == 0 || w > MOST_SIDE || h > MOST_SIDE || ch == 0 {
         return None;
     }
@@ -159,7 +161,9 @@ pub(super) fn psd(path: &Path, side: u32) -> Option<DynamicImage> {
             .map(|f| BufReader::with_capacity(1 << 16, f))
     };
     match scour_psd::composite(open()?, side) {
-        Ok(p) => return RgbaImage::from_raw(p.width, p.height, p.rgba).map(DynamicImage::ImageRgba8),
+        Ok(p) => {
+            return RgbaImage::from_raw(p.width, p.height, p.rgba).map(DynamicImage::ImageRgba8);
+        }
         Err(scour_psd::Error::NotPsd) => return None,
         Err(_) => {}
     }

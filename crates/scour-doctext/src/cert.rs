@@ -140,7 +140,9 @@ impl Found {
     fn store(&mut self, der: &[u8]) {
         let mut f = Facts::default();
         f.put("Format", "PKCS#12 key store");
-        let Some((pfx, _)) = der::read(der) else { return };
+        let Some((pfx, _)) = der::read(der) else {
+            return;
+        };
         let parts = pfx.children();
         let mut open = 0;
         let mut sealed: Vec<String> = Vec::new();
@@ -182,13 +184,20 @@ impl Found {
             let m = mac.children();
             let alg = m
                 .first()
-                .and_then(|d| d.children().first().and_then(|a| a.children().first().and_then(Tlv::oid)))
+                .and_then(|d| {
+                    d.children()
+                        .first()
+                        .and_then(|a| a.children().first().and_then(Tlv::oid))
+                })
                 .map(|o| name_of(&o));
             let rounds = m.get(2).and_then(Tlv::number).unwrap_or(1);
             if let Some(alg) = alg {
                 f.put(
                     "Integrity",
-                    format!("HMAC-{alg}, {} iterations", scour_mesh::grouped(rounds as usize)),
+                    format!(
+                        "HMAC-{alg}, {} iterations",
+                        scour_mesh::grouped(rounds as usize)
+                    ),
                 );
             }
         }
@@ -197,7 +206,9 @@ impl Found {
 
     /// A store's open bags: certificates read, keys described.
     fn bags(&mut self, der: &[u8], keys: &mut Vec<String>) {
-        let Some((contents, _)) = der::read(der) else { return };
+        let Some((contents, _)) = der::read(der) else {
+            return;
+        };
         for bag in contents.children() {
             let c = bag.children();
             let (Some(id), Some(value)) = (c.first().and_then(Tlv::oid), c.get(1)) else {
@@ -217,7 +228,11 @@ impl Found {
                 }
                 "1.2.840.113549.1.12.10.1.1" => {
                     let kind = inner.and_then(|k| pkcs8_alg(k.whole));
-                    keys.push(named(kind.unwrap_or_else(|| "kind not read".into()), friendly, false));
+                    keys.push(named(
+                        kind.unwrap_or_else(|| "kind not read".into()),
+                        friendly,
+                        false,
+                    ));
                 }
                 "1.2.840.113549.1.12.10.1.2" => {
                     let how = inner.and_then(|k| k.children().first().map(alg_name));
@@ -252,7 +267,9 @@ impl Found {
     /// OpenSSL's older keys, RSA's, EC's or DSA's own structure.
     fn bare_key(&mut self, label: &str, der: &[u8], sealed: bool) {
         let mut f = Facts::default();
-        let fields = der::read(der).map(|(s, _)| s.children()).unwrap_or_default();
+        let fields = der::read(der)
+            .map(|(s, _)| s.children())
+            .unwrap_or_default();
         let kind = match label {
             "RSA PRIVATE KEY" if !sealed => {
                 format!("RSA, {} bits", fields.get(1).map_or(0, Tlv::bits))
@@ -337,7 +354,9 @@ impl Found {
     }
 
     fn request(&mut self, der: &[u8]) {
-        let Some(info) = request_info(der) else { return };
+        let Some(info) = request_info(der) else {
+            return;
+        };
         let c = info.children();
         let mut f = Facts::default();
         f.put("Subject", c.get(1).map(dn).unwrap_or_default());
@@ -358,7 +377,9 @@ impl Found {
                 }
             }
         }
-        let outer = der::read(der).map(|(s, _)| s.children()).unwrap_or_default();
+        let outer = der::read(der)
+            .map(|(s, _)| s.children())
+            .unwrap_or_default();
         f.put("Signature", outer.get(1).map(alg_name).unwrap_or_default());
         self.notes.push(("Certificate signing request".into(), f));
     }
@@ -384,7 +405,10 @@ impl Found {
         f.put("Issuer", issuer.as_ref().map(dn).unwrap_or_default());
         f.put("This update", this.map(utc).unwrap_or_default());
         f.put("Next update", next.map(utc).unwrap_or_default());
-        f.put("Revoked", format!("{} certificates", scour_mesh::grouped(revoked)));
+        f.put(
+            "Revoked",
+            format!("{} certificates", scour_mesh::grouped(revoked)),
+        );
         f.put("Signature", alg.as_ref().map(alg_name).unwrap_or_default());
         self.notes.push(("Certificate revocation list".into(), f));
     }
@@ -412,7 +436,9 @@ impl Found {
                     vec![
                         c.title(),
                         short_name(&c.issuer),
-                        c.not_after.map(|t| utc(t)[..10].to_owned()).unwrap_or_default(),
+                        c.not_after
+                            .map(|t| utc(t)[..10].to_owned())
+                            .unwrap_or_default(),
                         c.key.clone(),
                     ]
                 })
@@ -502,7 +528,11 @@ impl Cert {
         let mut c = Cert {
             der: outer.whole.to_vec(),
             version,
-            serial: serial.body.strip_prefix(&[0]).unwrap_or(serial.body).to_vec(),
+            serial: serial
+                .body
+                .strip_prefix(&[0])
+                .unwrap_or(serial.body)
+                .to_vec(),
             signature: alg_name(alg),
             issuer: rdns(&issuer),
             subject: rdns(&subject),
@@ -530,7 +560,9 @@ impl Cert {
             let Some(value) = ec.last().and_then(Tlv::octets) else {
                 continue;
             };
-            let Some((v, _)) = der::read(&value) else { continue };
+            let Some((v, _)) = der::read(&value) else {
+                continue;
+            };
             match id.as_str() {
                 "2.5.29.17" => self.names = general_names(&v),
                 "2.5.29.19" => {
@@ -569,9 +601,10 @@ impl Cert {
                 "1.3.6.1.5.5.7.1.1" => {
                     for ad in v.children() {
                         let c = ad.children();
-                        let url = c.get(1).filter(|t| t.tag == 0x86).map(|t| {
-                            String::from_utf8_lossy(t.body).into_owned()
-                        });
+                        let url = c
+                            .get(1)
+                            .filter(|t| t.tag == 0x86)
+                            .map(|t| String::from_utf8_lossy(t.body).into_owned());
                         match (c.first().and_then(Tlv::oid).as_deref(), url) {
                             (Some("1.3.6.1.5.5.7.48.1"), Some(u)) => self.ocsp.push(u),
                             (Some("1.3.6.1.5.5.7.48.2"), Some(u)) => self.issuers.push(u),
@@ -658,7 +691,11 @@ impl Cert {
                 format!("not valid until {}", &utc(from)[..10])
             }
             (_, Some(until)) if now > until => {
-                format!("expired {}, {} days ago", &utc(until)[..10], days(now - until))
+                format!(
+                    "expired {}, {} days ago",
+                    &utc(until)[..10],
+                    days(now - until)
+                )
             }
             (_, Some(until)) => format!("valid, {} days left", days(until - now)),
             _ => "validity not read".into(),
@@ -714,7 +751,11 @@ fn general_names(v: &Tlv) -> Vec<String> {
                 0x87 => match n.body.len() {
                     4 => format!(
                         "IP {}",
-                        n.body.iter().map(u8::to_string).collect::<Vec<_>>().join(".")
+                        n.body
+                            .iter()
+                            .map(u8::to_string)
+                            .collect::<Vec<_>>()
+                            .join(".")
                     ),
                     16 => format!(
                         "IP {}",
@@ -722,7 +763,10 @@ fn general_names(v: &Tlv) -> Vec<String> {
                     ),
                     _ => return None,
                 },
-                0xa4 => format!("directory {}", n.inner().map(|x| dn(&x)).unwrap_or_default()),
+                0xa4 => format!(
+                    "directory {}",
+                    n.inner().map(|x| dn(&x)).unwrap_or_default()
+                ),
                 _ => return None,
             })
         })
@@ -745,7 +789,10 @@ fn key_of(spki: &[u8]) -> Option<String> {
         }
         "1.2.840.10045.2.1" => {
             let curve = alg.get(1).and_then(Tlv::oid).map(|o| name_of(&o));
-            format!("EC, {}", curve.unwrap_or_else(|| "its curve given in full".into()))
+            format!(
+                "EC, {}",
+                curve.unwrap_or_else(|| "its curve given in full".into())
+            )
         }
         other => name_of(other),
     })
@@ -777,7 +824,10 @@ fn pkcs8_alg(der: &[u8]) -> Option<String> {
         }
         "1.2.840.10045.2.1" => format!(
             "EC, {}",
-            alg.get(1).and_then(Tlv::oid).map(|o| name_of(&o)).unwrap_or_default()
+            alg.get(1)
+                .and_then(Tlv::oid)
+                .map(|o| name_of(&o))
+                .unwrap_or_default()
         ),
         other => name_of(other),
     })
@@ -799,7 +849,10 @@ fn alg_name(alg: &Tlv) -> String {
             .and_then(|p| p.children().get(1).and_then(Tlv::number));
         let cipher = params.get(1).map(alg_name).unwrap_or_default();
         return match rounds {
-            Some(n) => format!("{cipher}, PBKDF2 {} iterations", scour_mesh::grouped(n as usize)),
+            Some(n) => format!(
+                "{cipher}, PBKDF2 {} iterations",
+                scour_mesh::grouped(n as usize)
+            ),
             None => cipher,
         };
     }
@@ -944,7 +997,7 @@ fn crl_info(der: &[u8]) -> Option<Tlv<'_>> {
     (c.get(skip)?.is(SEQUENCE)
         && c.get(skip + 1)?.is(SEQUENCE)
         && matches!(c.get(skip + 2)?.tag, 0x17 | 0x18))
-        .then_some(info)
+    .then_some(info)
 }
 
 /// The PEM blocks of a text: each one's label, its headers, its bytes.
@@ -958,11 +1011,15 @@ fn pem(bytes: &[u8]) -> Option<Vec<(String, Vec<String>, Vec<u8>)>> {
     let mut rest = text;
     while let Some(at) = rest.find("-----BEGIN ") {
         let after = &rest[at + 11..];
-        let Some(close) = after.find("-----") else { break };
+        let Some(close) = after.find("-----") else {
+            break;
+        };
         let label = after[..close].trim().to_owned();
         let body_start = &after[close + 5..];
         let end_mark = format!("-----END {label}-----");
-        let Some(end) = body_start.find(&end_mark) else { break };
+        let Some(end) = body_start.find(&end_mark) else {
+            break;
+        };
         let body = &body_start[..end];
         let mut headers = Vec::new();
         let mut b64 = String::new();
@@ -1007,7 +1064,8 @@ impl<'a> Ssh<'a> {
         Some(b)
     }
     fn text(&mut self) -> Option<String> {
-        self.bytes().map(|b| String::from_utf8_lossy(b).into_owned())
+        self.bytes()
+            .map(|b| String::from_utf8_lossy(b).into_owned())
     }
 }
 

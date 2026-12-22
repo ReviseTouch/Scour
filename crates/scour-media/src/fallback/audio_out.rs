@@ -77,8 +77,7 @@ mod imp {
 
     pub(super) struct AlsaApi {
         open: unsafe extern "C" fn(*mut P, *const c_char, c_int, c_int) -> c_int,
-        set_params:
-            unsafe extern "C" fn(P, c_int, c_int, c_uint, c_uint, c_int, c_uint) -> c_int,
+        set_params: unsafe extern "C" fn(P, c_int, c_int, c_uint, c_uint, c_int, c_uint) -> c_int,
         writei: unsafe extern "C" fn(P, *const c_void, c_long) -> c_long,
         recover: unsafe extern "C" fn(P, c_int, c_int) -> c_int,
         drop: unsafe extern "C" fn(P) -> c_int,
@@ -132,7 +131,10 @@ mod imp {
     }
 
     pub(super) enum Out {
-        Pulse { handle: P, api: &'static PulseApi },
+        Pulse {
+            handle: P,
+            api: &'static PulseApi,
+        },
         Alsa {
             handle: P,
             channels: usize,
@@ -188,15 +190,8 @@ mod imp {
                 unsafe {
                     if (api.open)(&mut handle, c"default".as_ptr(), 0, 0) == 0 && !handle.is_null()
                     {
-                        if (api.set_params)(
-                            handle,
-                            2,
-                            3,
-                            c_uint::from(channels),
-                            rate,
-                            1,
-                            100_000,
-                        ) == 0
+                        if (api.set_params)(handle, 2, 3, c_uint::from(channels), rate, 1, 100_000)
+                            == 0
                         {
                             return Some(Self::Alsa {
                                 handle,

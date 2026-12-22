@@ -78,14 +78,19 @@ fn a_certificate_is_who_it_names_and_for_what() {
     assert!(t.contains("an end entity"), "{t}");
     assert!(t.contains("signed by itself"), "{t}");
     assert!(t.contains("2036-12-03 16:38:24 UTC"), "{t}");
-    assert!(t.contains("17:3E:12:94:31:3E:23:A4:3B:F0:F7:41:C2:E2:09:79:29:01:D4:F2"), "{t}");
+    assert!(
+        t.contains("17:3E:12:94:31:3E:23:A4:3B:F0:F7:41:C2:E2:09:79:29:01:D4:F2"),
+        "{t}"
+    );
     assert!(
         t.contains("51:A9:6C:CD:E8:83:C7:23:23:6B:D7:C1:71:E3:04:18:AA:66:31:6D:BD:9E:14:5B:B7:DC:77:ED:86:1F:16:C3"),
         "{t}"
     );
     // The same in DER.
     let der = scour_flow::decode(
-        &EC.lines().filter(|l| !l.starts_with("-----")).collect::<String>(),
+        &EC.lines()
+            .filter(|l| !l.starts_with("-----"))
+            .collect::<String>(),
     )
     .unwrap();
     assert!(text(&super::flow(&der).unwrap()).contains("C=TR, O=Örnek Ltd, CN=ornek.test"));
@@ -97,7 +102,10 @@ fn a_bundle_and_a_chain_are_listed_then_drawn() {
     let t = text(&flow(both.as_bytes()).unwrap());
     assert!(t.contains("2 certificates"), "{t}");
     assert!(t.contains("Test Root CA"), "{t}");
-    assert!(t.contains("a certificate authority, 1 below it at most"), "{t}");
+    assert!(
+        t.contains("a certificate authority, 1 below it at most"),
+        "{t}"
+    );
     assert!(t.contains("RSA, 2048 bits"), "{t}");
     let der = scour_flow::decode(&CHAIN.replace(['\\', '\n'], "")).unwrap();
     let t = text(&flow(&der).unwrap());

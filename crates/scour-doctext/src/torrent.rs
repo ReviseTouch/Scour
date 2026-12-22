@@ -193,11 +193,22 @@ pub fn flow(bytes: &[u8]) -> Result<Flow, String> {
 
     let mut f = Facts::default();
     f.put("Name", name.clone());
-    f.put("Size", format!("{} ({} bytes)", scour_extract::size(total), scour_mesh::grouped(total as usize)));
+    f.put(
+        "Size",
+        format!(
+            "{} ({} bytes)",
+            scour_extract::size(total),
+            scour_mesh::grouped(total as usize)
+        ),
+    );
     if piece > 0 {
         f.put(
             "Pieces",
-            format!("{} of {}", scour_mesh::grouped(pieces), scour_extract::size(piece)),
+            format!(
+                "{} of {}",
+                scour_mesh::grouped(pieces),
+                scour_extract::size(piece)
+            ),
         );
     }
     let mut magnet = String::new();
@@ -244,10 +255,25 @@ pub fn flow(bytes: &[u8]) -> Result<Flow, String> {
     if info.get("private").and_then(B::int) == Some(1) {
         f.put("Private", "yes: its trackers alone find peers");
     }
-    f.put("Created", top.get("creation date").and_then(B::int).map(utc).unwrap_or_default());
-    f.put("Created by", top.get("created by").and_then(B::text).unwrap_or_default());
-    f.put("Comment", top.get("comment").and_then(B::text).unwrap_or_default());
-    f.put("Source", info.get("source").and_then(B::text).unwrap_or_default());
+    f.put(
+        "Created",
+        top.get("creation date")
+            .and_then(B::int)
+            .map(utc)
+            .unwrap_or_default(),
+    );
+    f.put(
+        "Created by",
+        top.get("created by").and_then(B::text).unwrap_or_default(),
+    );
+    f.put(
+        "Comment",
+        top.get("comment").and_then(B::text).unwrap_or_default(),
+    );
+    f.put(
+        "Source",
+        info.get("source").and_then(B::text).unwrap_or_default(),
+    );
     f.put("Version", version.to_string());
     f.draw(&mut b);
 
@@ -256,7 +282,12 @@ pub fn flow(bytes: &[u8]) -> Result<Flow, String> {
             .iter()
             .map(|(path, n)| vec![path.clone(), scour_extract::size(*n)])
             .collect();
-        listed(&mut b, &["File", "Size"], vec![Align::Left, Align::Right], &rows);
+        listed(
+            &mut b,
+            &["File", "Size"],
+            vec![Align::Left, Align::Right],
+            &rows,
+        );
     }
     Ok(b.finish())
 }
@@ -270,7 +301,10 @@ fn walk_tree(node: &B, path: String, files: &mut Vec<(String, u64)>, depth: usiz
     }
     for (k, v) in items {
         if k.is_empty() {
-            files.push((path.clone(), v.get("length").and_then(B::int).unwrap_or(0) as u64));
+            files.push((
+                path.clone(),
+                v.get("length").and_then(B::int).unwrap_or(0) as u64,
+            ));
         } else {
             let p = if path.is_empty() {
                 text(k)
@@ -308,8 +342,19 @@ mod tests {
         let info = format!(
             "d{}l{}{}e{}{}{}i16384e{}{}e",
             bstr("files"),
-            format_args!("d{}i1000e{}l{}{}ee", bstr("length"), bstr("path"), bstr("docs"), bstr("a.txt")),
-            format_args!("d{}i2500e{}l{}ee", bstr("length"), bstr("path"), bstr("b.bin")),
+            format_args!(
+                "d{}i1000e{}l{}{}ee",
+                bstr("length"),
+                bstr("path"),
+                bstr("docs"),
+                bstr("a.txt")
+            ),
+            format_args!(
+                "d{}i2500e{}l{}ee",
+                bstr("length"),
+                bstr("path"),
+                bstr("b.bin")
+            ),
             bstr("name"),
             bstr("Örnek klasör"),
             bstr("piece length"),
@@ -336,7 +381,12 @@ mod tests {
         assert!(t.contains("2024-05-01 08:12:33 UTC"), "{t}");
         let hash = hex(&crate::digest::sha1(info.as_bytes()), "").to_lowercase();
         assert!(t.contains(&hash), "{t}");
-        assert!(t.contains(&format!("magnet:?xt=urn:btih:{hash}&dn=%C3%96rnek+klas%C3%B6r")), "{t}");
+        assert!(
+            t.contains(&format!(
+                "magnet:?xt=urn:btih:{hash}&dn=%C3%96rnek+klas%C3%B6r"
+            )),
+            "{t}"
+        );
     }
 
     #[test]

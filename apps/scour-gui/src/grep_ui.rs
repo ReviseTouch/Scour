@@ -581,9 +581,7 @@ pub fn wire(
             let Some((p, mode)) = found else { return };
             let runs = scour_core::runs_when_opened(scour_ui::path::leaf(&p), mode);
             if runs {
-                scour_openers::reveal(&[
-                    crate::archive_extract::disk_container_path(&p).as_path()
-                ]);
+                scour_openers::reveal(&[crate::archive_extract::disk_container_path(&p).as_path()]);
                 if let Some(w) = weak.upgrade() {
                     let name = scour_ui::path::leaf(&p);
                     crate::told(

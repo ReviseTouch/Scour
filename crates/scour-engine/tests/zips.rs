@@ -36,7 +36,11 @@ impl Source for DirSource {
         Caps::empty()
     }
 
-    fn scan(&self, _opts: &ScanOptions, sink: &mut dyn EntrySink) -> scour_core::Result<ScanReport> {
+    fn scan(
+        &self,
+        _opts: &ScanOptions,
+        sink: &mut dyn EntrySink,
+    ) -> scour_core::Result<ScanReport> {
         for e in &self.entries {
             if sink.push(e.clone()).is_stop() {
                 break;
@@ -76,7 +80,9 @@ fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
     for &(name, data) in entries {
         let off = out.len() as u32;
         let nb = name.as_bytes();
-        out.extend_from_slice(b"PK\x03\x04\x14\x00\x00\x00\x00\x00\x21\x59\x00\x58\x00\x00\x00\x00");
+        out.extend_from_slice(
+            b"PK\x03\x04\x14\x00\x00\x00\x00\x00\x21\x59\x00\x58\x00\x00\x00\x00",
+        );
         out.extend_from_slice(&(data.len() as u32).to_le_bytes());
         out.extend_from_slice(&(data.len() as u32).to_le_bytes());
         out.extend_from_slice(&(nb.len() as u16).to_le_bytes());
@@ -84,7 +90,9 @@ fn make_zip(entries: &[(&str, &[u8])]) -> Vec<u8> {
         out.extend_from_slice(nb);
         out.extend_from_slice(data);
 
-        cd.extend_from_slice(b"PK\x01\x02\x14\x00\x14\x00\x00\x00\x00\x00\x21\x59\x00\x58\x00\x00\x00\x00");
+        cd.extend_from_slice(
+            b"PK\x01\x02\x14\x00\x14\x00\x00\x00\x00\x00\x21\x59\x00\x58\x00\x00\x00\x00",
+        );
         cd.extend_from_slice(&(data.len() as u32).to_le_bytes());
         cd.extend_from_slice(&(data.len() as u32).to_le_bytes());
         cd.extend_from_slice(&(nb.len() as u16).to_le_bytes());
@@ -133,7 +141,10 @@ fn normal_queries_ignore_zips_while_zip_and_content_queries_search_and_cache_the
 
     let zip_path = root.join("arsiv_2025.zip");
     let zip_bytes = make_zip(&[
-        ("belgeler/fatura_ocak.txt", b"Arsiv icindeki kira sozlesmesi metni\n"),
+        (
+            "belgeler/fatura_ocak.txt",
+            b"Arsiv icindeki kira sozlesmesi metni\n",
+        ),
         ("belgeler/diger.txt", b"Baska bir not\n"),
     ]);
     std::fs::write(&zip_path, &zip_bytes).unwrap();
@@ -164,9 +175,7 @@ fn normal_queries_ignore_zips_while_zip_and_content_queries_search_and_cache_the
     };
 
     // 1. Normal search does NOT look inside .zip archives.
-    let normal = engine
-        .search("fatura", SortKey::Path, false, page)
-        .unwrap();
+    let normal = engine.search("fatura", SortKey::Path, false, page).unwrap();
     assert_eq!(normal.hits.len(), 1);
     assert!(normal.hits[0].path.ends_with("fatura_disk.txt"));
 
@@ -186,7 +195,11 @@ fn normal_queries_ignore_zips_while_zip_and_content_queries_search_and_cache_the
         .search("withzip: fatura", SortKey::Path, false, page)
         .unwrap();
     assert_eq!(both.hits.len(), 2);
-    assert!(both.hits.iter().any(|h| h.path.ends_with("fatura_disk.txt")));
+    assert!(
+        both.hits
+            .iter()
+            .any(|h| h.path.ends_with("fatura_disk.txt"))
+    );
     assert!(
         both.hits
             .iter()
@@ -211,7 +224,10 @@ fn normal_queries_ignore_zips_while_zip_and_content_queries_search_and_cache_the
         {
             break;
         }
-        assert!(Instant::now() < until, "timed out waiting for plain content");
+        assert!(
+            Instant::now() < until,
+            "timed out waiting for plain content"
+        );
         std::thread::sleep(Duration::from_millis(20));
     }
     assert_eq!(plain_content.hits.len(), 1);
@@ -222,7 +238,12 @@ fn normal_queries_ignore_zips_while_zip_and_content_queries_search_and_cache_the
     let until = Instant::now() + Duration::from_secs(5);
     loop {
         zip_content = engine
-            .search("zip: content:\"kira sozlesmesi\"", SortKey::Path, false, page)
+            .search(
+                "zip: content:\"kira sozlesmesi\"",
+                SortKey::Path,
+                false,
+                page,
+            )
             .unwrap();
         if zip_content
             .reading
@@ -231,7 +252,10 @@ fn normal_queries_ignore_zips_while_zip_and_content_queries_search_and_cache_the
         {
             break;
         }
-        assert!(Instant::now() < until, "timed out waiting for zip content stream");
+        assert!(
+            Instant::now() < until,
+            "timed out waiting for zip content stream"
+        );
         std::thread::sleep(Duration::from_millis(30));
     }
     assert_eq!(zip_content.hits.len(), 1);
@@ -247,7 +271,12 @@ fn normal_queries_ignore_zips_while_zip_and_content_queries_search_and_cache_the
     let until = Instant::now() + Duration::from_secs(5);
     loop {
         content_res = engine
-            .search("withzip: content:\"kira sozlesmesi\"", SortKey::Path, false, page)
+            .search(
+                "withzip: content:\"kira sozlesmesi\"",
+                SortKey::Path,
+                false,
+                page,
+            )
             .unwrap();
         if content_res
             .reading
@@ -256,7 +285,10 @@ fn normal_queries_ignore_zips_while_zip_and_content_queries_search_and_cache_the
         {
             break;
         }
-        assert!(Instant::now() < until, "timed out waiting for withzip content stream");
+        assert!(
+            Instant::now() < until,
+            "timed out waiting for withzip content stream"
+        );
         std::thread::sleep(Duration::from_millis(30));
     }
     assert_eq!(content_res.hits.len(), 2);
@@ -266,10 +298,7 @@ fn normal_queries_ignore_zips_while_zip_and_content_queries_search_and_cache_the
             .iter()
             .any(|h| h.path.ends_with("fatura_disk.txt") && !h.found.is_empty())
     );
-    assert!(
-        content_res.hits.iter().any(|h| h
-            .path
-            .ends_with("arsiv_2025.zip!/belgeler/fatura_ocak.txt")
-            && !h.found.is_empty())
-    );
+    assert!(content_res.hits.iter().any(|h| {
+        h.path.ends_with("arsiv_2025.zip!/belgeler/fatura_ocak.txt") && !h.found.is_empty()
+    }));
 }

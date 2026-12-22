@@ -8,7 +8,8 @@ use crate::paint::color;
 fn xps(pages: &[&str], more: &[(&str, &[u8])]) -> Vec<u8> {
     let mut out = std::io::Cursor::new(Vec::new());
     let mut zip = zip::ZipWriter::new(&mut out);
-    let opts = zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
+    let opts =
+        zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Stored);
     let mut put = |name: &str, body: &[u8]| {
         zip.start_file(name, opts).unwrap();
         zip.write_all(body).unwrap();
@@ -32,7 +33,10 @@ fn xps(pages: &[&str], more: &[(&str, &[u8])]) -> Vec<u8> {
         let page = format!(
             r#"<FixedPage xmlns="http://schemas.microsoft.com/xps/2005/06" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml" Width="400" Height="300">{body}</FixedPage>"#
         );
-        put(&format!("Documents/1/Pages/{}.fpage", n + 1), page.as_bytes());
+        put(
+            &format!("Documents/1/Pages/{}.fpage", n + 1),
+            page.as_bytes(),
+        );
     }
     for (name, body) in more {
         put(name, body);
@@ -83,7 +87,10 @@ fn a_gradient_is_written_where_the_page_says_it_lies() {
     .unwrap();
     let svg = doc.page_svg(0).unwrap();
     assert!(svg.contains(r#"<radialGradient id="p1" gradientUnits="userSpaceOnUse" cx="50" cy="25" r="50" fx="50" fy="25""#), "{svg}");
-    assert!(svg.contains(r#"gradientTransform="matrix(1 0 0 0.5 0 12.5)""#), "{svg}");
+    assert!(
+        svg.contains(r#"gradientTransform="matrix(1 0 0 0.5 0 12.5)""#),
+        "{svg}"
+    );
     assert!(svg.contains(r##"fill="url(#p1)""##), "{svg}");
 }
 
@@ -95,7 +102,10 @@ fn a_canvas_carries_its_transform_clip_and_opacity() {
     ))
     .unwrap();
     let svg = doc.page_svg(0).unwrap();
-    assert!(svg.contains(r#"<g transform="matrix(2 0 0 2 10 20)" clip-path="url(#c1)" opacity="0.5">"#), "{svg}");
+    assert!(
+        svg.contains(r#"<g transform="matrix(2 0 0 2 10 20)" clip-path="url(#c1)" opacity="0.5">"#),
+        "{svg}"
+    );
     assert!(svg.contains(r#"<clipPath id="c1" clipPathUnits="userSpaceOnUse"><path d="M0 0H50V50H0Z" clip-rule="evenodd"/></clipPath>"#), "{svg}");
 }
 
@@ -117,8 +127,16 @@ fn a_picture_brush_is_laid_from_its_viewbox_to_its_viewport() {
     .unwrap();
     let svg = doc.page_svg(0).unwrap();
     assert!(svg.contains(r#"<image id="i"#), "{svg}");
-    assert!(svg.contains(r#"width="2" height="2" preserveAspectRatio="none" href="data:image/png;base64,iVBOR"#), "{svg}");
-    assert!(svg.contains(r#"transform="matrix(20 0 0 20 0 0)""#), "{svg}");
+    assert!(
+        svg.contains(
+            r#"width="2" height="2" preserveAspectRatio="none" href="data:image/png;base64,iVBOR"#
+        ),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r#"transform="matrix(20 0 0 20 0 0)""#),
+        "{svg}"
+    );
 }
 
 #[test]
@@ -139,7 +157,10 @@ fn indices_give_clusters_glyphs_advances_and_offsets() {
     assert_eq!(e[0].cluster, Some((2, 1)));
     assert_eq!(e[0].glyph, Some(43));
     assert_eq!(e[0].advance, Some(50.0));
-    assert_eq!((e[1].glyph, e[1].advance, e[1].u, e[1].v), (None, Some(30.0), 5.0, -10.0));
+    assert_eq!(
+        (e[1].glyph, e[1].advance, e[1].u, e[1].v),
+        (None, Some(30.0), 5.0, -10.0)
+    );
     assert_eq!(e[2], Default::default());
     assert_eq!(e[3].glyph, Some(12));
 }
@@ -147,15 +168,24 @@ fn indices_give_clusters_glyphs_advances_and_offsets() {
 #[test]
 fn an_embedded_font_is_read_back_from_its_obfuscation() {
     // Any font this machine has will do: obfuscated, then read as XPS reads it.
-    let Some(path) = ["/usr/share/fonts/TTF/DejaVuSans.ttf", "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf"]
-        .into_iter()
-        .find(|p| std::path::Path::new(p).exists())
-    else {
+    let Some(path) = [
+        "/usr/share/fonts/TTF/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+    ]
+    .into_iter()
+    .find(|p| std::path::Path::new(p).exists()) else {
         return;
     };
     let mut data = std::fs::read(path).unwrap();
     let name = "Resources/0B2DB9B8-3C88-4B3F-8F2A-8C7E5B1A9D10.odttf";
-    let key: Vec<u8> = name[10..46].chars().filter_map(|c| c.to_digit(16)).map(|d| d as u8).collect::<Vec<_>>().chunks(2).map(|p| p[0] * 16 + p[1]).collect();
+    let key: Vec<u8> = name[10..46]
+        .chars()
+        .filter_map(|c| c.to_digit(16))
+        .map(|d| d as u8)
+        .collect::<Vec<_>>()
+        .chunks(2)
+        .map(|p| p[0] * 16 + p[1])
+        .collect();
     for i in 0..16 {
         data[i] ^= key[15 - i];
         data[i + 16] ^= key[15 - i];
@@ -167,13 +197,22 @@ fn an_embedded_font_is_read_back_from_its_obfuscation() {
     .unwrap();
     let svg = doc.page_svg(0).unwrap();
     assert_eq!(svg.matches("<use href=\"#g").count(), 2, "{svg}");
-    assert!(svg.contains(r##"<g fill="#000000" stroke="#000000""##), "{svg}");
-    assert!(svg.contains(r#"transform="matrix(0.009766 0 0 -0.009766 10 50)""#), "{svg}");
+    assert!(
+        svg.contains(r##"<g fill="#000000" stroke="#000000""##),
+        "{svg}"
+    );
+    assert!(
+        svg.contains(r#"transform="matrix(0.009766 0 0 -0.009766 10 50)""#),
+        "{svg}"
+    );
 }
 
 #[test]
 fn a_page_that_is_not_xml_is_written_blank_and_the_rest_keep_their_numbers() {
-    let mut bytes = xps(&["", r##"<Path Data="M 0,0 H 9 V 9 Z" Fill="#000"/>"##], &[]);
+    let mut bytes = xps(
+        &["", r##"<Path Data="M 0,0 H 9 V 9 Z" Fill="#000"/>"##],
+        &[],
+    );
     // The first page's part made nonsense.
     let at = bytes.windows(9).position(|w| w == b"<FixedPag").unwrap();
     bytes[at] = b'!';

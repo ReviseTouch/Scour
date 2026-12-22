@@ -196,7 +196,17 @@ fn jpeg_xl_heif_and_photoshop_are_drawn_natively() {
         "issue1.cbz",
         &stored_zip(&[
             ("__MACOSX/._00.png", b"not an image"),
-            ("pages/02.png", &encoded(&DynamicImage::ImageRgb8(image::RgbImage::from_pixel(2, 2, image::Rgb([0, 255, 0]))), ImageFormat::Png)),
+            (
+                "pages/02.png",
+                &encoded(
+                    &DynamicImage::ImageRgb8(image::RgbImage::from_pixel(
+                        2,
+                        2,
+                        image::Rgb([0, 255, 0]),
+                    )),
+                    ImageFormat::Png,
+                ),
+            ),
             ("pages/01.png", &png),
         ]),
     );
@@ -204,7 +214,11 @@ fn jpeg_xl_heif_and_photoshop_are_drawn_natively() {
     let got = draw(&cbz, 64).expect("cbz");
     assert_eq!((got.width, got.height), (6, 4), "first sorted page wins");
 
-    let pem_key = file(&dir, "id_ed25519.key", b"-----BEGIN PRIVATE KEY-----\nabc\n");
+    let pem_key = file(
+        &dir,
+        "id_ed25519.key",
+        b"-----BEGIN PRIVATE KEY-----\nabc\n",
+    );
     let life_rle = file(&dir, "glider.rle", b"x = 3, y = 3\nbo$2bo$3o!\n");
     assert!(draws(&pem_key) && !draws_this(&pem_key));
     assert!(draws(&life_rle) && !draws_this(&life_rle));
@@ -437,8 +451,14 @@ fn illustrators_pdf_is_its_pages_and_its_xmp_its_picture() {
     assert_eq!(draw(&p, 64).map(|i| (i.width, i.height)), Some((6, 4)));
     // The same bytes by a PDF's own name are a PDF, not another name's; and
     // an Illustrator 8 file is PostScript, with no preview here to draw.
-    assert!(!crate::doc::pdf_by_another_name(&file(&dir, "logo.pdf", &ai)));
-    let ps = file(&dir, "old.ai", b"%!PS-Adobe-3.0\n%%Creator: Adobe Illustrator(R) 8.0\n");
+    assert!(!crate::doc::pdf_by_another_name(&file(
+        &dir, "logo.pdf", &ai
+    )));
+    let ps = file(
+        &dir,
+        "old.ai",
+        b"%!PS-Adobe-3.0\n%%Creator: Adobe Illustrator(R) 8.0\n",
+    );
     assert!(!crate::doc::pdf_by_another_name(&ps));
     assert!(!draws_this(&ps));
 }
@@ -826,8 +846,7 @@ fn every_reader_is_a_direct_row_of_the_table() {
     for f in scour_formats::FORMATS.iter().filter(|f| f.direct) {
         let native = matches!(
             f.ext,
-            "ai"
-                | "ait"
+            "ai" | "ait"
                 | "apng"
                 | "bmp"
                 | "gif"

@@ -26,8 +26,8 @@ pub(crate) fn save(path: &Path, map: &HashMap<String, Arc<CachedZip>>) -> io::Re
         put_u32(&mut raw, cached.members.len() as u32);
         for m in &cached.members {
             put_str(&mut raw, cached.inner_path(m));
-            let flags = (if m.is_dir { FLAG_DIR } else { 0 })
-                | (if m.encrypted { FLAG_ENC } else { 0 });
+            let flags =
+                (if m.is_dir { FLAG_DIR } else { 0 }) | (if m.encrypted { FLAG_ENC } else { 0 });
             raw.push(flags);
             put_u16(&mut raw, m.method);
             put_u64(&mut raw, m.comp_size);
@@ -48,7 +48,10 @@ pub(crate) fn load(path: &Path) -> io::Result<HashMap<String, CachedZip>> {
     dec.read_to_end(&mut buf)?;
     let mut cur = &buf[..];
     if cur.len() < 9 || &cur[..5] != MAGIC {
-        return Err(io::Error::new(io::ErrorKind::InvalidData, "bad zipcache header"));
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "bad zipcache header",
+        ));
     }
     cur = &cur[5..];
     let count = take_u32(&mut cur)? as usize;

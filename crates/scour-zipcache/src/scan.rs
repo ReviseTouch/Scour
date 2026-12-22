@@ -75,10 +75,7 @@ fn classify_member(c: &Candidate, options: &Options) -> (String, ReaderKind) {
 }
 
 fn doc_stamp(c: &Candidate) -> i64 {
-    c.hit
-        .meta
-        .mtime
-        .saturating_mul(1_000_000_000)
+    c.hit.meta.mtime.saturating_mul(1_000_000_000)
         ^ ((c.comp_size.wrapping_mul(0x9E37_79B9_7F4A_7C15)) as i64)
         ^ (c.local_offset as i64)
 }
@@ -167,7 +164,9 @@ pub fn scan_candidates(
         let unreached_mu = Mutex::new(&mut unreached);
         let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
         let first_path = scour_core::path::to_path(groups[0].0);
-        let workers = ground.readers_for(&first_path, cores).clamp(1, groups.len().min(8));
+        let workers = ground
+            .readers_for(&first_path, cores)
+            .clamp(1, groups.len().min(8));
         let next_group = AtomicUsize::new(0);
 
         std::thread::scope(|s| {
@@ -320,12 +319,14 @@ impl Worker {
                     ) {
                         continue;
                     }
-                    let doc_text =
-                        match document_bytes_text(Path::new(&c.inner), &self.doc_buf, MAX_DOC_BYTES)
-                        {
-                            Some((words, _)) => DocText::Words(words),
-                            None => DocText::NoText,
-                        };
+                    let doc_text = match document_bytes_text(
+                        Path::new(&c.inner),
+                        &self.doc_buf,
+                        MAX_DOC_BYTES,
+                    ) {
+                        Some((words, _)) => DocText::Words(words),
+                        None => DocText::NoText,
+                    };
                     if let Some(t) = texts {
                         let doc = Doc {
                             path: Path::new(&c.hit.path),

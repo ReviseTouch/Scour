@@ -2,8 +2,8 @@
 
 use crate::info::{Found, Info, Kind};
 use crate::{
-    ac3, aiff, amr, ape, asf, au, avi, caf, dsd, dv, flac, flv, id3, mkv, mp4, mpeg, ogg, ps, rm, ts, voc,
-    w64, wav,
+    ac3, aiff, amr, ape, asf, au, avi, caf, dsd, dv, flac, flv, id3, mkv, mp4, mpeg, ogg, ps, rm,
+    ts, voc, w64, wav,
 };
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};

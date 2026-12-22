@@ -92,7 +92,8 @@ impl Shown<'_> {
 
 /// Live rows before each position of a stored order. Built per request: one a
 /// deletion stale pages from the wrong place.
-struct Rank {
+#[derive(Debug)]
+pub(crate) struct Rank {
     prefix: Vec<u32>,
     total: usize,
     all_live: bool,
@@ -281,24 +282,9 @@ fn bound(mut lo: usize, mut hi: usize, mut before: impl FnMut(usize) -> bool) ->
     lo
 }
 
-/// The rows around `offset` in `sort` order over every shown row, or `None`
-/// for a shape this cannot answer: another order, a segment written without the
-/// stored order, or more rows sharing one key and one second than to gather.
-/// `hide(segment, row)` is a removal not yet committed, asked only of the
-/// segments `hides` marks: without it a page asked in the second between a
-/// deletion and its commit was walked to, 1.1 s and 2 GB at three million rows
-/// by path.
-pub(crate) fn reach(
-    views: &[Segment<'_>],
-    sort: SortKey,
-    descending: bool,
-    offset: usize,
-    limit: usize,
-    hide: &(dyn Fn(usize, usize) -> bool + Sync),
-    hides: &[bool],
-) -> Option<Deep> {
-    let shown = Shown { hide, hides };
-    let orders: Vec<Order<'_>> = views
+/// The stored order of every segment, or `None` when one is without it.
+fn orders_of<'a>(views: &[Segment<'a>], sort: SortKey) -> Option<Vec<Order<'a>>> {
+    views
         .iter()
         .map(|seg| {
             let rows = seg.rows();
@@ -309,11 +295,47 @@ pub(crate) fn reach(
                 _ => None,
             }
         })
-        .collect::<Option<_>>()?;
+        .collect()
+}
+
+/// The rows shown before each stride of every segment's order, for [`reach`]:
+/// the part of a page that reads the whole order, so the part worth keeping.
+pub(crate) fn ranks(
+    views: &[Segment<'_>],
+    sort: SortKey,
+    hide: &(dyn Fn(usize, usize) -> bool + Sync),
+    hides: &[bool],
+) -> Option<Vec<Rank>> {
+    let shown = Shown { hide, hides };
+    let orders = orders_of(views, sort)?;
+    Some(
+        (0..views.len())
+            .map(|s| Rank::build(&views[s], s, &shown, orders[s], views[s].rows()))
+            .collect(),
+    )
+}
+
+/// The rows around `offset` in `sort` order over every shown row, or `None`
+/// for a shape this cannot answer: another order, a segment written without the
+/// stored order, or more rows sharing one key and one second than to gather.
+/// `hide(segment, row)` is a removal not yet committed, asked only of the
+/// segments `hides` marks: without it a page asked in the second between a
+/// deletion and its commit was walked to, 1.1 s and 2 GB at three million rows
+/// by path.
+#[allow(clippy::too_many_arguments)]
+pub(crate) fn reach(
+    views: &[Segment<'_>],
+    sort: SortKey,
+    descending: bool,
+    offset: usize,
+    limit: usize,
+    hide: &(dyn Fn(usize, usize) -> bool + Sync),
+    hides: &[bool],
+    ranks: &[Rank],
+) -> Option<Deep> {
+    let shown = Shown { hide, hides };
+    let orders = orders_of(views, sort)?;
     let n = views.len();
-    let ranks: Vec<Rank> = (0..n)
-        .map(|s| Rank::build(&views[s], s, &shown, orders[s], views[s].rows()))
-        .collect();
     let total: usize = ranks.iter().map(|r| r.total).sum();
     if offset >= total {
         return Some(Deep {

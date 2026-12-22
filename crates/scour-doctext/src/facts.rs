@@ -18,7 +18,6 @@ impl Facts {
         }
     }
 
-
     /// The facts as a table of two columns; a value's lines each a line.
     pub fn draw(&self, b: &mut Builder) {
         if self.0.is_empty() || !b.table(vec![Align::Left, Align::Left]) {
@@ -117,16 +116,27 @@ pub(crate) fn iso_seconds(text: &str) -> Option<i64> {
     let num = |s: &str| s.parse::<i64>().ok();
     let year = num(t.get(0..4)?)?;
     let (month, day, rest) = if t.get(4..5) == Some("-") {
-        (num(t.get(5..7)?)?, num(t.get(8..10)?)?, t.get(10..).unwrap_or(""))
+        (
+            num(t.get(5..7)?)?,
+            num(t.get(8..10)?)?,
+            t.get(10..).unwrap_or(""),
+        )
     } else {
-        (num(t.get(4..6)?)?, num(t.get(6..8)?)?, t.get(8..).unwrap_or(""))
+        (
+            num(t.get(4..6)?)?,
+            num(t.get(6..8)?)?,
+            t.get(8..).unwrap_or(""),
+        )
     };
     if !(1..=12).contains(&month) || !(1..=31).contains(&day) {
         return None;
     }
     let mut secs = days_from_civil(year, month, day) * 86_400;
     let rest = rest.strip_prefix(['T', ' ']).unwrap_or(rest);
-    let digits: String = rest.chars().take_while(|c| c.is_ascii_digit() || *c == ':').collect();
+    let digits: String = rest
+        .chars()
+        .take_while(|c| c.is_ascii_digit() || *c == ':')
+        .collect();
     let clock: Vec<i64> = if digits.contains(':') {
         digits.split(':').filter_map(num).collect()
     } else {
@@ -190,7 +200,10 @@ mod tests {
     fn iso_times_are_read_with_their_zones() {
         assert_eq!(iso_seconds("1970-01-01T00:00:00Z"), Some(0));
         assert_eq!(iso_seconds("2024-05-01T08:12:33Z"), Some(1_714_551_153));
-        assert_eq!(iso_seconds("2024-05-01T11:12:33+03:00"), Some(1_714_551_153));
+        assert_eq!(
+            iso_seconds("2024-05-01T11:12:33+03:00"),
+            Some(1_714_551_153)
+        );
         assert_eq!(iso_seconds("2024-05-01T08:12:33.250Z"), Some(1_714_551_153));
         assert_eq!(iso_seconds("20240501T081233Z"), Some(1_714_551_153));
         assert_eq!(iso_seconds("2024-05-01"), Some(1_714_521_600));

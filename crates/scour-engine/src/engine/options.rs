@@ -70,6 +70,13 @@ pub struct EngineOptions {
     /// written down. A commit was a segment and fourteen syncs a second while a
     /// window watched; a crash now costs this much, and the next walk finds it.
     pub persist_every: Duration,
+    /// How long a walk may show no progress before the disk is taken to have
+    /// stopped answering and left behind. Longer than any one call on a disk that
+    /// works: a drive that slept, a share that reconnects, a whole master file table.
+    pub walk_stall: Duration,
+    /// What to do when the engine's own thread has died of a bug: nothing is
+    /// indexed any more, and searches going on would hide it.
+    pub on_death: Option<fn()>,
     /// Where [`Status::revision`] starts. An engine that replaces another over
     /// the same index continues its count, or a client that saw the old one's
     /// number could wait on the new one until that number comes round again.
@@ -101,6 +108,8 @@ impl Default for EngineOptions {
             // `commit_watched`, exactly: a waiter cannot be shown what has not been written.
             await_hold: Duration::from_millis(1_000),
             persist_every: Duration::from_secs(30),
+            walk_stall: Duration::from_secs(300),
+            on_death: None,
             first_revision: 0,
         }
     }

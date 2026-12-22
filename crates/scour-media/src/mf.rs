@@ -69,10 +69,6 @@ impl IMFMediaEngineNotify_Impl for Notify_Impl {
     }
 }
 
-pub(crate) fn available() -> bool {
-    true
-}
-
 pub(crate) fn run(path: &Path, fit: (u32, u32), rx: &Receiver<Command>, link: &Link) {
     // SAFETY: COM and Media Foundation for this thread alone, undone in order.
     unsafe {

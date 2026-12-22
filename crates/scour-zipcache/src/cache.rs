@@ -189,11 +189,7 @@ impl ZipCache {
     }
 
     /// Load directories for `zips`, reading uncached ones in parallel across disks.
-    pub fn load_many(
-        &self,
-        zips: &[ZipFile],
-        ground: &Ground,
-    ) -> Vec<(ZipFile, Arc<CachedZip>)> {
+    pub fn load_many(&self, zips: &[ZipFile], ground: &Ground) -> Vec<(ZipFile, Arc<CachedZip>)> {
         self.ensure_loaded();
         let mut out: Vec<Option<Arc<CachedZip>>> = vec![None; zips.len()];
         let mut misses = Vec::new();
@@ -213,7 +209,9 @@ impl ZipCache {
         if !misses.is_empty() {
             let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
             let first = scour_core::path::to_path(&zips[misses[0]].path);
-            let workers = ground.readers_for(&first, cores).clamp(1, misses.len().min(8));
+            let workers = ground
+                .readers_for(&first, cores)
+                .clamp(1, misses.len().min(8));
             if workers <= 1 {
                 for &idx in &misses {
                     out[idx] = self.get_or_load(&zips[idx], ground);
@@ -323,7 +321,10 @@ fn read_zip_directory(path: &Path, expected_size: u64, zip_mtime: i64) -> Option
     let mut cd = Vec::new();
     let mut entries = Vec::new();
     let mut read_bytes = 0u64;
-    if len < 22 || !zip::load_central(&mut file, len, &mut cd, &mut read_bytes, |e| entries.push(e))
+    if len < 22
+        || !zip::load_central(&mut file, len, &mut cd, &mut read_bytes, |e| {
+            entries.push(e)
+        })
     {
         return Some(pack_cached_zip(expected_size, zip_mtime, true, Vec::new()));
     }

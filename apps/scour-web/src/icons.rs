@@ -79,8 +79,7 @@ pub fn may_thumbnail(path: &str, kind: scour_core::Kind) -> bool {
         || scour_thumbs::may_native(path, token)
         || (!scour_thumbs::never_for(token)
             && !scour_thumbs::is_one(path)
-            && (kind == scour_core::Kind::Video
-                || scour_preview::picture::draws(Path::new(path))))
+            && (kind == scour_core::Kind::Video || scour_preview::picture::draws(Path::new(path))))
 }
 
 fn read(p: &Path) -> Option<Picture> {

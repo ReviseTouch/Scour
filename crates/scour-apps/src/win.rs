@@ -7,8 +7,8 @@ use super::*;
 use windows::Win32::System::Com::{COINIT_APARTMENTTHREADED, CoInitializeEx, CoTaskMemFree};
 use windows::Win32::UI::Shell::{
     BHID_EnumItems, FOLDERID_AppsFolder, IEnumShellItems, IShellItem, KF_FLAG_DEFAULT,
-    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHGetKnownFolderItem,
-    SIGDN, SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellExecuteExW,
+    SEE_MASK_FLAG_NO_UI, SEE_MASK_NOASYNC, SHELLEXECUTEINFOW, SHGetKnownFolderItem, SIGDN,
+    SIGDN_NORMALDISPLAY, SIGDN_PARENTRELATIVEPARSING, ShellExecuteExW,
 };
 use windows::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 use windows::core::{HSTRING, PCWSTR, PWSTR};
@@ -119,8 +119,13 @@ pub(crate) fn described(path: &Path) -> Option<String> {
             pair[0], pair[1]
         );
         let mut text = std::ptr::null_mut();
-        if !VerQueryValueW(data.as_ptr().cast(), &HSTRING::from(key), &mut text, &mut len)
-            .as_bool()
+        if !VerQueryValueW(
+            data.as_ptr().cast(),
+            &HSTRING::from(key),
+            &mut text,
+            &mut len,
+        )
+        .as_bool()
             || len == 0
         {
             return None;
