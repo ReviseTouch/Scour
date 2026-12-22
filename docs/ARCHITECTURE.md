@@ -101,6 +101,19 @@ correct on the day it is written.
   keystroke waits on (search), the one that can wait (facets, rules, CSV), and
   the **long poll** (has the index moved) — the last holds its connection for
   thirty seconds and has to be on a lane of its own.
+- **Searches hold no lock.** A search takes a snapshot of the segments and
+  lets go; a commit or a fold publishes beside it. A client that stops
+  reading its answer keeps its own connection waiting and nothing else.
+- **A disk waits for itself alone.** Each source is walked and watched on
+  lanes of its own (`scour-engine/src/engine`), so one that stops answering
+  keeps its rows as they were while the others go on.
+- **A Mac's start reads on.** `scour-source-fs/src/fsevents.rs` keeps how far
+  it has read in the system's record of changes, beside the index and only
+  once the index holds what came before it (`Source::walked` says a walk
+  ended). The next start is told what changed meanwhile and walks only if the
+  record is another one, was cut, or the last whole walk is too old.
+- **A rebuild writes as it goes.** `build_into` hands each of a segment's
+  files over when it is whole, and `Live::build` writes it before the next.
 - **Generations.** Every search carries a number; a stale answer is never
   drawn. A slow answer to `re` landing on top of a fast answer to `rapor` is
   the worst thing a search box can do.
@@ -184,7 +197,10 @@ correct on the day it is written.
   reads documents, songs and films ahead while nobody searches and the
   machine is quiet, at the lowest priority, and keeps their words. The reading thread opens the file itself,
   under the asker's identity, and pipes its bytes over: the extractor opens
-  nothing. A kept text is used only after a `stat` says the file is unchanged
+  nothing, and gives up the means to before its first document
+  (`scour-extractor/src/confine.rs`: a sandbox profile on macOS, a seccomp
+  filter on Linux, a job of one process on Windows) — no file, no connection,
+  no other program. A kept text is used only after a `stat` says the file is unchanged
   and `access` says the asker may read it.
 - **`content:` is a search like any other, answered as it is read.** A term
   standing alone is taken out of the query; the rest names the candidates and
