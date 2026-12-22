@@ -371,6 +371,41 @@ component LineRow inherits Rectangle {
     }
 }
 
+// In the list's place: none of one's own files, and the way to the rest.
+component NoneOwn inherits Rectangle {
+    in property <string> said;
+    in property <string> act;
+    callback tapped();
+    height: max(60px, line.preferred-height);
+    background: touch.pressed ? Theme.hover : Theme.panel;
+    touch := TouchArea {
+        clicked => {
+            root.tapped();
+        }
+    }
+    line := HorizontalLayout {
+        padding: 12px;
+        padding-left: 16px;
+        padding-right: 16px;
+        spacing: 12px;
+        Text {
+            horizontal-stretch: 1;
+            text: root.said;
+            font-size: 14px;
+            color: Theme.ink-2;
+            vertical-alignment: center;
+            wrap: word-wrap;
+        }
+        Text {
+            text: root.act;
+            font-size: 14px;
+            font-weight: 600;
+            color: Theme.ink;
+            vertical-alignment: center;
+        }
+    }
+}
+
 component Segment inherits Rectangle {
     in property <[Choice]> choices;
     callback picked(int);
@@ -474,6 +509,14 @@ export component Phone inherits Window {
     in property <[Choice]> suggest;
     // The capsules under the query; the extension sheet's chips.
     in property <[Capsule]> capsules;
+    // Whose files are shown: the capsule beside the "+", lit for one's own;
+    // the settings' row; and, where none of one's own is found, how many the
+    // whole system holds, a tap showing them.
+    in property <string> own-label;
+    in property <bool> own-on;
+    in property <string> whole-label;
+    in property <string> none-own;
+    in property <Setting> reach;
     in property <[ChipRow]> sheet-chips;
     // The line between the files and the query: how many were found, how
     // fast, how far the index is, or why nothing is; and the order.
@@ -575,6 +618,8 @@ export component Phone inherits Window {
     callback pick-suggest(int);
     callback capsule(int);
     callback chip(int);
+    callback own-tapped();
+    callback pick-reach(int);
     callback status-tapped();
     callback sort();
     // The icon of a found file: its preview.
@@ -728,6 +773,13 @@ export component Phone inherits Window {
                             }
                             peeked(n) => {
                                 root.file-peek(n);
+                            }
+                        }
+                        if root.none-own != "": NoneOwn {
+                            said: root.none-own;
+                            act: root.whole-label;
+                            tapped => {
+                                root.pick-reach(1);
                             }
                         }
                         for l[i] in root.lines: LineRow {
@@ -1295,6 +1347,21 @@ export component Phone inherits Window {
                             }
                         }
                     }
+                    // Not a filter of this query but what every search
+                    // shows: it stays in sight, the others scroll.
+                    Rectangle {
+                        width: 6px;
+                    }
+                    CapsuleItem {
+                        horizontal-stretch: 0;
+                        capsule: { label: root.own-label, on: root.own-on, reads: false };
+                        tapped => {
+                            root.own-tapped();
+                        }
+                    }
+                    Rectangle {
+                        width: 4px;
+                    }
                     Flickable {
                         horizontal-stretch: 1;
                         content-height: self.height;
@@ -1368,6 +1435,40 @@ export component Phone inherits Window {
                     padding-top: 24px;
                     padding-bottom: 24px;
                     spacing: 4px;
+                    Rectangle {
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: Theme.line;
+                        background: Theme.panel;
+                        height: whose.preferred-height;
+                        whose := VerticalLayout {
+                            padding: 14px;
+                            spacing: 2px;
+                            Text {
+                                text: root.reach.label;
+                                font-size: 15px;
+                                color: Theme.ink;
+                            }
+                            Text {
+                                text: root.reach.note;
+                                font-size: 12.5px;
+                                color: Theme.ink-3;
+                                wrap: word-wrap;
+                            }
+                            Rectangle {
+                                height: 8px;
+                            }
+                            Segment {
+                                choices: root.reach.choices;
+                                picked(i) => {
+                                    root.pick-reach(i);
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        height: 20px;
+                    }
                     Text {
                         text: root.contacts-title;
                         font-size: 18px;

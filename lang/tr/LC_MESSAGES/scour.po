@@ -4794,6 +4794,9 @@ msgstr "Dosyalarım; sistemin, programların, önbelleklerin ve derlemelerin ken
 msgid "None of your files; {n} in the whole system."
 msgstr "Dosyalarında yok; tüm sistemde {n} sonuç var."
 
+msgid "{n} in the whole system"
+msgstr "tüm sistemde {n}"
+
 msgid "Show them (Enter)"
 msgstr "Onları göster (Enter)"
 

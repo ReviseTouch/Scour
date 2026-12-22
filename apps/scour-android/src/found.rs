@@ -41,6 +41,9 @@ pub(crate) struct Answer {
     pub capped: bool,
     /// What the search cost the service.
     pub took_us: u64,
+    /// What the whole system holds besides one's own files, while only
+    /// those are searched.
+    pub elsewhere: Option<scour_core::Elsewhere>,
     pub reading: bool,
     /// Files read for it so far, and how far the reading is.
     pub files_read: u64,
@@ -116,6 +119,7 @@ pub(crate) fn search(query: String, sort: &str) -> Answer {
             total: r.total,
             capped: r.capped,
             took_us: r.took_us,
+            elsewhere: r.elsewhere,
             answered: true,
         },
         _ => Answer {
@@ -123,6 +127,7 @@ pub(crate) fn search(query: String, sort: &str) -> Answer {
             total: 0,
             capped: false,
             took_us: 0,
+            elsewhere: None,
             reading: false,
             files_read: 0,
             stage: None,

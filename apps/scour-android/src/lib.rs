@@ -38,6 +38,7 @@ mod own;
 mod past;
 mod peek;
 mod people;
+mod reach;
 mod service;
 mod settings;
 #[cfg(not(target_os = "android"))]
@@ -168,6 +169,9 @@ struct State {
     total: u64,
     capped: bool,
     took_us: u64,
+    /// What the whole system holds besides one's own files, while only those
+    /// are shown.
+    elsewhere: Option<scour_core::Elsewhere>,
     answered: bool,
     /// The query a search is out for, and whether it has been out long
     /// enough to say so.
@@ -303,6 +307,7 @@ fn setup(window: &Phone, threaded: bool) {
         total: 0,
         capped: false,
         took_us: 0,
+        elsewhere: None,
         answered: true,
         pending: None,
         slow: false,
@@ -336,6 +341,7 @@ fn setup(window: &Phone, threaded: bool) {
     wire_peek(window);
     wire_welcome(window);
     book::wire(window);
+    reach::wire(window);
     book::fill(window);
     if threaded {
         book::load(window);
@@ -375,6 +381,7 @@ fn setup(window: &Phone, threaded: bool) {
     if threaded {
         past::load(window);
         kept::ahead(with(|s| s.settings.ahead).unwrap_or(true));
+        reach::tell(window);
     }
     draw_field(window);
     show(window);
@@ -1919,6 +1926,7 @@ fn show(w: &Phone) {
     w.set_lines(model(lines.into_iter().map(|(_, l)| l).collect()));
     w.set_answers(model(answers.into_iter().map(|(_, l)| l).collect()));
     fill_capsules(w);
+    reach::draw(w);
     status_line(w);
     home(w);
     if !only && nobody {
@@ -2125,17 +2133,24 @@ fn status_words(s: &State) -> (String, bool, String, String) {
             return (parts.join(" · "), false, String::new(), sort);
         }
         let read = (s.read.query == q && s.read.stage.is_some()).then_some(&s.read);
+        let whole = reach::whole(t, (s.total, s.capped), s.elsewhere);
         if s.total == 0 && !read.is_some_and(Read::running) {
             // People found above say the files' part alone.
-            parts.push(t.get(if s.book.shown.is_empty() {
-                "Nothing found"
-            } else {
-                "No files"
+            parts.push(whole.unwrap_or_else(|| {
+                t.get(if s.book.shown.is_empty() {
+                    "Nothing found"
+                } else {
+                    "No files"
+                })
             }));
         } else if s.total > 0 {
             let n = format!("{}{}", grouped(s.total), if s.capped { "+" } else { "" });
             parts.push(t.with("{n} found", &[("n", &n)]));
-            if read.is_none() {
+            // What is left out matters more than the time, and the line is
+            // short.
+            if let Some(whole) = whole {
+                parts.push(whole);
+            } else if read.is_none() {
                 let ms = format!("{:.1}", s.took_us as f64 / 1000.0);
                 let ms = if t.comma() { ms.replace('.', ",") } else { ms };
                 parts.push(format!("{ms} ms"));
@@ -2486,6 +2501,7 @@ fn ask_files(w: &Phone) {
         {
             s.hits.clear();
             s.total = 0;
+            s.elsewhere = None;
             s.answered = true;
             s.pending = None;
             s.read = Read::default();
@@ -2565,6 +2581,7 @@ fn ask_query(w: &Phone, typed: String, sent: String, sort: String, begun: Instan
             total,
             capped,
             took_us,
+            elsewhere,
             reading,
             files_read,
             stage,
@@ -2580,6 +2597,7 @@ fn ask_query(w: &Phone, typed: String, sent: String, sort: String, begun: Instan
                     s.total = total;
                     s.capped = capped;
                     s.took_us = took_us;
+                    s.elsewhere = elsewhere;
                     s.answered = answered;
                     s.pending = None;
                     s.slow = false;
@@ -2827,7 +2845,7 @@ fn carry_read(w: &Phone) {
         kept::ahead(ahead);
         past::draw(w);
         show(w);
-        ask_files(w);
+        reach::tell(w);
     }
 }
 

@@ -81,24 +81,30 @@ pub(crate) fn resize(w: &Phone, mb: u32) {
 /// How long telling the service waits for one that is still starting.
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
 
+/// The service told a setting, waited for while it is still starting and
+/// while `wanted` says so; whether it took it.
+pub(crate) fn tell(change: &scour_settings::Change, wanted: impl Fn() -> bool) -> bool {
+    let start = std::time::Instant::now();
+    while wanted() && start.elapsed() < PATIENCE {
+        let change = change.clone();
+        if found::pool().call(Request::SetSettings { change }).is_ok() {
+            return true;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(250));
+    }
+    false
+}
+
 /// The service told whether to read documents ahead, on a thread: at each
 /// start, since the phone's setting is the one kept, and when it changes.
 /// The service reads only on the charger (`service::start`).
 pub(crate) fn ahead(on: bool) {
     std::thread::spawn(move || {
-        let start = std::time::Instant::now();
-        while found::pool()
-            .call(Request::SetSettings {
-                change: scour_settings::Change {
-                    texts_ahead: Some(on),
-                    ..Default::default()
-                },
-            })
-            .is_err()
-            && start.elapsed() < PATIENCE
-        {
-            std::thread::sleep(std::time::Duration::from_millis(250));
-        }
+        let change = scour_settings::Change {
+            texts_ahead: Some(on),
+            ..Default::default()
+        };
+        tell(&change, || true);
     });
 }
 

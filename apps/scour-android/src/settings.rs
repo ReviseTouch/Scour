@@ -23,6 +23,9 @@ pub(crate) struct Settings {
     /// The order found files come in: `modified`, newest first; `name`;
     /// `size`, biggest first.
     pub sort: String,
+    /// Only the person's own files are shown: the service's `reach`, told at
+    /// each start and when it changes.
+    pub own: bool,
     /// Searches are remembered, in the list every face shares, and the
     /// empty field offers them again.
     pub remember: bool,
@@ -77,6 +80,7 @@ impl Default for Settings {
             welcomed: false,
             peek_on_tap: true,
             sort: SORTS[0].to_owned(),
+            own: false,
             remember: true,
             ahead: true,
             contacts: false,
@@ -109,6 +113,7 @@ impl Settings {
                 "welcomed" => s.welcomed = value.trim() == "yes",
                 "tap" => s.peek_on_tap = value.trim() != "open",
                 "sort" if SORTS.contains(&value.trim()) => s.sort = value.trim().to_owned(),
+                "reach" => s.own = value.trim() == "mine",
                 "history" => s.remember = value.trim() != "off",
                 "ahead" => s.ahead = value.trim() != "off",
                 "contacts" => s.contacts = value.trim() == "on",
@@ -139,12 +144,13 @@ impl Settings {
     /// As `save` writes them, a `key=value` a line.
     pub fn text(&self) -> String {
         format!(
-            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nengine-url={}\n",
+            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nreach={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nengine-url={}\n",
             self.engine,
             if self.suggest { "on" } else { "off" },
             if self.welcomed { "yes" } else { "no" },
             if self.peek_on_tap { "preview" } else { "open" },
             self.sort,
+            if self.own { "mine" } else { "whole" },
             if self.remember { "on" } else { "off" },
             if self.ahead { "charging" } else { "off" },
             if self.contacts { "on" } else { "off" },
@@ -238,5 +244,16 @@ mod tests {
         assert_eq!(Settings::load(&home), chosen);
         let _ = std::fs::remove_file(file(&home));
         let _ = std::fs::remove_dir(&home);
+    }
+
+    #[test]
+    fn everything_is_shown_until_ones_own_is_chosen_and_that_stays() {
+        assert!(!Settings::parse("").own);
+        let own = Settings {
+            own: true,
+            ..Settings::default()
+        };
+        assert_eq!(Settings::parse(&own.text()), own);
+        assert!(!Settings::parse("reach=other\n").own);
     }
 }

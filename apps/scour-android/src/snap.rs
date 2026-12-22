@@ -7,18 +7,46 @@
 //! folder `SCOUR_PHONE_FILES` names (`bin` for the bin), the rows
 //! `SCOUR_PHONE_CHOOSE` lists (`0,2`) chosen, and with `SCOUR_PHONE_SPLIT`
 //! two panes; `SCOUR_PHONE_MENU` opens the folder's menu.
-//! `SCOUR_PHONE_PAGE=3` opens the "+" page.
+//! `SCOUR_PHONE_PAGE=3` opens the "+" page. `SCOUR_PHONE_REACH=mine` presses
+//! the switch beside the "+" and waits for the list it brings; `whole`, the
+//! way back.
 
 use crate::Phone;
 use slint::platform::software_renderer::{MinimalSoftwareWindow, RepaintBufferType};
-use slint::platform::{Platform, WindowAdapter, WindowEvent};
-use slint::{ComponentHandle, PhysicalSize, PlatformError, Rgb8Pixel};
+use slint::platform::{EventLoopProxy, Platform, WindowAdapter, WindowEvent};
+use slint::{ComponentHandle, EventLoopError, PhysicalSize, PlatformError, Rgb8Pixel};
 use std::rc::Rc;
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
+
+type Event = Box<dyn FnOnce() + Send>;
 
 struct Headless {
     window: Rc<MinimalSoftwareWindow>,
     began: Instant,
+    events: Sender<Event>,
+}
+
+/// What the threads send back, kept until [`settle`] runs it.
+struct Queue(Sender<Event>);
+
+impl EventLoopProxy for Queue {
+    fn quit_event_loop(&self) -> Result<(), EventLoopError> {
+        Ok(())
+    }
+
+    fn invoke_from_event_loop(&self, event: Event) -> Result<(), EventLoopError> {
+        self.0
+            .send(event)
+            .map_err(|_| EventLoopError::EventLoopTerminated)
+    }
+}
+
+/// Runs what comes back until nothing has for a moment.
+fn settle(events: &Receiver<Event>) {
+    while let Ok(event) = events.recv_timeout(Duration::from_millis(500)) {
+        event();
+    }
 }
 
 impl Platform for Headless {
@@ -29,13 +57,19 @@ impl Platform for Headless {
     fn duration_since_start(&self) -> Duration {
         self.began.elapsed()
     }
+
+    fn new_event_loop_proxy(&self) -> Option<Box<dyn EventLoopProxy>> {
+        Some(Box::new(Queue(self.events.clone())))
+    }
 }
 
 pub(crate) fn shoot(path: &str) -> Result<(), PlatformError> {
     let window = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
+    let (sent, events) = channel();
     slint::platform::set_platform(Box::new(Headless {
         window: window.clone(),
         began: Instant::now(),
+        events: sent,
     }))
     .map_err(|e| PlatformError::Other(e.to_string()))?;
     let phone = Phone::new()?;
@@ -55,6 +89,7 @@ pub(crate) fn shoot(path: &str) -> Result<(), PlatformError> {
     // the service started in this process waited for, its first walk too.
     if let Ok(q) = std::env::var("SCOUR_PHONE_QUERY") {
         crate::service::start();
+        crate::reach::tell_now();
         let mut answer = crate::found::search(q.clone(), "modified");
         for _ in 0..50 {
             if answer.total > 0 && !answer.reading {
@@ -67,6 +102,7 @@ pub(crate) fn shoot(path: &str) -> Result<(), PlatformError> {
             mut hits,
             total,
             took_us,
+            elsewhere,
             ..
         } = answer;
         hits.reverse();
@@ -74,8 +110,17 @@ pub(crate) fn shoot(path: &str) -> Result<(), PlatformError> {
             s.hits = hits;
             s.total = total;
             s.took_us = took_us;
+            s.elsewhere = elsewhere;
         });
         crate::show(&phone);
+    }
+    match std::env::var("SCOUR_PHONE_REACH").as_deref() {
+        Ok("mine") => phone.invoke_own_tapped(),
+        Ok("whole") => phone.invoke_pick_reach(1),
+        _ => {}
+    }
+    if std::env::var_os("SCOUR_PHONE_REACH").is_some() {
+        settle(&events);
     }
     match std::env::var("SCOUR_PHONE_PAGE").as_deref() {
         Ok("1") => phone.invoke_menu(),

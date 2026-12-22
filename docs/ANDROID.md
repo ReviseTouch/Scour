@@ -382,6 +382,7 @@ stored.
 | 12 | Kept current (Index) | while open and while charging | always, with a lasting notification (`specialUse`, §3) | 4A |
 | 15 | Search contacts (Contacts) | off: the address book is not read | on: people beside the files; Android asks first (§10) | — |
 | 16 | The order `app:` lists in (Applications) | by name, A to Z in the reader's alphabet | the newest installed first | — |
+| 17 | Whose files a search shows (first on the page) | the whole system | my files: without `Android/data`, `Android/obb`, thumbnails and caches | — |
 | — | Theme, language (Appearance) | the phone's | light, dark; Turkish, English | 4C |
 
 Decided, and not settings:
@@ -404,6 +405,14 @@ Chosen without asking, for the owner to change (5 December 2026):
   down into the content row and back. Extension opens a sheet of sixteen chips
   (pdf docx xlsx pptx · txt jpg png heic · mp4 mp3 m4a zip · apk epub csv
   odt), several at once.
+- **My files, or the whole system** (22 December 2026): the desktop's switch
+  as one capsule, "My files", between the "+" and the kinds, lit for one's
+  own; it stays in sight while the others scroll, as it is what every search
+  shows and not a filter of this one. The status line then says what is left
+  out ("3 found · 9 in the whole system") in the time's place, and where none
+  of one's own is found a row says so, a tap away from the rest. The phone's
+  file keeps it (`reach`), the service's `reach` is told at each start and at
+  each change and does the sifting (`scour_core::own`).
 - **A row found inside a file** shows the first line found under its folder,
   the last 16 characters before the find and the find on the desktop's mark;
   the rows are asked again every 400 ms while the service reads, for
