@@ -112,7 +112,7 @@ impl App {
                 );
             }
             text.push_str("  ·  ");
-            text.push_str(&self.say(scour_ui::disks::state(d.state.as_str())));
+            text.push_str(&self.say(scour_ui::disks::state_with(d.state.as_str(), d.seen.any())));
             let rule = at == 0 && !lines.is_empty();
             lines.push((text, d.state == DiskState::Configured, rule));
         }

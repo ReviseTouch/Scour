@@ -5853,6 +5853,7 @@ dependencies = [
 name = "scour-i18n"
 version = "0.2.0-alpha.14"
 dependencies = [
+ "objc2-core-foundation",
  "scour-core",
  "windows-sys 0.61.2",
 ]
@@ -6188,6 +6189,7 @@ dependencies = [
 name = "scour-volumes"
 version = "0.2.0-alpha.14"
 dependencies = [
+ "core-foundation-sys",
  "libc",
  "serde",
  "windows-sys 0.61.2",

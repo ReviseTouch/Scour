@@ -681,7 +681,9 @@ pub struct Given {
 }
 
 /// `key` as the table names it: `C`, `F2`, `Space`, `↓`, `"`. Super is what
-/// no key of Scour's own holds, so a key with it costs nothing inside.
+/// no key of Scour's own holds, so a key with it costs nothing inside. On a
+/// Mac Super is ⌘: the window's Ctrl, where ⌃ is in none of its keys, while
+/// the page takes either.
 pub fn given(
     face: Face,
     custom: &Custom,
@@ -691,6 +693,11 @@ pub fn given(
     shift: bool,
     key: &str,
 ) -> Given {
+    let (ctrl, sup) = match face {
+        Face::Window if ON_MAC => (sup, ctrl),
+        Face::Page if ON_MAC => (sup || ctrl, false),
+        _ => (ctrl, sup),
+    };
     let function = key.starts_with('F') && key[1..].parse::<u8>().is_ok();
     let alone = function || matches!(key, "Print" | "Pause" | "Menu" | "Insert");
     if !sup && !ctrl && !alt && !alone {
@@ -704,8 +711,13 @@ pub fn given(
     }
     let chord = chord(ctrl, alt, shift, key);
     let letter = key.chars().count() == 1 && key.chars().all(|c| c.is_ascii_alphabetic());
-    let everywhere =
-        ctrl && !alt && !shift && letter && "ACFNOPQRSTVWXYZ".contains(&key.to_uppercase());
+    // ⌘H hides a program and ⌘M puts its window in the Dock.
+    let everyones = if ON_MAC {
+        "ACFHMNOPQRSTVWXYZ"
+    } else {
+        "ACFNOPQRSTVWXYZ"
+    };
+    let everywhere = ctrl && !alt && !shift && letter && everyones.contains(&key.to_uppercase());
     let inside = lines(face, custom)
         .iter()
         .find(|r| alternatives(&r.keys).any(|k| k == chord))

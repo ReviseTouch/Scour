@@ -1,6 +1,8 @@
 //! The public API against mount tables written out by hand.
 
-use scour_volumes::{Kind, Probe, Volume, parse_mountinfo, volumes};
+use scour_volumes::{
+    Kind, MacDisk, MacMount, Probe, Volume, mac_volumes, parse_mountinfo, volumes,
+};
 
 /// A machine whose answers are fixed: USB devices are removable, every block
 /// device has a UUID named after it, and every disk is a terabyte.
@@ -137,7 +139,7 @@ fn a_disc_is_a_disc_wherever_it_is_mounted_and_a_disk_under_media_is_plugged_in(
     assert_eq!(Kind::Optical.as_str(), "optical");
 }
 
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 #[test]
 fn this_machine_has_a_system_volume() {
     let v = scour_volumes::look();
@@ -153,6 +155,95 @@ fn this_machine_has_a_system_volume() {
     );
     assert!(scour_volumes::free("/") <= system.size);
     assert_eq!(scour_volumes::free("/no/such/place/at/all"), 0);
+}
+
+/// A Mac's own mounts, a USB disk, an installer's image, an image kept as a
+/// disk, a share and a card, as `getfsstat` and Disk Arbitration tell them.
+#[test]
+fn a_macs_volumes_are_what_finder_shows_and_no_installer() {
+    let mount = |from: &str, at: &str, fs: &str| MacMount {
+        from: from.into(),
+        at: at.into(),
+        fs: fs.into(),
+        browse: true,
+        local: true,
+        size: 1000,
+        free: 10,
+        ..MacMount::default()
+    };
+    let hidden = |m: MacMount| MacMount { browse: false, ..m };
+    let read_only = |m: MacMount| MacMount {
+        read_only: true,
+        ..m
+    };
+    let mounts = [
+        read_only(mount("/dev/disk3s1s1", "/", "apfs")),
+        hidden(mount("devfs", "/dev", "devfs")),
+        hidden(mount("/dev/disk3s6", "/System/Volumes/VM", "apfs")),
+        hidden(mount("/dev/disk3s5", "/System/Volumes/Data", "apfs")),
+        hidden(mount("phone", "/Users/u/Library/DeviceFS", "devicefs")),
+        mount("/dev/disk4s1", "/Volumes/Yedek", "exfat"),
+        read_only(mount("/dev/disk8s1", "/Volumes/Kur", "hfs")),
+        mount("/dev/disk9s1", "/Volumes/Kasa", "apfs"),
+        MacMount {
+            local: false,
+            ..mount("//u@nas/ortak", "/Volumes/ortak", "smbfs")
+        },
+        mount("/dev/disk5s1", "/Volumes/KART", "msdos"),
+        mount("/dev/disk3s9", "/Volumes/Veri", "apfs"),
+        read_only(mount("/dev/disk6", "/Volumes/FILM", "udf")),
+        mount("/dev/disk7s1", "/Volumes/Adsiz", "msdos"),
+    ];
+    let disk = |from: &str| {
+        let d = |uuid: &str, label: &str| MacDisk {
+            uuid: Some(uuid.into()),
+            label: Some(label.into()),
+            ..MacDisk::default()
+        };
+        let built_in = |d: MacDisk| MacDisk {
+            built_in: true,
+            ..d
+        };
+        let image = |d: MacDisk| MacDisk { image: true, ..d };
+        match from {
+            "/dev/disk3s1s1" => built_in(d("SEAL", "Macintosh HD")),
+            "/dev/disk3s5" => built_in(d("DATA", "Data")),
+            "/dev/disk3s9" => built_in(d("VERI", "Veri")),
+            "/dev/disk4s1" => d("USB", "Yedek"),
+            "/dev/disk5s1" => d("CARD", "KART"),
+            "/dev/disk6" => MacDisk {
+                disc: true,
+                ..d("DISC", "FILM")
+            },
+            "/dev/disk8s1" => image(d("INST", "Kur")),
+            "/dev/disk9s1" => image(d("KASA", "Kasa")),
+            _ => MacDisk::default(),
+        }
+    };
+    let found = mac_volumes(&mounts, &disk);
+    let said: Vec<(&str, &str, Kind)> = found
+        .iter()
+        .map(|v| (v.id.as_str(), v.name(), v.kind))
+        .collect();
+    assert_eq!(
+        said,
+        [
+            ("uuid:DATA", "Macintosh HD", Kind::System),
+            ("uuid:USB", "Yedek", Kind::Removable),
+            ("uuid:KASA", "Kasa", Kind::Removable),
+            ("net://u@nas/ortak", "/Volumes/ortak", Kind::Network),
+            ("uuid:CARD", "KART", Kind::Removable),
+            ("uuid:VERI", "Veri", Kind::Fixed),
+            ("uuid:DISC", "FILM", Kind::Optical),
+            ("dev:/dev/disk7s1", "/Volumes/Adsiz", Kind::Removable),
+        ]
+    );
+    assert_eq!((found[0].size, found[0].free), (1000, 10));
+    assert_eq!(
+        (found[3].size, found[3].free),
+        (0, 0),
+        "a share is not asked"
+    );
 }
 
 /// Nothing mounted while it waits: it comes back at the timeout, saying no.

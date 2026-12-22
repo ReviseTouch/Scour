@@ -17,3 +17,8 @@ scour-core = { workspace = true }
 # The account's locale on Windows, where no variable says it.
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = ["Win32_Globalization"] }
+
+# The languages chosen in a Mac's settings, which no variable says to a program
+# started from Finder, the Dock or at login.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-core-foundation = { version = "0.3", default-features = false, features = ["CFArray", "CFLocale", "CFString"] }

@@ -170,18 +170,20 @@ yürür.
 **macOS.** Henüz sürüm paketi yoktur. Kaynaktan derleyin (aşağıda), ardından
 `packaging/macos/make-app.sh` `Scour.app`'i `~/Applications`'a koyar; komut
 satırı araçları onun içinde, `Scour.app/Contents/MacOS`'tadır. Bir Apple
-silicon Mac'te çalıştırılmıştır. Varsayılan olarak ev klasörü indekslenir.
-macOS Masaüstü, Belgeler, İndirilenler ve fotoğraf arşivi için birer kez
-sorar; o arada geri kalanı indekslenir, bunlar da cevap verilince. Kendinden
-imzalı bir derleme macOS için yeni bir programdır, her yeniden derlemeden
-sonra yine sorar. Kısayolu (⌘⇧F) pencere tutar ve pencere bir kez
-açıldıktan sonra çalışmaya devam eder: kapatınca gizlenir, kısayol onu anında
+silicon Mac'te çalıştırılmıştır. Varsayılan olarak ev klasörü indekslenir;
+Mac'in kendi diski ve öbür diskler Ayarlar'dan açılabilir, takılan disk
+sorulur. macOS Masaüstü, Belgeler, İndirilenler ve fotoğraf arşivi için birer
+kez sorar; o arada geri kalanı indekslenir, bunlar da cevap verilince.
+Kendinden imzalı bir derleme macOS için yeni bir programdır, her yeniden
+derlemeden sonra yine sorar; bir kez sorulsun diye `make-app.sh --help` iki yol
+gösterir. Kısayolu (⌃⌥F) pencere tutar ve pencere bir kez açıldıktan sonra
+çalışmaya devam eder: kapatınca ekrandan ve Dock'tan çıkar, kısayol onu anında
 geri getirir. Pencere bir kez Scour oturum açılınca başlasın mı diye sorar;
 başlarsa görünmeden başlar ve hep çalışır tutulur, kısayol oturum açar açmaz
 çalışır. Ayarlar'da anahtarı vardır. Pencerenin tuşları Mac tuşlarıdır: Linux
 ve Windows'taki Ctrl yerine ⌘, ekranda Mac işaretleri; macOS'un kendine
-ayırdığı (⌘Boşluk, ⌘H, ⌘Tab, F11) ya da Mac'in başka türlü yaptığı yerde
-(⌥← kelime kelime, ⌘↑ üst klasör, ⌘⌫ çöpe) başka tuşlar; F1 hepsini gösterir.
+ayırdığı (⌘Boşluk, ⌘H, ⌘Tab, F11) ya da Mac'in başka türlü yaptığı yerde (⌥←
+kelime kelime, ⌘↑ üst klasör, ⌘⌫ çöpe) başka tuşlar; F1 hepsini gösterir.
 
 Bir CI işi üç hedefin de derlendiğini denetler.
 

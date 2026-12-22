@@ -65,7 +65,30 @@ fn the_row_says_the_state_as_the_table_writes_keys() {
     );
 }
 
+/// The keys Scour comes with and offers take nothing from Scour's own window
+/// and nothing every program has.
 #[test]
+fn the_keys_offered_cost_nothing() {
+    let none = scour_ui::shortcuts::Custom::new();
+    for text in scour_hotkey::Os::this().examples() {
+        let key = Key::parse(text).expect(text);
+        let has = |m| key.modifiers().contains(&m);
+        let cost = shortcuts::given(
+            Face::Window,
+            &none,
+            has(Modifier::Super),
+            has(Modifier::Ctrl),
+            has(Modifier::Alt),
+            has(Modifier::Shift),
+            &shortcuts::from_desktop(key.key()),
+        );
+        assert!(cost.refused.is_none() && !cost.everywhere, "{text}");
+        assert!(cost.inside.is_none(), "{text}: {:?}", cost.inside);
+    }
+}
+
+#[test]
+#[cfg(not(target_os = "macos"))] // a Mac's ⌘ is the table's Ctrl
 fn a_key_pressed_is_told_what_it_costs_in_the_readers_words() {
     let cat = Catalogue::for_language("tr");
     let none = scour_ui::shortcuts::Custom::new();

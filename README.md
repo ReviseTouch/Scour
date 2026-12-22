@@ -173,20 +173,22 @@ not been tried, and there is no USN journal reader, so the first scan walks
 each drive.
 
 **macOS.** There is no release package yet. Build from source (below), then
-`packaging/macos/make-app.sh` puts `Scour.app` in `~/Applications`; the
-command line tools are inside it, in `Scour.app/Contents/MacOS`. It has been
-run on one Apple silicon Mac. The home folder is indexed by default. macOS
-asks once each for Desktop, Documents, Downloads and the photo library; the
-rest is indexed meanwhile, and each of those once it is answered. A build
-signed ad hoc is a new program to macOS, so it asks again after every
-rebuild. The key (⌘⇧F) is held by the window, which stays running once
-opened: closing it hides it, and the key brings it back at once. The window
+`packaging/macos/make-app.sh` puts `Scour.app` in `~/Applications`; the command
+line tools are inside it, in `Scour.app/Contents/MacOS`. It has been run on one
+Apple silicon Mac. The home folder is indexed by default; the Mac's own disk
+and any other can be switched on in Settings, and a disk plugged in is asked
+about. macOS asks once each for Desktop, Documents, Downloads and the photo
+library; the rest is indexed meanwhile, and each of those once it is answered.
+A build signed ad hoc is a new program to macOS, so it asks again after every
+rebuild; `make-app.sh --help` has two ways to be asked once. The key (⌃⌥F) is
+held by the window, which stays running once opened: closing it takes it off
+the screen and out of the Dock, and the key brings it back at once. The window
 offers once to start Scour at login, out of sight and kept running from then
-on, so the key works from the moment you log in; Settings has the switch.
-The window's keys are a Mac's: ⌘ where Linux and Windows have Ctrl, the Mac's
-signs on screen, and other keys where macOS keeps one for itself (⌘Space,
-⌘H, ⌘Tab, F11) or a Mac does it another way (⌥← word by word, ⌘↑ the folder
-above, ⌘⌫ to the trash); F1 lists them.
+on, so the key works from the moment you log in; Settings has the switch. The
+window's keys are a Mac's: ⌘ where Linux and Windows have Ctrl, the Mac's signs
+on screen, and other keys where macOS keeps one for itself (⌘Space, ⌘H, ⌘Tab,
+F11) or a Mac does it another way (⌥← word by word, ⌘↑ the folder above, ⌘⌫ to
+the trash); F1 lists them.
 
 A CI job checks that all three targets compile.
 

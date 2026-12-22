@@ -445,8 +445,9 @@ fn a_mac_keeps_its_key_in_a_file_and_comes_with_one() {
     });
     assert_eq!(mac.desktop(), Desktop::Mac);
     assert!(mac.can_bind());
-    // Nothing written yet: Command, Shift and F.
-    assert_eq!(mac.status(), Ok(Status::Bound(key("cmd+shift+f"))));
+    // Nothing written yet: Control, Option and F.
+    assert_eq!(mac.status(), Ok(Status::Bound(key("ctrl+alt+f"))));
+    assert_eq!(key("ctrl+alt+f").mac(), Some((0x03, 0x1000 | 0x0800)));
     assert_eq!(key("cmd+shift+f").mac(), Some((0x03, 0x0100 | 0x0200)));
     assert_eq!(key("ctrl+alt+space").mac(), Some((0x31, 0x1000 | 0x0800)));
     assert_eq!(key("super+F12").mac(), Some((0x6f, 0x0100)));

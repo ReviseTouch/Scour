@@ -1,8 +1,8 @@
 //! Places a Mac asks the person about before a program may read them.
 //!
-//! The first `opendir` of Desktop, Documents, Downloads, iCloud Drive, a photo
-//! library or another volume puts a question on the screen, and the thread that
-//! asked sleeps until it is answered. A walker thread asleep there keeps the
+//! The first `opendir` of Desktop, Documents, Downloads, iCloud Drive, a music,
+//! TV or photo library or another volume puts a question on the screen, and the
+//! thread that asked sleeps until it is answered. A walker thread asleep there keeps the
 //! walk from ending, so nothing it found is swept and the source never counts
 //! as walked; a watcher thread asleep there hears nothing more. On the first
 //! Mac this ran on (17 December) the walk stood still behind Documents, then
@@ -42,6 +42,8 @@ enum State {
 pub(crate) struct Asking {
     /// The places themselves.
     fixed: Vec<PathBuf>,
+    /// Folders in which every directory asks, down to a depth.
+    within: Vec<(PathBuf, usize)>,
     /// A directory with one of these extensions asks wherever it is.
     extensions: &'static [&'static str],
     /// Whether each volume under `/Volumes` asks.
@@ -63,6 +65,30 @@ impl std::fmt::Debug for Asking {
     }
 }
 
+/// The places in somebody's home that ask by their own path, and the folders in
+/// which any may: `(folder, how deep)`. The Music and TV libraries lie in Music
+/// and Movies under names the language and the version choose, and the Library
+/// has a guarded folder for each of a dozen services. Each also by the data
+/// volume's own path, where a walk of the whole disk meets it a second time.
+// Only a Mac has places, and the tests.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+fn of_home(home: &Path) -> (Vec<PathBuf>, Vec<(PathBuf, usize)>) {
+    let data = Path::new("/System/Volumes/Data").join(home.strip_prefix("/").unwrap_or(home));
+    let homes = [home, data.as_path()];
+    let fixed = homes
+        .iter()
+        .flat_map(|h| ["Desktop", "Documents", "Downloads"].map(|p| h.join(p)))
+        .collect();
+    let within = homes
+        .iter()
+        .flat_map(|h| {
+            [("Music", 2), ("Movies", 2), ("Pictures", 2), ("Library", 1)]
+                .map(|(p, deep)| (h.join(p), deep))
+        })
+        .collect();
+    (fixed, within)
+}
+
 /// This process's places, if its system asks about any. One for the process,
 /// because that is what an answer is for.
 pub(crate) fn system() -> Option<Arc<Asking>> {
@@ -71,23 +97,11 @@ pub(crate) fn system() -> Option<Arc<Asking>> {
         static ONE: std::sync::OnceLock<Option<Arc<Asking>>> = std::sync::OnceLock::new();
         ONE.get_or_init(|| {
             let home = PathBuf::from(std::env::var_os("HOME")?);
-            // Each also by the data volume's own path, where a walk of the
-            // whole disk meets it a second time.
-            let data = Path::new("/System/Volumes/Data").join(home.strip_prefix("/").ok()?);
-            let fixed = [
-                "Desktop",
-                "Documents",
-                "Downloads",
-                "Library/Mobile Documents",
-            ]
-            .iter()
-            .flat_map(|p| [home.join(p), data.join(p)])
-            .collect();
             let probe = |p: &Path| {
                 let _ = std::fs::read_dir(p);
             };
             Some(Arc::new(Asking::new(
-                fixed,
+                of_home(&home),
                 &["photoslibrary"],
                 true,
                 Arc::new(probe),
@@ -106,7 +120,7 @@ impl Asking {
     // Only a Mac has places, and the tests.
     #[cfg_attr(not(target_os = "macos"), allow(dead_code))]
     pub(crate) fn new(
-        fixed: Vec<PathBuf>,
+        (fixed, within): (Vec<PathBuf>, Vec<(PathBuf, usize)>),
         extensions: &'static [&'static str],
         volumes: bool,
         probe: Arc<dyn Fn(&Path) + Send + Sync>,
@@ -114,6 +128,7 @@ impl Asking {
     ) -> Self {
         Self {
             fixed,
+            within,
             extensions,
             volumes,
             probe,
@@ -128,6 +143,7 @@ impl Asking {
     /// directory a walk meets, so it reads no disk and takes no lock.
     pub(crate) fn is_place(&self, dir: &Path) -> bool {
         self.fixed.iter().any(|p| p.as_os_str() == dir.as_os_str())
+            || self.within.iter().any(|(f, deep)| inside(dir, f, *deep))
             || dir.extension().is_some_and(|e| {
                 self.extensions
                     .iter()
@@ -223,10 +239,22 @@ impl Asking {
     }
 }
 
+/// Whether `dir` lies in `folder`, at most `deep` levels down. By its bytes: a
+/// walk asks this of every directory, and nearly every answer is no.
+fn inside(dir: &Path, folder: &Path, deep: usize) -> bool {
+    let (dir, folder) = (dir.as_os_str(), folder.as_os_str());
+    dir.as_encoded_bytes()
+        .strip_prefix(folder.as_encoded_bytes())
+        .and_then(|rest| rest.strip_prefix(b"/"))
+        .is_some_and(|rest| rest.iter().filter(|&&b| b == b'/').count() < deep)
+}
+
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
     use std::sync::atomic::{AtomicUsize, Ordering};
+
+    const WAIT_IN_TESTS: Duration = Duration::from_millis(50);
 
     /// A question nobody answers until [`Gate::open`].
     #[derive(Default)]
@@ -250,11 +278,11 @@ pub(crate) mod tests {
                 drop(g.turned.wait_while(open, |o| !*o).unwrap());
             };
             Arc::new(Asking::new(
-                fixed,
+                (fixed, Vec::new()),
                 &["photoslibrary"],
                 true,
                 Arc::new(probe),
-                Duration::from_millis(50),
+                WAIT_IN_TESTS,
             ))
         }
     }
@@ -270,6 +298,43 @@ pub(crate) mod tests {
         assert!(a.is_place(Path::new("/Volumes/USB")));
         assert!(!a.is_place(Path::new("/Volumes")));
         assert!(!a.is_place(Path::new("/Volumes/USB/DCIM")));
+    }
+
+    // Windows joins a path with its own separator.
+    #[cfg(not(windows))]
+    #[test]
+    fn a_home_s_places_are_known_by_both_of_its_paths() {
+        let quiet = Arc::new(|_: &Path| {});
+        let a = Asking::new(
+            of_home(Path::new("/Users/h")),
+            &[],
+            true,
+            quiet,
+            WAIT_IN_TESTS,
+        );
+        for home in ["/Users/h", "/System/Volumes/Data/Users/h"] {
+            let at = |p: &str| a.is_place(&Path::new(home).join(p));
+            for p in [
+                "Desktop",
+                "Music/Music",
+                "Movies/TV/TV Library.tvlibrary",
+                "Library/Mobile Documents",
+                "Library/Photos",
+            ] {
+                assert!(at(p), "{home}/{p}");
+            }
+            for p in [
+                "Music",
+                "Library",
+                "Desktop/x",
+                "Music/Music/Media/a song",
+                "Library/Caches/x",
+                "Musical/x",
+            ] {
+                assert!(!at(p), "{home}/{p}");
+            }
+        }
+        assert!(!a.is_place(Path::new("/Users/other/Music/Music")));
     }
 
     #[test]
