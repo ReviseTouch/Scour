@@ -526,6 +526,29 @@ fn a_tar_packed_whole_is_known_by_its_name() {
 }
 
 #[test]
+fn a_name_in_any_script_is_looked_at_whole() {
+    use std::path::Path;
+    // Every length of name against every width of letter: a name cut by its
+    // bytes is cut inside one of them.
+    for letter in ["a", "ş", "な", "😀"] {
+        for n in 1..8 {
+            for end in ["parquet", "zst", "tar.zst", "gz", "tar.gz", "な", "1.GZ"] {
+                let name = format!("{}.{end}", letter.repeat(n));
+                let at = Path::new(&name);
+                let row = |f: Option<&'static Format>| f.map(|f| f.ext);
+                assert_eq!(
+                    row(packed_tar(at)),
+                    (end == "tar.zst").then_some("tar"),
+                    "{name}"
+                );
+                assert_eq!(row(gzipped(at)), (end == "1.GZ").then_some("1"), "{name}");
+                let _ = of_path(at);
+            }
+        }
+    }
+}
+
+#[test]
 fn a_file_gzipped_whole_is_what_is_inside() {
     use std::path::Path;
     let inside = |p: &str| gzipped(Path::new(p)).map(|f| f.ext);

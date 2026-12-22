@@ -139,10 +139,10 @@ pub fn gzipped(path: &std::path::Path) -> Option<&'static Format> {
 /// kernel module or firmware as often, and is no archive.
 pub fn packed_tar(path: &std::path::Path) -> Option<&'static Format> {
     let name = path.file_name()?.to_str()?;
-    let (stem, _) = name.rsplit_once('.')?;
-    let packer = &name[stem.len() + 1..];
-    let tar = stem.len() > 4 && stem[stem.len() - 4..].eq_ignore_ascii_case(".tar");
-    if tar
+    let (stem, packer) = name.rsplit_once('.')?;
+    let (base, tar) = stem.rsplit_once('.')?;
+    if !base.is_empty()
+        && tar.eq_ignore_ascii_case("tar")
         && ["xz", "zst", "lz", "bz2"]
             .iter()
             .any(|p| packer.eq_ignore_ascii_case(p))
