@@ -4,7 +4,8 @@
 #   cargo build --release -p scour -p scourd -p scour-gui -p scour-tui \
 #       -p scour-web -p scour-watch -p scour-mcp -p scour-extractor
 #
-#   packaging/macos/make-app.sh [--from DIR] [DESTINATION]
+#   packaging/macos/make-app.sh [--from DIR] [--sign NAME | --keep-answers]
+#                               [DESTINATION]
 #
 # DIR is where the programs are (default: $CARGO_TARGET_DIR/release, else
 # target/release); DESTINATION is where the app goes (default: ~/Applications).
@@ -19,21 +20,38 @@
 #
 # **macOS asks for each protected folder** — Desktop, Documents, Downloads,
 # the photo library — the first time the service walks into it; the walk
-# goes on around it and walks it when answered. Signed ad hoc, the answer
-# belongs to this build: a rebuild asks again.
+# goes on around it and walks it when answered. What the answer belongs to is
+# the signature:
+#
+#   (neither)        signed ad hoc: the answer is this build's, and a rebuild
+#                    asks again.
+#   --sign NAME      signed with that certificate of the keychain's: the answer
+#                    is Scour's as signed with it, and a rebuild keeps it.
+#   --keep-answers   signed ad hoc and known by its name alone: a rebuild keeps
+#                    the answers and no certificate is needed. Any program on
+#                    this Mac that signs itself with the same name is then taken
+#                    for Scour, and gets into the folders Scour was let into.
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
 root=$(cd "$here/../.." && pwd)
 from=
+identity=-
+by_name=
 while [ $# -gt 0 ]; do
     case "$1" in
         --from) from=$2; shift 2 ;;
+        --sign) identity=$2; shift 2 ;;
+        --keep-answers) by_name=yes; shift ;;
         -h|--help) sed -n '2,/^set -eu$/p' "$0" | sed '$d; s/^# \{0,1\}//'; exit 0 ;;
         -*) echo "make-app.sh: unknown option $1" >&2; exit 2 ;;
         *) break ;;
     esac
 done
+[ -z "$by_name" ] || [ "$identity" = - ] || {
+    echo "make-app.sh: --sign keeps the answers by itself: give one of the two" >&2
+    exit 2
+}
 [ -n "$from" ] || from=${CARGO_TARGET_DIR:-$root/target}/release
 dest=${1:-"$HOME/Applications"}
 app="$dest/Scour.app"
@@ -46,6 +64,20 @@ done
 
 work=$(mktemp -d "${TMPDIR:-/tmp}/scour-app.XXXXXX")
 trap 'rm -rf "$work"' EXIT
+
+id=com.revisetouch.Scour
+sign() {
+    if [ -n "$by_name" ]; then
+        codesign --force --sign - --identifier "$2" \
+            -r="designated => identifier \"$2\"" "$1"
+    else
+        codesign --force --sign "$identity" --identifier "$2" "$1"
+    fi
+}
+# On a copy first: a certificate that is not there is found out while the old
+# app still is.
+cp "$from/scour" "$work/scour"
+sign "$work/scour" "$id.scour"
 
 # The icon. macOS draws an app's icon on a 1024 grid with the body at 824, so
 # the square mark gets a margin of its own; sips rasterises the SVG itself.
@@ -70,9 +102,9 @@ printf 'APPL????' > "$app/Contents/PkgInfo"
 
 # Every program first, then the bundle: a bundle's seal covers what is in it.
 for b in $bins; do
-    codesign --force --sign - "$app/Contents/MacOS/$b"
+    sign "$app/Contents/MacOS/$b" "$id.$b"
 done
-codesign --force --sign - "$app"
+sign "$app" "$id"
 # A service already running is an older one, from this bundle or another:
 # stop it, so the first face to open starts this one. Asked of the new
 # bundle's own command, since there may be no old one. Nothing listening is
