@@ -4,14 +4,24 @@
 //! a key and is never told. Started at login with `--background` (see
 //! `autostart`), the window waits out of sight from then on, so the key
 //! opens it at once.
+//!
+//! In the Dock and under ⌘⇥ while there is a window, and in neither once it
+//! is closed: what is left then is the key. Hidden with ⌘H or put in the Dock
+//! it stays there, since that is where it is looked for.
 
 use std::cell::RefCell;
 use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
-use objc2::MainThreadMarker;
-use objc2_app_kit::{NSApplication, NSApplicationDidBecomeActiveNotification};
-use objc2_foundation::{NSNotification, NSNotificationCenter, NSOperationQueue};
+use objc2::rc::Retained;
+use objc2::{MainThreadMarker, MainThreadOnly, define_class, msg_send, sel};
+use objc2_app_kit::{
+    NSApplication, NSApplicationActivationPolicy, NSApplicationDidBecomeActiveNotification,
+};
+use objc2_foundation::{
+    NSAppleEventDescriptor, NSAppleEventManager, NSNotification, NSNotificationCenter, NSObject,
+    NSOperationQueue,
+};
 use slint::ComponentHandle;
 
 use crate::MainWindow;
@@ -25,6 +35,9 @@ thread_local! {
 /// that keeps the key current is returned, to live as long as the window.
 pub fn keep(w: &MainWindow, quiet: bool) -> slint::Timer {
     WINDOW.with(|cell| *cell.borrow_mut() = Some(w.as_weak()));
+    if quiet {
+        in_the_dock(false);
+    }
     // Closed, the window goes and the keyboard goes back to the program that
     // was in front before it.
     w.window().on_close_requested(|| {
@@ -32,6 +45,8 @@ pub fn keep(w: &MainWindow, quiet: bool) -> slint::Timer {
         slint::CloseRequestResponse::HideWindow
     });
     on_brought_forward(quiet.then(Instant::now));
+    // Once AppKit has put its own handlers in place, which it does as it starts.
+    let _ = slint::invoke_from_event_loop(on_opened_again);
     let timer = slint::Timer::default();
     if let Some(file) = scour_hotkey::Hotkey::detect().tools().kept.clone() {
         let held = RefCell::new(scour_hotkey::Held::default());
@@ -132,6 +147,7 @@ pub fn bring_forward() {
         return;
     };
     let app = NSApplication::sharedApplication(mtm);
+    in_the_dock(true);
     app.unhide(None);
     // Deprecated for a cooperative `activate`, which is what it now does;
     // the newer call is not there on the Macs before 14.
@@ -142,12 +158,73 @@ pub fn bring_forward() {
 fn hide() {
     if let Some(mtm) = MainThreadMarker::new() {
         NSApplication::sharedApplication(mtm).hide(None);
+        in_the_dock(false);
     }
 }
 
-/// Scour made the frontmost program while its window is hidden — its Dock
-/// icon clicked, opened again from Finder — shows the window. A Mac sends a
-/// program that runs already nothing else. `quiet_since`: a window started
+/// A program with a place in the Dock, a menu bar and a line under ⌘⇥, or one
+/// with none of them.
+fn in_the_dock(there: bool) {
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    let app = NSApplication::sharedApplication(mtm);
+    let wanted = if there {
+        NSApplicationActivationPolicy::Regular
+    } else {
+        NSApplicationActivationPolicy::Accessory
+    };
+    if app.activationPolicy() != wanted {
+        app.setActivationPolicy(wanted);
+    }
+}
+
+define_class!(
+    // SAFETY: NSObject asks nothing of a subclass, and this one has no `Drop`.
+    #[unsafe(super(NSObject))]
+    #[thread_kind = MainThreadOnly]
+    #[name = "ScourOpenedAgain"]
+    struct OpenedAgain;
+
+    impl OpenedAgain {
+        #[unsafe(method(opened:reply:))]
+        fn opened(&self, _: &NSAppleEventDescriptor, _: &NSAppleEventDescriptor) {
+            let _ = slint::invoke_from_event_loop(|| {
+                if let Some(w) = window() {
+                    crate::start::present(&w);
+                }
+            });
+        }
+    }
+);
+
+/// Opened from Finder, Spotlight or the Dock while it runs: a Mac starts no
+/// second program, it sends the one there is `rapp` — and puts it back in the
+/// Dock, whether or not it is made frontmost.
+fn on_opened_again() {
+    const CORE: u32 = u32::from_be_bytes(*b"aevt");
+    const REOPEN: u32 = u32::from_be_bytes(*b"rapp");
+    let Some(mtm) = MainThreadMarker::new() else {
+        return;
+    };
+    // SAFETY: the plain initialiser; the handler has the two arguments the
+    // manager calls it with, and is kept for the life of the process, which
+    // the manager does not do.
+    unsafe {
+        let handler: Retained<OpenedAgain> = msg_send![OpenedAgain::alloc(mtm), init];
+        let () = msg_send![
+            &*NSAppleEventManager::sharedAppleEventManager(),
+            setEventHandler: &*handler,
+            andSelector: sel!(opened:reply:),
+            forEventClass: CORE,
+            andEventID: REOPEN,
+        ];
+        std::mem::forget(handler);
+    }
+}
+
+/// Scour made the frontmost program while its window is hidden — under ⌘⇥, or
+/// by its Dock icon — shows the window. `quiet_since`: a window started
 /// out of sight that is made frontmost as it starts hands the keyboard back.
 fn on_brought_forward(quiet_since: Option<Instant>) {
     let block = block2::RcBlock::new(move |_: NonNull<NSNotification>| {
