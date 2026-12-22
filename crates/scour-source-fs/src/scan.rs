@@ -428,14 +428,18 @@ impl Source for FsSource {
 
         // An unreadable root and a genuinely empty one both come back `entries: 0`,
         // and reconciling the first deletes the source; an unmounted mount is a
-        // readable, empty directory. Distrusted per root, and for whole sources only.
+        // readable, empty directory. Distrusted per root, also when a root is walked
+        // by name — what an unmount asks for — and never for a folder inside one.
         let whole_source = opts.subtree.is_none();
         let before: Vec<(PathBuf, Option<u64>)> = roots
             .iter()
             .map(|r| {
                 let ok = match std::fs::read_dir(r) {
                     Err(_) => false,
-                    Ok(mut entries) => !(whole_source && entries.next().is_none()),
+                    Ok(mut entries) => {
+                        let is_root = whole_source || self.roots.contains(r);
+                        !(is_root && entries.next().is_none())
+                    }
                 };
                 (r.clone(), ok.then(|| device_of(r)).flatten())
             })
@@ -506,10 +510,15 @@ impl Source for FsSource {
 
                 // Skipping the per-entry `stat` is a usable index in a minute
                 // rather than ten; sizes and dates arrive in a second pass.
-                let md = if want_meta {
-                    found.metadata().ok()
-                } else {
-                    None
+                // Refused, the entry goes on as `Meta::UNKNOWN`, which the index
+                // never writes over a row it already knows.
+                let md = match want_meta.then(|| found.metadata()) {
+                    Some(Ok(md)) => Some(md),
+                    // Gone since it was listed: not a row.
+                    Some(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => {
+                        return Visit::Prune;
+                    }
+                    _ => None,
                 };
                 let entry = entry_of(src_id, &normalised, md.as_ref(), is_dir, real_modes);
                 // Its own `stat` is the parent's to give; what is inside waits.

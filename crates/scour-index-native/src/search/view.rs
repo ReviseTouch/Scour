@@ -187,6 +187,11 @@ impl<'a> Segment<'a> {
         known == parent
     }
 
+    /// Whether the row is a directory.
+    pub fn is_dir(&self, row: usize) -> bool {
+        self.num(Field::IsDir, row) != 0
+    }
+
     /// Does this row already say exactly what an entry says? Asked on the view
     /// [`Segment::is_at`] opened — one view per entry measured a rescan of two
     /// million untouched rows at 6.65 s against 3.04. `atime` moves on a read.
@@ -197,7 +202,7 @@ impl<'a> Segment<'a> {
             && self.num(Field::Mode, row) == meta.mode
             && self.num(Field::Uid, row) == meta.uid
             && self.num(Field::Gid, row) == meta.gid
-            && (self.num(Field::IsDir, row) != 0) == is_dir
+            && self.is_dir(row) == is_dir
     }
 
     pub(crate) fn hit(&self, row: usize, name: &str) -> Hit {

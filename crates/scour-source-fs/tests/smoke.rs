@@ -528,6 +528,22 @@ fn an_empty_root_is_reported_as_one_that_could_not_be_looked_at() {
 }
 
 #[test]
+fn an_empty_root_walked_by_its_own_path_is_not_believed_either() {
+    // What an unmount asks for: a walk of the mount point, by name.
+    let dir = tempfile::tempdir().expect("temp dir");
+    let src = FsSource::new(SourceId(9), "empty", vec![dir.path().to_path_buf()]);
+    let opts = ScanOptions {
+        subtree: Some(dir.path().to_string_lossy().replace('\\', "/")),
+        ..ScanOptions::default()
+    };
+    let (_paths, report) = scan(&src, &opts);
+    assert!(
+        report.vouched.is_empty(),
+        "an unmounted disk was reconciled to nothing"
+    );
+}
+
+#[test]
 fn an_emptied_subtree_is_still_reconciled() {
     // The other half, and why the rule is about source roots only: emptying a folder
     // is ordinary, and the walk of it has to be believed.

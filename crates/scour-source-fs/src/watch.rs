@@ -163,6 +163,7 @@ pub fn start(
 
     let mut watched = 0usize;
     let mut skipped = Vec::new();
+    let mut held = Vec::new();
     // Carry out why the last root was refused: `notify` names it, usually the watch budget.
     let mut refused: Option<String> = None;
     for r in &roots {
@@ -171,6 +172,7 @@ pub fn start(
             r,
             sink.as_ref(),
             &mut skipped,
+            &mut held,
             0,
             opts.follow_symlinks,
         ) {
@@ -194,6 +196,7 @@ pub fn start(
         watcher: std::sync::Mutex::new(watcher),
         stopped: AtomicBool::new(false),
         skipped: std::sync::Mutex::new(skipped),
+        held: std::sync::Mutex::new(held),
         follow_symlinks: opts.follow_symlinks,
         rules,
         _heard: heard,
@@ -263,6 +266,16 @@ const SPLIT_DEPTH: u32 = 6;
 #[cfg(not(target_os = "linux"))]
 const MAX_SKIPPED: usize = 1_024;
 
+/// Whether a recursive watch already reports on `path`. Asked before adding one:
+/// `notify`'s FSEvents backend stops its stream and starts it again from now for
+/// every path added, and what changed in between is never heard.
+/// A root itself is watched again on Windows, where its handle dies with it.
+#[cfg(not(target_os = "linux"))]
+fn is_held(held: &[std::path::PathBuf], path: &std::path::Path) -> bool {
+    held.iter()
+        .any(|h| path.starts_with(h) && (path != h || cfg!(target_os = "macos")))
+}
+
 /// Remember an uncovered subtree, up to [`MAX_SKIPPED`] of them.
 #[cfg(not(target_os = "linux"))]
 fn remember(skipped: &mut Vec<String>, path: String) {
@@ -288,6 +301,7 @@ fn cover(
     dir: &std::path::Path,
     sink: &dyn ChangeSink,
     skipped: &mut Vec<String>,
+    held: &mut Vec<std::path::PathBuf>,
     depth: u32,
     follow_symlinks: bool,
 ) -> Covered {
@@ -299,7 +313,10 @@ fn cover(
         return Covered::No(None);
     }
     let refused = match watcher.watch(dir, RecursiveMode::Recursive) {
-        Ok(()) => return Covered::Yes,
+        Ok(()) => {
+            held.push(dir.to_owned());
+            return Covered::Yes;
+        }
         Err(e) => e.to_string(),
     };
     // Out of patience. Readable, so a walk can still cover what a watch cannot.
@@ -328,6 +345,7 @@ fn cover(
                     &child.path(),
                     sink,
                     skipped,
+                    held,
                     depth + 1,
                     follow_symlinks,
                 ),
@@ -406,17 +424,17 @@ pub(crate) fn translate(
         crate::revisit::note(&text, id, real_modes, sink, md.as_ref());
     };
 
-    // The backend lost track. It arrives as `EventKind::Other` with **no paths**,
-    // and an empty path is how the engine is told to walk everything.
+    // The backend lost track. With **no paths** it cannot say where, and an empty
+    // path is how the engine is told to walk everything. FSEvents names the place:
+    // an excluded one is nobody's to walk, unless something under it is wanted.
     if event.need_rescan() {
-        let mut any = false;
-        for p in event.paths.iter().filter(|p| watched(p)) {
-            sink.emit(Change::Rescan {
-                path: path::from_path(p),
-            });
-            any = true;
+        for p in &event.paths {
+            let text = path::from_path(p);
+            if !rules.excludes_path(&text) || rules.may_contain_allowed(&text) {
+                sink.emit(Change::Rescan { path: text });
+            }
         }
-        if !any {
+        if event.paths.is_empty() {
             sink.emit(Change::Rescan {
                 path: String::new(),
             });
@@ -471,6 +489,8 @@ struct FsWatch {
     /// Kept rather than counted, and behind a lock because a later `cover` adds
     /// to it: "live updates are off somewhere" is not actionable, a path is.
     skipped: std::sync::Mutex<Vec<String>>,
+    /// What is watched with everything under it; see [`is_held`].
+    held: std::sync::Mutex<Vec<std::path::PathBuf>>,
     follow_symlinks: bool,
     /// Shared with the event handler, so [`WatchHandle::retune`] can replace the filter in place.
     rules: SharedRules,
@@ -502,13 +522,21 @@ impl WatchHandle for FsWatch {
         let Ok(mut watcher) = self.watcher.lock() else {
             return;
         };
-        // Watching a path twice is not a second watch: the backend keys by inode.
+        let Ok(mut watched) = self.held.lock() else {
+            return;
+        };
+        let path = std::path::Path::new(path);
+        // A recursive watch does not follow links, so what one leads to is not held.
+        if !self.follow_symlinks && is_held(&watched, path) {
+            return;
+        }
         let mut skipped = Vec::new();
         cover(
             &mut watcher,
-            std::path::Path::new(path),
+            path,
             &Discard,
             &mut skipped,
+            &mut watched,
             0,
             self.follow_symlinks,
         );

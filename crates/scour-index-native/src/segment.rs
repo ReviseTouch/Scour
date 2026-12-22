@@ -585,7 +585,10 @@ impl Live {
                 continue;
             }
             decided[at as usize] = true;
-            if seg.same_meta(row, &e.meta, e.is_dir) {
+            // An entry whose `stat` failed says only that the name is there.
+            if seg.same_meta(row, &e.meta, e.is_dir)
+                || (e.meta == scour_core::Meta::UNKNOWN && seg.is_dir(row) == e.is_dir)
+            {
                 out.push((at, row));
             }
         }
