@@ -13,6 +13,9 @@ mod consent;
 /// when a privileged helper has handed the descriptor over.
 #[cfg(target_os = "linux")]
 mod fanotify;
+/// What changed on a Mac, read on from the last run.
+#[cfg(target_os = "macos")]
+mod fsevents;
 /// Which filesystems that descriptor can hear.
 #[cfg(target_os = "linux")]
 mod marks;

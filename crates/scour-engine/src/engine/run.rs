@@ -59,6 +59,8 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
     let mut last_persist = Instant::now();
     // Roots that were not there to be read: a session starts before its mounts do.
     let mut retries: Vec<(usize, Instant, usize)> = Vec::new();
+    // Whole walks that ended, until what they found is written down.
+    let mut walked: Vec<usize> = Vec::new();
     // Subtree walks asked for and waiting for their neighbours.
     let mut pending_walks = PendingWalks::default();
     let mut pulses = Pulses::new(
@@ -177,6 +179,7 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
                             failed(&shared, &mut retries, &pulses, &mut intake, source, place);
                         } else if whole {
                             retries.retain(|(s, _, _)| *s != source);
+                            walked.push(source);
                         }
                         dirty = true;
                         idle_done = false;
@@ -194,6 +197,7 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
                         for (source, ok) in scan_all(&shared, &mut pulses, &mut intake, list) {
                             if ok {
                                 retries.retain(|(s, _, _)| *s != source);
+                                walked.push(source);
                             } else {
                                 schedule_retry(&shared, &mut retries, &pulses, source);
                             }
@@ -294,7 +298,9 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             if path.is_empty() {
                 let all = (0..shared.sources.len()).collect();
                 for (i, ok) in scan_all(&shared, &mut pulses, &mut intake, all) {
-                    if !ok {
+                    if ok {
+                        walked.push(i);
+                    } else {
                         schedule_retry(&shared, &mut retries, &pulses, i);
                     }
                 }
@@ -384,7 +390,9 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             }
             match job {
                 Nudge::Reconcile => {
-                    if !scan(&shared, &mut pulses, &mut intake, source, None, false) {
+                    if scan(&shared, &mut pulses, &mut intake, source, None, false) {
+                        walked.push(source);
+                    } else {
                         schedule_retry(&shared, &mut retries, &pulses, source);
                     }
                     dirty = true;
@@ -392,7 +400,9 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
                     last_busy = Instant::now();
                 }
                 Nudge::Check => {
-                    if !scan(&shared, &mut pulses, &mut intake, source, None, true) {
+                    if scan(&shared, &mut pulses, &mut intake, source, None, true) {
+                        walked.push(source);
+                    } else {
                         schedule_retry(&shared, &mut retries, &pulses, source);
                     }
                     dirty = true;
@@ -406,7 +416,9 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
                         "scourd: source {source} has changed repeatedly with no events \
                          arriving — the watch is not covering it; rescanning"
                     );
-                    if !scan(&shared, &mut pulses, &mut intake, source, None, false) {
+                    if scan(&shared, &mut pulses, &mut intake, source, None, false) {
+                        walked.push(source);
+                    } else {
                         schedule_retry(&shared, &mut retries, &pulses, source);
                     }
                     dirty = true;
@@ -474,6 +486,9 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
                 Ok(()) => {
                     published = false;
                     shared.status.write().unwritten = 0;
+                    if !dirty {
+                        written(&shared, &mut walked);
+                    }
                 }
                 // Counted with the failed commits, so the faces say it: this is
                 // the write a full disk refuses, and the one above rarely is.
@@ -516,6 +531,7 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             retries.retain(|(_, at, _)| *at > now);
             for (source, attempt) in due {
                 if scan(&shared, &mut pulses, &mut intake, source, None, false) {
+                    walked.push(source);
                     scour_core::note!(
                         "scourd: {} is readable again",
                         shared.sources[source].describe().name
@@ -561,6 +577,7 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             if shared.index.maintain(Maintenance::Idle).is_ok() {
                 published = false;
                 last_persist = Instant::now();
+                written(&shared, &mut walked);
             }
             if shared.watchers.load(Ordering::Relaxed) > 0 {
                 let _ = shared.index.subtree_sizes(&[]);
@@ -573,34 +590,68 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             break;
         }
     }
-    leave(&shared, &jobs, &mut intake, &pending_walks, &retries);
+    let owed = leave(&shared, &jobs, &mut intake, &pending_walks, &retries);
     shared.zips.flush();
-    let _ = shared.index.commit();
+    if shared.index.commit().is_ok() {
+        written(&shared, &mut walked);
+    }
+    for i in owed {
+        shared.sources[i].walked(false);
+    }
     shared.pending.store(0, Ordering::Relaxed);
+}
+
+/// The whole walks that ended are on disk now, and say so to their sources.
+fn written(shared: &Shared, walked: &mut Vec<usize>) {
+    for i in walked.drain(..) {
+        shared.sources[i].walked(true);
+    }
 }
 
 /// What the loop had not come to when it was told to stop: the changes are taken
 /// in, or left for the engine that comes after this one, and so are the walks.
+/// Says which sources are owed one, whole or of a place inside.
 fn leave(
     shared: &Shared,
     jobs: &Receiver<Job>,
     intake: &mut Intake,
     pending: &PendingWalks,
     retries: &[(usize, Instant, usize)],
-) {
+) -> Vec<usize> {
+    let mut owed: Vec<usize> = retries.iter().map(|(source, _, _)| *source).collect();
+    owed.extend((0..shared.sources.len()).filter(|&i| is_stuck(shared, i)));
+    owed.extend(
+        pending
+            .at
+            .iter()
+            .filter_map(|(p, _, _)| owner_of(shared, p)),
+    );
     if !shared.retiring.load(Ordering::Acquire) {
+        for job in jobs.try_iter() {
+            match job {
+                Job::Scan { source, .. } => owed.push(source),
+                Job::ScanAll(list) => owed.extend(list),
+                Job::Maintain(_) | Job::Stop => {}
+            }
+        }
         loop {
             let mut batch = intake.again();
             if batch.is_empty() {
                 let Ok(first) = intake.changes.try_recv() else {
-                    return;
+                    return owed;
                 };
                 batch = intake.gather(*first);
             }
-            batch.retain(|c| !matches!(c, Change::Rescan { .. }));
+            batch.retain(|c| match c {
+                Change::Rescan { path } => {
+                    owed.extend(owner_of(shared, path));
+                    false
+                }
+                _ => true,
+            });
             if let Err(e) = shared.index.apply(&mut batch.into_iter()) {
                 scour_core::note!("scourd: the last changes could not be indexed: {e}");
-                return;
+                return (0..shared.sources.len()).collect();
             }
         }
     }
@@ -619,13 +670,19 @@ fn leave(
     for (path, _, _) in &pending.at {
         intake.hold(Change::Rescan { path: path.clone() });
     }
+    owed.extend(&walks);
     let mut unfinished = shared.unfinished.lock();
     unfinished.walks = walks;
     loop {
         let more = intake.again();
         if more.is_empty() {
-            return;
+            return owed;
         }
+        let place = |c: &Change| match c {
+            Change::Rescan { path } => owner_of(shared, path),
+            _ => None,
+        };
+        owed.extend(more.iter().filter_map(place));
         unfinished.changes.extend(more);
     }
 }

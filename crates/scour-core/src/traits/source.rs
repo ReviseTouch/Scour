@@ -82,6 +82,10 @@ pub trait Source: Send + Sync + Debug {
 
     fn describe(&self) -> SourceInfo;
 
+    /// A whole walk ended and what it found is on disk, or — `false` — a walk is
+    /// owed that did not end. What lets [`WatchHandle::caught_up`] be true next time.
+    fn walked(&self, _whole: bool) {}
+
     fn caps(&self) -> Caps;
 
     /// A microsecond-cost number that changes when this source may have changed: it

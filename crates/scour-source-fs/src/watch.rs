@@ -109,6 +109,14 @@ pub fn start(
         heard
     });
 
+    // Links followed lead out of what one stream hears.
+    #[cfg(target_os = "macos")]
+    if !opts.follow_symlinks
+        && let Some(stream) = crate::fsevents::try_start(&source, &rules, &sink, heard.as_ref())
+    {
+        return Ok(stream);
+    }
+
     let handler = {
         let sink: Arc<dyn ChangeSink> = Arc::new(relay(Arc::clone(&sink), roots.clone()).map_err(
             |e| Error::Io {

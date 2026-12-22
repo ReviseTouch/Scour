@@ -33,6 +33,8 @@ struct Disk {
     /// The walk waits after half of its rows for this long.
     slow_ms: AtomicU64,
     walks: AtomicU64,
+    /// What the engine said of its walks: 1 ended and on disk, 2 one is owed.
+    said: AtomicU64,
     sink: Arc<Mutex<Option<Box<dyn ChangeSink>>>>,
 }
 
@@ -79,6 +81,10 @@ impl Source for Disk {
     }
     fn disk(&self) -> Option<String> {
         Some(self.root())
+    }
+    fn walked(&self, whole: bool) {
+        self.said
+            .store(if whole { 1 } else { 2 }, Ordering::Relaxed);
     }
     fn scan(&self, _: &ScanOptions, sink: &mut dyn EntrySink) -> Result<ScanReport> {
         self.walks.fetch_add(1, Ordering::Relaxed);
@@ -345,6 +351,44 @@ fn an_engine_takes_over_what_the_last_one_left() {
     until("walked after all", Duration::from_secs(10), || {
         stays.walks.load(Ordering::Relaxed) == 3 && !last.walking()
     });
+}
+
+/// A disk whose watch can read on from the last run is told when a whole walk is
+/// on disk, and when one is owed: started without one, it must be walked.
+#[test]
+fn a_disk_hears_whether_its_walk_ended() {
+    let (_dir, index) = index();
+    let disk = Disk::new(1, 100);
+    let e = engine(&[&disk], &index, options());
+    e.cover_then_walk(true).expect("start");
+    until("walked", Duration::from_secs(10), || {
+        !e.walking() && count(&e, "under:/d1") == 100
+    });
+    e.shutdown();
+    assert_eq!(disk.said.load(Ordering::Relaxed), 1);
+
+    disk.slow_ms.store(1_000, Ordering::Relaxed);
+    let e = engine(&[&disk], &index, options());
+    e.rescan(None).expect("rescan");
+    until("the walk began", Duration::from_secs(5), || {
+        disk.walks.load(Ordering::Relaxed) == 2
+    });
+    e.shutdown();
+    assert_eq!(disk.said.load(Ordering::Relaxed), 2, "cut short");
+    drop(e);
+
+    // One asked for and never begun, behind another disk's.
+    let other = Disk::new(2, 100);
+    other.slow_ms.store(1_000, Ordering::Relaxed);
+    let e = engine(&[&other, &disk], &index, options());
+    e.rescan(Some("/d2".into())).expect("rescan");
+    until("the walk began", Duration::from_secs(5), || {
+        other.walks.load(Ordering::Relaxed) == 1
+    });
+    disk.said.store(0, Ordering::Relaxed);
+    e.rescan(Some("/d1".into())).expect("rescan");
+    e.shutdown();
+    assert_eq!(disk.said.load(Ordering::Relaxed), 2, "never begun");
 }
 
 static DIED: AtomicBool = AtomicBool::new(false);

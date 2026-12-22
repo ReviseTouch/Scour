@@ -270,6 +270,12 @@ impl FsSource {
         self.journal_dir.as_deref()
     }
 
+    /// The file whose age is that of the last whole walk that ended.
+    pub(crate) fn walk_stamp(&self) -> Option<PathBuf> {
+        let dir = self.journal_dir.as_ref()?;
+        Some(dir.join(format!("walked-{}", self.id.0)))
+    }
+
     /// See [`WalkAs`].
     pub fn with_walk_as(mut self, walk_as: Option<WalkAs>) -> Self {
         self.walk_as = walk_as;
@@ -346,6 +352,16 @@ impl Source for FsSource {
 
     fn disk(&self) -> Option<String> {
         self.disk.clone()
+    }
+
+    fn walked(&self, whole: bool) {
+        match self.walk_stamp() {
+            Some(stamp) if whole => crate::usn::walked_now(&stamp),
+            Some(stamp) => {
+                let _ = std::fs::remove_file(stamp);
+            }
+            None => {}
+        }
     }
 
     fn pulse(&self) -> Option<u64> {
