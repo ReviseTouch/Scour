@@ -60,7 +60,7 @@ pub struct Format {
     /// A type a desktop's thumbnailers are asked for when its own
     /// declarations leave it out.
     pub thumb: bool,
-    /// A picture the window decodes itself, rather than asking for one.
+    /// A picture decoded here, rather than asked for: `scour_show::picture`.
     pub direct: bool,
     /// Its pages are made by LibreOffice or Microsoft Office, where that is
     /// allowed (`scour_preview::office`).

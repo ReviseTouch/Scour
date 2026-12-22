@@ -444,7 +444,7 @@ fn thumbnails_and_the_windows_own_pictures_are_the_same() {
     }
     let exts: Vec<&str> = core.iter().chain(FILM_THUMBS).map(|(e, _)| *e).collect();
     assert_eq!(rows(|f| f.thumb), set(&exts));
-    // scour-gui `peeking::has_direct_image_ext`; and since 2026-11-28 the
+    // `scour_show::picture::is_direct`; and since 2026-11-28 the
     // pictures `image` decodes with its features turned on there, and
     // Photoshop's, which `scour-psd` reads; and since 2026-11-30 SVG, which
     // resvg draws; and since 2026-12-06 `DRAWN`.
