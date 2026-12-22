@@ -3,7 +3,6 @@
 use super::*;
 use scour_client::Pool;
 use scour_proto::{Request, Response};
-use scour_show::File;
 use scour_show::page::{Bytes, Sent};
 use std::io::Write;
 use std::net::TcpStream;
@@ -150,14 +149,8 @@ pub(super) fn api_preview(
         _ => scour_core::path::to_path(&entry.path),
     };
     let p = native.as_path();
-    let file = File {
-        name: &entry.path,
-        path: p,
-        member: _scoped.is_some(),
-        video: icons::is_video_path(&entry.path),
-    };
     let kind = entry.kind().token();
-    let sent = Sent::of(file, entry.is_dir);
+    let sent = Sent::of(icons::file(&entry.path, p), entry.is_dir);
     let width = req.param("w").and_then(|v| v.parse::<u32>().ok());
     if sent.is_paged()
         && let Some(n) = req.param("page").and_then(|v| v.parse::<u32>().ok())
