@@ -31,6 +31,7 @@ use table::*;
 use wiring::Wiring;
 pub(crate) use wording::*;
 
+mod appearance;
 mod archive_extract;
 mod archive_view;
 mod autostart;
@@ -691,9 +692,7 @@ fn main() -> Result<()> {
             .clamp(scour_ui::preview::PANEL_MIN, scour_ui::preview::PANEL_MAX) as f32,
     );
     // The settings page's choices, as they were left.
-    window
-        .global::<Theme>()
-        .set_chosen(kept.theme.as_str().into());
+    appearance::wear(&window, &kept.theme);
     window.set_language_choice(kept.language.as_str().into());
     window.set_face_default(if kept.face.is_empty() {
         "window".into()
