@@ -45,6 +45,16 @@ pub fn state(token: &str) -> &'static str {
     }
 }
 
+/// [`state`] for a disk that something on is a source of its own, `some`: one
+/// not indexed as a whole is then not one with nothing indexed.
+pub fn state_with(token: &str, some: bool) -> &'static str {
+    if token == "manual" && some {
+        Shown::Partly.label()
+    } else {
+        state(token)
+    }
+}
+
 /// The question a newly found disk is asked with; `{name}` is its name.
 pub fn question(kind: &str) -> &'static str {
     match kind {
@@ -66,5 +76,8 @@ mod tests {
         seen.sort_unstable();
         seen.dedup();
         assert_eq!(seen.len(), STATES.len());
+        assert_eq!(state_with("manual", true), "some folders indexed");
+        assert_eq!(state_with("manual", false), state("manual"));
+        assert_eq!(state_with("off", true), state("off"));
     }
 }

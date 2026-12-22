@@ -386,7 +386,7 @@ pub fn human(reply: &Response, echo: Option<&str>) -> Result<()> {
                 };
                 println!(
                     "{:<26} {:<16} {:>10} {:>16}  {}{}  {}",
-                    t(scour_ui::disks::state(d.state.as_str())),
+                    t(scour_ui::disks::state_with(d.state.as_str(), d.seen.any())),
                     t(scour_ui::disks::kind(v.kind.as_str())),
                     size,
                     free,

@@ -27,6 +27,13 @@ pub struct Seen {
     pub walking: bool,
 }
 
+impl Seen {
+    /// Something on it is a source: the whole disk, or a folder of it.
+    pub fn any(&self) -> bool {
+        self.live || self.walking || self.walked.is_some()
+    }
+}
+
 /// One folder added from a face, as the settings page shows it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct FolderState {
@@ -64,7 +71,8 @@ pub enum DiskState {
     Asking,
     /// Asked, and put off until the service starts again.
     Later,
-    /// Built in, but `config.toml` lists the sources, so only if chosen.
+    /// Built in, but only if chosen: `config.toml` lists the sources, or this
+    /// is a Mac, where the home folder is what is indexed.
     Manual,
 }
 

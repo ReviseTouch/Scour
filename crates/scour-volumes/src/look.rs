@@ -15,9 +15,9 @@ pub fn try_look() -> Option<Vec<Volume>> {
     return crate::linux::look();
     #[cfg(windows)]
     return Some(crate::windows::look());
-    // macOS and the rest: nothing yet — `/Volumes` and `getmntinfo` are the
-    // way in when the time comes. No volumes is the same as today.
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    return crate::macos::look();
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     return Some(Vec::new());
 }
 
@@ -28,7 +28,9 @@ pub fn free(at: &str) -> u64 {
     return crate::linux::space(at).1;
     #[cfg(windows)]
     return crate::windows::free(at);
-    #[cfg(not(any(target_os = "linux", windows)))]
+    #[cfg(target_os = "macos")]
+    return crate::macos::free(at);
+    #[cfg(not(any(target_os = "linux", windows, target_os = "macos")))]
     {
         let _ = at;
         0

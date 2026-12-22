@@ -1,5 +1,55 @@
 use super::*;
 
+/// [`super::plan`] anywhere but on a Mac, whichever this machine is.
+fn plan(c: &Config, v: &[Volume], s: &Settings, later: &HashSet<String>) -> Plan {
+    plan_for(false, c, v, s, later)
+}
+
+/// A Mac indexes the home folder and nothing more by itself: its disks are
+/// shown, and each is chosen or asked about.
+#[test]
+fn a_mac_indexes_the_home_folder_and_shows_its_disks() {
+    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
+        return;
+    };
+    let config = Config {
+        sources: vec![SourceCfg {
+            name: "home".into(),
+            roots: vec![home.clone()],
+            ..SourceCfg::default()
+        }],
+        ..Config::default()
+    };
+    let mac = [
+        disk("uuid:data", "/", Kind::System),
+        disk("uuid:usb", "/Volumes/Yedek", Kind::Removable),
+    ];
+    let none = HashSet::new();
+    let p = plan_for(true, &config, &mac, &Settings::default(), &none);
+    assert_eq!(names(&p), ["home"]);
+    assert!(p.sources[0].skip.is_empty());
+    assert_eq!(
+        states(&p),
+        [
+            ("uuid:data", DiskState::Manual),
+            ("uuid:usb", DiskState::Asking),
+        ]
+    );
+
+    // The disk chosen: everything but the home folder, which keeps its rows,
+    // and the disk that nobody answered for.
+    let chosen = Settings {
+        volumes_on: vec!["uuid:data".into()],
+        ..Settings::default()
+    };
+    let p = plan_for(true, &config, &mac, &chosen, &none);
+    assert_eq!(names(&p), ["home", "uuid:data"]);
+    assert_eq!(p.sources[1].skip, [home, "/Volumes/Yedek".into()]);
+    // The same sources with no disk found at all.
+    let p = plan_for(true, &config, &[], &Settings::default(), &none);
+    assert_eq!(names(&p), ["home"]);
+}
+
 fn disk(id: &str, root: &str, kind: Kind) -> Volume {
     Volume {
         id: id.into(),
