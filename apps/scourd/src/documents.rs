@@ -262,17 +262,21 @@ impl scour_preview::answer::Documents for Documents {
 
 impl Documents {
     /// What an extractor sees in a file: all of a small one, the two ends of
-    /// a large one.
+    /// a large one. A compound file's directory may be anywhere in it, so it
+    /// is sent whole while it is no larger than a document may be.
     fn seen(&self, path: &Path, len: u64) -> Result<scour_flow::Flow, String> {
+        use scour_extract::compound::COMPOUND;
         use scour_extract::wire::{END, SEEN};
         use std::io::{Read as _, Seek as _, SeekFrom};
         let read = || -> std::io::Result<Vec<u8>> {
             let mut file = scour_preview::open_file(path)?;
             let mut bytes = Vec::with_capacity(len.min(2 * END) as usize);
+            (&mut file).take(END).read_to_end(&mut bytes)?;
             if len <= 2 * END {
-                file.take(2 * END).read_to_end(&mut bytes)?;
+                file.take(END).read_to_end(&mut bytes)?;
+            } else if len <= MOST_FLOW_BYTES && bytes.starts_with(&COMPOUND) {
+                file.take(MOST_FLOW_BYTES - END).read_to_end(&mut bytes)?;
             } else {
-                (&mut file).take(END).read_to_end(&mut bytes)?;
                 file.seek(SeekFrom::Start(len - END))?;
                 file.take(END).read_to_end(&mut bytes)?;
             }

@@ -4,6 +4,24 @@
 /// Sides past this are no icon's.
 const LARGEST: usize = 1024;
 
+/// The largest picture in an `.ico` file.
+pub(crate) fn of_file(b: &[u8]) -> Option<(Vec<u8>, u32, u32)> {
+    let count = usize::from(u16::from_le_bytes(b.get(4..6)?.try_into().ok()?));
+    if b.get(..4)? != [0, 0, 1, 0] {
+        return None;
+    }
+    b.get(6..)?
+        .as_chunks::<16>()
+        .0
+        .iter()
+        .take(count.min(64))
+        .filter_map(|e| {
+            let at = u32::from_le_bytes(e[12..].try_into().ok()?) as usize;
+            png(b.get(at..)?)
+        })
+        .max_by_key(|&(_, w, h)| w * h)
+}
+
 /// An icon as a resource or an `.ico` entry holds it: a PNG as it is, a
 /// bitmap — its colours above its mask, bottom row first — written as one.
 pub(super) fn png(b: &[u8]) -> Option<(Vec<u8>, u32, u32)> {

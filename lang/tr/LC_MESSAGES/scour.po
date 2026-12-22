@@ -4519,3 +4519,51 @@ msgstr "{} geliştirici ekibi imzalamış; imza burada denetlenmedi"
 
 msgid "taken out"
 msgstr "çıkarılmış"
+
+msgid "Changed"
+msgstr "Değiştirilme"
+
+msgid "Changed by"
+msgstr "Son değiştiren"
+
+msgid "Compound file (OLE)"
+msgstr "Bileşik dosya (OLE)"
+
+msgid "Files it installs"
+msgstr "Kurduğu dosyalar"
+
+msgid "Hangul document"
+msgstr "Hangul belgesi"
+
+msgid "It is locked with a password."
+msgstr "Parolayla kilitli."
+
+msgid "Keywords"
+msgstr "Anahtar sözcükler"
+
+msgid "Name inside"
+msgstr "İçindeki ad"
+
+msgid "Packed file"
+msgstr "Sıkıştırılmış dosya"
+
+msgid "Packed with"
+msgstr "Sıkıştıran"
+
+msgid "Publisher publication"
+msgstr "Publisher yayını"
+
+msgid "Size unpacked"
+msgstr "Açılmış boyutu"
+
+msgid "The first {} of it."
+msgstr "İlk {} kadarı."
+
+msgid "Visio drawing"
+msgstr "Visio çizimi"
+
+msgid "What is in it"
+msgstr "İçindeki"
+
+msgid "Windows installer"
+msgstr "Windows kurulum paketi"

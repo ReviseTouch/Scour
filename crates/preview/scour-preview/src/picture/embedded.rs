@@ -3,12 +3,14 @@
 //! XMind, CorelDRAW, 3MF, OpenDocument drawings), Blender's thumbnail
 //! block, an EPS file's preview (a TIFF, or hexadecimal in its comments),
 //! InDesign's in its XMP, Affinity's PNG as it is in the file, AutoCAD's
-//! in the part of a drawing its header points at.
+//! in the part of a drawing its header points at, Visio's, Publisher's and
+//! SolidWorks' in a stream of their compound file.
 
 use std::io::{Read as _, Seek as _, SeekFrom};
 use std::path::Path;
 
 use image::{DynamicImage, ImageFormat};
+use scour_extract::compound::{Compound, Kept, kept_picture};
 
 /// A member read whole is no larger than this.
 const MOST_MEMBER: usize = 64 << 20;
@@ -22,12 +24,49 @@ pub(super) const INDESIGN: [u8; 16] = [
 pub(super) fn member(path: &Path, names: &[&str], side: u32) -> Option<DynamicImage> {
     let bytes = scour_extract::zip::member(path, names, MOST_MEMBER)?;
     if scour_vector::is_metafile(&bytes) {
-        let drawing = scour_vector::draw(&bytes)?;
-        let page = crate::pages::svg_data_fitting(drawing.svg.as_bytes(), side)?;
-        return image::RgbaImage::from_raw(page.width, page.height, page.rgba)
-            .map(DynamicImage::ImageRgba8);
+        return metafile(&bytes, side);
     }
     picture(&bytes)
+}
+
+/// A Windows metafile's records, drawn to fit `side`.
+fn metafile(bytes: &[u8], side: u32) -> Option<DynamicImage> {
+    let drawing = scour_vector::draw(bytes)?;
+    let page = crate::pages::svg_data_fitting(drawing.svg.as_bytes(), side)?;
+    image::RgbaImage::from_raw(page.width, page.height, page.rgba).map(DynamicImage::ImageRgba8)
+}
+
+/// SolidWorks keeps its picture as a file of its own; the rest among the
+/// document's properties.
+const PREVIEW: &str = "PreviewPNG";
+const PROPERTIES: &str = "\u{5}SummaryInformation";
+
+fn opened(path: &Path) -> Option<Compound<std::fs::File>> {
+    Compound::open(crate::open_file(path).ok()?)
+}
+
+/// Whether a compound file keeps a picture of itself: its properties read,
+/// nothing drawn.
+pub(super) fn keeps(path: &Path) -> bool {
+    let Some(mut c) = opened(path) else {
+        return false;
+    };
+    c.stream(PREVIEW, 8).is_some_and(|b| !b.is_empty())
+        || c.stream(PROPERTIES, MOST_MEMBER)
+            .is_some_and(|set| kept_picture(&set).is_some())
+}
+
+/// The picture a compound file keeps of itself.
+pub(super) fn compound(path: &Path, side: u32) -> Option<DynamicImage> {
+    let mut c = opened(path)?;
+    if let Some(img) = c.stream(PREVIEW, MOST_MEMBER).and_then(|b| picture(&b)) {
+        return Some(img);
+    }
+    let set = c.stream(PROPERTIES, MOST_MEMBER)?;
+    match kept_picture(&set)? {
+        Kept::Metafile(records) => metafile(records, side),
+        Kept::Bitmap(rows) => super::icons::dib(rows),
+    }
 }
 
 /// The first picture in a ZIP archive of images (such as a `.cbz` comic),

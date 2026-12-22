@@ -30,6 +30,7 @@ pub fn lists(path: &Path) -> bool {
                     | "7z"
                     | "sqlite"
                     | "dbf"
+                    | "mdb"
                     | "npy"
                     | "npz"
                     | "mbox"
@@ -88,6 +89,7 @@ pub fn listing_of(path: &Path) -> Result<Flow, String> {
     let mut file = open_regular(path)?;
     let len = file.metadata().map_err(|e| e.to_string())?.len();
     match format_of(path).map(|f| f.like) {
+        Some("mdb") => crate::access::database(file),
         Some("npy") => crate::array::npy(&file, len),
         Some("npz") => crate::array::npz(&mut file, len),
         Some("mbox") => crate::mailbox::mbox(file),
@@ -221,7 +223,7 @@ pub(crate) fn entries(name: String, rows: Vec<GridRow>, cut: bool) -> Sheet {
 
 /// `r` unpacked by what its first bytes say packed it — gzip, xz, zstd or
 /// lzip — or as it is when nothing did; at most `MOST_UNPACKED` bytes of it.
-pub(crate) fn unpacked<'a>(mut r: impl BufRead + 'a) -> Result<Box<dyn Read + 'a>, String> {
+pub fn unpacked<'a>(mut r: impl BufRead + 'a) -> Result<Box<dyn Read + 'a>, String> {
     let head = r.fill_buf().map_err(|e| e.to_string())?;
     let out: Box<dyn Read + 'a> = if head.starts_with(&[0x1f, 0x8b]) {
         Box::new(flate2::read::MultiGzDecoder::new(r))
@@ -740,6 +742,11 @@ pub fn unix_time(secs: i64) -> String {
     if secs <= 0 {
         return String::new();
     }
+    written(secs)
+}
+
+/// The same for any day, those before 1970 too.
+pub(crate) fn written(secs: i64) -> String {
     let days = secs.div_euclid(86_400);
     let rest = secs.rem_euclid(86_400);
     // Howard Hinnant's days-to-civil.

@@ -130,7 +130,7 @@ pub fn gzipped(path: &std::path::Path) -> Option<&'static Format> {
         .strip_suffix(".gz")
         .or_else(|| name.strip_suffix(".GZ"))?;
     of_path(std::path::Path::new(inner))
-        .filter(|f| f.flows && !matches!(f.like, "zip" | "tar" | "rar" | "7z" | "sqlite"))
+        .filter(|f| f.flows && !matches!(f.like, "zip" | "tar" | "rar" | "7z" | "sqlite" | "mdb"))
 }
 
 /// A tar packed whole by what its row does not list by itself, `a.tar.xz`,

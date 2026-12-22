@@ -148,7 +148,7 @@ pub static FORMATS: &[Format] = &[
     f("aac").streamed("audio/aac"),
     f("aar").like("zip").flows().zip(),
     f("ac3").binary(),
-    f("accdb").database().binary(),
+    f("accdb").like("mdb").flows().database().binary(),
     // AsciiDoc, drawn as Asciidoctor lays it out.
     f("adoc").flows(),
     f("af").direct().binary(),
@@ -295,12 +295,14 @@ pub static FORMATS: &[Format] = &[
     // A page, drawn as its words: never its own markup, never its scripts.
     f("htm").like("html").flows().markup(),
     f("html").flows().markup(),
+    f("iam").direct().binary(),
     f("ibd").database().binary(),
     f("ical").like("ics").flows().text_only(),
     f("icns").direct().binary(),
     f("ico").whole("image/x-icon").direct().binary(),
     // A calendar's events, and a contact card: each as a card, many as a table.
     f("ics").flows().text_only(),
+    f("idw").direct().binary(),
     f("iiq").direct().binary(),
     // A disk image, a virtual machine's or a raw one: what it is, its
     // partitions and their file systems, read through its own map.
@@ -308,6 +310,8 @@ pub static FORMATS: &[Format] = &[
     f("indd").direct().binary(),
     f("indt").direct().binary(),
     f("ipa").like("zip").flows().zip(),
+    f("ipn").direct().binary(),
+    f("ipt").direct().binary(),
     // A notebook: its cells, and what they printed.
     f("ipynb").flows(),
     // A CD or DVD image: its volume, and its tree as Rock Ridge, Joliet or
@@ -353,6 +357,7 @@ pub static FORMATS: &[Format] = &[
     f("m4v").streamed("video/mp4").thumbed(),
     f("man").flows().text_only(),
     f("markdown").like("md").flows(),
+    f("max").direct().binary(),
     // A mailbox: its messages, one row each, read from the service.
     f("mbox").flows(),
     f("mcaddon").like("zip").flows().zip(),
@@ -360,7 +365,7 @@ pub static FORMATS: &[Format] = &[
     f("mcworld").like("zip").flows().zip(),
     // Markdown, drawn as it reads: headings, lists, tables, code.
     f("md").flows(),
-    f("mdb").database().binary(),
+    f("mdb").flows().database().binary(),
     f("mdf").database().binary(),
     f("mdoc").like("man").flows().text_only(),
     f("mef").direct().binary(),
@@ -490,6 +495,7 @@ pub static FORMATS: &[Format] = &[
     // binary: inside a zip a content search reads it as it did.
     f("psb").direct(),
     f("psd").direct(),
+    f("pub").direct(),
     f("pyc").binary(),
     f("qcow").like("img").flows().binary(),
     f("qcow2").like("img").flows().binary(),
@@ -516,6 +522,9 @@ pub static FORMATS: &[Format] = &[
     f("sdf").database().binary(),
     f("shp").flows().binary(),
     f("sketch").direct().binary(),
+    f("sldasm").direct().binary(),
+    f("slddrw").direct().binary(),
+    f("sldprt").direct().binary(),
     f("so").binary(),
     f("spx").binary(),
     f("sqlite").flows().database().binary(),
@@ -568,9 +577,12 @@ pub static FORMATS: &[Format] = &[
     f("vmdk").like("img").flows().binary(),
     f("vob").thumb("video/mpeg").binary(),
     f("voc").binary(),
+    f("vsd").direct().binary(),
     f("vsdm").direct().binary(),
     f("vsdx").direct().binary(),
     f("vsix").like("zip").flows().zip(),
+    f("vss").direct().binary(),
+    f("vst").direct().binary(),
     f("vstm").direct().binary(),
     f("vstx").direct().binary(),
     f("w64").binary(),

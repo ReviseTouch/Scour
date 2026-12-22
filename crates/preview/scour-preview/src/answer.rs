@@ -74,7 +74,8 @@ fn nothing_else(path: &Path, look: &Look) -> bool {
         && !look.flow
         && !look.opens
         && !office::is_office(path)
-        && !scour_formats::of_path(path).is_some_and(|f| f.direct || f.thumb)
+        && !scour_formats::of_path(path)
+            .is_some_and(|f| f.thumb || (f.direct && crate::picture::draws_this(path)))
 }
 
 /// Whether it is drawn as it flows: where its pages are not made, and with

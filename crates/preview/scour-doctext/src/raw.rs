@@ -27,6 +27,12 @@ pub(crate) fn flow(b: &Ends) -> Flow {
 
 /// What can be seen in `b`, under what a reader has already said of it.
 pub(crate) fn rest(b: &Ends, out: &mut Builder) {
+    within(b, out);
+    first(b, out);
+}
+
+/// The pictures and the words in `b`.
+pub(crate) fn within(b: &Ends, out: &mut Builder) {
     let pictures = pictures(b);
     if !pictures.is_empty() {
         out.part("Pictures in it");
@@ -35,12 +41,23 @@ pub(crate) fn rest(b: &Ends, out: &mut Builder) {
         }
     }
     let words = words(b);
-    if !words.is_empty() {
-        out.part("Text in it");
-        out.code_block(&words.join("\n"));
-    } else if b.len() > 512 {
-        out.say_caption(&said("There is no readable text in it."));
+    if !words.is_empty() || b.len() > 512 {
+        words_in(&words, out);
     }
+}
+
+/// Lines of text found in a file, or that there are none.
+pub(crate) fn words_in(words: &[String], out: &mut Builder) {
+    if words.is_empty() {
+        out.say_caption(&said("There is no readable text in it."));
+        return;
+    }
+    out.part("Text in it");
+    out.code_block(&words.join("\n"));
+}
+
+/// Its first bytes, as they are.
+pub(crate) fn first(b: &Ends, out: &mut Builder) {
     out.part("Its first bytes");
     out.code_block(&bytes(b.head()));
 }
@@ -178,8 +195,12 @@ fn words(b: &Ends) -> Vec<String> {
             if out.len() >= MOST_LINES {
                 return out;
             }
+            let packed = is_packed(chunk);
             let found = scour_extract::strings(chunk, CHUNK * 2).unwrap_or_default();
             for line in found.lines().map(str::trim).filter(|l| reads(l)) {
+                if packed && (line.len() < LONG_BY_CHANCE || !line.is_ascii()) {
+                    continue;
+                }
                 let line = shortened(line);
                 if out.len() < MOST_LINES && seen.insert(line.clone()) {
                     out.push(line);
@@ -191,7 +212,31 @@ fn words(b: &Ends) -> Vec<String> {
 }
 
 /// How much of the file is looked through for text at a time.
-const CHUNK: usize = 1 << 20;
+const CHUNK: usize = 64 << 10;
+/// Bytes at random do not make a run of letters this long.
+const LONG_BY_CHANCE: usize = 14;
+
+/// Whether `b` is packed or locked: every byte about as often as any other,
+/// so what reads as a word in it is chance.
+fn is_packed(b: &[u8]) -> bool {
+    if b.len() < 1024 {
+        return false;
+    }
+    let mut counts = [0u32; 256];
+    for &x in b {
+        counts[usize::from(x)] += 1;
+    }
+    let len = b.len() as f32;
+    let bits: f32 = counts
+        .iter()
+        .filter(|&&n| n > 0)
+        .map(|&n| {
+            let p = n as f32 / len;
+            -p * p.log2()
+        })
+        .sum();
+    bits > 7.5
+}
 
 pub(crate) fn shortened(line: &str) -> String {
     if line.chars().count() <= LONGEST {
@@ -305,6 +350,21 @@ mod tests {
             .filter(|b| matches!(b, scour_flow::Block::Picture(_)))
             .count();
         assert_eq!(pictures, 1);
+    }
+
+    #[test]
+    fn chance_words_in_packed_bytes_are_left() {
+        // A generator's bytes, none more often than another, and a sentence.
+        let mut x = 7u32;
+        let mut b: Vec<u8> = (0..60_000)
+            .map(|_| {
+                x = x.wrapping_mul(1_103_515_245).wrapping_add(12_345);
+                (x >> 16) as u8
+            })
+            .collect();
+        b.extend(b"\0A sentence somebody wrote\0");
+        assert!(is_packed(&b));
+        assert!(text(&b).starts_with("Text in it\nA sentence somebody wrote\nIts first"));
     }
 
     #[test]

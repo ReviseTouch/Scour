@@ -73,6 +73,8 @@ const ZIPPED: &[&str] = &[
 /// of its document.
 #[rustfmt::skip]
 const DRAWN: &[&str] = &[
+    // The picture kept in a compound file.
+    "vsd", "vst", "vss", "pub", "max", "sldprt", "sldasm", "slddrw", "ipt", "iam", "idw", "ipn",
     "tga", "tpic", "qoi", "dds", "hdr", "rgbe", "xyze", "exr",
     "pbm", "pgm", "ppm", "pnm", "pam", "ff", "rle", "geotiff",
     "jp2", "j2k", "j2c", "jpc", "jpf", "jpx", "jxl",
@@ -162,7 +164,7 @@ const HELP: &[&str] = &["chm"];
 
 /// Of `DRAWN`, those that are text: read for their words like any.
 const DRAWN_TEXT: &[&str] = &[
-    "xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds", "ff", "rle", "key", "std", "template",
+    "pub", "xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds", "ff", "rle", "key", "std", "template",
 ];
 
 fn drawn_binary() -> Vec<&'static str> {
@@ -281,7 +283,8 @@ fn the_same_documents_are_made_into_pages_and_flow() {
                 ],
                 &["zip", "jar", "whl", "tar", "tgz", "gz", "cbt"],
                 &[
-                    "ipynb", "msg", "rtf", "rar", "7z", "db", "db3", "dbf", "sqlite", "sqlite3"
+                    "ipynb", "msg", "rtf", "rar", "7z", "db", "db3", "dbf", "sqlite", "sqlite3",
+                    "mdb", "accdb"
                 ],
                 &["ttf", "otf", "ttc", "otc"],
                 &["rst", "adoc", "asciidoc", "org"],

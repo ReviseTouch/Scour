@@ -6,7 +6,7 @@ mod ar;
 mod class;
 mod dex;
 mod elf;
-mod icon;
+pub(crate) mod icon;
 mod macho;
 mod pe;
 mod pyc;
@@ -39,7 +39,7 @@ pub(crate) fn flow(b: &Ends) -> Option<Result<Flow, String>> {
 }
 
 /// A program's drawing begun: its picture, its name and what it is.
-fn title(out: &mut Builder, name: &str, what: &Said) {
+pub(crate) fn title(out: &mut Builder, name: &str, what: &Said) {
     if !name.trim().is_empty() {
         out.heading(2);
         out.words(name.trim(), false);
@@ -49,7 +49,7 @@ fn title(out: &mut Builder, name: &str, what: &Said) {
 }
 
 /// One column of names under a heading that counts them, nothing for none.
-fn names(out: &mut Builder, part: &str, head: &str, names: &[String]) {
+pub(crate) fn names(out: &mut Builder, part: &str, head: &str, names: &[String]) {
     if names.is_empty() {
         return;
     }
@@ -59,14 +59,14 @@ fn names(out: &mut Builder, part: &str, head: &str, names: &[String]) {
 }
 
 /// How many, as a fact; nothing for none.
-fn count(f: &mut Facts, label: &str, n: usize) {
+pub(crate) fn count(f: &mut Facts, label: &str, n: usize) {
     if n > 0 {
         f.put(label, scour_mesh::grouped(n));
     }
 }
 
 /// A machine a program is made for, as its maker calls it.
-fn machine(name: &str) -> Said {
+pub(crate) fn machine(name: &str) -> Said {
     said(match name {
         "x86_64" => "64-bit Intel and AMD (x86-64)",
         "x86" => "32-bit Intel and AMD (x86)",
