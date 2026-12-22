@@ -555,6 +555,8 @@ export component MainWindow inherits Window {
     in property <bool> peek-native;
     in property <string> word-peek-native: "Open in the system previewer";
     callback peek-native-open();
+    /// No picture of it was to be had, and what can be seen in it is.
+    callback peek-unpictured();
     /// Offline format encyclopedia card & magic-byte verification (`scour-filetype`).
     in property <string> peek-ft-title;
     in property <string> peek-ft-sub;

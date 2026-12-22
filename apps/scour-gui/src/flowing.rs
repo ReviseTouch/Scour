@@ -94,11 +94,12 @@ fn has_find(block: &Block, m: &Marks) -> bool {
     }
 }
 
-/// Draw `flow` for `path`, which the preview is showing, in `language`.
-pub fn show(w: &MainWindow, path: &str, flow: Flow, language: &str) {
+/// Draw `flow` for `path`, which the preview is showing, in `cat`'s words.
+pub fn show(w: &MainWindow, path: &str, mut flow: Flow, cat: &scour_i18n::Catalogue) {
     let started = std::time::Instant::now();
+    flow.say(&|msgid| crate::worded(cat, msgid));
     let blocks = flow.blocks.len();
-    draw(w, path, flow, language);
+    draw(w, path, flow, cat.language());
     crate::trace(&format!(
         "flow: {blocks} blocks drawn in {:.1} ms, {:.1} ms after it was asked",
         started.elapsed().as_secs_f64() * 1e3,

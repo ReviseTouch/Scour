@@ -59,12 +59,13 @@ fn an_extension_is_found_in_any_case_and_nothing_else_is() {
 /// `.dot` is Graphviz's as often, `.pot` gettext's.
 const VARIANTS: &[&str] = &[
     "docm", "dotm", "dotx", "xlsm", "xltm", "xltx", "pptm", "potm", "potx", "ppsm", "ppsx", "ott",
-    "ots", "otp", "fodt", "fods", "fodp",
+    "ots", "otp", "fodt", "fods", "fodp", "sxw", "stw", "sxc", "stc", "sxi", "sti", "pps", "xlt",
+    "xlsb",
 ];
 /// The variants that are zips read here, as their documents are.
 const ZIPPED: &[&str] = &[
     "docm", "dotm", "dotx", "xlsm", "xltm", "xltx", "pptm", "potm", "potx", "ppsm", "ppsx", "ott",
-    "ots", "otp",
+    "ots", "otp", "sxw", "stw", "sxc", "stc", "sxi", "sti",
 ];
 
 /// Since 2026-12-06, the pictures `scour_preview::picture` draws, in both
@@ -73,6 +74,12 @@ const ZIPPED: &[&str] = &[
 /// of its document.
 #[rustfmt::skip]
 const DRAWN: &[&str] = &[
+    // Since 2026-12-22, a CAD program's drawing, from above.
+    "dxf",
+    // And GIMP's picture, a hospital's, and three of older machines.
+    "xcf", "dcm", "dicom", "pcx", "sgi", "rgba", "bw", "ras", "sun",
+    // The picture kept in a compound file.
+    "vsd", "vst", "vss", "pub", "max", "sldprt", "sldasm", "slddrw", "ipt", "iam", "idw", "ipn",
     "tga", "tpic", "qoi", "dds", "hdr", "rgbe", "xyze", "exr",
     "pbm", "pgm", "ppm", "pnm", "pam", "ff", "rle", "geotiff",
     "jp2", "j2k", "j2c", "jpc", "jpf", "jpx", "jxl",
@@ -159,10 +166,14 @@ const FIXED_PAGES: &[&str] = &["oxps", "xps"];
 const DJVU: &[&str] = &["djv", "djvu"];
 /// Since 2026-12-06, compiled help: its topics flow; its words compressed.
 const HELP: &[&str] = &["chm"];
+/// Since 2026-12-22, a letter between Turkish offices: a zip of the letter,
+/// what is said of it and its attachments.
+const LETTERS: &[&str] = &["eyp"];
 
 /// Of `DRAWN`, those that are text: read for their words like any.
 const DRAWN_TEXT: &[&str] = &[
-    "xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds", "ff", "rle", "key", "std", "template",
+    "dxf", "pub", "xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds", "ff", "rle", "key", "std",
+    "template",
 ];
 
 fn drawn_binary() -> Vec<&'static str> {
@@ -281,7 +292,21 @@ fn the_same_documents_are_made_into_pages_and_flow() {
                 ],
                 &["zip", "jar", "whl", "tar", "tgz", "gz", "cbt"],
                 &[
-                    "ipynb", "msg", "rtf", "rar", "7z", "db", "db3", "dbf", "sqlite", "sqlite3"
+                    "ipynb",
+                    "msg",
+                    "rtf",
+                    "rar",
+                    "7z",
+                    "db",
+                    "db3",
+                    "dbf",
+                    "sqlite",
+                    "sqlite3",
+                    "mdb",
+                    "accdb",
+                    "emlx",
+                    "oft",
+                    "mobileconfig",
                 ],
                 &["ttf", "otf", "ttc", "otc"],
                 &["rst", "adoc", "asciidoc", "org"],
@@ -296,6 +321,7 @@ fn the_same_documents_are_made_into_pages_and_flow() {
                 ARCHIVES,
                 APP_ZIPS,
                 HELP,
+                LETTERS,
             ]
             .concat()
         )
@@ -317,7 +343,7 @@ fn words_are_read_where_they_were() {
         rows(Format::handed_over),
         with(
             &[
-                "pdf", "doc", "dot", "xls", "xlt", "ppt", "pps", "pot", "eml"
+                "pdf", "doc", "dot", "xls", "xlt", "ppt", "pps", "pot", "eml", "emlx", "oft"
             ],
             &["msg", "mht", "mhtml"]
         )
@@ -335,6 +361,8 @@ fn words_are_read_where_they_were() {
         ("eml", "eml"),
         ("pdf", "pdf"),
         ("msg", "msg"),
+        ("emlx", "eml"),
+        ("oft", "msg"),
     ] {
         assert_eq!(of(ext).unwrap().read, Read::Extractor(name), "{ext}");
     }
@@ -349,7 +377,7 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
             &[
                 "udf", "docx", "xlsx", "pptx", "odt", "ods", "odp", "epub", "zip", "jar", "whl"
             ],
-            &[ZIPPED, &["kmz"], APP_ZIPS, FIXED_PAGES].concat()
+            &[ZIPPED, &["kmz"], APP_ZIPS, FIXED_PAGES, LETTERS].concat()
         )
     );
     assert_eq!(
@@ -382,7 +410,7 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
                 "dll", "dylib", "exe", "o", "obj", "a", "lib", "rlib", "rmeta", "pdb", "class",
                 "dex", "pyc", "wasm", "7z", "rar", "gz", "bz2", "xz", "zst", "lz4", "iso", "img",
                 "dmg", "pdf", "db", "sqlite", "parquet", "dbf", "accdb", "edb", "fdb", "ibd",
-                "ldb", "mdb", "mdf", "myd", "myi", "ndf", "nsf", "realm", "sdf",
+                "ldb", "mdb", "mdf", "myd", "myi", "ndf", "nsf", "realm", "sdf", "xlsb",
             ]
         ),
     );
@@ -495,6 +523,29 @@ fn a_tar_packed_whole_is_known_by_its_name() {
     assert_eq!(tar("firmware.bin.xz"), None);
     assert_eq!(tar(".tar.zst"), None);
     assert_eq!(tar("a.tar.gz"), None, "its own row lists it");
+}
+
+#[test]
+fn a_name_in_any_script_is_looked_at_whole() {
+    use std::path::Path;
+    // Every length of name against every width of letter: a name cut by its
+    // bytes is cut inside one of them.
+    for letter in ["a", "ş", "な", "😀"] {
+        for n in 1..8 {
+            for end in ["parquet", "zst", "tar.zst", "gz", "tar.gz", "な", "1.GZ"] {
+                let name = format!("{}.{end}", letter.repeat(n));
+                let at = Path::new(&name);
+                let row = |f: Option<&'static Format>| f.map(|f| f.ext);
+                assert_eq!(
+                    row(packed_tar(at)),
+                    (end == "tar.zst").then_some("tar"),
+                    "{name}"
+                );
+                assert_eq!(row(gzipped(at)), (end == "1.GZ").then_some("1"), "{name}");
+                let _ = of_path(at);
+            }
+        }
+    }
 }
 
 #[test]

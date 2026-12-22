@@ -148,7 +148,7 @@ pub static FORMATS: &[Format] = &[
     f("aac").streamed("audio/aac"),
     f("aar").like("zip").flows().zip(),
     f("ac3").binary(),
-    f("accdb").database().binary(),
+    f("accdb").like("mdb").flows().database().binary(),
     // AsciiDoc, drawn as Asciidoctor lays it out.
     f("adoc").flows(),
     f("af").direct().binary(),
@@ -183,6 +183,7 @@ pub static FORMATS: &[Format] = &[
     f("blend").direct().binary(),
     f("blend1").direct().binary(),
     f("bmp").whole("image/bmp").thumbed().direct().binary(),
+    f("bw").direct().binary(),
     f("bz2").binary(),
     // A Windows cabinet, listed from its own file entries.
     f("cab").flows().binary(),
@@ -216,6 +217,7 @@ pub static FORMATS: &[Format] = &[
     f("dbf").flows().database().binary(),
     // DocBook, drawn by its elements: sections, lists, code, tables, notes.
     f("dbk").like("docbook").flows(),
+    f("dcm").direct().binary(),
     f("dcr").direct().binary(),
     f("dds").direct(),
     // A Debian package: its control fields, and the files it installs.
@@ -224,6 +226,7 @@ pub static FORMATS: &[Format] = &[
     f("dex").binary(),
     f("dff").binary(),
     f("dib").direct().binary(),
+    f("dicom").direct().binary(),
     f("divx").thumb("video/x-msvideo").binary(),
     // DjVu: scanned pages, counted from their chunks and drawn by
     // DjVuLibre's `ddjvu` where it is installed.
@@ -247,6 +250,7 @@ pub static FORMATS: &[Format] = &[
     // AutoCAD's drawing and its template: the picture each keeps of itself.
     f("dwg").direct().binary(),
     f("dwt").direct().binary(),
+    f("dxf").direct(),
     f("dylib").binary(),
     f("ear").like("zip").flows().zip(),
     f("edb").database().binary(),
@@ -255,6 +259,7 @@ pub static FORMATS: &[Format] = &[
     f("emf").direct().binary(),
     // A message, drawn: who to whom, its body as a page, what is attached.
     f("eml").flows().extractor("eml"),
+    f("emlx").like("eml").flows().extractor("eml"),
     f("emz").direct().binary(),
     f("eot").binary(),
     f("eps").direct(),
@@ -265,6 +270,7 @@ pub static FORMATS: &[Format] = &[
     f("erf").direct().binary(),
     f("exe").binary(),
     f("exr").direct().binary(),
+    f("eyp").flows().zip(),
     f("f4v").streamed("video/mp4").thumbed().binary(),
     // FictionBook: its sections, poems, and the pictures it carries.
     f("fb2").flows(),
@@ -295,12 +301,14 @@ pub static FORMATS: &[Format] = &[
     // A page, drawn as its words: never its own markup, never its scripts.
     f("htm").like("html").flows().markup(),
     f("html").flows().markup(),
+    f("iam").direct().binary(),
     f("ibd").database().binary(),
     f("ical").like("ics").flows().text_only(),
     f("icns").direct().binary(),
     f("ico").whole("image/x-icon").direct().binary(),
     // A calendar's events, and a contact card: each as a card, many as a table.
     f("ics").flows().text_only(),
+    f("idw").direct().binary(),
     f("iiq").direct().binary(),
     // A disk image, a virtual machine's or a raw one: what it is, its
     // partitions and their file systems, read through its own map.
@@ -308,6 +316,8 @@ pub static FORMATS: &[Format] = &[
     f("indd").direct().binary(),
     f("indt").direct().binary(),
     f("ipa").like("zip").flows().zip(),
+    f("ipn").direct().binary(),
+    f("ipt").direct().binary(),
     // A notebook: its cells, and what they printed.
     f("ipynb").flows(),
     // A CD or DVD image: its volume, and its tree as Rock Ridge, Joliet or
@@ -353,6 +363,7 @@ pub static FORMATS: &[Format] = &[
     f("m4v").streamed("video/mp4").thumbed(),
     f("man").flows().text_only(),
     f("markdown").like("md").flows(),
+    f("max").direct().binary(),
     // A mailbox: its messages, one row each, read from the service.
     f("mbox").flows(),
     f("mcaddon").like("zip").flows().zip(),
@@ -360,7 +371,7 @@ pub static FORMATS: &[Format] = &[
     f("mcworld").like("zip").flows().zip(),
     // Markdown, drawn as it reads: headings, lists, tables, code.
     f("md").flows(),
-    f("mdb").database().binary(),
+    f("mdb").flows().database().binary(),
     f("mdf").database().binary(),
     f("mdoc").like("man").flows().text_only(),
     f("mef").direct().binary(),
@@ -374,6 +385,7 @@ pub static FORMATS: &[Format] = &[
     f("mkv").streamed("video/x-matroska").thumbed().binary(),
     // A Kindle book: its cover, its facts and its text.
     f("mobi").flows().binary(),
+    f("mobileconfig").like("plist").flows(),
     f("mos").direct().binary(),
     f("mov").streamed("video/quicktime").thumbed().binary(),
     f("mp2").binary(),
@@ -420,6 +432,7 @@ pub static FORMATS: &[Format] = &[
     f("odt").converts().flows().here().zip(),
     // A model, or a file switched off by its name: drawn when it says OFF.
     f("off").flows().text_only(),
+    f("oft").like("msg").flows().extractor("msg"),
     f("oga").streamed("audio/ogg"),
     f("ogg").streamed("audio/ogg").binary(),
     f("ogm").thumb("video/x-ogm+ogg").binary(),
@@ -454,6 +467,7 @@ pub static FORMATS: &[Format] = &[
     f("pam").direct().binary(),
     f("parquet").binary(),
     f("pbm").direct().binary(),
+    f("pcx").direct().binary(),
     f("pdb").binary(),
     f("pdf")
         .streamed("application/pdf")
@@ -477,7 +491,7 @@ pub static FORMATS: &[Format] = &[
     f("potm").like("pptx").converts().flows().here().zip(),
     f("potx").like("pptx").converts().flows().here().zip(),
     f("ppm").direct().binary(),
-    f("pps").extractor("ppt"),
+    f("pps").like("ppt").converts().flows().extractor("ppt"),
     f("ppsm").like("pptx").converts().flows().here().zip(),
     f("ppsx").like("pptx").converts().flows().here().zip(),
     f("ppt").converts().flows().extractor("ppt"),
@@ -490,6 +504,7 @@ pub static FORMATS: &[Format] = &[
     // binary: inside a zip a content search reads it as it did.
     f("psb").direct(),
     f("psd").direct(),
+    f("pub").direct(),
     f("pyc").binary(),
     f("qcow").like("img").flows().binary(),
     f("qcow2").like("img").flows().binary(),
@@ -498,7 +513,9 @@ pub static FORMATS: &[Format] = &[
     f("ra").binary(),
     f("raf").direct().binary(),
     f("rar").flows().binary(),
+    f("ras").direct().binary(),
     f("realm").database().binary(),
+    f("rgba").direct().binary(),
     f("rgbe").direct().binary(),
     f("rle").direct(),
     f("rlib").binary(),
@@ -514,8 +531,12 @@ pub static FORMATS: &[Format] = &[
     f("rw2").direct().binary(),
     f("rwl").direct().binary(),
     f("sdf").database().binary(),
+    f("sgi").direct().binary(),
     f("shp").flows().binary(),
     f("sketch").direct().binary(),
+    f("sldasm").direct().binary(),
+    f("slddrw").direct().binary(),
+    f("sldprt").direct().binary(),
     f("so").binary(),
     f("spx").binary(),
     f("sqlite").flows().database().binary(),
@@ -523,13 +544,20 @@ pub static FORMATS: &[Format] = &[
     f("sr2").direct().binary(),
     f("srf").direct().binary(),
     f("srw").direct().binary(),
+    f("stc").like("ods").converts().flows().here().zip(),
     f("std").direct(),
+    f("sti").like("odp").converts().flows().here().zip(),
     f("stl").flows().binary(),
     // Drawn by the window itself (resvg), sharp at any size: Windows has no
     // thumbnailer for it, and a desktop's `rsvg-convert` may not be there.
+    f("stw").like("odt").converts().flows().here().zip(),
+    f("sun").direct().binary(),
     f("svg").whole("image/svg+xml").thumbed().direct(),
     f("svgz").direct().binary(),
+    f("sxc").like("ods").converts().flows().here().zip(),
     f("sxd").direct().binary(),
+    f("sxi").like("odp").converts().flows().here().zip(),
+    f("sxw").like("odt").converts().flows().here().zip(),
     f("tar").flows(),
     f("taz").like("tar").flows().binary(),
     f("tbz").like("tar").flows().binary(),
@@ -568,9 +596,12 @@ pub static FORMATS: &[Format] = &[
     f("vmdk").like("img").flows().binary(),
     f("vob").thumb("video/mpeg").binary(),
     f("voc").binary(),
+    f("vsd").direct().binary(),
     f("vsdm").direct().binary(),
     f("vsdx").direct().binary(),
     f("vsix").like("zip").flows().zip(),
+    f("vss").direct().binary(),
+    f("vst").direct().binary(),
     f("vstm").direct().binary(),
     f("vstx").direct().binary(),
     f("w64").binary(),
@@ -593,11 +624,13 @@ pub static FORMATS: &[Format] = &[
     f("x3f").direct().binary(),
     f("xapk").like("zip").flows().zip(),
     f("xbm").direct(),
+    f("xcf").direct().binary(),
     f("xhtml").like("html").flows().markup(),
     f("xls").converts().flows().extractor("xls"),
+    f("xlsb").like("xlsx").converts().flows().binary(),
     f("xlsm").like("xlsx").converts().flows().here().zip(),
     f("xlsx").converts().flows().here().zip(),
-    f("xlt").extractor("xls"),
+    f("xlt").like("xls").converts().flows().extractor("xls"),
     f("xltm").like("xlsx").converts().flows().here().zip(),
     f("xltx").like("xlsx").converts().flows().here().zip(),
     f("xmind").direct().binary(),

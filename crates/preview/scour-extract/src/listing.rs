@@ -30,6 +30,7 @@ pub fn lists(path: &Path) -> bool {
                     | "7z"
                     | "sqlite"
                     | "dbf"
+                    | "mdb"
                     | "npy"
                     | "npz"
                     | "mbox"
@@ -85,9 +86,47 @@ fn open_regular(path: &Path) -> Result<File, String> {
 }
 
 pub fn listing_of(path: &Path) -> Result<Flow, String> {
-    let mut file = open_regular(path)?;
+    read_as(format_of(path).map(|f| f.like), open_regular(path)?)
+}
+
+/// The same for a file whose name says nothing of it, by its first bytes: a
+/// browser's `History`, a package renamed. None for one listed by no reader.
+pub fn listing_by_bytes(path: &Path) -> Option<Result<Flow, String>> {
+    let mut file = open_regular(path).ok()?;
+    let mut head = [0u8; 512];
+    let got = file.read(&mut head).ok()?;
+    let kind = kind_of(&head[..got])?;
+    std::io::Seek::rewind(&mut file).ok()?;
+    Some(read_as(Some(kind), file))
+}
+
+/// The first bytes of what is read here whatever it is called.
+const KINDS: &[(&[u8], &str)] = &[
+    (b"SQLite format 3\0", "sqlite"),
+    (b"\0\x01\0\0Standard ", "mdb"),
+    (b"Rar!\x1a\x07", "rar"),
+    (b"7z\xbc\xaf\x27\x1c", "7z"),
+    (b"\x93NUMPY", "npy"),
+    (b"!<arch>\ndebian", "deb"),
+    (&[0xed, 0xab, 0xee, 0xdb], "rpm"),
+    (b"MSCF\0\0\0\0", "cab"),
+    (b"QFI\xfb", "img"),
+    (b"KDMV", "img"),
+];
+
+fn kind_of(head: &[u8]) -> Option<&'static str> {
+    if head.get(257..262) == Some(b"ustar") {
+        return Some("tar");
+    }
+    let (_, kind) = KINDS.iter().find(|(start, _)| head.starts_with(start))?;
+    Some(kind)
+}
+
+/// `file` read by the reader of `kind`; without one, as an archive.
+fn read_as(kind: Option<&str>, mut file: File) -> Result<Flow, String> {
     let len = file.metadata().map_err(|e| e.to_string())?.len();
-    match format_of(path).map(|f| f.like) {
+    match kind {
+        Some("mdb") => crate::access::database(file),
         Some("npy") => crate::array::npy(&file, len),
         Some("npz") => crate::array::npz(&mut file, len),
         Some("mbox") => crate::mailbox::mbox(file),
@@ -221,7 +260,7 @@ pub(crate) fn entries(name: String, rows: Vec<GridRow>, cut: bool) -> Sheet {
 
 /// `r` unpacked by what its first bytes say packed it — gzip, xz, zstd or
 /// lzip — or as it is when nothing did; at most `MOST_UNPACKED` bytes of it.
-pub(crate) fn unpacked<'a>(mut r: impl BufRead + 'a) -> Result<Box<dyn Read + 'a>, String> {
+pub fn unpacked<'a>(mut r: impl BufRead + 'a) -> Result<Box<dyn Read + 'a>, String> {
     let head = r.fill_buf().map_err(|e| e.to_string())?;
     let out: Box<dyn Read + 'a> = if head.starts_with(&[0x1f, 0x8b]) {
         Box::new(flate2::read::MultiGzDecoder::new(r))
@@ -740,6 +779,11 @@ pub fn unix_time(secs: i64) -> String {
     if secs <= 0 {
         return String::new();
     }
+    written(secs)
+}
+
+/// The same for any day, those before 1970 too.
+pub(crate) fn written(secs: i64) -> String {
     let days = secs.div_euclid(86_400);
     let rest = secs.rem_euclid(86_400);
     // Howard Hinnant's days-to-civil.

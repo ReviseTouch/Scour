@@ -113,8 +113,11 @@
     } else if (SEL.size > 1) {
       peekMany();
     } else {
+      /* A press on the button took the focus from the row: it is still the
+         one selected. */
       const row = focusedRow();
-      if (row) drawPeek(row.__row);
+      const one = row ? row.__row : [...SEL.values()][0];
+      if (one) drawPeek(one);
     }
   }
 
@@ -879,7 +882,7 @@
               stack.appendChild(img);
             }
             shown(stack);
-          } else if (meta.flow && !officeText()) {
+          } else if ((meta.flow && !officeText()) || meta.seen) {
             /* A word processor's document, as it flows: a page of its own that
                runs nothing (the frame and the answer are both sandboxed). */
             const frame = document.createElement("iframe");

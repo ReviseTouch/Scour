@@ -2,20 +2,60 @@
 //! of itself — a label and its value — and a table of what it lists, held
 //! to a table's bounds with what is left out counted below it.
 
-use scour_flow::Align;
+use scour_flow::{Align, Said};
 
 use crate::build::Builder;
 
+/// What a label says: the file's own words, or Scour's about it.
+pub(crate) enum Value {
+    Theirs(String),
+    Ours(Said),
+}
+
+impl From<String> for Value {
+    fn from(s: String) -> Self {
+        Value::Theirs(s)
+    }
+}
+
+impl From<&str> for Value {
+    fn from(s: &str) -> Self {
+        Value::Theirs(s.to_owned())
+    }
+}
+
+impl From<Said> for Value {
+    fn from(s: Said) -> Self {
+        Value::Ours(s)
+    }
+}
+
+/// Scour's own words, to be translated: every one is in the catalogue
+/// (`tests/words.rs`).
+pub(crate) fn said(msgid: &str) -> Said {
+    Said::new(msgid)
+}
+
+/// A count, its thousands parted as its reader's language does.
+pub(crate) fn number(n: usize) -> Said {
+    Said::new("{}").with(scour_mesh::grouped(n))
+}
+
 /// Labels and values, in order; an empty value is not a row.
 #[derive(Default)]
-pub(crate) struct Facts(pub Vec<(String, String)>);
+pub(crate) struct Facts(Vec<(String, Value)>);
 
 impl Facts {
-    pub fn put(&mut self, label: &str, value: impl Into<String>) {
+    pub fn put(&mut self, label: &str, value: impl Into<Value>) {
         let value = value.into();
-        if !value.trim().is_empty() {
+        if !matches!(&value, Value::Theirs(v) if v.trim().is_empty()) {
             self.0.push((label.to_owned(), value));
         }
+    }
+
+    /// The first of them all.
+    pub fn first(&mut self, label: &str, value: impl Into<Value>) {
+        self.0.insert(0, (label.to_owned(), value.into()));
     }
 
     /// The facts as a table of two columns; a value's lines each a line.
@@ -26,9 +66,12 @@ impl Facts {
         for (label, value) in &self.0 {
             b.row(false);
             b.cell();
-            b.words(label, false);
+            b.say(&said(label));
             b.cell();
-            lines(b, value);
+            match value {
+                Value::Theirs(text) => lines(b, text),
+                Value::Ours(words) => b.say(words),
+            }
         }
         b.end_table();
     }
@@ -53,7 +96,7 @@ pub(crate) fn listed(b: &mut Builder, heads: &[&str], aligns: Vec<Align>, rows: 
     b.row(true);
     for h in heads {
         b.cell();
-        b.words(h, false);
+        b.say(&said(h));
     }
     let room = scour_flow::MOST_ROWS - 1;
     for row in rows.iter().take(room) {
@@ -65,10 +108,9 @@ pub(crate) fn listed(b: &mut Builder, heads: &[&str], aligns: Vec<Align>, rows: 
     }
     b.end_table();
     if rows.len() > room {
-        b.caption(&format!(
-            "And {} more, not listed.",
-            scour_mesh::grouped(rows.len() - room)
-        ));
+        b.say_caption(
+            &said("And {} more, not listed.").with(scour_mesh::grouped(rows.len() - room)),
+        );
     }
 }
 

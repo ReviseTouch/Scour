@@ -1,4 +1,5 @@
-//! Windows' metafiles drawn as SVG. A metafile is a recording of the calls a
+//! Drawings made of lines, as SVG: Windows' metafiles, and what CAD programs
+//! exchange (`dxf`). A metafile is a recording of the calls a
 //! program made to draw a picture — GDI's — and this plays them back onto
 //! SVG instead of a screen: EMF (`emf`), the 16-bit WMF before it (`wmf`),
 //! and either gzipped, as `.emz` and `.wmz` are.
@@ -13,16 +14,19 @@
 //! Reads no file and writes none: bytes in, SVG out.
 
 mod dib;
+mod dxf;
 mod emf;
 mod gdi;
 mod svg;
 mod wmf;
 mod xform;
 
+pub use dxf::{dxf, is_dxf};
+
 #[cfg(test)]
 mod tests;
 
-/// A metafile drawn: its SVG, and its size as it would be printed, in CSS
+/// A file drawn: its SVG, and its size as it would be printed, in CSS
 /// pixels (96 to the inch).
 #[derive(Debug, Clone)]
 pub struct Drawing {

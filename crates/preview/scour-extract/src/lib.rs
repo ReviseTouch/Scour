@@ -3,8 +3,10 @@
 //! document's text part by part — one reader for everything that searches
 //! or shows what is inside a file.
 
+mod access;
 mod array;
 mod codepage;
+pub mod compound;
 mod dbase;
 mod disk;
 mod document;
@@ -27,8 +29,8 @@ pub use dbase::{dbase, dbase_words, is_dbase};
 pub use document::*;
 pub use inflate::*;
 pub use listing::{
-    MOST_ENTRIES, bytes as size, cell, entries_of, format_of, gunzip, listing, listing_of, lists,
-    opens, sheet, unix_time as utc, width_of,
+    MOST_ENTRIES, bytes as size, cell, entries_of, format_of, gunzip, listing, listing_by_bytes,
+    listing_of, lists, opens, sheet, unix_time as utc, unpacked, width_of,
 };
 pub use normal::*;
 pub use rtf::*;

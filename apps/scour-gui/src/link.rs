@@ -1021,6 +1021,7 @@ fn spawn_lane(
             // answer can say where it goes. See `Got::Search`.
 
             let is_preview = matches!(request, Request::Preview { .. });
+            let is_flow = matches!(request, Request::Flow { archive: false, .. });
             let (offset, limit) = match &request {
                 Request::Search { page, .. } => (page.offset, page.limit),
                 _ => (0, 0),
@@ -1191,6 +1192,14 @@ fn spawn_lane(
                             reply: Box::new(Response::Preview(scour_show::Look::default())),
                         });
                     } else {
+                        // A drawing refused: the panel says so where nothing
+                        // else is on show, and the reason is told as any is.
+                        if matches!(facets, Lane::Peek) && is_flow {
+                            sink(Got::Peek {
+                                path: weighed,
+                                reply: Box::new(Response::Flow(Default::default())),
+                            });
+                        }
                         let revision = match facets {
                             Lane::Search => ReplyRevision::Search(revision),
                             Lane::Grep => ReplyRevision::Grep(revision),

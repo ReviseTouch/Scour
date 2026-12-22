@@ -11,7 +11,7 @@ use crate::build::Builder;
 /// The message in `bytes`.
 pub fn flow(bytes: &[u8]) -> Result<Flow, String> {
     let message = MessageParser::default()
-        .parse(bytes)
+        .parse(message_of(bytes))
         .ok_or("not a message")?;
     let mut b = Builder::default();
     if let Some(subject) = message.subject().filter(|s| !s.trim().is_empty()) {
@@ -71,6 +71,24 @@ pub fn flow(bytes: &[u8]) -> Result<Flow, String> {
 }
 
 /// What is attached, by name and size, under a rule: a list of its own.
+/// Apple Mail's `.emlx` writes the message's length on a line before it, and
+/// a property list of its own after.
+pub(crate) fn message_of(bytes: &[u8]) -> &[u8] {
+    let digits = bytes.iter().take_while(|b| b.is_ascii_digit()).count();
+    let rest = &bytes[digits..];
+    let blanks = rest.iter().take_while(|&&b| b == b' ').count();
+    let len = std::str::from_utf8(&bytes[..digits])
+        .ok()
+        .and_then(|n| n.parse().ok());
+    match (len, rest.get(blanks)) {
+        (Some(len), Some(b'\n')) => {
+            let message = &rest[blanks + 1..];
+            &message[..message.len().min(len)]
+        }
+        _ => bytes,
+    }
+}
+
 pub(crate) fn attached<'a>(b: &mut Builder, files: impl Iterator<Item = (&'a str, usize)>) {
     let mut files = files.peekable();
     if files.peek().is_none() {
@@ -183,5 +201,17 @@ mod tests {
         let w = words(&flow);
         assert_eq!(w.last().map(String::as_str), Some("Bir kalın"));
         assert!(!w.iter().any(|w| w.contains("kötü")));
+    }
+
+    #[test]
+    fn apple_mails_line_before_and_list_after_are_left() {
+        let message = "Subject: Selam\r\n\r\nyazdım\r\n";
+        let kept = format!(
+            "{}   \n{message}<?xml version=\"1.0\"?><plist/>",
+            message.len()
+        );
+        let flow = flow(kept.as_bytes()).unwrap();
+        assert_eq!(words(&flow), ["Selam", "---", "yazdım"]);
+        assert_eq!(message_of(b"2026 a year"), b"2026 a year");
     }
 }

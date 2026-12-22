@@ -13,7 +13,8 @@
 //!   OpenRaster's merged image, Sketch's, Pages', Numbers' and Keynote's,
 //!   XMind's, CorelDRAW's, Affinity's, Blender's, InDesign's, an EPS
 //!   file's preview, Illustrator's where its pages cannot be drawn
-//!   (`doc::pdf_by_another_name`). A 3MF is a model, drawn as one
+//!   (`doc::pdf_by_another_name`), Visio's and its like's among a compound
+//!   file's properties. A 3MF is a model, drawn as one
 //!   (`scour-mesh`);
 //! - **drawn from its records**: Windows' metafiles, EMF and WMF, gzipped
 //!   or not, written as SVG by `scour-vector` and drawn as an SVG is.
@@ -22,12 +23,15 @@
 //! an `.hdr` or a `.dds` is as often a text file, and stays one.
 
 mod codecs;
+mod dicom;
 mod embedded;
 mod icons;
+mod raster;
 mod raw;
 #[cfg(any(windows, target_os = "macos"))]
 mod system;
 mod xbitmap;
+mod xcf;
 
 #[cfg(test)]
 mod tests;
@@ -64,6 +68,11 @@ enum Reader {
     Icns,
     Xbm,
     Xpm,
+    Pcx,
+    Sgi,
+    Sun,
+    Xcf,
+    Dicom,
     /// A ZIP holding a picture of itself, by the names its program writes.
     Zip(&'static [&'static str]),
     Blend,
@@ -77,8 +86,12 @@ enum Reader {
     Scan,
     /// The picture a drawing keeps of itself: AutoCAD's.
     Dwg,
+    /// The one kept among a compound file's properties: Visio's, Publisher's,
+    /// SolidWorks', Inventor's, 3ds Max's.
+    Compound,
     /// A metafile's records, played: EMF, WMF, and either gzipped.
     Metafile,
+    Dxf,
 }
 
 fn reader(ext: &str) -> Option<Reader> {
@@ -106,6 +119,11 @@ fn reader(ext: &str) -> Option<Reader> {
         "icns" => Icns,
         "xbm" => Xbm,
         "xpm" => Xpm,
+        "pcx" => Pcx,
+        "sgi" | "rgba" | "bw" => Sgi,
+        "ras" | "sun" => Sun,
+        "xcf" => Xcf,
+        "dcm" | "dicom" => Dicom,
         "kra" => Zip(&["mergedimage.png", "preview.png"]),
         "ora" => Zip(&["mergedimage.png", "Thumbnails/thumbnail.png"]),
         "sketch" => Zip(&["previews/preview.png"]),
@@ -132,6 +150,8 @@ fn reader(ext: &str) -> Option<Reader> {
             "docProps/thumbnail.jpg",
             "docProps/thumbnail.png",
         ]),
+        "vsd" | "vst" | "vss" | "pub" | "max" | "sldprt" | "sldasm" | "slddrw" | "ipt" | "iam"
+        | "idw" | "ipn" => Compound,
         "blend" | "blend1" => Blend,
         "eps" | "epsf" | "epsi" => Eps,
         "ai" | "ait" => Illustrator,
@@ -139,6 +159,7 @@ fn reader(ext: &str) -> Option<Reader> {
         "afdesign" | "afphoto" | "afpub" | "af" => Scan,
         "dwg" | "dwt" => Dwg,
         "emf" | "wmf" | "emz" | "wmz" => Metafile,
+        "dxf" => Dxf,
         _ => return None,
     })
 }
@@ -167,11 +188,15 @@ pub fn sent_whole(path: &Path) -> bool {
 }
 
 /// Drawn here by its name, and its first bytes say it is that picture: a
-/// face shows this file as a picture, not as the text it may also be.
+/// face shows this file as a picture, not as the text it may also be. A
+/// document that may keep a picture of itself is asked whether it does.
 pub fn draws_this(path: &Path) -> bool {
     let Some(r) = reader_of(path) else {
         return false;
     };
+    if r == Reader::Compound {
+        return embedded::keeps(path);
+    }
     let mut head = [0u8; 4096];
     let n = crate::open_file(path)
         .and_then(|mut f| f.read(&mut head))
@@ -219,6 +244,11 @@ fn is(r: Reader, head: &[u8]) -> bool {
         Icns => head.starts_with(b"icns"),
         Xbm => xbitmap::is_xbm(head),
         Xpm => xbitmap::is_xpm(head),
+        Pcx => raster::is_pcx(head),
+        Sgi => raster::is_sgi(head),
+        Sun => raster::is_sun(head),
+        Xcf => xcf::is_xcf(head),
+        Dicom => dicom::is_dicom(head),
         Zip(_) => head.starts_with(b"PK\x03\x04"),
         Blend => embedded::is_blend(head),
         Eps => embedded::is_eps(head),
@@ -226,7 +256,9 @@ fn is(r: Reader, head: &[u8]) -> bool {
         Xmp => head.starts_with(&embedded::INDESIGN),
         Scan => head.starts_with(&[0x00, 0xff, b'K', b'A']),
         Dwg => embedded::is_dwg(head),
+        Compound => head.starts_with(&scour_extract::compound::COMPOUND),
         Metafile => scour_vector::is_metafile(head),
+        Dxf => scour_vector::is_dxf(head),
     }
 }
 
@@ -251,8 +283,13 @@ pub fn decode_bytes(bytes: &[u8]) -> Option<PageImage> {
 
 /// The picture, no larger than `side` on its longer edge: smaller ones are
 /// left their size, which the face scales. Tries the OS's native decoder
-/// first where one exists, falling back immediately to pure Rust.
+/// first where one exists, falling back immediately to pure Rust. A damaged
+/// file that breaks a decoder has no picture: the thread asking goes on.
 pub fn draw(path: &Path, side: u32) -> Option<PageImage> {
+    std::panic::catch_unwind(|| drawn(path, side)).unwrap_or(None)
+}
+
+fn drawn(path: &Path, side: u32) -> Option<PageImage> {
     let r = reader_of(path)?;
     let side = side.clamp(16, 4096);
     // Not HDR or OpenEXR: the system draws them into eight bits and clips the
@@ -282,6 +319,10 @@ pub fn draw(path: &Path, side: u32) -> Option<PageImage> {
             let drawing = scour_vector::draw(&read_whole(path)?)?;
             return crate::pages::svg_data_fitting(drawing.svg.as_bytes(), side);
         }
+        Reader::Dxf => {
+            let drawing = scour_vector::dxf(&read_whole(path)?)?;
+            return crate::pages::svg_data_fitting(drawing.svg.as_bytes(), side);
+        }
         Reader::Zip(names) => embedded::member(path, names, side)?,
         Reader::Blend => embedded::blend(path)?,
         Reader::Eps => embedded::eps(path)?,
@@ -289,6 +330,7 @@ pub fn draw(path: &Path, side: u32) -> Option<PageImage> {
         Reader::Xmp => embedded::xmp(path)?,
         Reader::Scan => embedded::largest_png(&read_whole(path)?)?,
         Reader::Dwg => embedded::dwg(path)?,
+        Reader::Compound => embedded::compound(path, side)?,
         _ => {
             let bytes = read_whole(path)?;
             if !is(r, &bytes) {
@@ -312,6 +354,11 @@ pub fn draw(path: &Path, side: u32) -> Option<PageImage> {
                 Reader::Icns => icons::icns(&bytes)?,
                 Reader::Xbm => xbitmap::xbm(&bytes)?,
                 Reader::Xpm => xbitmap::xpm(&bytes)?,
+                Reader::Pcx => raster::pcx(&bytes)?,
+                Reader::Sgi => raster::sgi(&bytes)?,
+                Reader::Sun => raster::sun(&bytes)?,
+                Reader::Xcf => xcf::draw(&bytes, side)?,
+                Reader::Dicom => dicom::draw(&bytes, side)?,
                 _ => return None,
             }
         }

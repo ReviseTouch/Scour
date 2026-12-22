@@ -97,7 +97,7 @@ pub fn flow(bytes: &[u8]) -> Result<Flow, String> {
     if let Some(&(sf, minor)) = song.keys.first() {
         f.put("Key", key_name(sf, minor));
     }
-    f.put("Notes", scour_mesh::grouped(song.notes.len()));
+    f.put("Notes", crate::facts::number(song.notes.len()));
     let mut instruments: Vec<String> = Vec::new();
     for (ch, p) in song.programs.iter().enumerate() {
         if ch == 9 {

@@ -32,6 +32,9 @@ quick-xml    = "0.42"
 # already brings; no HTML of its own (`default-features = false`).
 pulldown-cmark = { version = "0.13.4", default-features = false }
 memchr       = { workspace = true }
+flate2       = { workspace = true }
+# A web font's packing; what a PDF's own reader already brings.
+brotli-decompressor = "6.4"
 # A notebook is JSON.
 serde_json   = { workspace = true }
 # A font's names, its letters drawn and written as a PNG: the versions Slint

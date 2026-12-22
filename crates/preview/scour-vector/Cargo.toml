@@ -1,6 +1,6 @@
 [package]
 name        = "scour-vector"
-description = "Windows' metafiles — EMF, WMF and their gzipped EMZ and WMZ — drawn as SVG: lines, shapes, text and pictures as the GDI calls recorded them."
+description = "Windows' metafiles — EMF, WMF and their gzipped EMZ and WMZ — and CAD's DXF drawn as SVG: lines, shapes, text and pictures as they were recorded."
 version.workspace      = true
 edition.workspace      = true
 rust-version.workspace = true

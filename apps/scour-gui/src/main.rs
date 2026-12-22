@@ -1297,6 +1297,7 @@ fn apply(
                             waiting_on_service: false,
                             reading_note: String::new(),
                             nothing_note: t(cat, "It could not be previewed.").to_string(),
+                            seen: false,
                         },
                     );
                 }
@@ -1312,7 +1313,13 @@ fn apply(
                 Response::Preview(look) => {
                     show_peek(w, cat, link, &path, &look);
                 }
-                Response::Flow(flow) => flowing::show(w, &path, flow, cat.language()),
+                // Refused: nothing else is on show, or what is stands.
+                Response::Flow(flow) if flow.blocks.is_empty() => {
+                    if w.get_peek_text().is_empty() && !w.get_peek_has_shot() {
+                        peeking::cannot(w, cat);
+                    }
+                }
+                Response::Flow(flow) => flowing::show(w, &path, flow, cat),
                 Response::Stat(entry) => peek_facts(w, cat, &entry),
                 _ => {}
             }

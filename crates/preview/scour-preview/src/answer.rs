@@ -60,7 +60,30 @@ pub fn answer(asked: Asked<'_>, documents: Option<&dyn Documents>) -> Look {
     look.opens = scour_extract::opens(path);
     look.media = plays(asked, &look).to_owned();
     look.flow = flows(asked, &look, documents.is_some());
+    look.seen = documents.is_some() && nothing_else(path, &look);
     look
+}
+
+/// Whether nothing of it is shown any other way: not its bytes, not as a
+/// document or a folder, not played, and drawn by no reader of pictures.
+fn nothing_else(path: &Path, look: &Look) -> bool {
+    look.shape == "none"
+        && look.len > 0
+        && look.head.is_empty()
+        && look.media.is_empty()
+        && !look.flow
+        && !look.opens
+        && !office::is_office(path)
+        && !scour_formats::of_path(path)
+            .is_some_and(|f| f.thumb || (f.direct && crate::picture::draws_this(path)))
+}
+
+/// A database or an archive no reader is named for, by its bytes.
+fn nameless(path: &Path) -> Option<Result<Flow, String>> {
+    let named = scour_extract::format_of(path).is_some_and(|f| f.flows);
+    (!named)
+        .then(|| scour_extract::listing_by_bytes(path))?
+        .filter(Result::is_ok)
 }
 
 /// Whether it is drawn as it flows: where its pages are not made, and with
@@ -100,6 +123,8 @@ pub fn flow(path: &Path, archive: bool, documents: Option<&dyn Documents>) -> Re
         scour_extract::entries_of(path)
     } else if scour_extract::lists(path) {
         scour_extract::listing_of(path)
+    } else if let Some(listed) = nameless(path) {
+        listed
     } else {
         documents
             .ok_or("no extractor is installed to read documents")?

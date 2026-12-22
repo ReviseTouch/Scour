@@ -10,12 +10,14 @@ mod b64;
 mod html;
 mod marks;
 mod number;
+mod said;
 mod sheet;
 
 pub use b64::{decode, encode};
 pub use html::html;
 pub use marks::{MOST_TERM, MOST_TERMS, Marks};
 pub use number::{Locale, general, show};
+pub use said::{Said, THOUSAND};
 pub use sheet::{
     GridCell, GridRow, MOST_CELL_TEXT, MOST_SHEET_COLUMNS, MOST_SHEET_ROWS, MOST_SHEETS, Sheet,
 };
@@ -176,6 +178,9 @@ pub struct Run {
     /// blocks.
     #[serde(default, skip_serializing_if = "no")]
     pub code: bool,
+    /// Scour's own words, not the file's: see [`Said`].
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub said: Option<Said>,
 }
 
 fn no(b: &bool) -> bool {
@@ -468,6 +473,14 @@ fn bound_para(mut p: Para, budget: &mut Budget) -> Para {
                 end -= 1;
             }
             run.text.truncate(end);
+            run.said = None;
+        }
+        // What it is said from is no longer than what it says.
+        if run.said.as_ref().is_some_and(|s| {
+            s.msgid.len() + s.with.iter().map(String::len).sum::<usize>()
+                > run.text.len() + 2 * s.with.len()
+        }) {
+            run.said = None;
         }
         budget.text -= run.text.len();
         run.raise = run.raise.clamp(-1, 1);

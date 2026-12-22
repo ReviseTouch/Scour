@@ -25,6 +25,9 @@ pub mod plugins;
 mod ppm;
 pub mod xps;
 
+/// The model of what [`answer::flow`] hands back.
+pub use scour_flow as flow;
+
 #[cfg(test)]
 mod answer_tests;
 #[cfg(test)]

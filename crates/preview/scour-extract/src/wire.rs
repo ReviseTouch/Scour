@@ -21,6 +21,15 @@ pub enum Answer {
 /// its words: `flow:docx`.
 pub const FLOW: &str = "flow:";
 
+/// A request whose format starts with this asks for what can be seen in a
+/// file no reader knows, as a flow: `seen:` and its length, the bytes sent
+/// being all of it, or [`END`] of its start and as much of its end. Told apart
+/// by how many came.
+pub const SEEN: &str = "seen:";
+
+/// How much of each end of a large file is looked at.
+pub const END: u64 = 8 << 20;
+
 /// Larger frames are refused: a peer that says more is not one of ours.
 const MOST: u64 = 512 << 20;
 

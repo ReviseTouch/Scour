@@ -84,3 +84,23 @@ fn a_page_is_listed_here_or_asked_for_outside() {
     assert!(flow(&pdf, false, None).unwrap_err().contains("extractor"));
     assert_eq!(flow(&pdf, false, Some(&Says("no", 1))).unwrap_err(), "no");
 }
+
+/// Bytes no name and no reader accounts for.
+const UNKNOWN: &[u8] = &[0, 1, 2, 3, 0xff, 0xfe, 0, 9, 8, 7];
+
+#[test]
+fn a_file_nothing_shows_is_said_to_be_looked_into() {
+    let says = Says("no", 1);
+    let reads: Option<&dyn Documents> = Some(&says);
+    let unknown = file("a.xyzzy", UNKNOWN);
+    assert!(ask(&unknown, "", reads).seen);
+    assert!(!ask(&unknown, "", None).seen, "nobody would look");
+    assert!(ask(&file("a.exe", b"MZ\0\0\x01\x02\xff"), "", reads).seen);
+    // Shown already: words, a sound, an archive's folders, a picture.
+    assert!(!ask(&file("a.log", b"words\n"), "", reads).seen);
+    assert!(!ask(&file("d.mp3", b"\0"), "audio", reads).seen);
+    assert!(!ask(&file("c.zip", ZIP), "", reads).seen);
+    assert!(!ask(&file("a.png", b"\x89PNG\r\n\x1a\n"), "", reads).seen);
+    // And there is nothing to see in an empty one.
+    assert!(!ask(&file("empty.xyzzy", b""), "", reads).seen);
+}

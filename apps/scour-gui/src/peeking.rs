@@ -907,6 +907,7 @@ pub(super) fn show_peek(
                         waiting_on_service: ask,
                         reading_note: String::new(),
                         nothing_note: t(cat, "It could not be previewed.").to_string(),
+                        seen: look.seen,
                     },
                 );
             }
@@ -914,15 +915,25 @@ pub(super) fn show_peek(
         }
         Plan::Nothing => {
             doc_marks(w);
+            if look.seen {
+                w.set_peek_note(slint::SharedString::new());
+                ask_flow(link, path);
+                return false;
+            }
             // A sound has nothing to draw and is not "cannot": its bar plays it.
             if look.head.is_empty() && w.get_peek_media().is_empty() {
-                w.set_peek_note(t(cat, says::CANNOT));
-                w.set_peek_cannot(true);
-                w.set_peek_native(scour_show::quicklook(None).is_some());
+                cannot(w, cat);
             }
             false
         }
     }
+}
+
+/// Nothing of it can be shown: said, and the desktop's previewer offered.
+pub(super) fn cannot(w: &MainWindow, cat: &Catalogue) {
+    w.set_peek_note(t(cat, says::CANNOT));
+    w.set_peek_cannot(true);
+    w.set_peek_native(scour_show::quicklook(None).is_some());
 }
 
 /// The pixels a preview's picture is asked for at, a side: the panel's, or

@@ -47,7 +47,7 @@ impl El {
     }
 
     /// All its text, white space folded.
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         let mut out = String::new();
         self.collect(&mut out);
         out.split_whitespace().collect::<Vec<_>>().join(" ")

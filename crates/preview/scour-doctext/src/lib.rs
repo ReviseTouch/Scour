@@ -4,15 +4,21 @@
 //! word processor's document as it flows in a preview, from the same library.
 
 mod adoc;
+mod boxes;
 mod build;
 mod calendar;
 mod canvas;
+mod catalogue;
 mod cert;
 mod chm;
+mod compound;
 mod csv;
+mod data;
 mod der;
 mod digest;
+mod ends;
 mod epub;
+mod eyp;
 mod facts;
 mod flow;
 mod font;
@@ -20,6 +26,7 @@ mod format;
 mod geo;
 mod html;
 mod inline;
+mod known;
 mod latex;
 mod lnk;
 mod lzx;
@@ -33,18 +40,27 @@ mod msg;
 mod notebook;
 mod odf;
 mod org;
+mod packed;
 mod pdf;
 mod plist;
 mod pod;
+mod profile;
+mod program;
+mod raw;
 mod rst;
 mod rtf;
+mod sealed;
 mod texinfo;
 mod text;
 mod torrent;
 mod typst;
+mod weights;
+mod woff;
 mod xmlflow;
 
 pub use flow::flow;
+pub use known::seen;
+pub use scour_flow::Flow;
 
 /// Seconds since 1970 as `2026-11-28 13:04`, in UTC (Howard Hinnant's
 /// days-to-civil); empty for none.

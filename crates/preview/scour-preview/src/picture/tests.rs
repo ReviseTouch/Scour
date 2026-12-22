@@ -869,3 +869,46 @@ fn every_reader_is_a_direct_row_of_the_table() {
         }
     }
 }
+
+#[path = "../../../scour-extract/src/compound/made.rs"]
+mod made;
+
+#[test]
+fn a_compound_file_is_drawn_by_the_picture_it_keeps() {
+    let dir = tempfile::tempdir().unwrap();
+    // Inventor's: a PNG in a stream of its own.
+    let png = encoded(&halves(), ImageFormat::Png);
+    let part = file(&dir, "part.ipt", &made::compound(&[("PreviewPNG", &png)]));
+    // The rest: a bitmap among the properties, after the clipboard's marks.
+    let mut dib = Vec::new();
+    dib.extend((-1i32).to_le_bytes());
+    dib.extend(8u32.to_le_bytes());
+    dib.extend(&encoded(&halves(), ImageFormat::Bmp)[14..]);
+    let mut kept = (dib.len() as u32).to_le_bytes().to_vec();
+    kept.extend(&dib);
+    let set = made::summary(17, 71, &kept);
+    let drawing = file(
+        &dir,
+        "drawing.vsd",
+        &made::compound(&[("\u{5}SummaryInformation", &set)]),
+    );
+    for path in [part, drawing] {
+        assert!(draws_this(&path), "{path:?}");
+        let p = draw(&path, 64).unwrap();
+        assert_eq!((p.width, p.height), (6, 4), "{path:?}");
+        assert_eq!(pixel(&p, 0, 0), [255, 0, 0, 255]);
+        assert_eq!(pixel(&p, 5, 3), [0, 0, 255, 255]);
+    }
+    // One that keeps none, and an ssh key by Publisher's name.
+    let none = file(
+        &dir,
+        "none.vsd",
+        &made::compound(&[("VisioDocument", b"x")]),
+    );
+    let key = file(
+        &dir,
+        "id.pub",
+        b"ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAA nobody",
+    );
+    assert!(!draws_this(&none) && !draws_this(&key));
+}

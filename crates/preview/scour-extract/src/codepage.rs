@@ -47,6 +47,11 @@ pub fn cp1254_decode(bytes: &[u8]) -> String {
     bytes.iter().map(|&b| cp1254_char(b)).collect()
 }
 
+/// Bytes in the Western European page.
+pub fn cp1252_decode(bytes: &[u8]) -> String {
+    bytes.iter().map(|&b| cp1252_char(b)).collect()
+}
+
 /// A code page RTF names, as a decoder; any it does not know is read as 1252.
 pub fn code_page(number: u32) -> fn(u8) -> char {
     match number {
