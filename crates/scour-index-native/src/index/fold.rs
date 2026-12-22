@@ -136,7 +136,9 @@ impl NativeIndex {
             n
         };
         let read = self.snapshot();
-        let (generation, bytes) = {
+        // Built without the lock: the files are new ones that nothing names yet, so
+        // nobody can be reading them.
+        let mut folded = {
             let segs: Vec<&Live> = read
                 .segments
                 .iter()
@@ -151,26 +153,20 @@ impl NativeIndex {
             // share one or be known entirely current — see [`Inner::open`].
             let generation = segs.iter().map(|s| s.generation).max().unwrap_or(0);
             let views: Vec<Segment<'_>> = segs.iter().map(|s| s.view()).collect::<Result<_>>()?;
-            let bytes =
-                build_sorted(&mut |emit: &mut dyn FnMut(&Entry)| merge_rows(&segs, &views, emit));
-            (generation, bytes)
+            let mut pass = |emit: &mut dyn FnMut(&Entry)| merge_rows(&segs, &views, emit);
+            if durable {
+                self.disk_bytes
+                    .changing(|| Live::build(&self.dir, number, generation, &mut pass))?
+            } else {
+                let bytes = build_sorted(&mut pass);
+                let some = !bytes.alive.is_empty();
+                some.then(|| Live::from_bytes(number, generation, bytes))
+                    .transpose()?
+            }
         };
 
         #[cfg(test)]
         self.pause_fold_before_publish();
-
-        // The segment is written before the lock is taken: it is a new file
-        // that nothing names yet, so nobody can be reading it.
-        let mut folded = if bytes.fnames.is_empty() || bytes.alive.is_empty() {
-            None
-        } else if durable {
-            Some(
-                self.disk_bytes
-                    .changing(|| Live::write(&self.dir, number, generation, &bytes))?,
-            )
-        } else {
-            Some(Live::from_bytes(number, generation, bytes)?)
-        };
 
         let mut inner = self.writing();
         let current = which_numbers.iter().all(|n| {

@@ -11,7 +11,7 @@ use crate::durable::{replace_synced, write_synced};
 use memmap2::Mmap;
 use scour_core::{Entry, Error, Result, SourceId};
 
-use crate::build::SegmentBytes;
+use crate::build::{File, SegmentBytes};
 use crate::columns::ColumnBlocks;
 use crate::dirs::DirTable;
 use crate::extension_order::ExtensionOrder;
@@ -154,6 +154,50 @@ impl Live {
             return Err(e);
         }
         Live::open(dir, number, generation)
+    }
+
+    /// Build a segment onto the disk a file at a time and open it: a rebuild of
+    /// everything held the whole of it in memory before the first was written.
+    /// `None` when there were no rows, and then nothing is left behind.
+    pub(crate) fn build(
+        dir: &Path,
+        number: u64,
+        generation: u64,
+        pass: &mut dyn FnMut(&mut dyn FnMut(&Entry)),
+    ) -> Result<Option<Live>> {
+        // As in [`Live::write`], both.
+        Live::erase(dir, number);
+        let rows = crate::build::build_into(pass, &mut |file, bytes| {
+            let ext = match file {
+                File::Spell => PARTS[0],
+                File::Cols => PARTS[1],
+                File::Dirs => PARTS[2],
+                File::Ids => PARTS[3],
+                File::TriDict => PARTS[4],
+                File::TriPost => PARTS[5],
+                File::Fnames => PARTS[6],
+                File::Porder => PORDER,
+                File::Norder => NORDER,
+                File::Eorder => EORDER,
+                File::Alive => "alive",
+            };
+            let optional = matches!(file, File::Porder | File::Norder | File::Eorder);
+            if optional && bytes.is_empty() {
+                return Ok(());
+            }
+            write_synced(&part_path(dir, number, ext), &bytes)
+        });
+        match rows {
+            Ok(rows) if rows > 0 => Live::open(dir, number, generation).map(Some),
+            Ok(_) => {
+                Live::erase(dir, number);
+                Ok(None)
+            }
+            Err(e) => {
+                Live::erase(dir, number);
+                Err(e)
+            }
+        }
     }
 
     pub fn open(dir: &Path, number: u64, generation: u64) -> Result<Live> {
@@ -1016,5 +1060,45 @@ mod tests {
         );
         let names: Vec<String> = seg.entries().expect("entries").map(|e| e.path).collect();
         assert_eq!(names, ["/c/new.rs"]);
+    }
+
+    /// Built onto the disk or in memory and then written: the same files. One
+    /// with no rows, and one that could not be finished, leave none.
+    #[test]
+    fn a_segment_built_onto_the_disk_is_the_one_built_in_memory() {
+        let files = |dir: &Path| {
+            let mut all: Vec<(std::ffi::OsString, Vec<u8>)> = std::fs::read_dir(dir)
+                .expect("list")
+                .map(|f| f.expect("entry"))
+                .map(|f| (f.file_name(), std::fs::read(f.path()).expect("read")))
+                .collect();
+            all.sort();
+            all
+        };
+        let entries: Vec<Entry> = (0..300)
+            .map(|i| entry(&format!("/a/{}/File{i}.rs", i % 7), i, i as u64))
+            .collect();
+        let mut pass = |emit: &mut dyn FnMut(&Entry)| entries.iter().for_each(emit);
+        let (whole, parts) = (
+            tempfile::tempdir().expect("tmpdir"),
+            tempfile::tempdir().expect("tmpdir"),
+        );
+        let bytes = crate::build::build_sorted(&mut pass);
+        Live::write(whole.path(), 1, 0, &bytes).expect("write");
+        let built = Live::build(parts.path(), 1, 0, &mut pass).expect("build");
+        assert_eq!(built.expect("rows").rows(), 300);
+        assert_eq!(files(parts.path()), files(whole.path()));
+
+        let none = tempfile::tempdir().expect("tmpdir");
+        let empty = Live::build(none.path(), 1, 0, &mut |_| {}).expect("build");
+        assert!(empty.is_none());
+        assert!(files(none.path()).is_empty());
+
+        // A folder where the last file goes: everything before it was written.
+        let blocked = part_path(none.path(), 1, "alive").join("in the way");
+        std::fs::create_dir_all(&blocked).expect("mkdir");
+        assert!(Live::build(none.path(), 1, 0, &mut pass).is_err());
+        let left = std::fs::read_dir(none.path()).expect("list").count();
+        assert_eq!(left, 1, "only the folder in the way");
     }
 }

@@ -145,7 +145,8 @@ impl ColumnWriter {
             for o in &self.offsets[c] {
                 out.extend_from_slice(&o.to_le_bytes());
             }
-            out.extend_from_slice(&self.blocks[c]);
+            // Let go of as it is copied: together they are the largest file twice.
+            out.extend_from_slice(&std::mem::take(&mut self.blocks[c]));
         }
         out
     }
