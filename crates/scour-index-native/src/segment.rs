@@ -5,12 +5,13 @@
 //! live — a bit a row, so deleting a million files touches 125 KB.
 
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 
 use crate::durable::{replace_synced, write_synced};
 use memmap2::Mmap;
 use scour_core::{Entry, Error, Result, SourceId};
 
-use crate::build::SegmentBytes;
+use crate::build::{File, SegmentBytes};
 use crate::columns::ColumnBlocks;
 use crate::dirs::DirTable;
 use crate::extension_order::ExtensionOrder;
@@ -39,10 +40,20 @@ fn part_path(dir: &Path, number: u64, ext: &str) -> PathBuf {
 /// One piece of a segment: mapped from a file, or held in memory. The second
 /// case lets a change be searchable before it is durable — a segment write and
 /// sync is 22.5 ms whatever it carries. Every reader takes a `&[u8]` either way.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 enum Part {
-    Mapped(Mmap),
-    Owned(Vec<u8>),
+    Mapped(Arc<Mmap>),
+    Owned(Arc<Vec<u8>>),
+}
+
+impl Part {
+    fn mapped(m: Mmap) -> Part {
+        Part::Mapped(Arc::new(m))
+    }
+
+    fn owned(v: Vec<u8>) -> Part {
+        Part::Owned(Arc::new(v))
+    }
 }
 
 impl std::ops::Deref for Part {
@@ -55,8 +66,10 @@ impl std::ops::Deref for Part {
     }
 }
 
-/// An opened segment: immutable mapped parts and one mutable bitmap.
-#[derive(Debug)]
+/// An opened segment: immutable mapped parts and one mutable bitmap. **A clone
+/// is a snapshot**: the parts are shared, and the bitmap is copied by whichever
+/// side kills a row first, so taking one costs a few counters.
+#[derive(Debug, Clone)]
 pub struct Live {
     pub number: u64,
     /// The reconciliation pass this segment was written during. Per segment,
@@ -71,7 +84,7 @@ pub struct Live {
     /// The rows in folded-extension order, for a segment written since
     /// [`EORDER`] existed.
     eorder: Option<Part>,
-    alive: Vec<u8>,
+    alive: Arc<Vec<u8>>,
     rows: usize,
     /// How many of those rows are directories, counted once at open: `stats()`
     /// runs once a second and this walks a column of every row. The total, not
@@ -81,6 +94,18 @@ pub struct Live {
     /// statistic. Anything derived from live rows is valid only while this is
     /// unchanged, in `O(1)`. Zero at open, as a derived table is too.
     deaths: u64,
+    paths: Arc<crate::search::PathCache>,
+}
+
+/// Why a part the manifest names could not be read. One that is not there is a
+/// damaged index, which is built again, not a service that never starts.
+fn lost(e: &std::io::Error, path: &Path) -> Error {
+    match e.kind() {
+        std::io::ErrorKind::NotFound => Error::IndexCorrupt {
+            detail: format!("{} is missing", path.display()),
+        },
+        _ => Error::io(e, &path.to_string_lossy()),
+    }
 }
 
 impl Live {
@@ -131,21 +156,65 @@ impl Live {
         Live::open(dir, number, generation)
     }
 
+    /// Build a segment onto the disk a file at a time and open it: a rebuild of
+    /// everything held the whole of it in memory before the first was written.
+    /// `None` when there were no rows, and then nothing is left behind.
+    pub(crate) fn build(
+        dir: &Path,
+        number: u64,
+        generation: u64,
+        pass: &mut dyn FnMut(&mut dyn FnMut(&Entry)),
+    ) -> Result<Option<Live>> {
+        // As in [`Live::write`], both.
+        Live::erase(dir, number);
+        let rows = crate::build::build_into(pass, &mut |file, bytes| {
+            let ext = match file {
+                File::Spell => PARTS[0],
+                File::Cols => PARTS[1],
+                File::Dirs => PARTS[2],
+                File::Ids => PARTS[3],
+                File::TriDict => PARTS[4],
+                File::TriPost => PARTS[5],
+                File::Fnames => PARTS[6],
+                File::Porder => PORDER,
+                File::Norder => NORDER,
+                File::Eorder => EORDER,
+                File::Alive => "alive",
+            };
+            let optional = matches!(file, File::Porder | File::Norder | File::Eorder);
+            if optional && bytes.is_empty() {
+                return Ok(());
+            }
+            write_synced(&part_path(dir, number, ext), &bytes)
+        });
+        match rows {
+            Ok(rows) if rows > 0 => Live::open(dir, number, generation).map(Some),
+            Ok(_) => {
+                Live::erase(dir, number);
+                Ok(None)
+            }
+            Err(e) => {
+                Live::erase(dir, number);
+                Err(e)
+            }
+        }
+    }
+
     pub fn open(dir: &Path, number: u64, generation: u64) -> Result<Live> {
         let mut maps = Vec::with_capacity(PARTS.len());
         for ext in PARTS {
             let p = part_path(dir, number, ext);
-            let f = std::fs::File::open(&p).map_err(|e| Error::io(&e, &p.to_string_lossy()))?;
+            let f = std::fs::File::open(&p).map_err(|e| lost(&e, &p))?;
             // SAFETY: a segment is written once and then only deleted, so no
             // one rewrites the file underneath the mapping.
             let m = unsafe { Mmap::map(&f) }.map_err(|e| Error::io(&e, &p.to_string_lossy()))?;
-            maps.push(Part::Mapped(m));
+            maps.push(Part::mapped(m));
         }
         // Missing is allowed here and nowhere else (see [`PORDER`]), and only
         // `NotFound` means older — any other error is reported.
         let p = part_path(dir, number, PORDER);
         let porder = match std::fs::File::open(&p) {
-            Ok(f) => Some(Part::Mapped(
+            Ok(f) => Some(Part::mapped(
                 unsafe { Mmap::map(&f) }.map_err(|e| Error::io(&e, &p.to_string_lossy()))?,
             )),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -153,7 +222,7 @@ impl Live {
         };
         let p = part_path(dir, number, NORDER);
         let norder = match std::fs::File::open(&p) {
-            Ok(f) => Some(Part::Mapped(
+            Ok(f) => Some(Part::mapped(
                 unsafe { Mmap::map(&f) }.map_err(|e| Error::io(&e, &p.to_string_lossy()))?,
             )),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
@@ -161,14 +230,14 @@ impl Live {
         };
         let p = part_path(dir, number, EORDER);
         let eorder = match std::fs::File::open(&p) {
-            Ok(f) => Some(Part::Mapped(
+            Ok(f) => Some(Part::mapped(
                 unsafe { Mmap::map(&f) }.map_err(|e| Error::io(&e, &p.to_string_lossy()))?,
             )),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => None,
             Err(e) => return Err(Error::io(&e, &p.to_string_lossy())),
         };
         let p = part_path(dir, number, "alive");
-        let alive = std::fs::read(&p).map_err(|e| Error::io(&e, &p.to_string_lossy()))?;
+        let alive = std::fs::read(&p).map_err(|e| lost(&e, &p))?;
         Live::assemble(number, generation, maps, porder, norder, eorder, alive)
     }
 
@@ -177,17 +246,17 @@ impl Live {
     /// only thing it is not is durable.
     pub fn in_memory(number: u64, generation: u64, bytes: &SegmentBytes) -> Result<Live> {
         let maps = vec![
-            Part::Owned(bytes.spell.clone()),
-            Part::Owned(bytes.cols.clone()),
-            Part::Owned(bytes.dirs.clone()),
-            Part::Owned(bytes.ids.clone()),
-            Part::Owned(bytes.tri_dict.clone()),
-            Part::Owned(bytes.tri_post.clone()),
-            Part::Owned(bytes.fnames.clone()),
+            Part::owned(bytes.spell.clone()),
+            Part::owned(bytes.cols.clone()),
+            Part::owned(bytes.dirs.clone()),
+            Part::owned(bytes.ids.clone()),
+            Part::owned(bytes.tri_dict.clone()),
+            Part::owned(bytes.tri_post.clone()),
+            Part::owned(bytes.fnames.clone()),
         ];
-        let porder = (!bytes.porder.is_empty()).then(|| Part::Owned(bytes.porder.clone()));
-        let norder = (!bytes.norder.is_empty()).then(|| Part::Owned(bytes.norder.clone()));
-        let eorder = (!bytes.eorder.is_empty()).then(|| Part::Owned(bytes.eorder.clone()));
+        let porder = (!bytes.porder.is_empty()).then(|| Part::owned(bytes.porder.clone()));
+        let norder = (!bytes.norder.is_empty()).then(|| Part::owned(bytes.norder.clone()));
+        let eorder = (!bytes.eorder.is_empty()).then(|| Part::owned(bytes.eorder.clone()));
         Live::assemble(
             number,
             generation,
@@ -217,9 +286,9 @@ impl Live {
         } = bytes;
         let maps = [spell, cols, dirs, ids, tri_dict, tri_post, fnames]
             .into_iter()
-            .map(Part::Owned)
+            .map(Part::owned)
             .collect();
-        let owned = |v: Vec<u8>| (!v.is_empty()).then_some(Part::Owned(v));
+        let owned = |v: Vec<u8>| (!v.is_empty()).then_some(Part::owned(v));
         Live::assemble(
             number,
             generation,
@@ -244,7 +313,7 @@ impl Live {
             tri_dict: part(4),
             tri_post: part(5),
             fnames: part(6),
-            alive: self.alive.clone(),
+            alive: self.alive.to_vec(),
             porder: order(&self.porder),
             norder: order(&self.norder),
             eorder: order(&self.eorder),
@@ -256,6 +325,7 @@ impl Live {
     /// that recognised four million unchanged rows left 162 MB of the index
     /// resident that no query of the day came back for.
     pub fn release_pages(&self) {
+        self.paths.clear();
         #[cfg(unix)]
         for part in self
             .maps
@@ -298,8 +368,63 @@ impl Live {
     /// written down while rows kept dying in the copy that was being read.
     pub fn adopt_alive(&mut self, from: &Live) {
         debug_assert_eq!(self.rows, from.rows, "one segment, two copies");
-        self.alive.clone_from(&from.alive);
+        self.alive = Arc::clone(&from.alive);
+        self.dirs = from.dirs;
         self.deaths = from.deaths;
+    }
+
+    /// Record every distinct [`SourceId`] present in this segment's column block headers.
+    pub fn collect_sources(&self, out: &mut Vec<SourceId>) {
+        let Some(cols) = ColumnBlocks::open(&self.maps[1]) else {
+            return;
+        };
+        for block in 0..self.rows.div_ceil(crate::columns::BLOCK) {
+            let Some((lo, hi)) = cols.block_range(crate::columns::Field::Source, block) else {
+                continue;
+            };
+            if lo == hi && lo >= 0 {
+                let s = SourceId(lo as u32);
+                if !out.contains(&s) {
+                    out.push(s);
+                }
+                continue;
+            }
+            let from = block * crate::columns::BLOCK;
+            let to = (from + crate::columns::BLOCK).min(self.rows);
+            for r in from..to {
+                if let Some(v) = cols.get(crate::columns::Field::Source, r)
+                    && v >= 0
+                {
+                    let s = SourceId(v as u32);
+                    if !out.contains(&s) {
+                        out.push(s);
+                    }
+                }
+            }
+        }
+    }
+
+    /// Recompute [`crate::columns::Field::Kind`] from each row's stored name,
+    /// directory flag and mode, replacing `.cols` atomically for format 13 → 14.
+    pub fn reclassify_kinds(dir: &Path, number: u64, generation: u64) -> Result<()> {
+        let seg = Live::open(dir, number, generation)?;
+        let new_cols = {
+            let view = seg.view()?;
+            let mut reader = crate::spelling::Reader::default();
+            crate::columns::replace_column(&seg.maps[1], crate::columns::Field::Kind, |row| {
+                if view.num_of(crate::columns::Field::IsDir, row) != 0 {
+                    return scour_core::Kind::Dir.as_u8() as i64;
+                }
+                let mode = view.num_of(crate::columns::Field::Mode, row);
+                let name = reader.read(&view.names, row).unwrap_or("");
+                scour_core::kind_of(false, name, mode).as_u8() as i64
+            })
+        }
+        .ok_or_else(|| Error::IndexCorrupt {
+            detail: format!("seg-{number:08}.cols is unreadable"),
+        })?;
+        drop(seg);
+        replace_synced(&part_path(dir, number, "cols"), &new_cols)
     }
 
     /// Check the pieces agree with each other and count what a search needs.
@@ -421,9 +546,23 @@ impl Live {
         }
         let dirs = ColumnBlocks::open(&maps[1])
             .map(|cols| {
-                (0..rows)
-                    .filter(|&r| cols.get(crate::columns::Field::IsDir, r).unwrap_or(0) != 0)
-                    .count()
+                let mut count = 0usize;
+                for block in 0..rows.div_ceil(crate::columns::BLOCK) {
+                    if let Some((_, hi)) = cols.block_range(crate::columns::Field::IsDir, block)
+                        && hi == 0
+                    {
+                        continue;
+                    }
+                    let from = block * crate::columns::BLOCK;
+                    let to = (from + crate::columns::BLOCK).min(rows);
+                    for r in from..to {
+                        let live = alive.get(r / 8).is_some_and(|b| b & (1 << (r % 8)) != 0);
+                        if live && cols.get(crate::columns::Field::IsDir, r).unwrap_or(0) != 0 {
+                            count += 1;
+                        }
+                    }
+                }
+                count
             })
             .unwrap_or(0);
         Ok(Live {
@@ -433,15 +572,18 @@ impl Live {
             porder,
             norder,
             eorder,
-            alive,
+            alive: Arc::new(alive),
             rows,
             dirs,
             deaths: 0,
+            paths: Arc::default(),
         })
     }
 
-    /// Erase a segment's files. Called once nothing refers to it.
-    pub fn erase(dir: &Path, number: u64) {
+    /// Erase a segment's files, and say whether none is left: Windows refuses to
+    /// remove a file that a reader's snapshot still has mapped.
+    pub fn erase(dir: &Path, number: u64) -> bool {
+        let mut gone = true;
         for ext in PARTS
             .iter()
             .chain(std::iter::once(&PORDER))
@@ -449,10 +591,13 @@ impl Live {
             .chain(std::iter::once(&EORDER))
             .chain(std::iter::once(&"alive"))
         {
-            // A missing file is the desired state, so a failure to remove one
-            // that is already gone is not worth reporting.
-            let _ = std::fs::remove_file(part_path(dir, number, ext));
+            // A missing file is the desired state.
+            gone &= match std::fs::remove_file(part_path(dir, number, ext)) {
+                Ok(()) => true,
+                Err(e) => e.kind() == std::io::ErrorKind::NotFound,
+            };
         }
+        gone
     }
 
     /// Which of these entries this segment already holds, exactly as they are —
@@ -516,7 +661,10 @@ impl Live {
                 continue;
             }
             decided[at as usize] = true;
-            if seg.same_meta(row, &e.meta, e.is_dir) {
+            // An entry whose `stat` failed says only that the name is there.
+            if seg.same_meta(row, &e.meta, e.is_dir)
+                || (e.meta == scour_core::Meta::UNKNOWN && seg.is_dir(row) == e.is_dir)
+            {
                 out.push((at, row));
             }
         }
@@ -542,6 +690,7 @@ impl Live {
             norder: self.norder.as_deref().and_then(NameOrder::open),
             eorder: self.eorder.as_deref().and_then(ExtensionOrder::open),
             alive: &self.alive,
+            paths: Some(&self.paths),
         })
     }
 
@@ -581,11 +730,21 @@ impl Live {
             return false;
         }
         let was = self.is_alive(row);
-        self.alive[row / 8] &= !(1 << (row % 8));
+        if !was {
+            return false;
+        }
+        Arc::make_mut(&mut self.alive)[row / 8] &= !(1 << (row % 8));
+        if ColumnBlocks::open(&self.maps[1])
+            .and_then(|cols| cols.get(crate::columns::Field::IsDir, row))
+            .unwrap_or(0)
+            != 0
+        {
+            self.dirs = self.dirs.saturating_sub(1);
+        }
         // Every route to a dead row comes through here, so one counter covers
         // `kill_paths`, the sweep and a commit that replaces a row.
-        self.deaths += u64::from(was);
-        was
+        self.deaths += 1;
+        true
     }
 
     /// How many rows have been retired since this segment was opened.
@@ -713,7 +872,7 @@ impl Live {
     /// A copy of the live bits, to be written once the lock is released. 262 KB
     /// at two million rows against a 13 ms `fsync` a segment, several a commit.
     pub fn alive_snapshot(&self) -> (u64, Vec<u8>) {
-        (self.number, self.alive.clone())
+        (self.number, self.alive.to_vec())
     }
 
     /// Write bits taken by [`Live::alive_snapshot`], with no lock held. A crash
@@ -901,5 +1060,45 @@ mod tests {
         );
         let names: Vec<String> = seg.entries().expect("entries").map(|e| e.path).collect();
         assert_eq!(names, ["/c/new.rs"]);
+    }
+
+    /// Built onto the disk or in memory and then written: the same files. One
+    /// with no rows, and one that could not be finished, leave none.
+    #[test]
+    fn a_segment_built_onto_the_disk_is_the_one_built_in_memory() {
+        let files = |dir: &Path| {
+            let mut all: Vec<(std::ffi::OsString, Vec<u8>)> = std::fs::read_dir(dir)
+                .expect("list")
+                .map(|f| f.expect("entry"))
+                .map(|f| (f.file_name(), std::fs::read(f.path()).expect("read")))
+                .collect();
+            all.sort();
+            all
+        };
+        let entries: Vec<Entry> = (0..300)
+            .map(|i| entry(&format!("/a/{}/File{i}.rs", i % 7), i, i as u64))
+            .collect();
+        let mut pass = |emit: &mut dyn FnMut(&Entry)| entries.iter().for_each(emit);
+        let (whole, parts) = (
+            tempfile::tempdir().expect("tmpdir"),
+            tempfile::tempdir().expect("tmpdir"),
+        );
+        let bytes = crate::build::build_sorted(&mut pass);
+        Live::write(whole.path(), 1, 0, &bytes).expect("write");
+        let built = Live::build(parts.path(), 1, 0, &mut pass).expect("build");
+        assert_eq!(built.expect("rows").rows(), 300);
+        assert_eq!(files(parts.path()), files(whole.path()));
+
+        let none = tempfile::tempdir().expect("tmpdir");
+        let empty = Live::build(none.path(), 1, 0, &mut |_| {}).expect("build");
+        assert!(empty.is_none());
+        assert!(files(none.path()).is_empty());
+
+        // A folder where the last file goes: everything before it was written.
+        let blocked = part_path(none.path(), 1, "alive").join("in the way");
+        std::fs::create_dir_all(&blocked).expect("mkdir");
+        assert!(Live::build(none.path(), 1, 0, &mut pass).is_err());
+        let left = std::fs::read_dir(none.path()).expect("list").count();
+        assert_eq!(left, 1, "only the folder in the way");
     }
 }

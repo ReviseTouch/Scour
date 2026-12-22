@@ -44,7 +44,10 @@ fn row(cat: &Catalogue, d: &scour_proto::Disk) -> Disk {
         aside.push_str(&t(cat, "{size} free").replace("{size}", &compact_bytes(v.free)));
     }
     aside.push_str(" · ");
-    aside.push_str(&t(cat, scour_ui::disks::state(d.state.as_str())));
+    aside.push_str(&t(
+        cat,
+        scour_ui::disks::state_with(d.state.as_str(), d.seen.any()),
+    ));
     let s = &d.seen;
     Disk {
         id: v.id.as_str().into(),

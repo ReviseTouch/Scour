@@ -1,20 +1,30 @@
 //! The orchestrator.
 
 mod coverage;
+mod intake;
+mod lanes;
+mod merging;
 mod questions;
 mod reading;
 mod search;
 mod sources;
+mod twins;
 pub use reading::*;
 pub use search::*;
+pub use twins::{COPIES_BUDGET, COPIES_LISTED, Copies};
 
 mod options;
 mod prepare;
+mod pulse;
 mod run;
 mod sink;
+mod stopping;
 mod walks;
+use intake::Intake;
+use lanes::{Beat, LaneWalk, is_stuck};
 pub use options::*;
 use prepare::*;
+use pulse::Pulse;
 pub use run::*;
 use sink::*;
 use walks::*;
@@ -54,7 +64,14 @@ struct Shared {
     /// Per source: its last walk could not vouch for a root, refused in more places
     /// than a walk may be blind in, by refusals the next walk meets again.
     blind: Vec<AtomicBool>,
+    /// Per source: the thread of a walk given up on, while it has not come back.
+    stuck: Vec<Mutex<Option<Arc<JoinHandle<()>>>>>,
+    /// The merge under way, when there is one. See [`merging`].
+    merging: Mutex<Option<JoinHandle<()>>>,
     stop: AtomicBool,
+    /// Stopping for another engine to take over, and what that one has to do.
+    retiring: AtomicBool,
+    unfinished: Mutex<stopping::Unfinished>,
     /// The live watches, each beside the source it belongs to: the worker runs the
     /// walks, and a subtree walk is when its watcher is told the subtree exists.
     watches: Mutex<Vec<(usize, Box<dyn WatchHandle>)>>,
@@ -72,6 +89,8 @@ struct Shared {
     /// The last query that found nothing, when it was counted, and what it
     /// nearly found. See [`SIMILAR_STANDS`].
     similar: Mutex<Option<(String, Instant, Option<scour_core::Similar>)>>,
+    /// The same, of what a search of one's own files left out.
+    elsewhere: Mutex<Option<(String, Instant, Option<scour_core::Elsewhere>)>>,
     /// The ordered hits of whichever query was asked for last.
     prepared: RwLock<Option<Prepared>>,
     /// When one was last asked for, so misses cannot queue one each.
@@ -92,12 +111,16 @@ struct Shared {
     watchers: AtomicU32,
     /// The reading behind a query with `content:` in it.
     contents: Arc<crate::content::Contents>,
+    /// Persistent Central Directory cache for opt-in `zip:` queries.
+    zips: Arc<scour_zipcache::ZipCache>,
     /// What a thread reading files does first. See [`Engine::read_files_as`].
     enter: RwLock<Option<scour_grep::Enter>>,
     /// Who reads PDF, legacy Office and e-mail. See [`Engine::read_documents_with`].
     texts: RwLock<Option<Arc<dyn scour_grep::Texts>>>,
     /// The largest file read for its words, in bytes. See [`Engine::read_files_up_to`].
     largest_read: AtomicU64,
+    /// How many files share each size. See [`Engine::set_twins`].
+    twins: Mutex<twins::Twins>,
     /// The same for a database. See [`Engine::read_databases_up_to`].
     largest_database: AtomicU64,
 }
@@ -107,8 +130,24 @@ impl Shared {
         Reading::of(self.read_as.load(Ordering::Relaxed))
     }
 
-    /// A query as it is answered: parsed, and read the way a person chose.
+    /// A query as it is answered: read, and of one's own files if that is the choice.
     fn ast(&self, query: &str) -> scour_core::Ast {
+        let ast = self.words(query);
+        if self.read_as().own_only && !ast.says_whose() {
+            return ast.whose(true);
+        }
+        ast
+    }
+
+    /// What [`Shared::ast`] left out of an answer, as a query; `None` when the
+    /// whole system was asked.
+    fn left_out(&self, query: &str) -> Option<scour_core::Ast> {
+        let ast = self.words(query);
+        (self.read_as().own_only && !ast.says_whose()).then(|| ast.whose(false))
+    }
+
+    /// A query as it is written: parsed, its words read the way a person chose.
+    fn words(&self, query: &str) -> scour_core::Ast {
         let read = self.read_as();
         let mut ast = scour_query::parse(query);
         ast.exact_accents = read.exact_accents;
@@ -182,6 +221,8 @@ pub struct Engine {
     shared: Arc<Shared>,
     jobs: Sender<Job>,
     changes: Sender<Box<Change>>,
+    /// The other end, for the engine that takes over from this one.
+    arrivals: crossbeam_channel::Receiver<Box<Change>>,
     worker: Mutex<Option<JoinHandle<()>>>,
     prepare_stop: Sender<()>,
     preparer: Mutex<Option<JoinHandle<()>>>,
@@ -229,7 +270,11 @@ impl Engine {
                 .collect(),
             walking: (0..source_count).map(|_| AtomicBool::new(false)).collect(),
             blind: (0..source_count).map(|_| AtomicBool::new(false)).collect(),
+            stuck: (0..source_count).map(|_| Mutex::new(None)).collect(),
+            merging: Mutex::new(None),
             stop: AtomicBool::new(false),
+            retiring: AtomicBool::new(false),
+            unfinished: Mutex::default(),
             watches: Mutex::new(Vec::new()),
             revision: AtomicU64::new(first_revision),
             waiters: (Mutex::new(()), Condvar::new()),
@@ -242,12 +287,15 @@ impl Engine {
             wake_owed: AtomicBool::new(false),
             watchers: AtomicU32::new(0),
             contents: Arc::default(),
+            zips: Arc::new(scour_zipcache::ZipCache::new()),
             enter: RwLock::new(None),
             texts: RwLock::new(None),
             largest_read: AtomicU64::new(crate::LARGEST_READ),
             largest_database: AtomicU64::new(crate::LARGEST_DATABASE),
             read_as: AtomicU8::new(reading.bits()),
             similar: Mutex::new(None),
+            elsewhere: Mutex::new(None),
+            twins: Mutex::new(twins::Twins::default()),
             prepared: RwLock::new(None),
             prepared_at: Mutex::new(Instant::now() - PREPARE_EVERY),
             prepare_floor: AtomicU64::new(PREPARE_EVERY.as_micros() as u64),
@@ -260,11 +308,20 @@ impl Engine {
         // Boxed: a bounded channel allocates every slot up front, and 65,536 of
         // an entry apiece was 10 MB held for a queue that is nearly always empty.
         let (changes_tx, changes_rx) = crossbeam_channel::bounded::<Box<Change>>(65_536);
+        let arrivals = changes_rx.clone();
         let worker = {
             let shared = Arc::clone(&shared);
             std::thread::Builder::new()
                 .name("scour-worker".into())
-                .spawn(move || run(shared, jobs_rx, changes_rx))
+                .spawn(move || {
+                    let on_death = shared.opts.on_death;
+                    let ran = std::panic::AssertUnwindSafe(|| run(shared, jobs_rx, changes_rx));
+                    if std::panic::catch_unwind(ran).is_err()
+                        && let Some(tell) = on_death
+                    {
+                        tell();
+                    }
+                })
                 .ok()
         };
         // Its own thread: a page has to be ready while a scan runs, not after it.
@@ -279,6 +336,7 @@ impl Engine {
             shared,
             jobs: jobs_tx,
             changes: changes_tx,
+            arrivals,
             worker: Mutex::new(worker),
             prepare_stop,
             preparer: Mutex::new(preparer),
@@ -288,6 +346,7 @@ impl Engine {
     pub fn maintain(&self, level: Maintenance) -> Result<MaintReport> {
         // Flush is quick and its result is wanted; heavier levels go to the worker.
         if level == Maintenance::Flush {
+            self.shared.zips.flush();
             let report = self.shared.index.maintain(level)?;
             self.shared.touched_now();
             return Ok(report);
@@ -368,39 +427,6 @@ impl Engine {
     pub fn walking(&self) -> bool {
         self.shared.scanning.load(Ordering::Relaxed)
             || self.shared.queued.iter().any(|q| q.load(Ordering::Acquire))
-    }
-
-    /// Stop watching, finish what is queued, and commit. Once: the second call
-    /// — `Drop`, from whichever request held the engine last — may come after
-    /// another engine has taken the index over.
-    pub fn shutdown(&self) {
-        // Never hold the watch lock across a join: the consumer takes it too.
-        {
-            let _held = self.shared.waiters.0.lock();
-            if self.shared.stop.swap(true, Ordering::AcqRel) {
-                return;
-            }
-        }
-        self.shared.waiters.1.notify_all();
-        let handles = std::mem::take(&mut *self.shared.watches.lock());
-        for (_, h) in handles {
-            h.stop();
-        }
-        let _ = self.jobs.send(Job::Stop);
-        let _ = self.prepare_stop.try_send(());
-        if let Some(h) = self.worker.lock().take() {
-            let _ = h.join();
-        }
-        if let Some(h) = self.preparer.lock().take() {
-            let _ = h.join();
-        }
-        let _ = self.shared.index.commit();
-    }
-}
-
-impl Drop for Engine {
-    fn drop(&mut self) {
-        self.shutdown();
     }
 }
 

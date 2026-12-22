@@ -21,8 +21,8 @@ is `types/` and `traits/`, with no I/O and no dependency beyond `serde` and
 | faces | `scour`, `scour-mcp`, `scour-web`, `scour-gui`, `scour-tui` | `scour-proto` and `scour-client` only |
 
 `apps/scourd/tests/layers.rs` checks this table: a face linking the engine,
-a leaf crate linking Scour, or anything but the service naming an index
-fails `cargo test`.
+a leaf crate linking Scour, a face that shows files by anything but
+`scour-show`, or anything but the service naming an index fails `cargo test`.
 
 If an implementation crate needs another implementation crate, the trait it
 needs is missing from core. Add the trait, not the dependency. `scour-engine`
@@ -68,36 +68,48 @@ fields, never a bare string; `every_response_round_trips` guards it.
 
 | op | writes | |
 |---|---|---|
-| `search` | | `query`, `sort`, `descending`, `page{offset,limit,count_cap}` → rows, `rows_visited`, `rows_built`; a query with `content:` is answered from the files as they are read — `total` is a floor and `capped` true until every candidate is, and `revision` moves as rows arrive; a first page that found nothing may carry `similar{total,capped,query}` — what its words nearly name, and the `fuzzy:` query that shows them |
+| `search` | | `query`, `sort`, `descending`, `page{offset,limit,count_cap}` → rows, `rows_visited`, `rows_built`; a query with `content:` is answered from the files as they are read — `total` is a floor and `capped` true until every candidate is, and `revision` moves as rows arrive; once the index moves under a reading it is done again as far as it had got, opening only the files whose path, size or modification time changed (verdicts are trusted for five minutes), and the revision moves when it takes the old one's place; normal searches never unpack `.zip` archives, while `zip:` (alias `inzip:`, `.zip` entries only; `withzip:` for disk + `.zip` together) walks real `.zip` archives (skipping packages and Office/EPUB containers, `Kind::Package` vs `Kind::Archive`, grouped under `kind:extractable`), caches their central directories in `zip-dirs.zst`, answers virtual `archive.zip!/member` rows, and with `content:` streams compressed members and nested documents through `scour-textcache`; a first page that found nothing may carry `similar{total,capped,query}` — what its words nearly name, and the `fuzzy:` query that shows them; one of somebody's own files alone may carry `elsewhere{total,capped}` — what the same query finds in the rest of the system, counted to 1,000 |
 | `count` | | `query`, `cap` — a floor when `capped` |
-| `facets` | | `query`, `by`: a list of `kind`/`ext{top}`/`dir{path,top}`/`age{edges}`, one walk for all of them; any `age` group lifts the 200,000-row sampling cap |
+| `facets` | | `query`, `by`: a list of `kind`/`ext{top}`/`dir{path,top}`/`age{edges}`/`size{edges}`, one walk for all of them; `size` bands are bytes, a row in the first edge it is not above, as `size:` reads it, past the last `larger`; any `age` or `size` group lifts the 200,000-row sampling cap |
 | `tree` | | `path`, `depth`, `limit` — bounded per level |
-| `stat` | | `path`, answered from the source |
+| `stat` | | `path` (or virtual `archive.zip!/member`, fenced through the outer `.zip`), answered from the source |
 | `usage` | | `path`, `top` → what a subtree weighs; hard links charged `disk / links` per name |
 | `coverage` | | `path` → what the index holds of that folder, which is what its `usage` did not weigh: `held` (inside an indexed root), else the `roots` at or below it; `scope`, the rule leaving the folder itself out; `inside`, the left-out folders found in it by name, each with its `rule` and whether an allow rule keeps it `partly`; `names`, the folder names left out at any depth. Asks the disk a `stat` a rule, which is why `usage` does not carry it |
 | `explain` | | `query`, `cursor` → the sentence, the coloured spans, completions — without running it |
 | `duplicates` | | `under`, `min_size`, `read_budget`, `top` → same-size groups and how many were **read** and proved identical |
+| `copies` | | `path`, `size`, `read` → the other indexed files sharing `size` (answered via `Index::shared_sizes` / `Index::scan`, fenced through `stat`), and with `read` whether each holds the same bytes |
 | `grep` | | `query`, `pattern` (in `text` mode supports `;`/`\|` OR, space AND, `!term` NOT, `"phrase"`, `~word` the word or one with as many mistakes as `fuzzy:` forgives a word that long, misspelt only where a word begins; `\~` or `"~"` is a tilde), `mode` (`text`/`regex`/`hex`, where `??` is any byte and a leading `^` the file's first byte), `exact_case`, `binary`, `markup` (a DOCX, XLSX, ODT or UDF searched as the XML it is, tags included, not as the text it shows), `sort`, `descending`, `offset`, `top`, `hits`, `read_budget`, `max_size`, `timeout_ms` → the files of the query that hold the pattern, in `sort` order, each with `meta`, `kind` and the lines it is on; what was left unread and why (`binary`, `too_big`, `unreadable`, `header_only` — pictures, sound, video, disk images, read only for `hex` — `no_reader` — PDF and legacy Office, until they have one — `locked`, `offline`: cloud placeholders and files on FUSE mounts that fetch from elsewhere (rclone, sshfs, cloud drives; not `fuseblk`), which reading would download, `no_text`: documents that opened and hold no text, and `broken`: documents that would not open); `rate_mib` caps how fast it reads, and past its first batch a reading runs at the lowest disk and CPU priority; `next`, the `offset` to go on from when it stopped short |
 | `sources`, `status`, `stats`, `syntax`, `places`, `rules` | | facts, never sentences; `status.asking` counts the disks waiting to be asked about |
 | `volumes` | | every disk `scour-volumes` finds, each with its state: `auto`, `chosen`, `configured`, `off`, `asking`, `later`, `manual`; a disk's `free` bytes are read when the answer is made, not when the disk was found |
 | `choose` | ✓ | `volume`, `index` → a yes or a lasting no; kept in the settings as `volumes_on` / `volumes_off` |
 | `postpone` | ✓ | `volume` (a disk's id) → not asked about again until the service starts again |
-| `settings` / `set-settings` | ✓ | what a person chose — columns, widths, sort, language, layout, `system_icons`, which face opens, and how words are read: `accents_exact`, `typos` (`""` offers, `always`, `off`). A change names only what it touches |
+| `settings` / `set-settings` | ✓ | what a person chose — columns, widths, sort, language, layout, `system_icons`, which face opens, reading caps (`content_max_mb`, `database_max_mb`, `zip_preview_max_mb` — default 16 MiB, above which `.zip` member preview returns `too_large` without unpacking), and how words are read: `accents_exact`, `typos` (`""` offers, `always`, `off`), and `reach`, whose files a search shows (`""` the whole system, `mine` one's own). A change names only what it touches |
 | `await` | | `since`, `timeout_ms` → a `Status` when the index would answer differently. One blocked thread instead of a poll; also what tells the service somebody is looking |
 | `thumbnails` | ✓ | `files`, optional `size` → starts the desktop's own thumbnailers, at most four at once — bounded here because the bound is the machine's |
 | `texts` | | → whether documents' text is kept (`on`), where (`dir`), `max_mb`, `documents`, `no_text`, `failed`, `disk`, `dead`, and `reader` — false when no `scour-extractor` is installed |
 | `forget-texts` | ✓ | every kept text forgotten; the next search reads the documents again |
-| `reread` | | `from_start` → the reading of the last `content:` query goes on from where it stopped, or is forgotten and begun again; a `search` of such a query carries `reading` (`files`, and `stage`: `running` / `paused` / `done`) |
+| `reread` | | `from_start` → the reading of the last `content:` query goes on from where it stopped, or is forgotten and begun again; a `search` of such a query carries `reading` (`files`; `stage`: `running` / `paused` / `done`; and `unread`, the candidates not read for their words and why: `too_big`, `unreadable`, `no_reader`, `locked`, `offline`, `no_text`, `broken` — which every face says beside the files read — and `binary`, `media`, which none does) |
 | `rescan`, `maintain`, `shutdown` | ✓ | `maintain` is `flush` / `idle` / `compact` / `rebuild` |
 
 `took_us` covers parsing, cache lookup, the index call and folder-size
 enrichment; not transport or rendering.
 
 **The service reads the words, not the face.** Every request that takes a
-query is parsed by the engine under the two settings above, so a search, its
+query is parsed by the engine under the settings above, so a search, its
 facets, its export and its sentence read back agree: accents are set aside
 unless a term carries one or `accents_exact` is on, and `typos: always`
 forgives every plain word as `fuzzy:` would.
+
+**One's own files, or the whole system.** The index holds every file either
+way; `reach: mine` adds the term `mine:` to a query, and nothing is indexed
+again. Whose a file is comes from its path alone (`scour_core::own`), so it is
+the same for one disk on Linux, Windows, a Mac and Android: not one's own are
+the system's folders, hidden files, programs' data and caches, the inside of
+an application or a photo library, and what builds and package managers make.
+A name that could be a person's is a person's. A query that says whose files
+it is about is left as it is: `mine:`, `!mine:`, `all:`, or a folder of the
+system's in `under:`, `parent:` or an absolute path. `usage` without a query
+weighs everything, and the sentence read back is of the words typed.
 
 ### Command line — `scour`
 
@@ -108,7 +120,8 @@ service sent it; `--socket` picks another service. `where`, `mcp-config` and
 settings, the Start menu shortcut's own key on Windows (two of Ctrl, Alt and
 Shift; never the Windows key), a file the service reads on a Mac. `words` says how a search reads its words, and
 `words --accents ignore|exact --typos off|offer|always` changes it for every
-face. At a terminal five rows are shown, into a pipe forty,
+face. `reach` says whose files a search shows and `reach mine|all` changes it,
+also for every face. At a terminal five rows are shown, into a pipe forty,
 and the summary says how to get more. At a terminal `du` and `facets` draw their
 shares as bars — `scour-chart`'s numbers, the palette's colours, plain under
 `NO_COLOR`; the age legend names every band over a percent that the terminal's
@@ -145,7 +158,9 @@ folder left out by a rule or outside every root is answered with that, never
 with `0 B`; `scour_sources` names the rules. It also says which disk the
 numbers are on and how much of it is free (`volumes`), gives each disk its
 share when another is mounted inside the folder, and says how far behind the
-index is (`status`). `scour du` says the first of these on stderr.
+index is (`status`). `scour du` says the first of these on stderr. Its queries
+are of the whole system whatever `reach` is: what a person's windows show does
+not change what an agent is told, and `mine:` in a query asks for less.
 
 The window, the page and the terminal say the same beside a folder's weight —
 the report's disk line and its "not weighed" note, the folder preview's "not
@@ -155,10 +170,13 @@ its server for them (`/api/weighed`) rather than deciding again in script.
 ### Browser — `scour-web`
 
 One page and its JSON routes; no framework, no async runtime. **127.0.0.1
-only**, a token per run, `Origin` checked, `GET` reads and `POST` acts.
+only**, a token per run, `Origin` checked, `GET` reads and `POST` acts. The
+peer, the token and the origin are checked before a body is read; a request has
+ten seconds for each part, and 128 connections are held at once.
 `/api/open` runs executables through the index's own `stat` fence; `--no-run`
 reveals the folder instead, `--no-launch` removes launching routes (`/api/open`,
-`/api/pick-folder`), `--no-preview` removes `/api/preview` and `/api/grep`, and
+`/api/pick-folder`), `--no-preview` removes `/api/preview`, `/api/grep`, and
+content-reading comparisons on `/api/copies` and `/api/duplicates`, and
 `--no-thumbnails` removes `/api/thumb`. `maintain` is not routed.
 
 ### Window — `scour-gui`, terminal — `scour-tui`
@@ -205,7 +223,9 @@ a stick under `/run/media` is still walked. A disk that comes or goes, or an
 answer about one, replaces the engine in place over the same index
 (`src/live.rs`): the old one stops first, only new sources are walked unless
 a walk was cut short, a source no longer planned loses its rows, and the
-revision count goes on. Change
+revision count goes on. On a Mac a start
+reads on from the last run in the system's own record of changes and walks only
+when that cannot be trusted. Change
 feeds are hints: every source gets a full reconciliation pass — a watched
 one daily, once the machine is quiet, with one thread
 (`watched_reconcile_interval_secs`, default 86400); an unwatched one

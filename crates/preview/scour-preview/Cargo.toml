@@ -1,0 +1,80 @@
+[package]
+name        = "scour-preview"
+description = "What a browser can draw of a file, and where the desktop's own quick-look is."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# **`serde` and `scour-extract`, not even `scour-core`.** Nothing here knows what
+# an index is, what a `Kind` is, or that Scour exists: it answers "can this be
+# shown, and how much of it", which is a question about a file and a browser.
+# That is what makes it usable from the bridge, the window, or anything else
+# that ever needs to show a file — and what makes its tests need no fixtures.
+# `scour-extract` is the one reader of what is inside a document, shared with
+# grep, and knows nothing of Scour either.
+# `serde` arrived when the *decision* started crossing the wire, so that four
+# frontends stop each having their own idea of what is readable.
+[dependencies]
+serde = { workspace = true }
+scour-extract = { workspace = true }
+# What a document is drawn as, and what plays by its bytes: for `answer`,
+# which a service gives its faces.
+scour-flow    = { workspace = true }
+scour-tags    = { workspace = true }
+# Which extensions are drawn and which are made into pages: one table for all.
+scour-formats = { workspace = true }
+# A plugin is a TOML file in the config folder (`plugins`): read with what
+# `scour-config` reads `config.toml` with, found where it finds that.
+toml          = { workspace = true }
+directories   = { workspace = true }
+# Pages that are pictures (`pages`): a TIFF's, read a page at a time, and a
+# plugin's SVG pages, drawn by the resvg Slint already compiles — same version
+# and features, so the window's SVG pictures are drawn here too. `image` for
+# its resize, `png` for the page's bridge: both already in the workspace.
+tiff          = "0.11"
+image         = { version = "=0.25.10", default-features = false, features = [
+    "png", "jpeg", "bmp", "ico", "tiff", "tga", "qoi", "dds", "hdr", "exr", "pnm", "ff",
+] }
+resvg         = { version = "=0.49.0", default-features = false, features = ["text", "raster-images"] }
+# `fs`: what lets an SVG's `<text>` find the system's fonts. `memmap`: a face
+# is read by mapping its file, not by reading all of it for each line of text
+# — twenty megabytes a line for a Chinese face, a second for a metafile's
+# labels. memmap2 is already in the workspace.
+fontdb        = { version = "0.24", default-features = false, features = ["std", "fs", "memmap"] }
+# Whether a face has a character, for the face a metafile's text falls back
+# to: the version scour-doctext already reads fonts with.
+ttf-parser    = "0.25.1"
+png           = "0.18.1"
+# Pictures no face decodes by itself (`picture`): `image` decoders above,
+# pure-Rust JPEG 2000, JPEG XL, HEIC/HEIF/AVIF and Photoshop composites.
+hayro-jpeg2000 = { version = "=0.5.0", default-features = false, features = ["std", "simd"] }
+jxl-oxide      = { version = "=0.12.6", default-features = false, features = ["moxcms"] }
+heifer         = { version = "=1.3.0", default-features = false, features = ["heic", "avif"] }
+scour-psd      = { workspace = true }
+memchr        = { workspace = true }
+flate2        = { workspace = true }
+# Windows' metafiles (`picture`): EMF and WMF written as SVG by a crate that
+# knows nothing of Scour, then drawn by the resvg above.
+scour-vector  = { workspace = true }
+# XPS and OpenXPS: each fixed page written as SVG by a crate that knows
+# nothing of Scour, its text in the outlines of the fonts it carries.
+scour-xps     = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows = { version = "0.62", features = [
+    "Data_Pdf",
+    "Graphics_Imaging",
+    "Storage",
+    "Storage_Streams",
+    "Win32_Foundation",
+    "Win32_System_WinRT",
+] }
+
+[dev-dependencies]
+tempfile = "3"

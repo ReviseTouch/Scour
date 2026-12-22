@@ -17,5 +17,9 @@ workspace = true
 serde    = { workspace = true }
 bitflags = { workspace = true }
 
+# An owner's name the files do not have: a Mac's accounts, NSS's.
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
 [dev-dependencies]
 serde_json = { workspace = true }

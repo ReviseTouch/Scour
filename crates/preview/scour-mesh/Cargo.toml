@@ -1,0 +1,21 @@
+[package]
+name        = "scour-mesh"
+description = "A 3D model's triangles, read from STL, OBJ, PLY, OFF, 3MF, glTF and 3DS files, measured, and drawn as a picture."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# Nothing of Scour's. 3MF is a ZIP of XML, read with the `zip` and
+# `quick-xml` `scour-doctext` already brings, at the same versions; glTF's
+# JSON with `serde_json`. The drawing is its own: a few hundred lines of
+# triangles into a depth buffer, no GPU and no graphics library.
+[dependencies]
+zip        = { version = "9.1", default-features = false, features = ["deflate"] }
+quick-xml  = "0.42"
+serde_json = { workspace = true }

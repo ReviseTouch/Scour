@@ -276,3 +276,80 @@ fn the_total_does_not_change_when_the_list_is_cut() {
     assert_eq!(cut.groups.len(), 2);
     assert_eq!(all.waste, cut.waste);
 }
+
+/// One file held against the rest of its size: a copy, a stranger with the same
+/// ends, one that differs at the start, its own hard link, and one since grown.
+#[test]
+#[cfg(unix)]
+fn one_file_against_its_size() {
+    let d = Dir::new("against");
+    let mut body = vec![b'a'; 20_000];
+    let (one, _) = d.file("one", &body);
+    let (copy, _) = d.file("copy", &body);
+    body[10_000] = b'b';
+    let (middle, _) = d.file("middle", &body);
+    body[10_000] = b'a';
+    body[0] = b'z';
+    let (head, _) = d.file("head", &body);
+    let link = d.0.join("link").to_string_lossy().into_owned();
+    std::fs::hard_link(&one, &link).expect("link");
+    let (grown, _) = d.file("grown", &vec![b'a'; 20_001]);
+    let gone = d.0.join("gone").to_string_lossy().into_owned();
+
+    let others = [copy, middle, head, link, grown, gone];
+    let (said, read) = against(&one, &others, u64::MAX);
+    assert_eq!(
+        said,
+        [
+            Verdict::Same,
+            Verdict::Differs,
+            Verdict::Differs,
+            Verdict::Linked,
+            Verdict::Differs,
+            Verdict::Unreadable
+        ]
+    );
+    assert!(read > 0);
+}
+
+/// Out of budget for the whole, a pair whose ends agree is said to, and no
+/// more; out of budget for the ends, nothing is said at all.
+#[test]
+fn a_budget_says_how_far_it_got() {
+    let d = Dir::new("against-budget");
+    let body = vec![b'a'; 100_000];
+    let (one, _) = d.file("one", &body);
+    let (copy, _) = d.file("copy", &body);
+    let ends = 4 * 2 * EDGE;
+    let (said, read) = against(&one, std::slice::from_ref(&copy), ends);
+    assert_eq!(said, [Verdict::Ends]);
+    assert!(read <= ends);
+    let (said, read) = against(&one, &[copy], 0);
+    assert_eq!((said, read), (vec![Verdict::Unread], 0));
+}
+
+/// Small enough to be all ends, still compared byte for byte: the mark is a
+/// digest, and a digest does not decide a deletion.
+#[test]
+fn a_small_file_is_compared_not_digested() {
+    let d = Dir::new("against-small");
+    let (one, _) = d.file("one", b"abc");
+    let (same, _) = d.file("same", b"abc");
+    let (other, _) = d.file("other", b"abd");
+    let (said, _) = against(&one, &[same, other], u64::MAX);
+    assert_eq!(said, [Verdict::Same, Verdict::Differs]);
+}
+
+#[test]
+fn a_verdict_survives_its_word() {
+    for v in [
+        Verdict::Linked,
+        Verdict::Same,
+        Verdict::Ends,
+        Verdict::Differs,
+        Verdict::Unreadable,
+        Verdict::Unread,
+    ] {
+        assert_eq!(Verdict::from_token(v.token()), v);
+    }
+}

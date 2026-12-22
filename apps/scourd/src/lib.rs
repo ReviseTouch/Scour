@@ -8,6 +8,7 @@ mod documents;
 mod drawn;
 mod handle;
 mod live;
+mod member_preview;
 mod resources;
 #[cfg(windows)]
 mod service;
@@ -285,6 +286,9 @@ pub(crate) fn run(args: Args) -> Result<()> {
         .state
         .clone()
         .unwrap_or_else(|| wire::state_dir(&config));
+    if args.state.is_none() {
+        wire::keep_private(&state);
+    }
     let kept = handle::Kept::open(state, config.clone());
     let plan = kept.plan();
     documents::start(
@@ -306,7 +310,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
         }
         Err(e) => return Err(e),
     };
-    let engine = wire::engine(&config, Arc::clone(&index), &plan.sources, 0);
+    let engine = wire::engine(&config, &kept.dir, Arc::clone(&index), &plan.sources, 0);
     kept.apply_reading(&engine);
     wire::tune(&kept.settings.lock().unwrap_or_else(|p| p.into_inner()));
 
@@ -360,7 +364,7 @@ pub(crate) fn run(args: Args) -> Result<()> {
     } else {
         live::Walk::Nothing
     };
-    live::start(live.engine(), walk);
+    live::start(live.engine(), walk, None);
     live::follow_disks(Arc::clone(&live), Arc::clone(&kept));
     documents::ahead::start(Arc::clone(&live), Arc::clone(&kept));
     if !args.in_process {
@@ -418,58 +422,11 @@ pub(crate) fn run(args: Args) -> Result<()> {
             documents.flush();
         }
     };
-    // A Mac's key is held on the main thread, where Carbon delivers it, so
-    // the accept loop takes another; when that ends, so does the process.
-    #[cfg(target_os = "macos")]
-    {
-        let serving = std::thread::spawn(move || {
-            serve();
-            again();
-            std::process::exit(0);
-        });
-        hold_key();
-        let _ = serving.join();
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        serve();
-        if !args.in_process {
-            again();
-        }
+    serve();
+    if !args.in_process {
+        again();
     }
     Ok(())
-}
-
-/// Hold the key that opens Scour, for as long as this process lives: nothing
-/// else of Scour's stays running, and a Mac keeps no list of keys a program
-/// may add to. Pressed, it opens the face somebody last switched to. Returns
-/// at once where there is no session to hold a key in.
-#[cfg(target_os = "macos")]
-fn hold_key() {
-    let keys = scour_hotkey::Hotkey::detect();
-    let Some(file) = keys.tools().kept.clone() else {
-        return;
-    };
-    let launcher = keys.command();
-    let window = keys
-        .tools()
-        .exe
-        .as_deref()
-        .and_then(std::path::Path::parent)
-        .map(|dir| dir.join("scour-gui"));
-    scour_hotkey::listen(&file, move || {
-        let started = std::process::Command::new(&launcher).spawn().or_else(|e| {
-            // No launcher beside this program: the window is what there is.
-            window
-                .as_ref()
-                .map_or(Err(e), |gui| std::process::Command::new(gui).spawn())
-        });
-        match started {
-            // Waited for, on a thread of its own, or it stays a zombie.
-            Ok(mut child) => drop(std::thread::spawn(move || child.wait())),
-            Err(e) => scour_core::note!("scourd: the key was pressed and nothing opened: {e}"),
-        }
-    });
 }
 
 #[cfg(feature = "memory-trace")]

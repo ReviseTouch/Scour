@@ -87,6 +87,44 @@ impl Engine {
             flush(&mut buf, &mut stopped);
             return Ok(wrote);
         }
+        if let Some(only) = ast.in_zip_mode() {
+            if !only {
+                self.shared.index.scan(
+                    &scour_core::ScanRequest {
+                        query: ast.without_in_zip(),
+                    },
+                    &mut |hit| {
+                        sheet.row(hit, &mut buf);
+                        wrote += 1;
+                        if buf.len() >= EXPORT_CHUNK {
+                            return flush(&mut buf, &mut stopped);
+                        }
+                        true
+                    },
+                )?;
+            }
+            if !stopped {
+                let roots = self.roots();
+                crate::zips::for_each_member_hit(
+                    self.shared.index.as_ref(),
+                    &roots,
+                    &self.shared.zips,
+                    &ast,
+                    |hit| {
+                        sheet.row(hit, &mut buf);
+                        wrote += 1;
+                        if buf.len() >= EXPORT_CHUNK {
+                            return flush(&mut buf, &mut stopped);
+                        }
+                        true
+                    },
+                )?;
+            }
+            if !stopped {
+                flush(&mut buf, &mut stopped);
+            }
+            return Ok(wrote);
+        }
         let scanned = self.shared.index.scan(
             &scour_core::ScanRequest {
                 query: self.shared.ast(query),
@@ -113,12 +151,30 @@ impl Engine {
         self.shared.reading();
         let ast = self.shared.ast(query);
         let reads = crate::content::plan(&ast).is_some();
+        let clean = crate::content::without(ast.clone());
+        let zip_mode = clean.in_zip_mode();
         // Of the candidates, when the query reads contents: what kinds hold
         // the text is not known until every one of them is read.
-        let mut res = self.shared.index.facets(&FacetRequest {
-            query: crate::content::without(ast.clone()),
-            by,
-        })?;
+        let mut res = if zip_mode == Some(true) {
+            FacetResponse::default()
+        } else {
+            self.shared.index.facets(&FacetRequest {
+                query: clean.without_in_zip(),
+                by: by.clone(),
+            })?
+        };
+        if let Some(only) = zip_mode {
+            let roots = self.roots();
+            crate::zips::fold_facets(
+                self.shared.index.as_ref(),
+                &roots,
+                &self.shared.zips,
+                &clean,
+                only,
+                &by,
+                &mut res,
+            )?;
+        }
         // But the total is the list's length in every face, so it is the
         // reading's: the files found, not the files there are to read.
         if reads {
@@ -160,10 +216,15 @@ impl Engine {
     /// query is the `du` question. Parsed here, so a frontend sends only typed text.
     pub fn usage(&self, path: &str, top: u32, query: &str) -> Result<scour_core::UsageResponse> {
         self.shared.reading();
+        // What fills a disk is all of it, whosever it is.
+        let asked = match query.trim() {
+            "" => scour_core::Ast::default(),
+            _ => self.shared.ast(query),
+        };
         self.shared.index.usage(&scour_core::UsageRequest {
             path: path.to_owned(),
             top,
-            query: self.shared.ast(query),
+            query: asked,
         })
     }
 
@@ -175,13 +236,30 @@ impl Engine {
         opts: &scour_dupes::Options,
     ) -> Result<scour_dupes::Report> {
         self.shared.reading();
-        let mut query = format!("file: size:>={}", opts.min_size);
+        let mut groups = vec![
+            scour_core::Group {
+                alts: vec![(false, scour_core::Match::IsDir(false))],
+            },
+            scour_core::Group {
+                alts: vec![(
+                    false,
+                    scour_core::Match::Size(
+                        scour_core::Cmp::Ge,
+                        opts.min_size.min(i64::MAX as u64) as i64,
+                    ),
+                )],
+            },
+        ];
         if !under.is_empty() {
-            // Quoted: an unquoted path with a space becomes two terms.
-            query.push_str(&format!(" under:\"{under}\""));
+            groups.push(scour_core::Group {
+                alts: vec![(false, scour_core::Match::Under(under.to_owned()))],
+            });
         }
         let found = self.shared.index.search(&SearchRequest {
-            query: scour_query::parse(&query),
+            query: scour_core::Ast {
+                groups,
+                ..Default::default()
+            },
             sort: SortKey::Size,
             descending: true,
             page: Page {

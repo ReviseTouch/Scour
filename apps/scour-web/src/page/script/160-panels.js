@@ -371,6 +371,8 @@
     const rows = DISK_LIST.map(({ volume: v, state, seen }) => {
       const on = INDEXED.has(state);
       const s = seen || {};
+      /* Not indexed as a whole, but a folder of it is. */
+      const some = state === "manual" && (s.walked || s.live || s.walking);
       /* A share is asked neither: a dead one would hold the list up. */
       const size = v.size
         ? " · " + bytes(v.size) + " · " + T("{size} free").replace("{size}", bytes(v.free || 0))
@@ -381,7 +383,7 @@
         ` aria-label="${esc(T("index this disk"))}" />` +
         `<span class="disk"><span class="name">${esc(diskName(v))}</span>` +
         `<span class="aside">${esc(diskWord("kinds", v.kind) + size + " · " +
-                                   diskWord("states", state))}</span>` +
+                                   (some ? T("some folders indexed") : diskWord("states", state)))}</span>` +
         `<code>${esc(v.roots.join("  "))}</code>` +
         (on ? `<span class="aside">${esc(keeping(s.walked, s.live, s.changed, s.walking))}</span>` : "") +
         `</span></label>` + (on && v.roots[0] ? refreshBtn(v.roots[0], s.walking) : "") + `</li>`;

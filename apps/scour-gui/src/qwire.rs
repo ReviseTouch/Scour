@@ -49,6 +49,7 @@ pub struct QueryBar {
     /// Moved by each new ask and each hiding: a wait still running for an
     /// older one sends nothing.
     narrow_gen: u64,
+    last_live_narrow: Option<std::time::Instant>,
     /// The line switched off in the settings: nothing is asked for it.
     pub narrow_off: bool,
     pub narrow_pinned: bool,
@@ -57,8 +58,8 @@ pub struct QueryBar {
     narrow_usage: Option<scour_core::UsageResponse>,
     /// Group, label, count and the term a press writes.
     chips: Vec<(&'static str, String, u64, String)>,
-    /// How many files each size band would leave, as asked.
-    narrow_sizes: [Option<u64>; 4],
+    /// The line's facet questions, offered to the rail's walk of the same query.
+    ride: Option<Ride>,
     /// How many months the time lens's calendar is moved back from today's.
     pub(crate) cal_back: i64,
     /// How wide the window draws each word a capsule shows in its own face —
@@ -93,6 +94,30 @@ impl QueryBar {
             ..QueryBar::default()
         }
     }
+
+    /// Mark the narrowing line stale when a live refresh changed the page or total.
+    pub fn invalidate_narrow_if_changed(
+        &mut self,
+        query: &str,
+        rows_changed: bool,
+        total: u64,
+    ) -> bool {
+        let crossed_two = (self.narrow_total < 2) != (total < 2);
+        if !crossed_two {
+            if (!rows_changed && self.narrow_total == total) || query.trim().is_empty() {
+                return false;
+            }
+            if self
+                .last_live_narrow
+                .is_some_and(|t| t.elapsed() < std::time::Duration::from_secs(5))
+            {
+                return false;
+            }
+        }
+        self.last_live_narrow = Some(std::time::Instant::now());
+        self.narrow_revision = u64::MAX;
+        true
+    }
 }
 
 /// Whether drawing also opens, follows or leaves the lens.
@@ -124,7 +149,7 @@ pub fn place_term(path: &str) -> String {
 }
 
 fn with_env<R>(cat: &Catalogue, places: &[(String, String)], f: impl FnOnce(&Env) -> R) -> R {
-    let tr = |m: &str| cat.get(m).into_owned();
+    let tr = |m: &str| crate::worded(cat, m);
     let home = home();
     f(&Env {
         tr: &tr,
@@ -323,6 +348,7 @@ fn show_lens(w: &MainWindow, qb: &mut QueryBar, cat: &Catalogue) {
             stays: i.stays || i.dir.is_some(),
             icon: i.icon.into(),
             key: i.key.as_str().into(),
+            chord: i.chord.as_str().into(),
             held: i.held,
         })
         .collect();
@@ -340,6 +366,9 @@ fn show_lens(w: &MainWindow, qb: &mut QueryBar, cat: &Catalogue) {
     w.set_lens_foot(o.foot.as_str().into());
     w.set_lens_said(if counted {
         cat.get("results it would leave").as_ref().into()
+    } else if o.kind == lens::Lens::Launch {
+        // The key that opens this list, where the numbers would stand.
+        crate::wiring::keys::menu_key("add-filter", "").into()
     } else {
         slint::SharedString::new()
     });
@@ -570,16 +599,64 @@ pub fn narrow(
     slint::Timer::single_shot(
         std::time::Duration::from_millis(NARROW_IDLE_MS),
         move || {
-            let s = state.borrow();
+            let mut s = state.borrow_mut();
             if s.qb.narrow_gen != mine || s.query_revision != revision {
                 return;
             }
+            let carried = s.qb.ride.as_ref().is_some_and(|r| r.taken);
+            // Not taken yet: the line asks alone, and the rail no longer may.
+            if !carried {
+                s.qb.ride = None;
+            }
             drop(s);
+            crate::trace(&format!(
+                "narrow {revision}: {}",
+                if carried {
+                    "rides the rail"
+                } else {
+                    "asks alone"
+                }
+            ));
             for ask in asks {
+                if carried && matches!(ask, Ask::Narrow { slot: 0, .. }) {
+                    continue;
+                }
                 link.send(ask);
             }
         },
     );
+}
+
+/// The narrowing line's questions waiting for the rail's walk of the same
+/// query: the rail goes out first, and a ride it did not take is asked alone.
+struct Ride {
+    revision: u64,
+    narrow_gen: u64,
+    query: String,
+    taken: bool,
+}
+
+/// The line's questions, for the rail's request of this query and revision;
+/// none when the line asks on its own.
+pub fn board(s: &mut State, revision: u64, query: &str) -> Vec<scour_core::FacetBy> {
+    let asked = s.qb.narrow_gen;
+    match s.qb.ride.as_mut() {
+        Some(r) if r.revision == revision && r.narrow_gen == asked && r.query == query.trim() => {
+            r.taken = true;
+            // The rail asks for kinds already.
+            let mut by = crate::qnarrow::groups();
+            by.retain(|b| !matches!(b, scour_core::FacetBy::Kind));
+            by
+        }
+        _ => Vec::new(),
+    }
+}
+
+/// The rail's reply for this revision also answers the narrowing line.
+pub fn carried(s: &State, revision: u64) -> bool {
+    s.qb.ride
+        .as_ref()
+        .is_some_and(|r| r.taken && r.revision == revision && r.narrow_gen == s.qb.narrow_gen)
 }
 
 /// How long the query has to stay as it is before the narrowing line asks.
@@ -613,15 +690,18 @@ fn narrow_asks(w: &MainWindow, s: &mut State, cat: &Catalogue, total: u64) -> Op
     {
         return None;
     }
+    let same_query = s.qb.narrow_for == text;
     s.qb.narrow_gen += 1;
     s.qb.narrow_for = text.clone();
     s.qb.narrow_revision = s.query_revision;
     s.qb.narrow_total = total;
     s.qb.narrow_facets = None;
     s.qb.narrow_usage = None;
-    s.qb.narrow_sizes = [None; 4];
-    s.qb.chips.clear();
-    show_chips(w, &s.qb, cat);
+    s.qb.ride = None;
+    if !same_query || total < 2 {
+        s.qb.chips.clear();
+        show_chips(w, &s.qb, cat);
+    }
     let ts = lens::terms(&text);
     let mut asks = Vec::new();
     if total < 2 || lens::reads(&text) {
@@ -633,27 +713,20 @@ fn narrow_asks(w: &MainWindow, s: &mut State, cat: &Catalogue, total: u64) -> Op
         slot: 0,
         request: scour_proto::Request::Facets {
             query: text.clone(),
-            by: vec![
-                scour_core::FacetBy::Kind,
-                scour_core::FacetBy::Ext { top: 6 },
-                scour_core::FacetBy::Age {
-                    edges: vec![1, 7, 30, 365],
-                },
-            ],
+            by: crate::qnarrow::groups(),
         },
     });
-    // What each size band would leave: one count apiece, asked beside the rest.
-    if !ts.iter().any(|t| t.field == Some("size") && !t.not) {
-        for (i, (term, _)) in SIZE_CHIPS.iter().enumerate() {
-            asks.push(Ask::Narrow {
-                query_revision: revision,
-                slot: 2 + i as u32,
-                request: scour_proto::Request::Count {
-                    query: format!("{text} size:{term}"),
-                    cap: 1_000_000,
-                },
-            });
-        }
+    // The rail walks this query once more, unless it is already asked for this
+    // revision or counted without a term of its own: those questions go with it.
+    let rail_whole = scour_query::without(&text, &["kind"]).is_none()
+        && scour_query::without(&text, &["dm"]).is_none();
+    if s.background_query != Some(revision) && rail_whole {
+        s.qb.ride = Some(Ride {
+            revision,
+            narrow_gen: s.qb.narrow_gen,
+            query: text.trim().to_owned(),
+            taken: false,
+        });
     }
     let home = home();
     if !home.is_empty()
@@ -677,14 +750,6 @@ fn narrow_asks(w: &MainWindow, s: &mut State, cat: &Catalogue, total: u64) -> Op
     Some(asks)
 }
 
-/// The size bands a chip offers, as the term and the msgid that names them.
-const SIZE_CHIPS: [(&str, &str); 4] = [
-    ("<100kb", "under 100 KB"),
-    (">1mb", "over 1 MB"),
-    (">100mb", "over 100 MB"),
-    (">1gb", "over 1 GB"),
-];
-
 /// An answer for the narrowing line.
 pub fn narrowed(
     w: &MainWindow,
@@ -698,13 +763,8 @@ pub fn narrowed(
         return;
     }
     match reply {
-        Response::Facets(f) => s.qb.narrow_facets = Some(f),
+        Response::Facets(f) if slot == 0 => s.qb.narrow_facets = Some(f),
         Response::Usage(u) => s.qb.narrow_usage = Some(u),
-        // A count that stopped at its cap is not a number to print: the band
-        // is left out rather than offered as "1.000.000".
-        Response::Count { total, capped, .. } if (2..6).contains(&slot) => {
-            s.qb.narrow_sizes[(slot - 2) as usize] = Some(if capped { 0 } else { total });
-        }
         _ => return,
     }
     let text = s.qb.narrow_for.clone();
@@ -753,7 +813,11 @@ pub fn narrowed(
     if !has("dm") {
         // The bands are apart (a file is in the first it is not older than),
         // and a chip says "within": each one counts the ones before it too.
-        let bands = group(|b| matches!(b, scour_core::FacetBy::Age { .. }));
+        let bands =
+            s.qb.narrow_facets
+                .as_ref()
+                .map(|f| crate::qnarrow::ages(f, &crate::qnarrow::AGES).to_vec())
+                .unwrap_or_default();
         let mut within = 0;
         for (key, label, term) in [
             ("1", "last 24 hours", "dm:24h"),
@@ -768,8 +832,12 @@ pub fn narrowed(
         }
     }
     if !has("size") {
-        for (i, (term, label)) in SIZE_CHIPS.iter().enumerate() {
-            if let Some(n) = s.qb.narrow_sizes[i]
+        let sizes =
+            s.qb.narrow_facets
+                .as_ref()
+                .map_or([None; 4], crate::qnarrow::size_counts);
+        for ((term, label, _), n) in crate::qnarrow::SIZE_CHIPS.iter().zip(sizes) {
+            if let Some(n) = n
                 && n > 0
                 && n < all
             {
@@ -799,6 +867,14 @@ pub fn narrowed(
             chips.push(("under", shown, c.files, term));
         }
     }
+    crate::trace(&format!(
+        "narrowed {revision} slot {slot}: {}",
+        chips
+            .iter()
+            .map(|c| c.3.as_str())
+            .collect::<Vec<_>>()
+            .join(" ")
+    ));
     s.qb.chips = chips;
     show_chips(w, &s.qb, cat);
 }
@@ -816,7 +892,33 @@ fn show_chips(w: &MainWindow, qb: &QueryBar, _cat: &Catalogue) {
             icon: (*group).into(),
         })
         .collect();
-    w.set_chips(ModelRc::new(VecModel::from(chips)));
+    let quick = w.get_mac().then(|| quick_chips(&chips));
+    let all = ModelRc::new(VecModel::from(chips));
+    w.set_quick_chips(quick.map_or_else(|| all.clone(), |v| ModelRc::new(VecModel::from(v))));
+    w.set_chips(all);
+}
+
+/// Keep the first three choices per group on the Mac toolbar. All retains counts.
+fn quick_chips(chips: &[crate::Facet]) -> Vec<crate::Facet> {
+    chips
+        .chunk_by(|a, b| a.icon == b.icon)
+        .flat_map(|group| group.iter().take(3).cloned())
+        .collect()
+}
+
+#[test]
+fn quick_choices_keep_group_order() {
+    let chips: Vec<_> = ["kind", "kind", "kind", "kind", "ext"]
+        .into_iter()
+        .enumerate()
+        .map(|(i, icon)| crate::Facet {
+            icon: icon.into(),
+            share: i as f32,
+            ..Default::default()
+        })
+        .collect();
+    let ids: Vec<_> = quick_chips(&chips).iter().map(|c| c.share).collect();
+    assert_eq!(ids, [0., 1., 2., 4.]);
 }
 
 /// A press on a chip: the term goes in, in place of one of the same field;
@@ -881,11 +983,9 @@ pub fn explained(w: &MainWindow, s: &mut State, cat: &Catalogue) {
 
 /// A filter with nothing after its colon, which the caret `at` is not in.
 fn empty_filter(text: &str, at: Option<usize>) -> Option<lens::Term> {
-    lens::terms(text).into_iter().find(|t| {
-        t.field.is_some()
-            && t.value.trim().is_empty()
-            && at.is_none_or(|c| !(c > t.start && c <= t.end))
-    })
+    lens::terms(text)
+        .into_iter()
+        .find(|t| lens::unwritten(t) && at.is_none_or(|c| !(c > t.start && c <= t.end)))
 }
 
 /// A filter with nothing in it does not stay behind: leaving it takes it
@@ -932,7 +1032,7 @@ fn exit(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
         return had;
     }
     // Left with nothing in it, a filter goes rather than stays empty.
-    if t.field.is_some() && t.value.trim().is_empty() {
+    if lens::unwritten(&t) {
         return drop_empty(w, s, None);
     }
     let query = if text[c..].starts_with(char::is_whitespace) {
@@ -965,6 +1065,17 @@ fn spell_short(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
         (st.qb.anchor, st.qb.cursor.min(text.len()))
     };
     anchor == c && frame::spell_at(&text, c).is_some_and(|next| apply_frame_edit(w, s, next))
+}
+
+/// A letter right after `a:`: the `app:` capsule, the letter in it.
+fn spell_app(w: &MainWindow, s: &Rc<RefCell<State>>, ch: &str) -> bool {
+    let text = w.get_query().to_string();
+    let (anchor, c) = {
+        let st = s.borrow();
+        (st.qb.anchor, st.qb.cursor.min(text.len()))
+    };
+    anchor == c
+        && frame::spell_app_at(&text, c, ch).is_some_and(|next| apply_frame_edit(w, s, next))
 }
 
 fn known_field(spans: &[scour_core::Span], t: &lens::Term) -> bool {
@@ -1046,6 +1157,24 @@ fn frame_backspace(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
     frame::backspace(&text, c, |t| known_field(&spans, t))
         .is_some_and(|next| apply_frame_edit(w, s, next))
         || crate::qpair::backspace(w, s)
+}
+
+/// Ctrl+Backspace: what Backspace takes out of a place or a list capsule,
+/// else a word of a capsule's value, and the capsule once it is empty.
+fn frame_backspace_word(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
+    if group_key(w, s, true) {
+        return true;
+    }
+    let text = w.get_query().to_string();
+    let (anchor, c, spans) = {
+        let st = s.borrow();
+        (st.qb.anchor, st.qb.cursor.min(text.len()), st.spans.clone())
+    };
+    if anchor != c {
+        return false;
+    }
+    frame::backspace_word(&text, c, |t| known_field(&spans, t))
+        .is_some_and(|next| apply_frame_edit(w, s, next))
 }
 
 fn frame_delete(w: &MainWindow, s: &Rc<RefCell<State>>) -> bool {
@@ -1391,9 +1520,23 @@ pub fn wire(
     }
     {
         let (weak, state) = (window.as_weak(), Rc::clone(state));
+        window.on_q_backspace_word(move || {
+            weak.upgrade()
+                .is_some_and(|w| frame_backspace_word(&w, &state))
+        });
+    }
+    {
+        let (weak, state) = (window.as_weak(), Rc::clone(state));
         window.on_q_arrow(move |forward| {
             weak.upgrade()
                 .is_some_and(|w| crate::qcaret::arrow(&w, &state, forward))
+        });
+    }
+    {
+        let (weak, state) = (window.as_weak(), Rc::clone(state));
+        window.on_q_term_step(move |forward| {
+            weak.upgrade()
+                .is_some_and(|w| crate::qcaret::term_step(&w, &state, forward))
         });
     }
     {
@@ -1408,10 +1551,10 @@ pub fn wire(
                 (ch.as_str() == " " && {
                     let text = w.get_query().to_string();
                     let c = state.borrow().qb.cursor.min(text.len());
-                    lens::term_at(&text, c).is_some_and(|t| {
-                        c == t.end && t.field.is_some() && t.value.trim().is_empty()
-                    }) && drop_empty(&w, &state, None)
+                    lens::term_at(&text, c).is_some_and(|t| c == t.end && lens::unwritten(&t))
+                        && drop_empty(&w, &state, None)
                 }) || (ch.as_str() == " " && spell_short(&w, &state))
+                    || spell_app(&w, &state, ch.as_str())
                     || crate::qpair::typed(&w, &state, ch.as_str())
                     || frame_before_char(&w, &state, ch.as_str())
             })

@@ -104,6 +104,9 @@ fn widths_for(width: u16, cols: &[&'static scour_ui::Column]) -> Vec<Constraint>
         .collect()
 }
 
+/// The size column's room for `×99+` and the space before it.
+const TWINS_SLOT: usize = 5;
+
 /// What one column says about one hit, as text. Not the name or the path: those
 /// two are drawn from several spans of their own.
 fn value_of(hit: &scour_core::Hit, id: &str, app: &App, width: u16, decimal: char) -> String {
@@ -154,6 +157,22 @@ fn when_of(secs: i64, width: u16) -> String {
 
 pub(super) fn rows(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: (char, char)) {
     let total = app.pages.total();
+    if let (0, Some(there)) = (total, app.elsewhere) {
+        let n = scour_ui::reach::count(there.total, there.capped, |n| format::grouped(n, mark.0));
+        let lines = vec![
+            Line::raw(""),
+            Line::styled(
+                format!("  {}", app.say(scour_ui::reach::SAID).replace("{n}", &n)),
+                Style::new().fg(theme.ink()),
+            ),
+            Line::styled(
+                format!("  {}", app.say("Show them (Enter)")),
+                Style::new().fg(theme.key()),
+            ),
+        ];
+        f.render_widget(Paragraph::new(lines), area);
+        return;
+    }
     // Nothing found and something nearly: a clean rescue card where the rows would be.
     if let (0, Some(similar)) = (total, &app.similar) {
         let count = format!(
@@ -355,10 +374,35 @@ pub(super) fn rows(f: &mut Frame, area: Rect, app: &App, theme: &Theme, mark: (c
                         }
                     }
                     // A path is cut from the front: the end names the folder.
-                    "path" => spans.push(Span::styled(
-                        tail(scour_ui::path::folder(&hit.path), left),
-                        Style::new().fg(theme.ink_3()),
-                    )),
+                    "path" => {
+                        let shown = scour_core::path::archive_location_display(&hit.path);
+                        let loc = shown
+                            .as_deref()
+                            .unwrap_or_else(|| scour_ui::path::folder(&hit.path));
+                        spans.push(Span::styled(
+                            tail(loc, left),
+                            Style::new().fg(theme.ink_3()),
+                        ));
+                    }
+                    // With the count on, the number keeps a slot after it for
+                    // `×3`, four wide, so the marks stand in a column.
+                    "size" if !app.copies_off && left > TWINS_SLOT => {
+                        let room = left - TWINS_SLOT;
+                        let said = cut(&value_of(hit, c.id, app, area.width, mark.1), room);
+                        let pad = room.saturating_sub(said.chars().count());
+                        spans.push(Span::styled(format!("{said}{}", " ".repeat(pad)), line));
+                        let note = if hit.is_dir {
+                            None
+                        } else {
+                            format::twins(hit.twins)
+                        };
+                        if let Some(note) = note {
+                            spans.push(Span::styled(
+                                format!(" {note}"),
+                                Style::new().fg(theme.ink_3()),
+                            ));
+                        }
+                    }
                     _ => spans.push(Span::styled(
                         cut(&value_of(hit, c.id, app, area.width, mark.1), left),
                         line,

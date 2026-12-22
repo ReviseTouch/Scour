@@ -9,6 +9,7 @@ impl Engine {
     /// `usage` is put at every keystroke and never leaves memory.
     pub fn coverage(&self, path: &str) -> Coverage {
         let opts = self.shared.scan();
+        let path = scour_core::path::split_archive_member(path).map_or(path, |(a, _)| a);
         let path = path.trim_end_matches('/');
         let mut names = opts.exclude_dirs.clone();
         names.sort_unstable();

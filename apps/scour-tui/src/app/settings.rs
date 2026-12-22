@@ -203,6 +203,20 @@ impl App {
                 self.say("Typing mistakes").into_owned(),
                 format!("‹ {} ›", self.say(typos)),
             ),
+            (
+                self.say("Applications above the files").into_owned(),
+                format!(
+                    "‹ {} ›",
+                    self.say(if self.apps_above_off { "Off" } else { "On" })
+                ),
+            ),
+            (
+                self.say("Whose files a search shows").into_owned(),
+                format!(
+                    "‹ {} ›",
+                    self.say(scour_ui::reach::WORDS[usize::from(!self.own_only)])
+                ),
+            ),
         ]
     }
 
@@ -216,6 +230,16 @@ impl App {
                     ..Default::default()
                 }
             }
+            2 => {
+                self.apps_above_off = !self.apps_above_off;
+                // Laid out again for the query in sight.
+                let _ = self.apps_follow();
+                scour_settings::Change {
+                    apps_above_off: Some(self.apps_above_off),
+                    ..Default::default()
+                }
+            }
+            3 => return self.reach_to(!self.own_only),
             _ => {
                 let now = match self.typos.as_str() {
                     "off" | "always" => self.typos.clone(),
@@ -230,6 +254,26 @@ impl App {
         };
         self.dirty = true;
         Want::Remember(change)
+    }
+
+    /// Only a person's own files from now on, or the whole system's: kept by the
+    /// service, for every face.
+    pub fn reach_to(&mut self, own: bool) -> Want {
+        self.own_only = own;
+        self.reach_asked = true;
+        self.dirty = true;
+        Want::Remember(scour_settings::Change {
+            reach: Some(if own { "mine" } else { "" }.to_owned()),
+            ..Default::default()
+        })
+    }
+
+    /// The service has a choice: whose files, and the search is asked again.
+    pub fn accepted(&mut self) -> Want {
+        if std::mem::take(&mut self.reach_asked) {
+            return self.typed();
+        }
+        Want::Nothing
     }
 
     /// The query that shows what the search in sight nearly found, in place
@@ -448,7 +492,7 @@ impl App {
             Panel::General => 5,
             // The two rules, a line a folder, and the one that adds.
             Panel::Later => 3 + self.folders.len(),
-            Panel::Searching => 2,
+            Panel::Searching => 3,
             Panel::Lens => self.lens_len(),
             Panel::Keys | Panel::About | Panel::None => 0,
         }

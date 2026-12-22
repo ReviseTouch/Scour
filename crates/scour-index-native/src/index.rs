@@ -4,13 +4,16 @@
 //! is staged and invisible until [`Index::commit`]; a removal goes into an
 //! overlay every search consults at once; a commit turns both into files.
 
+mod airborne;
 mod commit;
 mod doomed;
 mod facets;
 mod flush;
 mod fold;
+mod matching;
 mod meta;
 mod reach;
+pub(crate) use commit::trim_allocator;
 use commit::*;
 use doomed::*;
 use facets::*;
@@ -72,7 +75,7 @@ struct Inner {
     /// Paths whose removal has taken effect for searches but not yet for the
     /// files. A watcher reporting a deletion has a path and nothing else, and a
     /// prefix set holding one path removes exactly it: nothing is under a file.
-    hidden_prefixes: scour_core::PrefixSet,
+    hidden_prefixes: std::sync::Arc<scour_core::PrefixSet>,
     generation: u64,
     /// A generation that has been handed out and not yet reconciled. Between a
     /// scan taking one and the sweep that ends it, folding across the boundary
@@ -85,12 +88,66 @@ struct Inner {
     unwritten: std::collections::HashSet<u64>,
 }
 
+impl Inner {
+    fn snapshot(&self) -> Snapshot {
+        Snapshot {
+            segments: self.segments.clone(),
+            hidden_prefixes: std::sync::Arc::clone(&self.hidden_prefixes),
+        }
+    }
+
+    /// Take these paths out of every answer from now on.
+    fn hide(&mut self, paths: &mut std::collections::HashSet<String>) {
+        if !paths.is_empty() {
+            std::sync::Arc::make_mut(&mut self.hidden_prefixes).extend(paths.drain());
+        }
+    }
+}
+
+/// What the index held at one moment, for a reader to go through with no lock:
+/// the segments share their bytes with the index's own ([`Live`]).
+#[derive(Debug, Default)]
+struct Snapshot {
+    segments: Vec<Live>,
+    hidden_prefixes: std::sync::Arc<scour_core::PrefixSet>,
+}
+
+/// The index, held to be changed. Letting go shows readers the result.
+struct Writing<'a> {
+    index: &'a NativeIndex,
+    inner: parking_lot::RwLockWriteGuard<'a, Inner>,
+}
+
+impl std::ops::Deref for Writing<'_> {
+    type Target = Inner;
+    fn deref(&self) -> &Inner {
+        &self.inner
+    }
+}
+
+impl std::ops::DerefMut for Writing<'_> {
+    fn deref_mut(&mut self) -> &mut Inner {
+        &mut self.inner
+    }
+}
+
+impl Drop for Writing<'_> {
+    fn drop(&mut self) {
+        let shown = std::sync::Arc::new(self.inner.snapshot());
+        *self.index.shown.write() = shown;
+    }
+}
+
 #[derive(Debug)]
 pub struct NativeIndex {
     dir: PathBuf,
     /// Physical directory bytes cached between index-controlled mutations.
     disk_bytes: std::sync::Arc<DirectoryBytes>,
     inner: RwLock<Inner>,
+    /// What readers read: the index as the last writer left it. **A search never
+    /// waits for a writer**, which holds `inner` across syncs and whole batches of
+    /// a walk's checking; nor a writer for a reader, however slow its client.
+    shown: RwLock<std::sync::Arc<Snapshot>>,
     /// Segments in the air, and something to wait on. Separate from `inner`: a
     /// builder thread never takes the index lock, so waiting for a build cannot
     /// deadlock against the lock the build needs.
@@ -100,8 +157,10 @@ pub struct NativeIndex {
     build_failed: std::sync::atomic::AtomicUsize,
     /// Folder sizes, derived and cached, under **their own lock**: building the
     /// prefix sums is 90 ms over two million rows, which under `inner` would stop
-    /// every search for that long. Taken *after* `inner` on every path.
+    /// every search for that long. Taken with `inner` let go.
     sizes: parking_lot::RwLock<crate::sizes::Cache>,
+    /// The rows the last deep page's query matched. See `index/matching.rs`.
+    matching: parking_lot::Mutex<Option<std::sync::Arc<matching::Matching>>>,
     /// Held by whoever is writing published segments down. A client's flush
     /// and the service's own persist both wrote the same segment, and one
     /// truncated a file the other was opening: "`.alive` is 0 bytes".
@@ -118,6 +177,17 @@ pub struct NativeIndex {
 }
 
 impl NativeIndex {
+    fn snapshot(&self) -> std::sync::Arc<Snapshot> {
+        std::sync::Arc::clone(&self.shown.read())
+    }
+
+    fn writing(&self) -> Writing<'_> {
+        Writing {
+            index: self,
+            inner: self.inner.write(),
+        }
+    }
+
     /// The segments as they stand, for a test of another module.
     #[cfg(test)]
     pub(crate) fn with_segments<R>(&self, f: impl FnOnce(&[Live]) -> R) -> R {
@@ -126,20 +196,30 @@ impl NativeIndex {
 
     /// Open the index in `dir`, creating an empty one if there is none.
     pub fn open_or_create(dir: &Path) -> Result<NativeIndex> {
-        std::fs::create_dir_all(dir).map_err(|e| Error::io(&e, &dir.to_string_lossy()))?;
+        crate::durable::private_dir(dir)?;
         // Before anything is read: a second writer here does not merely lose an
         // update, it calls `File::create` on a file the first one has mmapped.
         let lock = DirLock::acquire(dir)?;
         // **Only a missing manifest means a new index.** Any other error read as
         // `Meta::default()` says the index holds nothing, and `sweep_orphans`
         // then erases every segment on disk.
-        let meta: Meta = match std::fs::read_to_string(dir.join(META_FILE)) {
+        let mut meta: Meta = match std::fs::read_to_string(dir.join(META_FILE)) {
             Ok(s) => serde_json::from_str(&s).map_err(|e| Error::IndexCorrupt {
                 detail: format!("{META_FILE}: {e}"),
             })?,
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => Meta::default(),
             Err(e) => return Err(Error::io(&e, &dir.join(META_FILE).to_string_lossy())),
         };
+        if meta.format == 13 {
+            for s in &meta.segments {
+                Live::reclassify_kinds(dir, s.number, s.generation)?;
+            }
+            meta.format = FORMAT;
+            let json = serde_json::to_string_pretty(&meta).map_err(|e| Error::Io {
+                detail: e.to_string(),
+            })?;
+            replace_synced(&dir.join(META_FILE), json.as_bytes())?;
+        }
         if meta.format != FORMAT {
             // Not damaged — written by another version, and nothing is lost:
             // every row came from the filesystem. `discard` is how to act on it.
@@ -149,26 +229,33 @@ impl NativeIndex {
             });
         }
         let mut segments = Vec::with_capacity(meta.segments.len());
+        let mut sources = Vec::new();
         for s in &meta.segments {
-            segments.push(Live::open(dir, s.number, s.generation)?);
+            let live = Live::open(dir, s.number, s.generation)?;
+            live.collect_sources(&mut sources);
+            segments.push(live);
         }
         sweep_orphans(dir, &meta);
         let disk_bytes = std::sync::Arc::new(DirectoryBytes::new(dir));
+        let inner = Inner {
+            segments,
+            sources,
+            generation: meta.generation,
+            next_segment: meta.next_segment,
+            ..Inner::default()
+        };
         Ok(NativeIndex {
             dir: dir.to_owned(),
             disk_bytes,
-            inner: RwLock::new(Inner {
-                segments,
-                generation: meta.generation,
-                next_segment: meta.next_segment,
-                ..Inner::default()
-            }),
+            shown: RwLock::new(std::sync::Arc::new(inner.snapshot())),
+            inner: RwLock::new(inner),
             building: std::sync::Arc::new((
                 parking_lot::Mutex::new(Building::default()),
                 parking_lot::Condvar::new(),
             )),
             build_failed: std::sync::atomic::AtomicUsize::new(0),
             sizes: parking_lot::RwLock::new(crate::sizes::Cache::default()),
+            matching: parking_lot::Mutex::new(None),
             persisting: parking_lot::Mutex::new(()),
             #[cfg(test)]
             fold_gate: parking_lot::Mutex::new(None),
@@ -228,18 +315,20 @@ impl NativeIndex {
         }
         inner.meta_dirty = false;
         let erase = std::mem::take(&mut inner.pending_erase);
-        self.disk_bytes.changing(|| {
-            for number in erase {
-                Live::erase(&self.dir, number);
-            }
+        let left = self.disk_bytes.changing(|| {
+            erase
+                .into_iter()
+                .filter(|&number| !Live::erase(&self.dir, number))
+                .collect::<Vec<_>>()
         });
+        // Tried again with the next manifest, once whoever reads it is done.
+        inner.pending_erase.extend(left);
         Ok(())
     }
 
     /// Hand each segment to `f`. For diagnostics that need to see inside.
     pub fn for_each_segment(&self, f: &mut dyn FnMut(usize, &Segment<'_>)) -> Result<()> {
-        let inner = self.inner.read();
-        for (i, live) in inner.segments.iter().enumerate() {
+        for (i, live) in self.snapshot().segments.iter().enumerate() {
             f(i, &live.view()?);
         }
         Ok(())
@@ -250,7 +339,7 @@ impl NativeIndex {
     /// `accepts` is handed the folded name rather than the spelled one.
     fn for_each_match(
         &self,
-        inner: &Inner,
+        inner: &Snapshot,
         query: &scour_core::Ast,
         mut f: impl FnMut(&mut Spelled, &Segment<'_>, usize) -> bool,
     ) -> Result<()> {
@@ -280,8 +369,11 @@ impl NativeIndex {
 impl Index for NativeIndex {
     fn apply(&self, changes: &mut dyn Iterator<Item = Change>) -> Result<ApplyReport> {
         let began = Instant::now();
-        let mut inner = self.inner.write();
+        let mut inner = self.writing();
         let mut report = ApplyReport::default();
+        // Removals of this batch, hidden together: each time the set grows it is
+        // sorted whole, and four thousand deletions one at a time were as many sorts.
+        let mut hiding: std::collections::HashSet<String> = std::collections::HashSet::new();
         for c in changes {
             match c {
                 Change::Upsert(e) => {
@@ -291,14 +383,21 @@ impl Index for NativeIndex {
                     // A file that was removed and has come back must stop being
                     // hidden. Behind the emptiness test because asking a set
                     // about a path it does not hold still costs hashing it.
+                    if !hiding.is_empty() {
+                        hiding.remove(e.path.trim_end_matches('/'));
+                    }
                     if !inner.hidden_prefixes.is_empty() {
-                        inner.hidden_prefixes.forget(&e.path);
+                        std::sync::Arc::make_mut(&mut inner.hidden_prefixes).forget(&e.path);
                     }
                     let d = digest(e.id.source, &e.path);
                     // `get`, not `[]`: the cost of being sure is nothing, and of
                     // being wrong a panic inside a write lock in a service.
                     match inner.staged_at.get(&d).copied() {
-                        Some(i) if inner.staged.get(i).is_some_and(|s| s.path == e.path) => {
+                        Some(i)
+                            if inner.staged.get(i).is_some_and(|s| {
+                                s.id.source == e.id.source && s.path == e.path
+                            }) =>
+                        {
                             inner.staged[i] = e
                         }
                         _ => {
@@ -311,11 +410,12 @@ impl Index for NativeIndex {
                     if inner.staged.len() >= MAX_STAGED {
                         // The one place a build may happen elsewhere: a buffer
                         // overflowing during a walk, with nothing waiting on it.
+                        inner.hide(&mut hiding);
                         self.flush_maybe_elsewhere(&mut inner, true)?;
                     }
                 }
                 Change::RemoveSubtree { path } => {
-                    inner.hidden_prefixes.extend([path]);
+                    hiding.insert(path.trim_end_matches('/').to_owned());
                     report.subtrees_removed += 1;
                 }
                 // Walking the subtree again is the engine's job; what comes
@@ -323,6 +423,7 @@ impl Index for NativeIndex {
                 Change::Rescan { .. } => {}
             }
         }
+        inner.hide(&mut hiding);
         // Moved out of `upserted` rather than added beside it: a spared entry was
         // counted as an upsert on the way in and `seen()` adds the two.
         // Saturating because the spared batch is not always the staged one.
@@ -332,7 +433,7 @@ impl Index for NativeIndex {
         if std::env::var_os("SCOUR_SPARE_TRACE").is_some() {
             let n = report.seen().max(1);
             scour_core::note!(
-                "scourd: apply {n} kayit, {:.0?} ({:.2} us/kayit, sparing dahil)",
+                "scourd: apply {n} entries, {:.0?} ({:.2} us/entry, including sparing)",
                 began.elapsed(),
                 began.elapsed().as_secs_f64() * 1e6 / n as f64,
             );
@@ -344,7 +445,7 @@ impl Index for NativeIndex {
         // Rows still being written would be stamped with the generation they
         // were staged under and judged by the one that starts here.
         self.settle()?;
-        let mut inner = self.inner.write();
+        let mut inner = self.writing();
         // Whatever was open is finished: callers scan one at a time. **Closed
         // before the flush**, or the flush spares rows into marks the `clear`
         // below throws away, leaving them unwritten *and* unstamped.
@@ -370,7 +471,7 @@ impl Index for NativeIndex {
     /// at the next manifest, and staged rows that never landed go too.
     fn clear(&self) -> Result<u64> {
         self.settle()?;
-        let mut inner = self.inner.write();
+        let mut inner = self.writing();
         self.flush(&mut inner)?;
         let mut gone = 0u64;
         let mut touched = Vec::new();
@@ -386,7 +487,7 @@ impl Index for NativeIndex {
                 touched.push(live.number);
             }
         }
-        inner.hidden_prefixes = scour_core::PrefixSet::default();
+        inner.hidden_prefixes = Default::default();
         if gone > 0 {
             inner.dirty_alive.extend(touched);
             self.write_dirty_alive(&mut inner)?;
@@ -409,7 +510,7 @@ impl Index for NativeIndex {
             })
         };
         self.settle()?;
-        let mut inner = self.inner.write();
+        let mut inner = self.writing();
         self.flush(&mut inner)?;
         let mut gone = 0u64;
         let mut touched = vec![false; inner.segments.len()];
@@ -461,7 +562,7 @@ impl Index for NativeIndex {
 
     fn forget(&self, source: SourceId) -> Result<u64> {
         self.settle()?;
-        let mut inner = self.inner.write();
+        let mut inner = self.writing();
         self.flush(&mut inner)?;
         let mut gone = 0u64;
         let mut touched = vec![false; inner.segments.len()];
@@ -519,7 +620,7 @@ impl Index for NativeIndex {
     /// Close a generation that ended without a sweep — a cancelled walk, an
     /// unreadable root.
     fn abandon_generation(&self, generation: u64) -> Result<()> {
-        let mut inner = self.inner.write();
+        let mut inner = self.writing();
         close_generation(&mut inner, generation);
         // The marks are worthless without the sweep that would have read them,
         // and a marked segment cannot be folded, which stops compaction.
@@ -535,8 +636,7 @@ impl Index for NativeIndex {
     fn fresh(&self, generation: u64) -> u64 {
         // A pass writes nothing for a row it found unchanged, so the rows stamped
         // with its generation are exactly the ones it had to write.
-        let inner = self.inner.read();
-        inner
+        self.snapshot()
             .segments
             .iter()
             .filter(|s| s.generation == generation)
@@ -545,14 +645,24 @@ impl Index for NativeIndex {
     }
 
     fn release_memory(&self) {
-        for live in &self.inner.read().segments {
+        for live in &self.snapshot().segments {
             live.release_pages();
+        }
+        if let Some(mut inner) = self.inner.try_write() {
+            if inner.staged.is_empty() {
+                inner.staged.shrink_to_fit();
+                inner.staged_at.shrink_to_fit();
+            }
+            if inner.open.is_none() && inner.seen.is_empty() {
+                inner.seen.shrink_to_fit();
+            }
         }
         // And the folder totals, 20 MB on this machine once anything was
         // ordered by size: rebuilt in a third of a second when next asked,
         // which an idle service can afford and a small machine cannot the
         // other way round.
         self.sizes.write().clear();
+        *self.matching.lock() = None;
         // And what a query's buffers left in glibc's arenas, freed but kept.
         trim_allocator();
     }
@@ -583,12 +693,11 @@ impl Index for NativeIndex {
         self.search_segments(req)
     }
 
-    /// Every matching row, built one at a time and handed over. **The read lock is
-    /// held throughout**, so a scan delays the watcher's next commit; releasing it
-    /// between segments would let a commit renumber rows underneath the walk. Rows
-    /// arrive in the index's own order, not a sorted one.
+    /// Every matching row, built one at a time and handed over. From a
+    /// [`Snapshot`], so however slowly `f` takes them nobody waits, and what
+    /// changes meanwhile is not in it. Rows arrive in the index's own order.
     fn scan(&self, req: &ScanRequest, f: &mut dyn FnMut(&Hit) -> bool) -> Result<u64> {
-        let inner = self.inner.read();
+        let inner = self.snapshot();
         let mut rows = 0u64;
         self.for_each_match(&inner, &req.query, |names, seg, row| {
             let Some(name) = names.of(seg, row) else {
@@ -602,12 +711,60 @@ impl Index for NativeIndex {
         Ok(rows)
     }
 
+    fn shared_sizes(&self, min_size: u64, stop: &dyn Fn() -> bool) -> Result<HashMap<u64, u32>> {
+        let floor = min_size.min(i64::MAX as u64) as i64;
+        let inner = self.snapshot();
+        let mut counts: HashMap<u64, u32> = HashMap::new();
+        for live in &inner.segments {
+            let seg = live.view()?;
+            let doomed = Doomed::new(&seg, &inner.hidden_prefixes);
+            let rows = seg.rows();
+            for block in 0..rows.div_ceil(crate::columns::BLOCK) {
+                if block & 1023 == 0 && stop() {
+                    return Ok(HashMap::new());
+                }
+                if !seg.block_alive(block) {
+                    continue;
+                }
+                if let Some((_, hi)) = seg.cols.block_range(Field::Size, block)
+                    && hi < floor
+                {
+                    continue;
+                }
+                if let Some((lo, _)) = seg.cols.block_range(Field::IsDir, block)
+                    && lo > 0
+                {
+                    continue;
+                }
+                let from = block * crate::columns::BLOCK;
+                let to = (from + crate::columns::BLOCK).min(rows);
+                for row in from..to {
+                    if !seg.is_alive(row) {
+                        continue;
+                    }
+                    let size = seg.num_of(Field::Size, row);
+                    if size < floor || seg.num_of(Field::IsDir, row) != 0 {
+                        continue;
+                    }
+                    if !doomed.is_empty() && doomed.takes(&seg, row, seg.dir_id(row)) {
+                        continue;
+                    }
+                    let slot = counts.entry(size as u64).or_insert(0);
+                    *slot = slot.saturating_add(1);
+                }
+            }
+        }
+        counts.retain(|_, &mut n| n > 1);
+        counts.shrink_to_fit();
+        Ok(counts)
+    }
+
     /// What each of these folders weighs and how many files it holds, from prefix
     /// sums over directory numbers — bytes **on disk**, hard links counted once,
-    /// over what this index holds. See `sizes.rs`. Both locks, in this order every
-    /// time: `inner` for reading, the cache for writing.
+    /// over what this index holds. See `sizes.rs`. Built without the index's own
+    /// lock: it reads every row.
     fn subtree_sizes(&self, paths: &[String]) -> Result<Vec<Option<(u64, u64)>>> {
-        let inner = self.inner.read();
+        let inner = self.snapshot();
         let mut cache = self.sizes.write();
         Ok(cache
             .subtrees(&inner.segments, paths)
@@ -629,7 +786,7 @@ impl Index for NativeIndex {
             .duration_since(std::time::UNIX_EPOCH)
             .map(|d| d.as_secs() as i64)
             .unwrap_or(0);
-        let inner = self.inner.read();
+        let inner = self.snapshot();
         if let Some(mut children) = crate::usage::Children::new(req, now) {
             for live in &inner.segments {
                 children.add_segment(&live.view()?)?;
@@ -653,7 +810,7 @@ impl Index for NativeIndex {
     }
 
     fn stats(&self) -> Result<IndexStats> {
-        let inner = self.inner.read();
+        let inner = self.snapshot();
         let mut entries = 0u64;
         let mut dirs = 0u64;
         let mut largest = 0u64;
@@ -692,3 +849,5 @@ impl Index for NativeIndex {
 
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod tests_shared;

@@ -61,6 +61,22 @@ fn kinds() {
     assert_eq!(kind_of(false, "setup.exe", 0), Kind::Exec);
     assert_eq!(Kind::from_name("klasör"), Some(&[Kind::Dir][..]));
     assert_eq!(Kind::from_name("folder"), Some(&[Kind::Dir][..]));
+    assert_eq!(Kind::from_name("paket"), Some(&[Kind::Package][..]));
+    assert_eq!(
+        Kind::from_name("çıkartılabilir"),
+        Some(&[Kind::Archive, Kind::Package][..])
+    );
+    assert_eq!(
+        Kind::from_name("extractable"),
+        Some(&[Kind::Archive, Kind::Package][..])
+    );
+    assert_eq!(kind_of(false, "backup.zip", 0), Kind::Archive);
+    assert_eq!(kind_of(false, "backup.7z", 0), Kind::Archive);
+    assert_eq!(kind_of(false, "backup.tar.zst", 0), Kind::Archive);
+    assert_eq!(kind_of(false, "app.apk", 0), Kind::Package);
+    assert_eq!(kind_of(false, "lib.jar", 0), Kind::Package);
+    assert_eq!(kind_of(false, "pkg.deb", 0), Kind::Package);
+    assert_eq!(kind_of(false, "ubuntu.iso", 0), Kind::Package);
     assert_eq!(Kind::from_name("nope"), None);
     assert_eq!(Kind::from_u8(Kind::Media.as_u8()), Some(Kind::Media));
 }
@@ -156,6 +172,15 @@ fn every_kind_can_be_asked_for_by_its_own_token() {
         !Kind::OFFERED.contains(&Kind::Media),
         "retired, not offered"
     );
+    for (tr, expected) in [
+        ("çıktı", &[Kind::Build][..]),
+        ("ÇIKTI", &[Kind::Build][..]),
+        ("çalıştırılabilir", &[Kind::Exec][..]),
+        ("çıkartılabilir", &[Kind::Archive, Kind::Package][..]),
+    ] {
+        let folded = crate::text::DefaultFolder::of(tr);
+        assert_eq!(Kind::from_name(&folded), Some(expected), "{tr}");
+    }
 }
 
 #[test]
@@ -211,4 +236,21 @@ fn path_hash_is_stable_and_spread() {
     assert_eq!(a, EntryId::path_hash(SourceId(1), "/home/u/a.txt"));
     assert_ne!(a, EntryId::path_hash(SourceId(1), "/home/u/b.txt"));
     assert_ne!(a, EntryId::path_hash(SourceId(2), "/home/u/a.txt"));
+}
+
+/// An owner's name where the files hold none: on a Mac the person's own
+/// account, which is in the directory service and not in `/etc/passwd`.
+#[cfg(unix)]
+#[test]
+fn the_owner_of_ones_own_files_has_a_name() {
+    // SAFETY: no arguments, no failure.
+    let (uid, gid) = unsafe { (libc::getuid(), libc::getgid()) };
+    for (which, id) in [(Owner::User, uid), (Owner::Group, gid)] {
+        let name = owner_name(which, i64::from(id));
+        assert_ne!(name, id.to_string(), "{which:?} {id} answered as a number");
+    }
+    assert_eq!(owner_name(Owner::User, 0), "root");
+    // No account has it, so it answers as itself, and asks once.
+    assert_eq!(owner_name(Owner::User, 3_999_999_999), "3999999999");
+    assert_eq!(owner_name(Owner::User, 3_999_999_999), "3999999999");
 }

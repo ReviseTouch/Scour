@@ -92,22 +92,55 @@ const SPELLINGS: &[(&str, &[&str])] = &[
     ("fuzzy", &["fuzzy", "typo", "benzer"]),
     ("letters", &["letters", "harfler"]),
     ("app", &["app", "apps", "uygulama"]),
+    ("zip", &["zip", "arsivde", "arşivde"]),
+    ("inzip", &["inzip", "zipte", "ziponly"]),
+    (
+        "withzip",
+        &["withzip", "allzip", "arsivdahil", "arşivdahil"],
+    ),
 ];
+
+/// The fields complete as written, the service's `Takes::Nothing`: with
+/// nothing after the colon they are a filter, not one left unwritten.
+const WHOLE: &[&str] = &["empty", "app", "zip", "inzip", "withzip"];
+
+/// Whether `field` (canonical) is complete with nothing after its colon.
+pub fn whole(field: &str) -> bool {
+    WHOLE.contains(&field)
+}
+
+/// A filter with nothing after its colon that wants something there: `dm:`,
+/// drawn idle and taken out when left; never `app:` or `empty:`, which the
+/// window once took out the moment a space followed them.
+pub fn unwritten(t: &Term) -> bool {
+    t.field.is_some_and(|f| !whole(f)) && t.value.trim().is_empty()
+}
+
+/// Every field the lens answers to, by its canonical name.
+pub fn fields() -> impl Iterator<Item = &'static str> {
+    SPELLINGS.iter().map(|(c, _)| *c)
+}
+
+/// Folded as the service folds a field or facet token: case aside, and the
+/// dotted and dotless i one letter.
+pub(super) fn fold_key(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        for lc in c.to_lowercase() {
+            match lc {
+                '\u{0307}' => {}
+                'ı' => out.push('i'),
+                other => out.push(other),
+            }
+        }
+    }
+    out
+}
 
 /// Folded as the service folds a field's name: case aside, and the dotted
 /// and dotless i one letter, so `sizE:` and `ALTINDA:` are fields.
 fn canonical(name: &str) -> Option<&'static str> {
-    let folded: String = name
-        .chars()
-        .map(|c| {
-            if matches!(c, 'İ' | 'I' | 'ı') {
-                'i'
-            } else {
-                c
-            }
-        })
-        .collect::<String>()
-        .to_lowercase();
+    let folded = fold_key(name);
     SPELLINGS
         .iter()
         .find(|(_, all)| all.contains(&folded.as_str()))
@@ -147,7 +180,7 @@ pub fn term_at(text: &str, caret: usize) -> Option<Term> {
 /// The field a name one letter off is likely to mean: `siz` is `size`,
 /// `udner` is `under`. Only the fields a lens opens for.
 pub fn near_field(name: &str) -> Option<&'static str> {
-    let n: Vec<char> = name.to_lowercase().chars().collect();
+    let n: Vec<char> = fold_key(name).chars().collect();
     let one = |w: &str| {
         let w: Vec<char> = w.chars().collect();
         if n == w || n.len().abs_diff(w.len()) > 1 {
@@ -265,8 +298,8 @@ fn neg(t: &Term) -> &'static str {
 /// The values `kind:` is offered with when nothing has been counted yet: the
 /// service's `KIND_VALUES`, in its order.
 pub const KINDS: &[&str] = &[
-    "folder", "code", "doc", "image", "data", "config", "archive", "exec", "audio", "video",
-    "font", "build", "file",
+    "folder", "code", "doc", "image", "data", "config", "archive", "package", "exec", "audio",
+    "video", "font", "build", "file",
 ];
 
 /// The bands a `dm:` lens offers, newest first.

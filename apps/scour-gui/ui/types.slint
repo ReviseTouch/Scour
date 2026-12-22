@@ -28,6 +28,9 @@ export struct Cell {
     dim: bool,
     // Hover text, where the column has more to say than fits.
     hint: string,
+    // Said quietly after the text, in a slot of its own so the numbers stay
+    // in line: `×3` beside a size held by three files. Empty for most cells.
+    note: string,
 }
 
 /// One line of the screen of keys, from `scour_ui::shortcuts`: a heading on
@@ -51,6 +54,9 @@ export struct HeadInfo {
     // What `sort:` this heading asks for. Empty means it cannot be sorted by.
     sort: string,
     right: bool,
+    // Its place among the headings that sort, from 1: Alt and it sorts.
+    // 0 when it does not sort or is past 9.
+    nth: int,
 }
 
 /// One place a `content:` query found its text in a file: the line's number
@@ -143,6 +149,8 @@ export struct TreeLine {
     cursor: bool,
     // The query finds nothing under it.
     dim: bool,
+    // When it was last written: only a packed file's entries say it.
+    when: string,
 }
 
 // One dot of the scope chip: a disk with something indexed on it, or ringed,
@@ -206,8 +214,21 @@ export struct GrepSlot {
 export struct AppLine {
     name: string,
     about: string,
+    // Where it lives: the program it starts, or its entry.
+    place: string,
     icon: image,
     iconed: bool,
+}
+
+/// Another file of the previewed one's size, as the preview lists it: where it
+/// is, and once read, what it is to the one previewed.
+export struct PeekCopy {
+    // The name first, then the folder: a path cut at its end loses the name.
+    name: string,
+    folder: string,
+    said: string,
+    // The same bytes, read: drawn heavier, never in another colour.
+    same: bool,
 }
 
 export struct Row {
@@ -248,6 +269,9 @@ export struct Row {
     // Opening it would start a program (`scour_core::runs_when_opened`): a
     // double-click shows it in its folder instead.
     runs: bool,
+    // How many files the index holds of exactly this size, this one among
+    // them, when that is more than one: a copy is possible. See `Hit::twins`.
+    twins: int,
 }
 
 /// A slot of the detail list and the row it is showing; `i` is -1 past the
@@ -652,6 +676,8 @@ export struct LensRow {
     // the query already holds one.
     icon: string,
     key: string,
+    // The table's key that adds it from anywhere; empty where none does.
+    chord: string,
     held: bool,
 }
 

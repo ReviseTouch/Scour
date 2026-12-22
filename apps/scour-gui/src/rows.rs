@@ -8,6 +8,7 @@
 use std::cell::{Cell as Flag, RefCell};
 
 use scour_core::{Hit, Kind, text::Folder};
+use scour_show::tile::{self, Tile};
 
 use crate::{Cell, Found, Row};
 
@@ -29,6 +30,9 @@ fn same_row(a: &Row, b: &Row) -> bool {
         && a.has_sys_icon == b.has_sys_icon
         && a.sys_icon == b.sys_icon
         && a.runs == b.runs
+        && a.twins == b.twins
+        && a.found.row_count() == b.found.row_count()
+        && a.found.iter().zip(b.found.iter()).all(|(x, y)| x == y)
         && a.cells.row_count() == b.cells.row_count()
         && a.cells.iter().zip(b.cells.iter()).all(|(x, y)| x == y)
 }
@@ -225,6 +229,8 @@ pub struct Shape<'a> {
     pub kind: &'a str,
     /// `this volume does not record reads…`, already translated.
     pub frozen_note: &'a str,
+    /// What a size's `×3` says on hover, translated, `{n}` for the count.
+    pub twins_note: &'a str,
     pub now: i64,
     pub system_icons: bool,
 }
@@ -286,7 +292,29 @@ fn cell_of(h: &Hit, id: &str, shape: &Shape, terms: &[String]) -> Cell {
             }
         }
         "kind" => text(shape.kind.to_owned()),
-        "path" => mono(h.parent().to_owned()),
+        "path" => match scour_core::path::archive_location_parts(&h.path) {
+            Some((zip_name, inner_dir)) => {
+                let full = scour_core::path::archive_location_display(&h.path).unwrap_or_default();
+                Cell {
+                    pre: zip_name.into(),
+                    mid: if inner_dir.is_empty() { "" } else { " › " }.into(),
+                    post: inner_dir.into(),
+                    ..mono(full)
+                }
+            }
+            None if cfg!(target_os = "macos") => {
+                static HOME: std::sync::LazyLock<String> =
+                    std::sync::LazyLock::new(crate::qwire::home);
+                let folder = h.parent();
+                let short = scour_ui::path::home_form(&HOME, folder);
+                let mut cell = mono(short);
+                if cell.text.as_str() != folder {
+                    cell.hint = folder.into();
+                }
+                cell
+            }
+            None => mono(h.parent().to_owned()),
+        },
         "mtime" => when(h.meta.mtime),
         "ctime" => when(h.meta.ctime),
         "atime" => {
@@ -303,11 +331,21 @@ fn cell_of(h: &Hit, id: &str, shape: &Shape, terms: &[String]) -> Cell {
         }
         // A folder's size is what the index holds under it, and the `~` says so:
         // the scan rules leave things out.
-        "size" => num(match (h.is_dir, h.under.as_ref()) {
-            (true, Some(u)) => format!("~{}", scour_ui::format::size(u.disk, decimal())),
-            (true, None) => String::new(),
-            (false, _) => scour_ui::format::size(h.meta.size.max(0) as u64, decimal()),
-        }),
+        "size" => {
+            let cell = num(match (h.is_dir, h.under.as_ref()) {
+                (true, Some(u)) => format!("~{}", scour_ui::format::size(u.disk, decimal())),
+                (true, None) => String::new(),
+                (false, _) => scour_ui::format::size(h.meta.size.max(0) as u64, decimal()),
+            });
+            match scour_ui::format::twins(h.twins) {
+                Some(note) if !h.is_dir => Cell {
+                    note: note.into(),
+                    hint: shape.twins_note.replace("{n}", &h.twins.to_string()).into(),
+                    ..cell
+                },
+                _ => cell,
+            }
+        }
         "disk" => num(if h.meta.disk > 0 {
             scour_ui::format::size(h.meta.disk as u64, decimal())
         } else {
@@ -364,6 +402,11 @@ pub fn row_of(h: &Hit, terms: &[String], shape: &Shape, fresh: bool) -> Row {
         sys_icon,
         has_sys_icon,
         runs: !h.is_dir && scour_core::runs_when_opened(h.name(), h.meta.mode),
+        twins: if h.is_dir {
+            0
+        } else {
+            h.twins.min(i32::MAX as u32) as i32
+        },
     }
 }
 
@@ -442,7 +485,7 @@ fn found_of(h: &Hit) -> slint::ModelRc<Found> {
 }
 
 fn cached_system_icon(h: &Hit) -> (slint::Image, bool) {
-    use scour_thumbs::sysicon::{SystemIcon, key_for_entry, lookup};
+    use scour_show::thumbs::sysicon::{key_for_entry, lookup};
     use std::collections::HashMap;
 
     thread_local! {
@@ -458,32 +501,7 @@ fn cached_system_icon(h: &Hit) -> (slint::Image, bool) {
             };
         }
         // Request 64px so vector SVGs stay vector and raster OS icons stay sharp on HiDPI and grid views.
-        let built = lookup(&key, 64).and_then(|ic| match ic {
-            SystemIcon::Svg(bytes) => slint::Image::load_from_svg_data(&bytes).ok(),
-            SystemIcon::Png(bytes) => {
-                let rgba = image::load_from_memory_with_format(&bytes, image::ImageFormat::Png)
-                    .ok()?
-                    .into_rgba8();
-                let (w, h) = rgba.dimensions();
-                (w > 0 && h > 0).then(|| {
-                    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(
-                        rgba.as_raw(),
-                        w,
-                        h,
-                    ))
-                })
-            }
-            SystemIcon::Rgba {
-                width,
-                height,
-                rgba,
-            } => (width > 0 && height > 0 && rgba.len() == (width as usize * height as usize * 4))
-                .then(|| {
-                    slint::Image::from_rgba8(slint::SharedPixelBuffer::clone_from_slice(
-                        &rgba, width, height,
-                    ))
-                }),
-        });
+        let built = lookup(&key, 64).and_then(crate::pixels::icon);
         let mut map = cell.borrow_mut();
         if map.len() >= 1024 {
             map.clear();
@@ -648,9 +666,9 @@ pub struct Pick {
 impl Pick {
     /// The directory it sits in — what "open their folders" opens.
     pub fn folder(&self) -> &str {
-        // `.` where the shared one says nothing: this goes to a file manager,
-        // and an empty string is not somewhere to open.
-        match scour_ui::path::folder(&self.path) {
+        let disk = scour_core::path::split_archive_member(&self.path)
+            .map_or(self.path.as_str(), |(arch, _)| arch);
+        match scour_ui::path::folder(disk) {
             "" => ".",
             up => up,
         }
@@ -676,6 +694,8 @@ pub struct Rows {
     /// How many rows in hand nobody has looked for a picture for; zero lets the
     /// sweep skip a tick. May be too high, never too low: too low loses a picture.
     unlooked: Flag<usize>,
+    /// Whether the most recent [`Rows::put`] altered any row or the total length.
+    last_changed: Flag<bool>,
     notify: slint::ModelNotify,
     /// The list's slots, told of every change the view is told of.
     slots: RefCell<std::rc::Weak<Slots>>,
@@ -689,6 +709,7 @@ impl Default for Rows {
             want: Flag::new(None),
             resets: Flag::new(0),
             unlooked: Flag::new(0),
+            last_changed: Flag::new(false),
             notify: slint::ModelNotify::default(),
             slots: RefCell::new(std::rc::Weak::new()),
         }
@@ -712,6 +733,7 @@ impl Rows {
         let mut known: std::collections::HashMap<String, Pic> = std::collections::HashMap::new();
         let mut drawn: std::collections::HashMap<String, slint::Image> =
             std::collections::HashMap::new();
+        let mut picked_before: std::collections::HashSet<String> = std::collections::HashSet::new();
         {
             let pages = self.pages.borrow();
             if pages.holds(page) {
@@ -720,6 +742,9 @@ impl Rows {
                     let path = kept.row.path.to_string();
                     if kept.pic == Pic::Shown {
                         drawn.insert(path.clone(), kept.row.thumb.clone());
+                    }
+                    if kept.row.picked {
+                        picked_before.insert(path.clone());
                     }
                     known.insert(path, kept.pic);
                     had += 1;
@@ -745,6 +770,9 @@ impl Rows {
                 {
                     row.thumb = image.clone();
                     row.shot = true;
+                }
+                if picked_before.contains(row.path.as_str()) {
+                    row.picked = true;
                 }
                 Kept {
                     bytes: bytes.get(i).copied().unwrap_or(0),
@@ -788,13 +816,23 @@ impl Rows {
                     differ.len(),
                     to - from
                 ));
+                self.last_changed.set(!differ.is_empty());
                 for row in differ {
                     self.changed(row);
                 }
             }
-            other => self.tell(other),
+            other => {
+                self.last_changed
+                    .set(!matches!(other, scour_page::Change::Nothing));
+                self.tell(other);
+            }
         }
         arrived
+    }
+
+    /// Whether the last [`Rows::put`] changed any row or the result's length.
+    pub fn changed_last(&self) -> bool {
+        self.last_changed.get()
     }
 
     /// One row is not what it was: the view and the slot showing it are told.
@@ -864,6 +902,12 @@ impl Rows {
         self.pages.borrow_mut().mark(revision);
     }
 
+    /// Keep held rows visible across a service restart while marking them stale.
+    pub fn invalidate(&self) {
+        self.pages.borrow_mut().invalidate();
+        self.want.set(None);
+    }
+
     /// Take the arrival flags off the rows that are held — only those, never a
     /// walk of the whole result.
     pub fn clear_fresh(&self) {
@@ -922,6 +966,27 @@ impl Rows {
         self.pages
             .borrow()
             .next_page(first, last, speculate, refresh)
+    }
+
+    /// A visible missing page when the page currently in flight is already off
+    /// screen, so the coalescing fast lane queues the latest scroll target.
+    pub fn urgent_page(&self, first: usize, last: usize) -> Option<usize> {
+        self.pages.borrow().urgent_page(first, last)
+    }
+
+    /// Whether `page` is an intermediate scroll reply whose viewport has already
+    /// moved past it and queued another page.
+    pub fn superseded_offscreen(&self, page: usize, first: usize, last: usize) -> bool {
+        let pages = self.pages.borrow();
+        let Some(asked) = pages.asked() else {
+            return false;
+        };
+        if asked == page || pages.total() == 0 {
+            return false;
+        }
+        let from = Self::page_of(first.min(pages.total() - 1));
+        let to = Self::page_of(last.min(pages.total() - 1));
+        page + 1 < from || page > to + 1
     }
 
     /// How many rows a page actually holds, as observed rather than assumed.
@@ -1027,7 +1092,7 @@ impl Rows {
         from: usize,
         to: usize,
         batch: usize,
-    ) -> (Vec<(String, crate::tiles::TileSource)>, Vec<String>) {
+    ) -> (Vec<(String, Tile)>, Vec<String>) {
         if self.unlooked.get() == 0 {
             return (Vec::new(), Vec::new());
         }
@@ -1055,25 +1120,11 @@ impl Rows {
             self.unlooked.set(self.unlooked.get().saturating_sub(1));
             let path = kept.row.path.to_string();
             let token = kept.row.ktoken.to_string();
-            if scour_thumbs::never_for(&token) {
-                kept.pic = Pic::Nothing;
-            } else if crate::is_drawing(&path) {
-                kept.pic = Pic::Missing;
-                decode.push((path, crate::tiles::TileSource::DirectImage));
-            } else if let Some(picture) = scour_thumbs::cache::existing(&path) {
-                kept.pic = Pic::Missing;
-                decode.push((path, crate::tiles::TileSource::CachedPng(picture)));
-            } else if scour_thumbs::may_native(&path, &token) {
-                kept.pic = Pic::Missing;
-                decode.push((path, crate::tiles::TileSource::Native));
-            } else if scour_thumbs::may(&path, &token) {
-                kept.pic = Pic::Missing;
-                ask.push(path);
-            } else if crate::has_direct_image_ext(&path) {
-                kept.pic = Pic::Missing;
-                decode.push((path, crate::tiles::TileSource::DirectImage));
-            } else {
-                kept.pic = Pic::Nothing;
+            kept.pic = Pic::Missing;
+            match tile::of(&path, &token, crate::pixels::is_video(&path)) {
+                Tile::Nothing => kept.pic = Pic::Nothing,
+                Tile::Asked => ask.push(path),
+                made => decode.push((path, made)),
             }
             row += 1;
         }
@@ -1139,6 +1190,44 @@ impl Rows {
         self.unlooked.set(self.unlooked.get() + again);
     }
 
+    /// For paths a desktop thumbnailer failed to draw, fall back immediately to
+    /// built-in decoding where supported, or mark them `Nothing`.
+    pub fn fallback_pictures(&self, asked: &[String], ready: &[String]) -> Vec<(String, Tile)> {
+        let made: std::collections::HashSet<&str> = ready.iter().map(String::as_str).collect();
+        let failed: std::collections::HashSet<&str> = asked
+            .iter()
+            .map(String::as_str)
+            .filter(|p| !made.contains(p))
+            .collect();
+        if failed.is_empty() {
+            return Vec::new();
+        }
+        let mut direct = Vec::new();
+        let mut seen = std::collections::HashSet::new();
+        let mut pages = self.pages.borrow_mut();
+        let held: Vec<usize> = pages.pages().collect();
+        for page in held {
+            let Some(rows) = pages.rows_mut(page) else {
+                continue;
+            };
+            for kept in rows.iter_mut() {
+                let p = kept.row.path.as_str();
+                if kept.pic != Pic::Missing || !failed.contains(p) {
+                    continue;
+                }
+                match tile::without_a_thumbnailer(p, crate::pixels::is_video(p)) {
+                    Tile::Nothing => kept.pic = Pic::Nothing,
+                    made => {
+                        if seen.insert(p.to_owned()) {
+                            direct.push((p.to_owned(), made));
+                        }
+                    }
+                }
+            }
+        }
+        direct
+    }
+
     /// Path, directory flag and weight of a row, in one borrow: the menu needs
     /// all three, and a row can be replaced between two separate looks.
     pub fn what_at(&self, row: usize) -> Option<(String, bool, i64)> {
@@ -1147,6 +1236,16 @@ impl Rows {
             .at(row)
             .map(|k| (k.row.path.to_string(), k.row.is_dir, k.bytes))
             .filter(|(p, _, _)| !p.is_empty())
+    }
+
+    /// How many files share a row's size, and that size, if its page is in
+    /// hand and the count is more than one.
+    pub fn twins_at(&self, row: usize) -> Option<(u32, i64)> {
+        let pages = self.pages.borrow();
+        pages
+            .at(row)
+            .filter(|k| k.row.twins > 1)
+            .map(|k| (k.row.twins as u32, k.bytes))
     }
 
     /// Where a `content:` query found its text in a row's file, if its page

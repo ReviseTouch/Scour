@@ -196,12 +196,13 @@ impl Scour {
         description = "Find files and folders by name, extension, size, date or folder. \
                        Instant, over an index of the whole filesystem — use this instead of \
                        walking directories or shelling out to find. Returns one page of \
-                       results plus the total number of matches. Call scour_syntax for the \
-                       query language."
+                       results plus the total number of matches. The system's, programs' and \
+                       caches' files are in it: put 'mine:' in the query for the person's own \
+                       files alone. Call scour_syntax for the query language."
     )]
     fn scour_search(&self, Parameters(a): Parameters<SearchArgs>) -> Result<String, String> {
         self.call(Request::Search {
-            query: a.query,
+            query: whole(&a.query),
             sort: sort_of(a.sort.as_deref()),
             descending: !a.ascending.unwrap_or(false),
             page: Page {
@@ -218,7 +219,7 @@ impl Scour {
     )]
     fn scour_count(&self, Parameters(a): Parameters<QueryArgs>) -> Result<String, String> {
         self.call(Request::Count {
-            query: a.query,
+            query: whole(&a.query),
             cap: 10_000_000,
         })
     }
@@ -269,7 +270,7 @@ impl Scour {
     )]
     fn scour_grep(&self, Parameters(a): Parameters<GrepArgs>) -> Result<String, String> {
         self.call(Request::Grep {
-            query: a.query,
+            query: whole(&a.query),
             pattern: a.pattern,
             mode: match (a.regex, a.hex) {
                 (true, _) => scour_proto::GrepMode::Regex,
@@ -327,7 +328,7 @@ impl Scour {
         let weighed = self.ask(Request::Usage {
             path: a.path.clone(),
             top,
-            query: query.clone(),
+            query: weighing(&query),
         })?;
         let mut out = crate::render::human(&weighed);
         out += &match held {
@@ -370,7 +371,7 @@ impl Scour {
             match self.ask(Request::Usage {
                 path: part.root.clone(),
                 top: 0,
-                query: query.to_owned(),
+                query: weighing(query),
             }) {
                 Ok(Response::Usage(u)) => weighed.push(u.root),
                 _ => break,
@@ -402,7 +403,7 @@ impl Scour {
     fn scour_facets(&self, Parameters(a): Parameters<FacetArgs>) -> Result<String, String> {
         let top = a.top.unwrap_or(15).min(100);
         self.call(Request::Facets {
-            query: a.query,
+            query: whole(&a.query),
             by: vec![match a.by.as_str() {
                 "kind" => FacetBy::Kind,
                 "ext" => FacetBy::Ext { top },
@@ -487,6 +488,22 @@ impl ServerHandler for Scour {
     }
 }
 
+/// The query over the whole system, whatever a person's windows show: an agent
+/// told "0 matches" of a file that is there would believe it. At the end, so a
+/// warning's place in the query is still its place.
+fn whole(query: &str) -> String {
+    format!("{query} all:")
+}
+
+/// The same, where no query at all is the folder itself.
+fn weighing(query: &str) -> String {
+    if query.is_empty() {
+        String::new()
+    } else {
+        whole(query)
+    }
+}
+
 fn sort_of(s: Option<&str>) -> SortKey {
     match s.unwrap_or("modified") {
         "name" => SortKey::Name,
@@ -526,6 +543,14 @@ mod tests {
         let first = s.call(Request::Sources {});
         let second = s.call(Request::Sources {});
         assert_eq!(first, second);
+    }
+
+    /// An agent asks the whole system whatever the windows show, and a warning
+    /// still points at the term it is about.
+    #[test]
+    fn a_query_is_asked_of_the_whole_system() {
+        assert_eq!(whole("kind:zurna x"), "kind:zurna x all:");
+        assert_eq!(weighing(""), "", "no query is the folder itself");
     }
 
     /// The order matters: refusing after connecting would turn "this server is

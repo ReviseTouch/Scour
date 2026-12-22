@@ -18,7 +18,8 @@ değildir.
 > **Alfa sürüm.** Scour bir Linux makinesinde, 4,8 milyon kayıtlık bir
 > indeksle günlük kullanımdadır; ölçümler oradan alınmıştır. Windows derlemesi
 > tek bir makinede başlatılmıştır, bunun dışında test edilmemiştir. macOS
-> derlenir, çalıştırılmamıştır. İndeks biçimi sürümler arasında değişebilir.
+> bir Mac'te kaynaktan çalıştırılmıştır. İndeks biçimi sürümler arasında
+> değişebilir.
 
 ```
 $ scour "ext:rs size:>10kb dm:7d"
@@ -164,8 +165,27 @@ menüsüne bir girdi, o klasörü de PATH'e. Pencere bir kez Windows ile birlikt
 başlasın mı diye sorar. Varsayılan olarak bütün sabit sürücüler indekslenir.
 Birkaç Windows makinesinde ve Wine altında çalıştırılmıştır; ağ ve FAT32
 birimleri denenmemiştir, USN günlüğü okuyucusu yoktur, ilk tarama her sürücüyü
-yürür. **macOS** derlenir, çalıştırılmamıştır. Bir CI işi üç hedefin de
-derlendiğini denetler.
+yürür.
+
+**macOS.** Henüz sürüm paketi yoktur. Kaynaktan derleyin (aşağıda), ardından
+`packaging/macos/make-app.sh` `Scour.app`'i `~/Applications`'a koyar; komut
+satırı araçları onun içinde, `Scour.app/Contents/MacOS`'tadır. Bir Apple
+silicon Mac'te çalıştırılmıştır. Varsayılan olarak ev klasörü indekslenir;
+Mac'in kendi diski ve öbür diskler Ayarlar'dan açılabilir, takılan disk
+sorulur. macOS Masaüstü, Belgeler, İndirilenler ve fotoğraf arşivi için birer
+kez sorar; o arada geri kalanı indekslenir, bunlar da cevap verilince.
+Kendinden imzalı bir derleme macOS için yeni bir programdır, her yeniden
+derlemeden sonra yine sorar; bir kez sorulsun diye `make-app.sh --help` iki yol
+gösterir. Kısayolu (⌃⌥F) pencere tutar ve pencere bir kez açıldıktan sonra
+çalışmaya devam eder: kapatınca ekrandan ve Dock'tan çıkar, kısayol onu anında
+geri getirir. Pencere bir kez Scour oturum açılınca başlasın mı diye sorar;
+başlarsa görünmeden başlar ve hep çalışır tutulur, kısayol oturum açar açmaz
+çalışır. Ayarlar'da anahtarı vardır. Pencerenin tuşları Mac tuşlarıdır: Linux
+ve Windows'taki Ctrl yerine ⌘, ekranda Mac işaretleri; macOS'un kendine
+ayırdığı (⌘Boşluk, ⌘H, ⌘Tab, F11) ya da Mac'in başka türlü yaptığı yerde (⌥←
+kelime kelime, ⌘↑ üst klasör, ⌘⌫ çöpe) başka tuşlar; F1 hepsini gösterir.
+
+Bir CI işi üç hedefin de derlendiğini denetler.
 
 ### Kaynaktan
 

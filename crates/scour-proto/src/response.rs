@@ -21,6 +21,16 @@ pub struct DupGroup {
     pub certainty: String,
 }
 
+/// Another file of the asked one's size, and what it is to it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Twin {
+    pub path: String,
+    /// `same`, `linked`, `ends`, `differs`, `unreadable` or `unread`; empty when
+    /// reading was not asked for. Only `same` is "the same bytes, read".
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub verdict: String,
+}
+
 /// Internally tagged, which constrains the shapes here: a variant may hold a struct or
 /// its own named fields, but **not** a bare string or a sequence — serde cannot merge a
 /// tag into those, and it fails when sending. `Sources` and `Text` are named-field.
@@ -57,6 +67,16 @@ pub enum Response {
         /// Groups the read budget did not reach. Said rather than inferred: a partial
         /// answer that looks complete gets files deleted on a guess.
         unconfirmed: u64,
+    },
+    Copies {
+        size: u64,
+        /// Up to a hundred of them, by path.
+        others: Vec<Twin>,
+        /// How many there are, the hundred aside.
+        total: u64,
+        /// Bytes read deciding them.
+        #[serde(default)]
+        read: u64,
     },
     Grep(GrepResponse),
     /// What `resources` asked: files, memory, processor, programs.

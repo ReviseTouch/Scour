@@ -7,6 +7,54 @@ use humansize::{BINARY, format_size};
 use scour_core::{Error, Kind, Role, Span, TreeNode};
 use scour_proto::Response;
 
+/// How far a `content:` reading got, and what it did not read: a file not
+/// read is not a file without the words.
+fn reading_said(reading: &scour_core::Reading) -> String {
+    use scour_core::ReadingStage::{Done, Paused, Running};
+    let mut out = format!(
+        "\n{} files read for their words{}.",
+        reading.files,
+        match reading.stage {
+            Running => ", and still reading: ask again for more",
+            Paused => ", and stopped before the last candidate",
+            Done => ", every candidate",
+        }
+    );
+    let u = &reading.unread;
+    let not_read: Vec<String> = [
+        (u.too_big, "over the size bound"),
+        (u.unreadable, "could not be read"),
+        (
+            u.no_reader,
+            "PDF or legacy Office documents, no document reader being installed",
+        ),
+        (u.locked, "locked by another program"),
+        (
+            u.offline,
+            "not downloaded (cloud placeholders and fetching FUSE mounts)",
+        ),
+        (
+            u.no_text,
+            "documents with no text layer (scans; there is no OCR)",
+        ),
+        (
+            u.broken,
+            "documents that would not open (damaged, encrypted or misnamed)",
+        ),
+    ]
+    .into_iter()
+    .filter(|(n, _)| *n > 0)
+    .map(|(n, what)| format!("{n} {what}"))
+    .collect();
+    if !not_read.is_empty() {
+        out.push_str(&format!(
+            " Not read, so they may hold the words: {}.",
+            not_read.join("; ")
+        ));
+    }
+    out
+}
+
 pub fn human(r: &Response) -> String {
     match r {
         Response::Search(s) => {
@@ -47,6 +95,9 @@ pub fn human(r: &Response) -> String {
                     if similar.capped { "+" } else { "" },
                     similar.query
                 ));
+            }
+            if let Some(reading) = &s.reading {
+                out.push_str(&reading_said(reading));
             }
             out
         }
@@ -422,6 +473,9 @@ pub fn human(r: &Response) -> String {
         // `call` refuses those before the socket, so a model cannot start image
         // decoders on files it chose.
         Response::Thumbnails(_) => String::new(),
+        // No tool asks for one file's copies: `scour_duplicates` answers the
+        // question for a whole folder, and proves what it says.
+        Response::Copies { .. } => String::new(),
     }
 }
 
@@ -605,6 +659,7 @@ mod tests {
             },
             under: None,
             found: Vec::new(),
+            twins: 0,
         };
         let out = human(&Response::Search(SearchResponse {
             hits: vec![hit],
@@ -616,11 +671,40 @@ mod tests {
             rows_built: 0,
             misread: Vec::new(),
             similar: None,
+            elsewhere: None,
             reading: None,
         }));
         assert!(out.contains("1 shown of 500"), "{out}");
         assert!(out.contains("narrow the query"), "{out}");
         assert!(out.contains("2026-01-31"), "{out}");
+    }
+
+    #[test]
+    fn a_reading_says_what_it_did_not_read() {
+        let out = human(&Response::Search(SearchResponse {
+            reading: Some(scour_core::Reading {
+                files: 40,
+                stage: scour_core::ReadingStage::Done,
+                unread: scour_core::Unread {
+                    too_big: 2,
+                    broken: 1,
+                    binary: 9,
+                    ..Default::default()
+                },
+            }),
+            ..SearchResponse::default()
+        }));
+        assert!(
+            out.contains("40 files read for their words, every candidate."),
+            "{out}"
+        );
+        assert!(
+            out.contains(
+                "may hold the words: 2 over the size bound; 1 documents that would not open"
+            ),
+            "{out}"
+        );
+        assert!(!out.contains('9'), "not text is not said: {out}");
     }
 
     #[test]

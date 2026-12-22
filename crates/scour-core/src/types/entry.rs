@@ -220,7 +220,7 @@ pub enum Kind {
     /// Source a person wrote.
     Code = 2,
     Image = 3,
-    /// A container of other files: archives, OS packages, disk and VM images.
+    /// A compressed or bundled archive of files.
     Archive = 4,
     /// Something a person reads.
     Doc = 5,
@@ -240,12 +240,14 @@ pub enum Kind {
     /// Settings that change how a program behaves, plus certificates and keys.
     Config = 12,
     Font = 13,
+    /// An installable app, library or extension package, or a disk/VM image.
+    Package = 14,
 }
 
 impl Kind {
     /// Every kind, indexed by discriminant. [`Kind::Media`] is in here because
     /// an old index can still hold a 7; it is not in [`Kind::OFFERED`].
-    pub const ALL: [Kind; 14] = [
+    pub const ALL: [Kind; 15] = [
         Kind::File,
         Kind::Dir,
         Kind::Code,
@@ -260,11 +262,12 @@ impl Kind {
         Kind::Data,
         Kind::Config,
         Kind::Font,
+        Kind::Package,
     ];
 
     /// The kinds a frontend offers, in the order a list should show them:
     /// what a person looks for first, then what a machine made.
-    pub const OFFERED: [Kind; 13] = [
+    pub const OFFERED: [Kind; 14] = [
         Kind::Dir,
         Kind::Code,
         Kind::Doc,
@@ -272,6 +275,7 @@ impl Kind {
         Kind::Data,
         Kind::Config,
         Kind::Archive,
+        Kind::Package,
         Kind::Exec,
         Kind::Audio,
         Kind::Video,
@@ -306,6 +310,7 @@ impl Kind {
             Kind::Data => "Data",
             Kind::Config => "Configuration",
             Kind::Font => "Font",
+            Kind::Package => "Package",
         }
     }
 
@@ -327,6 +332,7 @@ impl Kind {
             Kind::Data => "data",
             Kind::Config => "config",
             Kind::Font => "font",
+            Kind::Package => "package",
         }
     }
 
@@ -339,16 +345,24 @@ impl Kind {
             "code" | "source" | "kod" | "kaynak" => &[Kind::Code],
             "image" | "img" | "pic" | "gorsel" | "görsel" | "resim" => &[Kind::Image],
             "archive" | "arsiv" | "arşiv" | "zip" => &[Kind::Archive],
+            "package" | "pkg" | "paket" => &[Kind::Package],
+            "extractable" | "packed" | "cikartilabilir" | "çikartilabilir" | "çıkartılabilir" => {
+                &[Kind::Archive, Kind::Package]
+            }
             "doc" | "document" | "belge" => &[Kind::Doc],
             // `bin` is here because it was accepted before the table split and
             // removing a spelling breaks a query somebody has written down.
-            "exec" | "exe" | "bin" | "executable" | "calistirilabilir" | "çalıştırılabilir" => {
-                &[Kind::Exec]
-            }
+            "exec"
+            | "exe"
+            | "bin"
+            | "executable"
+            | "calistirilabilir"
+            | "çaliştirilabilir"
+            | "çalıştırılabilir" => &[Kind::Exec],
             "audio" | "ses" | "muzik" | "müzik" => &[Kind::Audio],
             "video" | "film" => &[Kind::Video],
             "media" | "medya" => &[Kind::Audio, Kind::Video, Kind::Media],
-            "build" | "derleme" | "cikti" | "çıktı" => &[Kind::Build],
+            "build" | "derleme" | "cikti" | "çikti" | "çıktı" => &[Kind::Build],
             "data" | "veri" => &[Kind::Data],
             "config" | "conf" | "settings" | "ayar" | "yapilandirma" | "yapılandırma" => {
                 &[Kind::Config]
@@ -367,37 +381,68 @@ impl Kind {
 /// extension belongs here only when it means one thing; `.obj` is left out.
 const EXT_TABLE: &[(&str, Kind)] = &[
     ("1", Kind::Doc), // man page
+    ("3ds", Kind::Image),
+    ("3fr", Kind::Image),
+    ("3g2", Kind::Video),
+    ("3ga", Kind::Audio),
     ("3gp", Kind::Video),
+    ("3mf", Kind::Image),
     ("7z", Kind::Archive),
     ("a", Kind::Build),
+    ("aab", Kind::Package),
     ("aac", Kind::Audio),
-    ("aar", Kind::Archive),
+    ("aar", Kind::Package),
+    ("ac3", Kind::Audio),
+    ("accdb", Kind::Data),
     ("adoc", Kind::Doc),
     ("afdesign", Kind::Image),
     ("afphoto", Kind::Image),
+    ("afpub", Kind::Doc),
+    ("ai", Kind::Image),
     ("aif", Kind::Audio),
+    ("aifc", Kind::Audio),
     ("aiff", Kind::Audio),
-    ("apk", Kind::Archive),
+    ("amr", Kind::Audio),
+    ("ape", Kind::Audio),
+    ("apk", Kind::Package),
+    ("apks", Kind::Package),
+    ("apng", Kind::Image),
     ("appimage", Kind::Exec),
+    ("appx", Kind::Package),
+    ("appxbundle", Kind::Package),
     ("arb", Kind::Data), // Flutter message catalogue
+    ("arw", Kind::Image),
     ("asciidoc", Kind::Doc),
+    ("asf", Kind::Video),
     ("asm", Kind::Code),
     ("ass", Kind::Doc), // subtitles
+    ("au", Kind::Audio),
     ("avi", Kind::Video),
     ("avif", Kind::Image),
     ("avro", Kind::Data),
+    ("awb", Kind::Audio),
     ("awk", Kind::Code),
+    ("azw", Kind::Doc),
     ("azw3", Kind::Doc),
     ("bash", Kind::Code),
     ("bat", Kind::Exec),
     ("bc", Kind::Build), // LLVM bitcode
+    ("bib", Kind::Doc),
+    ("blend", Kind::Image),
     ("bmp", Kind::Image),
     ("bz2", Kind::Archive),
     ("c", Kind::Code),
     ("cab", Kind::Archive),
+    ("caf", Kind::Audio),
+    ("cb7", Kind::Archive),
+    ("cbr", Kind::Archive),
+    ("cbt", Kind::Archive),
+    ("cbz", Kind::Archive),
     ("cc", Kind::Code),
+    ("cdr", Kind::Image),
     ("cer", Kind::Config),
     ("cfg", Kind::Config),
+    ("chm", Kind::Doc),
     ("cjs", Kind::Code),
     ("class", Kind::Build),
     ("clj", Kind::Code),
@@ -410,43 +455,71 @@ const EXT_TABLE: &[(&str, Kind)] = &[
     ("cpp", Kind::Code),
     ("cr", Kind::Code),
     ("cr2", Kind::Image),
-    ("crate", Kind::Archive),
+    ("cr3", Kind::Image),
+    ("crate", Kind::Package),
+    ("crl", Kind::Config),
     ("crt", Kind::Config),
+    ("crw", Kind::Image),
+    ("crx", Kind::Package),
     ("cs", Kind::Code),
+    ("csr", Kind::Config),
     ("css", Kind::Code),
     ("csv", Kind::Data),
+    ("cur", Kind::Image),
     ("cxx", Kind::Code),
     ("d", Kind::Build), // make dependency list, not the D language
     ("dart", Kind::Code),
     ("dat", Kind::Data),
     ("db", Kind::Data),
     ("db3", Kind::Data),
-    ("deb", Kind::Archive),
+    ("dbf", Kind::Data),
+    ("dcr", Kind::Image),
+    ("dds", Kind::Image),
+    ("deb", Kind::Package),
     ("der", Kind::Config),
     ("dex", Kind::Build),
+    ("dff", Kind::Audio),
+    ("dib", Kind::Image),
     ("digest", Kind::Build),
     ("dill", Kind::Build), // Dart kernel
+    ("divx", Kind::Video),
+    ("djv", Kind::Doc),
     ("djvu", Kind::Doc),
     ("dll", Kind::Exec),
-    ("dmg", Kind::Archive),
+    ("dmg", Kind::Package),
     ("dng", Kind::Image),
     ("doc", Kind::Doc),
     ("docm", Kind::Doc),
     ("docx", Kind::Doc),
+    ("dot", Kind::Doc),
     ("dotm", Kind::Doc),
     ("dotx", Kind::Doc),
+    ("dsf", Kind::Audio),
     ("dtd", Kind::Data),
+    ("dv", Kind::Video),
+    ("dwg", Kind::Image),
     ("dwo", Kind::Build), // split DWARF
+    ("dxf", Kind::Image),
     ("dylib", Kind::Exec),
+    ("ear", Kind::Package),
+    ("egg", Kind::Package),
     ("el", Kind::Code),
+    ("emf", Kind::Image),
     ("eml", Kind::Doc),
+    ("emz", Kind::Image),
     ("env", Kind::Config),
     ("eot", Kind::Font),
+    ("eps", Kind::Image),
     ("epub", Kind::Doc),
+    ("erf", Kind::Image),
     ("erl", Kind::Code),
     ("ex", Kind::Code),
     ("exe", Kind::Exec),
+    ("exr", Kind::Image),
     ("exs", Kind::Code),
+    ("f4v", Kind::Video),
+    ("fb2", Kind::Doc),
+    ("fcstd", Kind::Image),
     ("fish", Kind::Code),
     ("flac", Kind::Audio),
     ("flv", Kind::Video),
@@ -459,20 +532,30 @@ const EXT_TABLE: &[(&str, Kind)] = &[
     ("gcda", Kind::Build),
     ("gch", Kind::Build),
     ("gcno", Kind::Build),
-    ("gem", Kind::Archive),
+    ("gem", Kind::Package),
+    ("geojson", Kind::Data),
+    ("geotiff", Kind::Image),
     ("gguf", Kind::Data),
     ("gif", Kind::Image),
+    ("glb", Kind::Image),
     ("glsl", Kind::Code),
+    ("gltf", Kind::Image),
     ("gn", Kind::Code),
     ("gni", Kind::Code),
     ("go", Kind::Code),
+    ("gpx", Kind::Data),
     ("gradle", Kind::Code),
     ("groovy", Kind::Code),
     ("gz", Kind::Archive),
     ("h", Kind::Code),
     ("h5", Kind::Data),
     ("hcl", Kind::Code),
+    ("hdr", Kind::Image),
     ("heic", Kind::Image),
+    ("heics", Kind::Image),
+    ("heif", Kind::Image),
+    ("heifs", Kind::Image),
+    ("hif", Kind::Image),
     ("hlsl", Kind::Code),
     ("hpp", Kind::Code),
     ("hrl", Kind::Code),
@@ -480,110 +563,192 @@ const EXT_TABLE: &[(&str, Kind)] = &[
     ("htm", Kind::Doc),
     ("html", Kind::Doc),
     ("hxx", Kind::Code),
+    ("icns", Kind::Image),
     ("ico", Kind::Image),
+    ("ics", Kind::Data),
     ("idl", Kind::Code),
+    ("iiq", Kind::Image),
     ("ilk", Kind::Build),
-    ("img", Kind::Archive), // disk image
+    ("img", Kind::Package), // disk image
+    ("indd", Kind::Doc),
     ("ini", Kind::Config),
+    ("ipa", Kind::Package),
     ("ipynb", Kind::Code),
-    ("iso", Kind::Archive),
-    ("jar", Kind::Archive),
+    ("iso", Kind::Package),
+    ("j2c", Kind::Image),
+    ("j2k", Kind::Image),
+    ("jar", Kind::Package),
     ("java", Kind::Code),
+    ("jfi", Kind::Image),
+    ("jfif", Kind::Image),
+    ("jif", Kind::Image),
     ("jks", Kind::Config),
     ("jl", Kind::Code),
+    ("jp2", Kind::Image),
+    ("jpc", Kind::Image),
+    ("jpe", Kind::Image),
     ("jpeg", Kind::Image),
+    ("jpf", Kind::Image),
     ("jpg", Kind::Image),
+    ("jpx", Kind::Image),
     ("js", Kind::Code),
     ("json", Kind::Data),
     ("jsonl", Kind::Data),
     ("jsx", Kind::Code),
+    ("jxl", Kind::Image),
+    ("k25", Kind::Image),
+    ("kdc", Kind::Image),
     ("keystore", Kind::Config),
+    ("kml", Kind::Data),
+    ("kmz", Kind::Data),
+    ("kra", Kind::Image),
     ("kt", Kind::Code),
     ("kts", Kind::Code),
+    ("latex", Kind::Doc),
     ("less", Kind::Code),
     ("lib", Kind::Build),
     ("lock", Kind::Data),
     ("log", Kind::Data),
+    ("love", Kind::Package),
+    ("ltx", Kind::Doc),
     ("lua", Kind::Code),
+    ("lz", Kind::Archive),
     ("lz4", Kind::Archive),
+    ("lzma", Kind::Archive),
     ("m", Kind::Code), // Objective-C, and MATLAB; both are source
+    ("m1v", Kind::Video),
+    ("m2t", Kind::Video),
+    ("m2ts", Kind::Video),
+    ("m2v", Kind::Video),
     ("m3u", Kind::Audio),
     ("m3u8", Kind::Audio),
     ("m4a", Kind::Audio),
+    ("m4b", Kind::Audio),
+    ("m4r", Kind::Audio),
     ("m4v", Kind::Video),
     ("make", Kind::Code),
     ("map", Kind::Build), // source map
     ("markdown", Kind::Doc),
     ("mbox", Kind::Doc),
+    ("mcaddon", Kind::Package),
+    ("mcpack", Kind::Package),
+    ("mcworld", Kind::Package),
     ("md", Kind::Doc),
+    ("mdb", Kind::Data),
+    ("mef", Kind::Image),
     ("metal", Kind::Code),
+    ("mht", Kind::Doc),
+    ("mhtml", Kind::Doc),
     ("mid", Kind::Audio),
     ("midi", Kind::Audio),
     ("mjs", Kind::Code),
     ("mk", Kind::Code),
+    ("mk3d", Kind::Video),
+    ("mka", Kind::Audio),
     ("mkv", Kind::Video),
     ("ml", Kind::Code),
     ("mli", Kind::Code),
     ("mm", Kind::Code),
     ("mo", Kind::Build), // compiled gettext catalogue
     ("mobi", Kind::Doc),
+    ("mos", Kind::Image),
     ("mov", Kind::Video),
+    ("mp2", Kind::Audio),
     ("mp3", Kind::Audio),
     ("mp4", Kind::Video),
+    ("mpa", Kind::Audio),
+    ("mpc", Kind::Audio),
+    ("mpe", Kind::Video),
     ("mpeg", Kind::Video),
     ("mpg", Kind::Video),
+    ("mpo", Kind::Image),
+    ("mrw", Kind::Image),
     ("msg", Kind::Doc),
     ("msi", Kind::Exec),
+    ("msix", Kind::Package),
+    ("msixbundle", Kind::Package),
+    ("msu", Kind::Package),
     ("mts", Kind::Code), // TypeScript module, not MPEG transport stream
+    ("mxf", Kind::Video),
     ("nef", Kind::Image),
     ("nim", Kind::Code),
     ("nix", Kind::Code),
     ("npy", Kind::Data),
     ("npz", Kind::Data),
+    ("nrw", Kind::Image),
+    ("numbers", Kind::Doc),
+    ("nupkg", Kind::Package),
+    ("nut", Kind::Video),
     ("o", Kind::Build),
+    ("odf", Kind::Doc),
+    ("odg", Kind::Image),
     ("odp", Kind::Doc),
     ("ods", Kind::Doc),
     ("odt", Kind::Doc),
+    ("oga", Kind::Audio),
     ("ogg", Kind::Audio),
+    ("ogm", Kind::Video),
     ("ogv", Kind::Video),
     ("onnx", Kind::Data),
     ("opus", Kind::Audio),
+    ("ora", Kind::Image),
+    ("orf", Kind::Image),
     ("org", Kind::Doc),
+    ("otc", Kind::Font),
     ("otf", Kind::Font),
     ("otp", Kind::Doc),
     ("ots", Kind::Doc),
     ("ott", Kind::Doc),
+    ("oxps", Kind::Doc),
+    ("oxt", Kind::Package),
+    ("p12", Kind::Config),
+    ("p7b", Kind::Config),
+    ("p7c", Kind::Config),
+    ("p7s", Kind::Config),
     ("pack", Kind::Data), // git packfile
+    ("pages", Kind::Doc),
+    ("pam", Kind::Image),
     ("parquet", Kind::Data),
+    ("pbm", Kind::Image),
     ("pbxproj", Kind::Config),
     ("pcf", Kind::Font),
     ("pch", Kind::Build),
     ("pdb", Kind::Build), // debug symbols
     ("pdf", Kind::Doc),
+    ("pef", Kind::Image),
     ("pem", Kind::Config),
     ("pfx", Kind::Config),
+    ("pgm", Kind::Image),
     ("php", Kind::Code),
     ("pickle", Kind::Data),
-    ("pkg", Kind::Archive),
+    ("pk3", Kind::Package),
+    ("pk4", Kind::Package),
+    ("pkg", Kind::Package),
     ("pkl", Kind::Data),
     ("pl", Kind::Code),
     ("plist", Kind::Config),
     ("pls", Kind::Audio),
+    ("ply", Kind::Image),
     ("pm", Kind::Code),
     ("png", Kind::Image),
+    ("pnm", Kind::Image),
     ("po", Kind::Data), // message catalogue source
     ("pom", Kind::Config),
     ("pot", Kind::Data),
     ("potm", Kind::Doc),
     ("potx", Kind::Doc),
+    ("ppm", Kind::Image),
+    ("pps", Kind::Doc),
     ("ppsm", Kind::Doc),
     ("ppsx", Kind::Doc),
     ("ppt", Kind::Doc),
     ("pptm", Kind::Doc),
     ("pptx", Kind::Doc),
+    ("procreate", Kind::Image),
     ("properties", Kind::Config),
     ("proto", Kind::Code),
     ("ps1", Kind::Code),
+    ("psb", Kind::Image),
     ("psd", Kind::Image),
     ("pt", Kind::Data), // model weights
     ("pth", Kind::Data),
@@ -591,79 +756,131 @@ const EXT_TABLE: &[(&str, Kind)] = &[
     ("pyc", Kind::Build),
     ("pyi", Kind::Code),
     ("pyx", Kind::Code),
-    ("qcow2", Kind::Archive),
+    ("qcow", Kind::Package),
+    ("qcow2", Kind::Package),
     ("qm", Kind::Build), // compiled Qt catalogue
     ("qml", Kind::Code),
+    ("qoi", Kind::Image),
+    ("qt", Kind::Video),
     ("r", Kind::Code),
+    ("ra", Kind::Audio),
+    ("raf", Kind::Image),
     ("rar", Kind::Archive),
     ("raw", Kind::Image),
     ("rb", Kind::Code),
+    ("realm", Kind::Data),
     ("resx", Kind::Data),
+    ("rgbe", Kind::Image),
     ("rlib", Kind::Build),
+    ("rm", Kind::Video),
     ("rmeta", Kind::Build),
-    ("rpm", Kind::Archive),
+    ("rmvb", Kind::Video),
+    ("rpm", Kind::Package),
     ("rs", Kind::Code),
     ("rst", Kind::Doc),
     ("rtf", Kind::Doc),
     ("run", Kind::Exec),
+    ("rw2", Kind::Image),
+    ("rwl", Kind::Image),
     ("s", Kind::Code), // assembly
     ("safetensors", Kind::Data),
     ("sass", Kind::Code),
     ("scala", Kind::Code),
     ("scss", Kind::Code),
     ("sh", Kind::Code),
+    ("shp", Kind::Data),
+    ("sketch", Kind::Image),
     ("slint", Kind::Code),
     ("so", Kind::Exec),
     ("sol", Kind::Code),
+    ("spx", Kind::Audio),
     ("sql", Kind::Code),
     ("sqlite", Kind::Data),
     ("sqlite3", Kind::Data),
-    ("squashfs", Kind::Archive),
+    ("squashfs", Kind::Package),
+    ("sr2", Kind::Image),
+    ("srf", Kind::Image),
     ("srt", Kind::Doc),
+    ("srw", Kind::Image),
+    ("stl", Kind::Image),
     ("storyboard", Kind::Code),
     ("sub", Kind::Doc),
     ("svelte", Kind::Code),
     ("svg", Kind::Image),
+    ("svgz", Kind::Image),
     ("swift", Kind::Code),
     ("tar", Kind::Archive),
+    ("taz", Kind::Archive),
+    ("tbz", Kind::Archive),
+    ("tbz2", Kind::Archive),
+    ("tcx", Kind::Data),
     ("tex", Kind::Doc),
+    ("texi", Kind::Doc),
+    ("texinfo", Kind::Doc),
     ("tf", Kind::Code),
+    ("tga", Kind::Image),
     ("tgz", Kind::Archive),
     ("thrift", Kind::Code),
     ("tif", Kind::Image),
     ("tiff", Kind::Image),
     ("timestamp", Kind::Build),
+    ("tlz", Kind::Archive),
     ("toml", Kind::Config),
+    ("torrent", Kind::Data),
+    ("tpic", Kind::Image),
     ("ts", Kind::Code), // TypeScript, not MPEG transport stream
     ("tsv", Kind::Data),
     ("tsx", Kind::Code),
+    ("tta", Kind::Audio),
     ("ttc", Kind::Font),
     ("ttf", Kind::Font),
     ("txt", Kind::Doc),
+    ("txz", Kind::Archive),
+    ("typ", Kind::Doc),
+    ("tzst", Kind::Archive),
+    ("udeb", Kind::Package),
     ("udf", Kind::Doc), // UYAP document
     ("ui", Kind::Code), // Qt Designer / GTK Builder
     ("vb", Kind::Code),
-    ("vdi", Kind::Archive),
+    ("vcard", Kind::Data),
+    ("vcf", Kind::Data),
+    ("vdi", Kind::Package),
     ("vert", Kind::Code),
-    ("vhd", Kind::Archive),
-    ("vhdx", Kind::Archive),
+    ("vhd", Kind::Package),
+    ("vhdx", Kind::Package),
     ("vim", Kind::Code),
-    ("vmdk", Kind::Archive),
+    ("vmdk", Kind::Package),
     ("vob", Kind::Video),
+    ("voc", Kind::Audio),
+    ("vsdm", Kind::Doc),
+    ("vsdx", Kind::Doc),
+    ("vsix", Kind::Package),
+    ("vstm", Kind::Doc),
+    ("vstx", Kind::Doc),
     ("vtt", Kind::Doc),
     ("vue", Kind::Code),
+    ("w64", Kind::Audio),
+    ("war", Kind::Package),
     ("wasm", Kind::Exec),
     ("wat", Kind::Code),
     ("wav", Kind::Audio),
+    ("weba", Kind::Audio),
     ("webm", Kind::Video),
     ("webp", Kind::Image),
     ("wgsl", Kind::Code),
-    ("whl", Kind::Archive),
+    ("whl", Kind::Package),
     ("wit", Kind::Code),
     ("wma", Kind::Audio),
+    ("wmf", Kind::Image),
     ("wmv", Kind::Video),
+    ("wmz", Kind::Image),
     ("woff", Kind::Font),
     ("woff2", Kind::Font),
+    ("wtv", Kind::Video),
+    ("wv", Kind::Audio),
+    ("x3f", Kind::Image),
+    ("xapk", Kind::Package),
+    ("xbm", Kind::Image),
     ("xcconfig", Kind::Config),
     ("xcf", Kind::Image),
     ("xhtml", Kind::Doc),
@@ -673,8 +890,13 @@ const EXT_TABLE: &[(&str, Kind)] = &[
     ("xlsx", Kind::Doc),
     ("xltm", Kind::Doc),
     ("xltx", Kind::Doc),
+    ("xmind", Kind::Doc),
     ("xml", Kind::Data),
+    ("xpi", Kind::Package),
+    ("xpm", Kind::Image),
+    ("xps", Kind::Doc),
     ("xsd", Kind::Data),
+    ("xyze", Kind::Image),
     ("xz", Kind::Archive),
     ("yaml", Kind::Config),
     ("yml", Kind::Config),
@@ -914,7 +1136,93 @@ pub fn owner_name(which: Owner, id: i64) -> String {
         Owner::User => USERS.get_or_init(|| table("/etc/passwd")),
         Owner::Group => GROUPS.get_or_init(|| table("/etc/group")),
     };
-    map.get(&id).cloned().unwrap_or_else(|| id.to_string())
+    if let Some(name) = map.get(&id) {
+        return name.clone();
+    }
+    #[cfg(unix)]
+    if let Some(name) = account::asked(which, id) {
+        return name;
+    }
+    id.to_string()
+}
+
+/// An id the files do not name, asked of the C library: on a Mac every
+/// person's own account is in the directory service and none is in
+/// `/etc/passwd`, and on Linux NSS may know of more than the file. Each id is
+/// asked once, and so is each that has no name.
+#[cfg(unix)]
+mod account {
+    use std::collections::HashMap;
+    use std::ffi::CStr;
+    use std::sync::Mutex;
+
+    use super::Owner;
+
+    const FIRST: usize = 4096;
+    const MOST: usize = 1 << 20;
+
+    pub(super) fn asked(which: Owner, id: i64) -> Option<String> {
+        static ASKED: Mutex<Option<HashMap<(bool, i64), Option<String>>>> = Mutex::new(None);
+        let key = (which == Owner::User, id);
+        let mut asked = ASKED.lock().unwrap_or_else(|e| e.into_inner());
+        let asked = asked.get_or_insert_with(HashMap::new);
+        if let Some(known) = asked.get(&key) {
+            return known.clone();
+        }
+        let name = u32::try_from(id).ok().and_then(|id| match which {
+            Owner::User => user(id),
+            Owner::Group => group(id),
+        });
+        asked.insert(key, name.clone());
+        name
+    }
+
+    fn user(id: u32) -> Option<String> {
+        let mut buf = vec![0 as libc::c_char; FIRST];
+        loop {
+            // SAFETY: a zeroed struct of pointers and numbers, filled in by the call.
+            let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+            let mut found: *mut libc::passwd = std::ptr::null_mut();
+            // SAFETY: every pointer is to a live local and the buffer's length
+            // is its own; the name it fills stays in that buffer.
+            let rc = unsafe {
+                libc::getpwuid_r(id, &mut entry, buf.as_mut_ptr(), buf.len(), &mut found)
+            };
+            if rc == libc::ERANGE && buf.len() < MOST {
+                buf.resize(buf.len() * 4, 0);
+                continue;
+            }
+            if rc != 0 || found.is_null() || entry.pw_name.is_null() {
+                return None;
+            }
+            // SAFETY: a NUL-terminated string inside `buf`, which is alive.
+            let name = unsafe { CStr::from_ptr(entry.pw_name) };
+            return Some(name.to_string_lossy().into_owned());
+        }
+    }
+
+    fn group(id: u32) -> Option<String> {
+        let mut buf = vec![0 as libc::c_char; FIRST];
+        loop {
+            // SAFETY: as in `user`.
+            let mut entry: libc::group = unsafe { std::mem::zeroed() };
+            let mut found: *mut libc::group = std::ptr::null_mut();
+            // SAFETY: as in `user`.
+            let rc = unsafe {
+                libc::getgrgid_r(id, &mut entry, buf.as_mut_ptr(), buf.len(), &mut found)
+            };
+            if rc == libc::ERANGE && buf.len() < MOST {
+                buf.resize(buf.len() * 4, 0);
+                continue;
+            }
+            if rc != 0 || found.is_null() || entry.gr_name.is_null() {
+                return None;
+            }
+            // SAFETY: as in `user`.
+            let name = unsafe { CStr::from_ptr(entry.gr_name) };
+            return Some(name.to_string_lossy().into_owned());
+        }
+    }
 }
 
 /// Permission bits in `drwxr-xr-x` form. Empty when `mode` is zero.

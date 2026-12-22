@@ -121,7 +121,11 @@ impl<'a> Autostart<'a> {
                 return Outcome::Failed(format!("{} could not be started: {e}", exe.display()));
             }
         };
-        self.wait_for(&mut child)
+        let outcome = self.wait_for(&mut child);
+        // Waited for on a thread of its own, however long it runs: a service
+        // stopped while this face stays open was left a zombie under it.
+        std::thread::spawn(move || child.wait());
+        outcome
     }
 
     /// Poll the socket, noticing on the way if the child we started gave up.
@@ -187,10 +191,18 @@ impl<'a> Autostart<'a> {
         if let Some(dir) = self.log.parent() {
             std::fs::create_dir_all(dir)?;
         }
-        let log = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(&self.log)?;
+        let mut options = std::fs::OpenOptions::new();
+        options.create(true).append(true);
+        // The log names files, so it is its owner's alone.
+        #[cfg(unix)]
+        std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
+        let log = options.open(&self.log)?;
+        // One an earlier version made keeps the mode it was made with.
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ = log.set_permissions(std::fs::Permissions::from_mode(0o600));
+        }
         let mut cmd = Command::new(exe);
         // The address, not the configuration: it is the one thing the face and
         // the service have to agree on, and the face already resolved it.

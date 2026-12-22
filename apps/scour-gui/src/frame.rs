@@ -20,10 +20,13 @@ use i_slint_backend_winit::winit::event::{ElementState, MouseButton, WindowEvent
 use i_slint_backend_winit::{EventResult, WinitWindowAccessor};
 
 type RightPress = Box<dyn Fn(slint::LogicalPosition) -> bool>;
+type KeyWatch = Box<dyn Fn(&WindowEvent)>;
 
 thread_local! {
     /// Who takes a right press before Slint does, and says whether it did.
     static RIGHT: RefCell<Option<RightPress>> = const { RefCell::new(None) };
+    /// Who watches the modifiers go down and up, and the window's focus.
+    static KEYS: RefCell<Option<KeyWatch>> = const { RefCell::new(None) };
 }
 
 /// Take a right press, at its place, before the item under it can: a
@@ -33,20 +36,65 @@ pub fn on_right_press(taken: impl Fn(slint::LogicalPosition) -> bool + 'static) 
     RIGHT.with(|r| *r.borrow_mut() = Some(Box::new(taken)));
 }
 
+/// Be told of the modifiers, the presses and a lost focus before Slint is:
+/// what Ctrl or Alt held alone is, whatever has the focus.
+pub fn on_key_event(watch: impl Fn(&WindowEvent) + 'static) {
+    KEYS.with(|k| *k.borrow_mut() = Some(Box::new(watch)));
+}
+
 /// A right press here: whether it was taken. A synthetic press asks too.
 pub fn right_press(at: slint::LogicalPosition) -> bool {
     RIGHT.with(|r| r.borrow().as_ref().is_some_and(|f| f(at)))
 }
 
 /// Attach once. The frame's part is a no-op off Wayland, where the release
-/// is not lost; the right press is everywhere's.
-pub fn let_go_on_the_frame(w: &slint::Window) {
+/// is not lost; the right press and focus wake are everywhere's.
+pub fn let_go_on_the_frame(window: &crate::MainWindow, on_wake: impl Fn() + 'static) {
+    use slint::ComponentHandle;
+    let w = window.window();
+    #[cfg(target_os = "macos")]
+    let weak = window.as_weak();
     // Asked at the first event rather than here: the winit window may not
     // exist yet when this is attached.
     let wayland: Cell<Option<bool>> = Cell::new(None);
     let held = Rc::new(Cell::new(false));
     let at = Rc::new(Cell::new(slint::LogicalPosition::default()));
     w.on_winit_window_event(move |w, event| {
+        #[cfg(target_os = "macos")]
+        if let WindowEvent::Focused(active) = event
+            && let Some(window) = weak.upgrade()
+        {
+            window.set_key_window(*active);
+        }
+        #[cfg(target_os = "macos")]
+        if matches!(event, WindowEvent::Focused(true) | WindowEvent::Resized(_))
+            && let Some(window) = weak.upgrade()
+        {
+            crate::resident::measure_title(&window);
+        }
+        if matches!(
+            event,
+            WindowEvent::ModifiersChanged(_)
+                | WindowEvent::KeyboardInput { .. }
+                | WindowEvent::Focused(false)
+        ) {
+            KEYS.with(|k| {
+                if let Some(watch) = k.borrow().as_ref() {
+                    watch(event);
+                }
+            });
+        }
+        if matches!(
+            event,
+            WindowEvent::Focused(true)
+                | WindowEvent::CursorEntered { .. }
+                | WindowEvent::MouseInput {
+                    state: ElementState::Pressed,
+                    ..
+                }
+        ) {
+            on_wake();
+        }
         // Windows' own motion preference is read again on focus, after this
         // filter; less motion is asked for once Slint has done that.
         #[cfg(windows)]

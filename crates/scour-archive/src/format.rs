@@ -2,7 +2,7 @@
 //! a plain tar too old to carry tar's mark.
 
 use std::fs::File;
-use std::io::{self, BufReader, Read};
+use std::io::{self, BufReader, Read, Seek, SeekFrom};
 use std::path::Path;
 
 /// What a tar, or a single file, is packed with.
@@ -27,11 +27,18 @@ pub enum Format {
 
 /// The archive `path` is, or `None` when it is none this crate knows.
 pub fn format_of(path: &Path) -> io::Result<Option<Format>> {
+    if !std::fs::metadata(path)?.is_file() {
+        return Ok(None);
+    }
+    let mut file = File::open(path)?;
     let mut head = [0u8; 8];
-    let n = read_up_to(&mut File::open(path)?, &mut head)?;
+    let n = read_up_to(&mut file, &mut head)?;
     let head = &head[..n];
     Ok(
-        if head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06") {
+        if head.starts_with(b"PK\x03\x04")
+            || head.starts_with(b"PK\x05\x06")
+            || head.starts_with(b"PK\x07\x08")
+        {
             Some(Format::Zip)
         } else if head.starts_with(b"7z\xBC\xAF\x27\x1C") {
             Some(Format::SevenZip)
@@ -45,10 +52,33 @@ pub fn format_of(path: &Path) -> io::Result<Option<Format>> {
             })
         } else if holds_tar(path, Packing::Plain) || named(path, "tar") {
             Some(Format::Tar(Packing::Plain))
+        } else if has_zip_eocd(&mut file) {
+            Some(Format::Zip)
         } else {
             None
         },
     )
+}
+
+/// Preamble-wrapped ZIPs (`.crx`, self-extracting stubs) keep EOCD near EOF.
+fn has_zip_eocd(file: &mut File) -> bool {
+    let Ok(len) = file.metadata().map(|m| m.len()) else {
+        return false;
+    };
+    if len < 22 {
+        return false;
+    }
+    let look = len.min(65_557);
+    if file.seek(SeekFrom::End(-(look as i64))).is_err() {
+        return false;
+    }
+    let mut tail = vec![0u8; look as usize];
+    if read_up_to(file, &mut tail).ok() != Some(tail.len()) {
+        return false;
+    }
+    (0..=tail.len().saturating_sub(22))
+        .rev()
+        .any(|i| &tail[i..i + 4] == b"PK\x05\x06")
 }
 
 fn packing_of(head: &[u8]) -> Option<Packing> {
@@ -93,10 +123,7 @@ pub(crate) fn unpacked<'a>(
         Packing::Gzip => Box::new(flate2::bufread::MultiGzDecoder::new(inner)),
         Packing::Bzip2 => Box::new(bzip2::bufread::MultiBzDecoder::new(inner)),
         Packing::Xz => Box::new(lzma_rust2::XzReader::new(inner, true)),
-        Packing::Zstd => Box::new(
-            ruzstd::decoding::StreamingDecoder::new(inner)
-                .map_err(|e| io::Error::new(io::ErrorKind::InvalidData, e.to_string()))?,
-        ),
+        Packing::Zstd => Box::new(structured_zstd::decoding::StreamingDecoder::new(inner)),
     })
 }
 

@@ -48,7 +48,7 @@
     return (i === 0 ? v : v.toFixed(v < 10 ? 1 : 0)) + " " + u[i];
   };
   /* ---- the crate's formats ----
-     `scour_ui::format::size`, `stamp_at` and `badge_of`, so a column and an
+     `scour_ui::format::size`, `stamp_at`, `badge_of` and `twins`, so a column and an
      icon read as the window's do. `the_page_formats_as_the_crate_does` runs
      this block and compares it with the crate. */
   const SIZE_UNITS = ["B", "KiB", "MiB", "GiB", "TiB", "PiB"];
@@ -82,6 +82,11 @@
     const ext = name.slice(dot + 1);
     const n = [...ext].length;
     return n >= 1 && n <= 5 && /^[\p{Alphabetic}\p{N}]+$/u.test(ext) ? ext.toUpperCase() : "";
+  }
+  /* A size's `×3`: other files are exactly this size. One width past 99. */
+  function twinsText(n) {
+    if (!(n > 1)) return "";
+    return n <= 99 ? "×" + n : "×99+";
   }
   /* ---- end of the crate's formats ---- */
   /* The decimal mark is the language's, as `scour_ui::decimal_mark` says. */
@@ -166,6 +171,7 @@
         case "content": out.text.push("\u0000"); break;
         case "letters": if (!neg && v) out.letters.push(fold(v).replace(/"/g, "")); break;
         case "fuzzy":   if (!neg && v) out.fuzzy.push(fold(v).replace(/"/g, "")); break;
+        case "zip": case "inzip": case "withzip": if (!neg && v) out.text.push(fold(v).replace(/"/g, "")); break;
       }
     }
     return out;
@@ -187,12 +193,18 @@
     { name: "parent",  alias: ["child", "children"],       takes: "path",  about: "directly inside this folder, one level",         eg: "parent:/etc" },
     { name: "file",    alias: ["files"],                   takes: "none",  about: "files only",                                     eg: "" },
     { name: "folder",  alias: ["folders", "dir"],          takes: "none",  about: "folders only",                                   eg: "" },
+    { name: "app",     alias: ["apps", "uygulama"],       takes: "none",  about: "applications: the system's own, and program files that can be started", eg: "" },
     { name: "size",    alias: [],                          takes: "size",  about: "size, in binary units, comparison optional",      eg: "size:>1mb" },
     { name: "kind",    alias: ["type", "tur", "tür"],      takes: "kind",  about: "the rough kind of file",                         eg: "kind:image" },
     { name: "dm",      alias: ["modified"],                takes: "time",  about: "when it last changed",                           eg: "dm:7d" },
     { name: "dc",      alias: ["created"],                 takes: "time",  about: "when it was created",                            eg: "dc:2026-01-31" },
     { name: "da",      alias: ["accessed"],                takes: "time",  about: "when it was last read",                          eg: "da:>2026-01-01" },
     { name: "content", alias: ["text", "icerik", "içerik"],takes: "text",  about: "the file's contents hold this text; the files are read to find out", eg: "content:invoice" },
+    { name: "zip",     alias: ["arsivde", "arşivde"],      takes: "none",  about: "only entries inside real .zip archives",         eg: "" },
+    { name: "inzip",   alias: ["zipte", "ziponly"],        takes: "none",  about: "only entries inside real .zip archives",         eg: "" },
+    { name: "withzip", alias: ["allzip", "arsivdahil", "arşivdahil"], takes: "none", about: "also search inside real .zip archives", eg: "" },
+    { name: "archive", alias: ["arsiv", "arşiv"],          takes: "none",  about: "archives",                                       eg: "" },
+    { name: "pkg",     alias: ["package", "paket"],        takes: "none",  about: "packages and disk images",                       eg: "" },
     { name: "fuzzy",   alias: ["typo", "benzer"],          takes: "text",  about: "the name contains this, give or take a typing mistake", eg: "fuzzy:raporr" },
     { name: "letters", alias: ["harfler"],                 takes: "text",  about: "the name has these letters in this order, with anything between", eg: "letters:scrgui" },
   ];
@@ -200,13 +212,15 @@
    * both go through `accepts`, so a missing kind leaves the whole rail at
    * zero; `the_page_takes_the_engines_kind_vocabulary` fails on drift. */
   const KIND_VALUES = ["folder", "code", "doc", "image", "data", "config",
-                       "archive", "exec", "audio", "video", "font", "build", "file"];
+                       "archive", "package", "exec", "audio", "video", "font", "build", "file"];
   /* Every other spelling `Kind::from_name` takes: accepted, not offered. */
   const KIND_ALIASES = [
     "dir", "klasor", "klasör",
     "source", "kod", "kaynak",
     "img", "pic", "gorsel", "görsel", "resim",
     "arsiv", "arşiv", "zip",
+    "pkg", "paket",
+    "extractable", "packed", "cikartilabilir", "çıkartılabilir",
     "document", "belge",
     "exe", "bin", "executable", "calistirilabilir", "çalıştırılabilir",
     "ses", "muzik", "müzik",

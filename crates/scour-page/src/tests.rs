@@ -238,3 +238,54 @@ fn a_counting_cap_is_not_a_length() {
         "and again is not news"
     );
 }
+
+#[test]
+fn urgent_page_pipelines_latest_target_when_scroll_leaves_in_flight_page() {
+    let mut p: Pages<usize> = Pages::default();
+    p.set_total(10_000);
+    p.asking(0);
+    assert_eq!(p.urgent_page(0, 40), None, "already fetching what is seen");
+    assert_eq!(
+        p.urgent_page(9_800, 9_840),
+        Some(49),
+        "jumped to the end while page zero was in flight"
+    );
+    p.asking(49);
+    assert_eq!(
+        p.urgent_page(9_800, 9_840),
+        None,
+        "never re-asks for the same target frame after frame"
+    );
+    p.put(0, page_of(SPAN, 0), 10_000);
+    assert_eq!(
+        p.asked(),
+        Some(49),
+        "an intermediate reply leaves the final target in flight"
+    );
+}
+
+#[test]
+fn invalidate_marks_held_pages_stale_even_when_new_service_starts_at_zero() {
+    let mut p: Pages<usize> = Pages::default();
+    p.mark(42);
+    p.asking(0);
+    p.put(0, page_of(SPAN, 0), 1_000);
+    assert_eq!(p.next_page(0, 30, false, true), None);
+
+    p.invalidate();
+    p.mark(0);
+    assert_eq!(
+        p.next_page(0, 30, false, true),
+        Some(0),
+        "restarted service at revision 0 still refreshes held page"
+    );
+    // A first 28-row screenful after restart must not settle against the
+    // pre-restart 200-row page, or scrolling past row 28 leaves rows blank.
+    p.asking(0);
+    p.put(0, page_of(28, 0), 1_000);
+    assert_eq!(
+        p.next_page(20, 40, false, false),
+        Some(0),
+        "scrolling past a short post-restart screenful fetches the whole page"
+    );
+}

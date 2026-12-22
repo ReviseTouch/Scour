@@ -5,6 +5,7 @@
 //! code in [`platform_defaults`], so a settings screen can show and edit them.
 
 use scour_core::ScanOptions;
+use scour_core::text::{DefaultFolder, Folder};
 
 mod left_out;
 pub use left_out::left_out;
@@ -38,7 +39,11 @@ impl Rules {
                 .filter(|s| !s.is_empty())
                 .collect()
         };
-        let lower: Vec<String> = opts.exclude_dirs.iter().map(|s| s.to_lowercase()).collect();
+        let lower: Vec<String> = opts
+            .exclude_dirs
+            .iter()
+            .map(|s| DefaultFolder::of(s))
+            .collect();
         Self {
             paths: norm(&opts.exclude_paths),
             dirs: lower.iter().filter(|d| !d.contains('/')).cloned().collect(),
@@ -55,7 +60,7 @@ impl Rules {
             files: opts
                 .exclude_files
                 .iter()
-                .map(|s| s.to_lowercase())
+                .map(|s| DefaultFolder::of(s))
                 .collect(),
             allow: norm(
                 &opts
@@ -73,7 +78,7 @@ impl Rules {
                 .map(|a| {
                     a.split('/')
                         .filter(|c| !c.is_empty())
-                        .map(str::to_lowercase)
+                        .map(DefaultFolder::of)
                         .collect()
                 })
                 .collect(),
@@ -84,7 +89,7 @@ impl Rules {
     /// Does a directory-sequence rule match, ending at this path?
     /// For the scan, where the entry judged is the directory itself and is pruned.
     fn seq_ends_at(&self, path: &str, name: &str) -> bool {
-        let lower = name.to_lowercase();
+        let lower = DefaultFolder::of(name);
         let comps: Vec<&str> = path.split('/').filter(|c| !c.is_empty()).collect();
         self.dir_seqs.iter().any(|rule| {
             rule.last().is_some_and(|last| *last == lower)
@@ -92,7 +97,7 @@ impl Rules {
                 && comps[comps.len() - rule.len()..]
                     .iter()
                     .zip(rule)
-                    .all(|(c, r)| c.to_lowercase() == *r)
+                    .all(|(c, r)| eq_folded(c, r))
         })
     }
 
@@ -102,11 +107,7 @@ impl Rules {
         if self.dir_seqs.is_empty() {
             return false;
         }
-        let comps: Vec<String> = path
-            .split('/')
-            .filter(|c| !c.is_empty())
-            .map(str::to_lowercase)
-            .collect();
+        let comps: Vec<String> = lower_components(path);
         self.dir_seqs.iter().any(|rule| {
             comps.len() >= rule.len() && comps.windows(rule.len()).any(|w| w == rule.as_slice())
         })
@@ -178,7 +179,7 @@ impl Rules {
                 break;
             }
             fold.clear();
-            fold.extend(c.chars().flat_map(char::to_lowercase));
+            DefaultFolder.fold_into(c, &mut fold);
             if self.dirs.contains(&fold) {
                 return true;
             }
@@ -197,7 +198,7 @@ impl Rules {
         if self.paths.iter().any(|p| under(path, p)) {
             return true;
         }
-        let lower = name.to_lowercase();
+        let lower = DefaultFolder::of(name);
         let by_name = if is_dir {
             self.dirs.contains(&lower) || self.seq_ends_at(path, name)
         } else {
@@ -228,13 +229,18 @@ impl Rules {
             return true;
         }
         let mut last = "";
+        let mut fold = String::with_capacity(32);
         for part in path.split('/').filter(|p| !p.is_empty()) {
             last = part;
-            if self.dirs.contains(&part.to_lowercase()) {
+            fold.clear();
+            DefaultFolder.fold_into(part, &mut fold);
+            if self.dirs.contains(&fold) {
                 return true;
             }
         }
-        self.seq_within(path) || self.files.contains(&last.to_lowercase())
+        fold.clear();
+        DefaultFolder.fold_into(last, &mut fold);
+        self.seq_within(path) || self.files.contains(&fold)
     }
 
     /// Could anything under this directory still be wanted?
@@ -258,7 +264,7 @@ impl Rules {
 fn lower_components(path: &str) -> Vec<String> {
     path.split('/')
         .filter(|c| !c.is_empty())
-        .map(str::to_lowercase)
+        .map(DefaultFolder::of)
         .collect()
 }
 
@@ -285,6 +291,11 @@ fn eq_folded(component: &str, folded: &str) -> bool {
     component
         .chars()
         .flat_map(char::to_lowercase)
+        .filter_map(|lc| match lc {
+            '\u{0307}' => None,
+            'ı' => Some('i'),
+            other => Some(other),
+        })
         .eq(folded.chars())
 }
 

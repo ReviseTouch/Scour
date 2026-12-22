@@ -251,7 +251,7 @@ fn capabilities_describe_this_platform_honestly() {
         !caps.contains(Caps::CONTENT),
         "nothing here can open a file, so nothing here may claim it can"
     );
-    #[cfg(unix)]
+    #[cfg(all(unix, not(target_os = "macos")))]
     {
         assert!(
             !caps.contains(Caps::RECURSIVE_WATCH),
@@ -506,7 +506,10 @@ fn a_source_told_not_to_watch_says_it_cannot() {
     assert!(!s.caps().contains(Caps::WATCH));
     assert!(!s.caps().contains(Caps::RECURSIVE_WATCH));
     // And what is left says something about the filesystem rather than about this
-    // source: /tmp is case sensitive here, measured rather than assumed.
+    // source: whether /tmp is case sensitive, measured rather than assumed. It
+    // is on Linux; a Mac's is not, unless its disk was made so.
+    assert_eq!(s.caps().difference(Caps::CASE_SENSITIVE), Caps::empty());
+    #[cfg(target_os = "linux")]
     assert_eq!(s.caps(), Caps::CASE_SENSITIVE);
 }
 
@@ -521,6 +524,22 @@ fn an_empty_root_is_reported_as_one_that_could_not_be_looked_at() {
     assert!(
         report.vouched.is_empty(),
         "an empty source root is 'could not look', not 'there is nothing'"
+    );
+}
+
+#[test]
+fn an_empty_root_walked_by_its_own_path_is_not_believed_either() {
+    // What an unmount asks for: a walk of the mount point, by name.
+    let dir = tempfile::tempdir().expect("temp dir");
+    let src = FsSource::new(SourceId(9), "empty", vec![dir.path().to_path_buf()]);
+    let opts = ScanOptions {
+        subtree: Some(dir.path().to_string_lossy().replace('\\', "/")),
+        ..ScanOptions::default()
+    };
+    let (_paths, report) = scan(&src, &opts);
+    assert!(
+        report.vouched.is_empty(),
+        "an unmounted disk was reconciled to nothing"
     );
 }
 
@@ -640,7 +659,9 @@ fn stat_cannot_be_walked_out_of_the_source() {
 }
 
 #[test]
-#[cfg(unix)]
+// A Mac's APFS refuses a name that is not UTF-8 (`EILSEQ`): there, such files
+// cannot be made, and so cannot collide.
+#[cfg(all(unix, not(target_os = "macos")))]
 fn two_files_whose_names_are_not_utf8_are_two_entries() {
     // **Two files on disk used to become one row**: every invalid byte decoded to the
     // same replacement character, so `same-\xfe` and `same-\xff` took one path.

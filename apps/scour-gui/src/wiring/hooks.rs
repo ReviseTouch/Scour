@@ -6,14 +6,34 @@ use super::*;
 pub(crate) fn wire(wiring: &Wiring) {
     let Wiring {
         window,
+        state,
         cat,
         rows,
         picks,
         link,
         ..
     } = *wiring;
+    if std::env::var_os("SCOUR_GUI_SIDEBAR").is_some() {
+        window.set_rail_shown(true);
+    }
+    // `SCOUR_GUI_KEY_WINDOW=1`: drawn as the window in front, for a picture of
+    // the accent states. A Mac does not bring a program started from behind
+    // to the front, so a harness's window is otherwise always the one behind.
+    if std::env::var_os("SCOUR_GUI_KEY_WINDOW").is_some() {
+        let weak = window.as_weak();
+        let t = Box::leak(Box::new(slint::Timer::default()));
+        t.start(
+            slint::TimerMode::Repeated,
+            std::time::Duration::from_millis(200),
+            move || {
+                if let Some(w) = weak.upgrade() {
+                    w.set_key_window(true);
+                }
+            },
+        );
+    }
     if let Ok(scheme) = std::env::var("SCOUR_GUI_SCHEME") {
-        window.global::<Theme>().set_chosen(scheme.into());
+        appearance::wear(window, &scheme);
     }
     // A palette tried on without a build: `name=#rrggbb` a line, names as the
     // page's CSS variables, `#rrggbb/NN` for a wash at NN%. Over the scheme
@@ -261,6 +281,34 @@ pub(crate) fn wire(wiring: &Wiring) {
         });
     }
 
+    // `SCOUR_GUI_ARCHIVE=1` opens the preview's packed file as folders, once
+    // the service has said it opens; `=down,right,…` walks it with the keys.
+    if let Ok(spec) = std::env::var("SCOUR_GUI_ARCHIVE") {
+        let weak = window.as_weak();
+        slint::Timer::single_shot(std::time::Duration::from_millis(1800), move || {
+            let Some(w) = weak.upgrade() else { return };
+            if w.get_peek_opens() && !w.get_peek_archive() {
+                w.invoke_archive_open();
+            }
+            let weak = w.as_weak();
+            slint::Timer::single_shot(std::time::Duration::from_millis(400), move || {
+                let Some(w) = weak.upgrade() else { return };
+                use slint::platform::Key as K;
+                for step in spec.split(',') {
+                    let key = match step {
+                        "down" => K::DownArrow,
+                        "up" => K::UpArrow,
+                        "right" => K::RightArrow,
+                        "left" => K::LeftArrow,
+                        "end" => K::End,
+                        _ => continue,
+                    };
+                    w.invoke_archive_key(slint::SharedString::from(key));
+                }
+            });
+        });
+    }
+
     // `SCOUR_GUI_RESOURCES=1` opens the status bar's panel; `=index` opens a
     // row's ask as well, and `=sort:go` presses its second step.
     if let Ok(spec) = std::env::var("SCOUR_GUI_RESOURCES") {
@@ -414,6 +462,12 @@ pub(crate) fn wire(wiring: &Wiring) {
         }
         // Press it, do not set it: setting first makes the press read as a second.
         window.invoke_tool_clicked(which.as_str().into());
+    }
+
+    // `SCOUR_GUI_HELD=ctrl` or `alt`: the keys over what they open, as a held
+    // modifier shows them; a synthetic press never reaches the watch.
+    if let Ok(held) = std::env::var("SCOUR_GUI_HELD") {
+        window.set_key_held(held.as_str().into());
     }
 
     if let Ok(q) = std::env::var("SCOUR_GUI_QUERY") {
@@ -798,13 +852,15 @@ pub(crate) fn wire(wiring: &Wiring) {
     // The first frame is drawn at the desktop's scale; the zoom follows at once.
     {
         let weak = window.as_weak();
+        let state = Rc::clone(state);
+        let link = Rc::clone(link);
         slint::Timer::single_shot(std::time::Duration::ZERO, move || {
             if let Some(w) = weak.upgrade() {
                 apply_zoom(&w);
                 // A scale change takes the focus with it.
                 w.invoke_focus_query();
                 drag::prepare(&w);
-                frame::let_go_on_the_frame(w.window());
+                frame::let_go_on_the_frame(&w, move || stir(&state, &link));
             }
         });
     }

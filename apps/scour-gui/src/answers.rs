@@ -19,6 +19,21 @@ pub(super) struct Cx<'a> {
     pub link: &'a Rc<Link>,
 }
 
+/// What the whole system holds besides one's own files: on the switch, and in
+/// the list's place when that is empty.
+fn elsewhere(w: &MainWindow, cat: &Catalogue, found: Option<scour_core::Elsewhere>, total: u64) {
+    use scour_ui::reach;
+    let (n, capped) = found.map_or((0, false), |e| (e.total, e.capped));
+    w.set_elsewhere_more(reach::more(n, capped, grouped).into());
+    w.set_elsewhere_said(if n == 0 || total > 0 {
+        slint::SharedString::new()
+    } else {
+        t(cat, reach::SAID)
+            .replace("{n}", &reach::count(n, capped, grouped))
+            .into()
+    });
+}
+
 pub(super) fn search(cx: &Cx, got: Got) {
     let Cx {
         w,
@@ -57,6 +72,20 @@ pub(super) fn search(cx: &Cx, got: Got) {
         w.set_busy(false);
         return;
     };
+    let first_vis = w.get_first_row().max(0) as usize;
+    let vis_count = w.get_visible_rows().max(0) as usize;
+    if offset > 0
+        && !state.borrow().rewind
+        && r.hits.len() == limit as usize
+        && rows.superseded_offscreen(
+            offset as usize / rows::SPAN,
+            first_vis,
+            first_vis + vis_count,
+        )
+    {
+        follow(w, state, link, rows);
+        return;
+    }
     // A `content:` query's rows are two lines: the file, and where it
     // holds the text. The height is the theme's, which every scroll
     // and slot reads, so changing it is the whole of the switch.
@@ -91,9 +120,9 @@ pub(super) fn search(cx: &Cx, got: Got) {
                 .unwrap_or_default(),
         );
         state.borrow_mut().similar = offered.map(|s| s.query.clone()).unwrap_or_default();
+        elsewhere(w, cat, r.elsewhere, r.total);
         qwire::searched(w, &mut state.borrow_mut(), link, cat, r.total, r.capped);
         grep_ui::listed(w, &mut state.borrow_mut(), cat, r.total, r.capped);
-        qwire::narrow(w, state, link, cat, r.total);
     }
     let now = unix_now();
     let terms = terms_of(&state.borrow().query);
@@ -101,6 +130,10 @@ pub(super) fn search(cx: &Cx, got: Got) {
     let frozen_note = t(
         cat,
         "this volume does not record reads (noatime) — the number shown would be left over from when the file was created",
+    );
+    let twins_note = t(
+        cat,
+        "{n} files of exactly this size — perhaps copies; the preview compares them",
     );
     let page: Vec<Row> = r
         .hits
@@ -116,6 +149,7 @@ pub(super) fn search(cx: &Cx, got: Got) {
                     mounts: &state.borrow().mounts,
                     kind: &t(cat, h.kind.msgid()),
                     frozen_note: &frozen_note,
+                    twins_note: &twins_note,
                     now,
                     system_icons: w.get_system_icons(),
                 },
@@ -161,11 +195,15 @@ pub(super) fn search(cx: &Cx, got: Got) {
         && (offset as usize..offset as usize + n).contains(&first))
     .then(|| rows.path_at(first))
     .flatten();
-    let (any_fresh, total_len) = {
+    let (any_fresh, total_len, refresh_narrow) = {
         let mut s = state.borrow_mut();
         // A reading's answer is its own count, and the newest there is:
         // neither the rail nor an earlier count knows how far it has got.
-        if r.reading.is_some() {
+        if r.reading.is_some()
+            || !r.capped
+            || s.exact_count
+                .is_some_and(|c| c.query_revision != s.query_revision || r.total > c.total)
+        {
             s.exact_count = Some(ExactCount {
                 query_revision: s.query_revision,
                 total: r.total,
@@ -174,6 +212,7 @@ pub(super) fn search(cx: &Cx, got: Got) {
         }
         let counted = s
             .exact_count
+            .filter(|c| c.query_revision == s.query_revision)
             .map(|c| c.total)
             .unwrap_or(r.total)
             .min(i32::MAX as u64) as usize;
@@ -181,11 +220,23 @@ pub(super) fn search(cx: &Cx, got: Got) {
         // Carried by the answer: state may already name a later page.
         s.page_offset = offset;
         let arrived = rows.put(offset as usize / rows::SPAN, page, weights, total);
+        let query_now = s.query.clone();
+        let refresh_narrow = !is_rewind
+            && offset == 0
+            && s.qb
+                .invalidate_narrow_if_changed(&query_now, rows.changed_last(), r.total);
+        if refresh_narrow {
+            s.background_query = None;
+            s.count_query = None;
+        }
         // The tiles hold the same rows, and the result may be longer.
         lines.touched(offset as usize, offset as usize + n);
         lines.sync();
-        (arrived, total)
+        (arrived, total, refresh_narrow)
     };
+    if offset == 0 && (is_rewind || refresh_narrow) {
+        qwire::narrow(w, state, link, cat, r.total);
+    }
     picks.borrow_mut().refresh(rows);
 
     if let Some(path) = anchor
@@ -195,15 +246,14 @@ pub(super) fn search(cx: &Cx, got: Got) {
         let moved_to =
             (from..from + n).find(|&row| rows.path_at(row).as_deref() == Some(path.as_str()));
         if let Some(to) = moved_to {
-            let by = to as f32 - first as f32;
-            let step = w.global::<Theme>().get_row_height();
-            w.invoke_scroll_to((w.get_list_down() + by * step).max(0.0));
+            let by = (to as i64 - first as i64) as i32;
+            w.invoke_shift_rows(by);
             let selected = w.get_selected();
             if selected >= 0 {
-                w.set_selected((selected as f32 + by).max(0.0) as i32);
+                w.set_selected((selected + by).max(0));
             }
-            if by > 0.0 {
-                w.set_new_above(w.get_new_above() + by as i32);
+            if by > 0 {
+                w.set_new_above(w.get_new_above() + by);
             }
             trace(&format!("kept {path:?} in place: {by:+} rows"));
         }
@@ -217,8 +267,8 @@ pub(super) fn search(cx: &Cx, got: Got) {
             }
             if sel_pinned && sel_was_visible {
                 let bar = !picks.borrow().rows.is_empty();
-                if let Some(want_down) = scroll_to_keep_row(w, to, bar) {
-                    w.invoke_scroll_to(want_down);
+                if let Some(by) = scroll_to_keep_row(w, to, bar) {
+                    w.invoke_scroll_by(by);
                 }
             }
         } else {
@@ -299,7 +349,6 @@ pub(super) fn search(cx: &Cx, got: Got) {
                 capped: false,
             });
         }
-        s.hits = r.hits;
         let query_revision = s.query_revision;
         let ask_background = s.start_background();
         (
@@ -370,12 +419,7 @@ pub(super) fn search(cx: &Cx, got: Got) {
         ),
         format!("{:.2} ms", r.took_us as f64 / 1000.0),
         match r.reading {
-            Some(reading) => cat
-                .get(scour_ui::reading_said(
-                    reading.stage == scour_core::ReadingStage::Running,
-                    reading.stage == scour_core::ReadingStage::Done,
-                ))
-                .replace("{n}", &grouped(reading.files)),
+            Some(reading) => reading_said(cat, reading),
             None => format!("{} {}", grouped(r.rows_visited), cat.get("rows read")),
         },
     );
@@ -385,6 +429,32 @@ pub(super) fn search(cx: &Cx, got: Got) {
         Some(scour_core::ReadingStage::Paused) => 2,
         Some(scour_core::ReadingStage::Done) => 3,
     });
+}
+
+/// How far a `content:` reading got, and what it passed over that may hold
+/// the words.
+fn reading_said(cat: &Catalogue, reading: scour_core::Reading) -> String {
+    let mut said = cat
+        .get(scour_ui::reading_said(
+            reading.stage == scour_core::ReadingStage::Running,
+            reading.stage == scour_core::ReadingStage::Done,
+        ))
+        .replace("{n}", &grouped(reading.files));
+    let u = reading.unread;
+    let unread = scour_ui::Unread {
+        too_big: u.too_big,
+        unreadable: u.unreadable,
+        no_reader: u.no_reader,
+        locked: u.locked,
+        offline: u.offline,
+        no_text: u.no_text,
+        broken: u.broken,
+    };
+    for (n, msgid) in unread.said() {
+        said.push_str(" · ");
+        said.push_str(&cat.get(msgid).replace("{n}", &grouped(n)));
+    }
+    said
 }
 
 pub(super) fn count(cx: &Cx, got: Got) {
@@ -688,6 +758,7 @@ pub(super) fn awake(cx: &Cx, got: Got) {
         unreachable!("apply sends only Awake here")
     };
     let Response::Status(st) = *reply else { return };
+    state.borrow_mut().await_armed = false;
     disks_moved(state, link, st.asking);
     newer_said(w, cat, &st);
     if w.get_panel() == "settings" && w.get_settings_section() == "index" {
@@ -698,24 +769,35 @@ pub(super) fn awake(cx: &Cx, got: Got) {
     // or the meter kept dividing by what the index held at start-up.
     w.set_scanning(scanning_note(cat, &st));
     state.borrow_mut().indexed = st.entries;
+    let refresh_now = |w: &MainWindow,
+                       state: &Rc<RefCell<State>>,
+                       link: &Rc<Link>,
+                       rows: &Rc<rows::Rows>,
+                       rev: u64| {
+        rows.mark(rev);
+        if rows.length() == 0 && !state.borrow().rewind && !state.borrow().search_out {
+            let limit = state.borrow().row_limit.max(20);
+            send_page(state, link, 0, limit);
+        } else {
+            follow(w, state, link, rows);
+        }
+    };
     // **A window nobody is using stops following.** Not "open" — *used*;
     // see [`AWAKE_FOR`], and `stir` undoes it within the frame.
     if state.borrow().stirred.elapsed() >= AWAKE_FOR {
-        {
+        let moved = {
             let mut s = state.borrow_mut();
             s.dozing = true;
-            s.revision = st.revision;
+            std::mem::replace(&mut s.revision, st.revision) != st.revision
+        };
+        if moved {
+            refresh_now(w, state, link, rows, st.revision);
         }
-        rows.mark(st.revision);
         let link = Rc::clone(link);
         let state = Rc::clone(state);
         slint::Timer::single_shot(DOZE_AGAIN, move || {
-            let (dozing, since) = {
-                let s = state.borrow();
-                (s.dozing, s.revision)
-            };
-            if dozing {
-                link.send(Ask::Await { since });
+            if state.borrow().dozing {
+                arm_await(&state, &link);
             }
         });
         return;
@@ -724,15 +806,15 @@ pub(super) fn awake(cx: &Cx, got: Got) {
         let mut s = state.borrow_mut();
         if st.revision == s.revision {
             // The timeout ran out rather than the index moving.
-            link.send(Ask::Await { since: s.revision });
+            drop(s);
+            arm_await(state, link);
             return;
         }
         s.revision = st.revision;
     }
     // **Marked, not thrown away**: the page being looked at is re-read at
     // once, the others when somebody looks at them.
-    rows.mark(state.borrow().revision);
-    follow(w, state, link, rows);
+    refresh_now(w, state, link, rows, st.revision);
     // A beat before waiting again: the service answers the instant its
     // index moves, and re-arming at once cost a quarter of a core. The
     // beat is the person's to choose — see `Settings::refresh_every`.
@@ -740,9 +822,7 @@ pub(super) fn awake(cx: &Cx, got: Got) {
     let link = Rc::clone(link);
     let state = Rc::clone(state);
     slint::Timer::single_shot(rest, move || {
-        link.send(Ask::Await {
-            since: state.borrow().revision,
-        });
+        arm_await(&state, &link);
     });
 }
 
@@ -750,6 +830,7 @@ pub(super) fn status(cx: &Cx, got: Got) {
     let Cx {
         w,
         state,
+        rows,
         cat,
         link,
         ..
@@ -760,14 +841,31 @@ pub(super) fn status(cx: &Cx, got: Got) {
     let Response::Status(st) = *reply else { return };
     disks_moved(state, link, st.asking);
     newer_said(w, cat, &st);
-    // The first revision, and the start of the long poll.
-    {
+    // The first revision, or recovery after a service restart, arms the long poll.
+    let (rearm, refresh_recovered) = {
         let mut s = state.borrow_mut();
         s.indexed = st.entries;
-        if s.revision == 0 {
+        s.down = false;
+        let recovering = std::mem::replace(&mut s.recover_on_status, false);
+        let rearm = !s.await_armed;
+        let refresh_recovered = recovering && !s.rewind;
+        if rearm || recovering {
             s.revision = st.revision;
-            link.send(Ask::Await { since: st.revision });
         }
+        (rearm, refresh_recovered)
+    };
+    if refresh_recovered {
+        rows.invalidate();
+        rows.mark(st.revision);
+        if rows.length() == 0 && !state.borrow().search_out {
+            let limit = state.borrow().row_limit.max(20);
+            send_page(state, link, 0, limit);
+        } else {
+            follow(w, state, link, rows);
+        }
+    }
+    if rearm {
+        arm_await(state, link);
     }
     let holding = format!(
         "{} {}  ·  {} {}  ·  {} {}",
@@ -875,6 +973,9 @@ pub(super) fn places(cx: &Cx, got: Got) {
         return;
     }
     if matches!(&*reply, Response::Accepted) {
+        if std::mem::take(&mut state.borrow_mut().reach_asked) {
+            w.invoke_query_changed(w.get_query());
+        }
         return;
     }
     let Response::Places(p) = *reply else {
@@ -882,22 +983,26 @@ pub(super) fn places(cx: &Cx, got: Got) {
         return;
     };
     state.borrow_mut().mounts = p.mounts.clone();
-    state.borrow_mut().qb.places = p
-        .places
-        .iter()
-        .map(|pl| (pl.label.clone(), pl.path.clone()))
-        .collect();
+    let mut choices = Vec::new();
     let scopes: Vec<Facet> = p
         .places
         .iter()
-        .map(|place| Facet {
-            label: place.label.as_str().into(),
-            token: format!("under:{}", place.path).into(),
-            count: slint::SharedString::new(),
-            share: 0.0,
-            icon: Default::default(),
+        .map(|place| {
+            let (label, icon) = if w.get_mac() {
+                mac_place(cat, &place.label)
+            } else {
+                (place.label.clone(), "place")
+            };
+            choices.push((label.clone(), place.path.clone()));
+            Facet {
+                label: label.into(),
+                token: format!("under:{}", place.path).into(),
+                icon: icon.into(),
+                ..Default::default()
+            }
         })
         .collect();
+    state.borrow_mut().qb.places = choices;
     w.set_scopes(ModelRc::new(VecModel::from(scopes)));
 }
 
@@ -931,12 +1036,8 @@ pub(super) fn facets(cx: &Cx, got: Got) {
         .find(|g| matches!(g.by, scour_core::FacetBy::Kind))
         .map(|g| g.facets.as_slice())
         .unwrap_or(&f.facets);
-    let ages: &[scour_core::Facet] = f
-        .groups
-        .iter()
-        .find(|g| matches!(g.by, scour_core::FacetBy::Age { .. }))
-        .map(|g| g.facets.as_slice())
-        .unwrap_or(&[]);
+    // By its edges: the narrowing line's ages can come in the same reply.
+    let ages: &[scour_core::Facet] = crate::qnarrow::ages(&f, &scour_ui::bar_edges());
 
     if half.kinds() {
         // The bar is that kind's share of the largest, ordered by the
@@ -1040,4 +1141,41 @@ pub(super) fn facets(cx: &Cx, got: Got) {
             });
         }
     }
+    // The narrowing line's questions went with this walk, so this is its answer too.
+    if half == Half::Both && crate::qwire::carried(&state.borrow(), query_revision) {
+        let s = &mut state.borrow_mut();
+        crate::qwire::narrowed(w, s, cat, query_revision, 0, Response::Facets(f));
+    }
+}
+
+/// Finder names are localised only for the fixed home folders in MAC_DIRS.
+fn mac_place(cat: &Catalogue, name: &str) -> (String, &'static str) {
+    let (key, icon) = match name {
+        "Desktop" => ("Desktop", "desktop"),
+        "Documents" => ("Documents", "doc"),
+        "Downloads" => ("Downloads", "downloads"),
+        "Movies" => ("Movies", "video"),
+        "Music" => ("Music", "audio"),
+        "Pictures" => ("Pictures folder", "image"),
+        "Public" => ("Public", "place"),
+        _ => return (name.to_owned(), "place"),
+    };
+    let label = if cat.has(key) {
+        cat.get(key).into_owned()
+    } else {
+        name.to_owned()
+    };
+    (label, icon)
+}
+
+#[test]
+fn mac_places_keep_unknown_names_and_distinguish_the_pictures_folder() {
+    let tr = Catalogue::for_language("tr");
+    assert_eq!(mac_place(&tr, "Pictures").1, "image");
+    assert_ne!(mac_place(&tr, "Pictures").0, tr.get("Pictures"));
+    assert_eq!(mac_place(&tr, "Personal").0, "Personal");
+    assert_eq!(
+        mac_place(&Catalogue::for_language("en"), "Pictures").0,
+        "Pictures"
+    );
 }

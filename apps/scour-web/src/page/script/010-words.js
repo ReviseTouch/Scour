@@ -100,6 +100,9 @@
     dupes: (under, budgetMb, minMb, signal) =>
       SERVICE.get("duplicates",
         { under, budget_mb: budgetMb || 0, min_mb: minMb || 1, top: 25 }, signal),
+    /* The other files of one file's size; `read` holds each against it. */
+    copies: (path, size, read, signal) =>
+      SERVICE.get("copies", read ? { path, size, read: 1 } : { path, size }, signal),
     /* Kept by the service: `localStorage` dies with the process. */
     /* `opened`: as a face opening reads them, `Settings::opened`. */
     settings: (opened) => SERVICE.get("settings", opened ? { opened: 1 } : {}),
@@ -265,7 +268,9 @@
     wait: (rev, ms) => SERVICE.get("wait", { rev, ms }),
     /* What can be shown, asked before anything is fetched: the bridge looks
        at the bytes. */
-    peek: (path, signal) => SERVICE.get("preview", { path, meta: 1 }, signal),
+    peek: (path, signal) => SERVICE.get("preview", { path, meta: 1, lang: LANG }, signal),
+    /* Every entry of a packed file, for the preview's folder view. */
+    archive: (path, signal) => SERVICE.get("preview", { path, archive: 1 }, signal),
     /* A URL, not a fetch: a blob holds the whole file to show one frame. */
     /* `place`: `{ at }`, a byte, or `{ line }`, for the text around a find. */
     peekUrl: (path, place) =>

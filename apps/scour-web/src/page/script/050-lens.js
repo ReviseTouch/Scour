@@ -19,6 +19,8 @@
     kind: "kind", type: "kind", tur: "kind", "t\u00fcr": "kind",
     ext: "ext", content: "content", text: "content", icerik: "content", "i\u00e7erik": "content",
     fuzzy: "fuzzy", typo: "fuzzy", benzer: "fuzzy", letters: "letters", harfler: "letters",
+    zip: "zip", arsivde: "zip", "ar\u015fivde": "zip", inzip: "zip", zipte: "zip", ziponly: "zip",
+    withzip: "zip", allzip: "zip", arsivdahil: "zip", "ar\u015fivdahil": "zip",
   };
   /* `scour_ui::lens::LAUNCH`: field, label, about, group, the capsule's picture. */
   const LENS_LAUNCH = [
@@ -29,6 +31,7 @@
     ["size", "Size", "how big", "narrow", "size"],
     ["fuzzy", "Similar spelling", "one letter off still matches", "how", "approx"],
     ["content", "Inside", "looks inside the file, not at its name", "how", "read"],
+    ["zip", "ZIP contents", "only entries inside real .zip archives", "how", "archive"],
   ];
   const LENS_TIMES = [
     ["today", "today"], ["yesterday", "yesterday"], ["7d", "last 7 days"],
@@ -301,7 +304,9 @@
       placeDraw();
     } else if (LENS.kind === "launch") {
       LENS.sel = Math.max(0, Math.min(LENS.sel, LENS.items.length - 1));
-      lensBox.innerHTML = '<div class="lhead"><b>' + escape_(LENS.title) + "</b></div>" +
+      /* The key that opens this list, where the numbers would stand. */
+      lensBox.innerHTML = '<div class="lhead"><b>' + escape_(LENS.title) + "</b><span>" +
+        escape_(menuKey("add-filter", "")) + "</span></div>" +
         launchHtml(LENS.items, LENS.sel) + '<div class="lfoot">' + escape_(LENS.foot) + "</div>";
     } else {
       const its = LENS.items;
@@ -376,7 +381,7 @@
     }
     const deeper = stay && it.dir;
     if (deeper) text = text.replace(/"$/, "") + (text.endsWith('"') ? '/"' : "/");
-    const keep = it.launch || (stay && (it.stays || deeper));
+    const keep = (it.launch && it.field !== "zip") || (stay && (it.stays || deeper));
     const tail = !keep && !/\s/.test(v[b] || "") ? " " : "";
     q.value = v.slice(0, a) + text + tail + v.slice(b);
     const caret = caretIn ?? (a + text.length - (deeper && text.endsWith('"') ? 1 : 0) + tail.length);
@@ -459,6 +464,56 @@
     return true;
   }
 
+  /* A capsule taken out whole, as `lens::remove_term`: one space, or the `|`
+     of its run, goes with it. */
+  function takeCap(v, ta, tb) {
+    const pt = placeTerms(v).find((x) => x.start === ta);
+    let a = ta, b = tb;
+    if (v[b] === " ") b++; else if (v[a - 1] === " ") a--;
+    if (pt) [q.value, a] = placeRemove(v, pt);
+    else q.value = v.slice(0, a) + v.slice(b);
+    q.setSelectionRange(a, a);
+    lastQueryCaret = a;
+    lensClose();
+    render();
+    return true;
+  }
+
+  /* Ctrl+Backspace in a capsule, by stages, as `frame::backspace_word`: the
+     word of its value before the caret, the frame kept; the capsule once it
+     is empty. The browser's word ran over `ext:` and took the capsule. */
+  function frameBackspaceWord() {
+    if (placeKeyed(true)) return true;
+    const c = q.selectionStart, v = q.value;
+    for (const [ta, tb] of terms(v)) {
+      if (c <= ta || c > tb) continue;
+      const head = capHeadOf(v, ta, tb);
+      if (head < 0) continue;
+      const entry = head < tb && v[head] === '"' ? head + 1 : head;
+      const close = entry > head && tb > entry && v[tb - 1] === '"' ? tb - 1 : tb;
+      const at = Math.min(c, close);
+      if (at <= entry) {
+        if (close <= entry) return takeCap(v, ta, tb);
+        q.setSelectionRange(entry, entry);
+        lastQueryCaret = entry;
+        return true;
+      }
+      const kept = v.slice(entry, at).replace(/[^\p{L}\p{N}_]+$/u, "").replace(/[\p{L}\p{N}_]+$/u, "");
+      let j = entry + kept.length;
+      // The last of a list goes with the `;` before it: `ext:pdf;docx`, then `ext:pdf`.
+      if (at === close) {
+        const rest = v.slice(entry, j).replace(/[; ]+$/, "");
+        if (v.slice(entry + rest.length, j).includes(";")) j = entry + rest.length;
+      }
+      q.value = v.slice(0, j) + v.slice(at);
+      q.setSelectionRange(j, j);
+      lastQueryCaret = j;
+      render();
+      return true;
+    }
+    return false;
+  }
+
   function frameBackspace() {
     if (placeKeyed(true)) return true;
     const c = q.selectionStart, v = q.value;
@@ -480,19 +535,7 @@
         render();
         return true;
       }
-      if (c === head && c === tb) {
-        // As `lens::remove_term`: one space, or the `|` of its run, goes with it.
-        const pt = placeTerms(v).find((x) => x.start === ta);
-        let a = ta, b = tb;
-        if (v[b] === " ") b++; else if (v[a - 1] === " ") a--;
-        if (pt) [q.value, a] = placeRemove(v, pt);
-        else q.value = v.slice(0, a) + v.slice(b);
-        q.setSelectionRange(a, a);
-        lastQueryCaret = a;
-        lensClose();
-        render();
-        return true;
-      }
+      if (c === head && c === tb) return takeCap(v, ta, tb);
       const entry = head < tb && quoted ? head + 1 : head;
       if (c > ta && c <= entry) {
         q.setSelectionRange(entry, entry);
@@ -660,6 +703,13 @@
     // Backspace and Delete do not take a capsule's frame apart.
     if (e.key === "Backspace" && !e.ctrlKey && !e.altKey && !e.metaKey &&
         q.selectionStart === q.selectionEnd && (frameBackspace() || pairBackspace())) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      return;
+    }
+    // Ctrl+Backspace (Option on a Mac) in a capsule: a word, then the capsule.
+    if (e.key === "Backspace" && (e.ctrlKey || e.altKey) && !e.metaKey && !e.shiftKey &&
+        q.selectionStart === q.selectionEnd && frameBackspaceWord()) {
       e.preventDefault();
       e.stopImmediatePropagation();
       return;

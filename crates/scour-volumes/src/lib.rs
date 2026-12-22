@@ -5,16 +5,20 @@
 mod changes;
 mod classify;
 mod look;
+mod mac;
 mod mountinfo;
 mod volume;
 
 #[cfg(target_os = "linux")]
 mod linux;
+#[cfg(target_os = "macos")]
+mod macos;
 #[cfg(windows)]
 mod windows;
 
 pub use changes::Changes;
 pub use classify::{Probe, volumes};
-pub use look::{free, look};
+pub use look::{free, look, try_look};
+pub use mac::{MacDisk, MacMount, mac_volumes};
 pub use mountinfo::{Mount, parse as parse_mountinfo};
 pub use volume::{Kind, Volume};

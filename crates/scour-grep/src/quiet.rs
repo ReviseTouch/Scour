@@ -3,7 +3,7 @@
 //! so it ends with the reading.
 
 /// Lower this thread's disk and CPU priority as far as the system allows.
-pub(crate) fn give_way() {
+pub fn give_way() {
     sys::give_way();
 }
 

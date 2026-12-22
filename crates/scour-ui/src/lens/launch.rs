@@ -92,7 +92,23 @@ pub const LAUNCH: &[Filter] = &[
         Group::How,
         "read",
     ),
+    filter(
+        "zip",
+        "ZIP contents",
+        "only entries inside real .zip archives",
+        Group::How,
+        "archive",
+    ),
 ];
+
+/// The line of the shortcut table that adds this filter from anywhere, where
+/// one does: the launcher prints its key beside the letters.
+pub fn shortcut_of(field: &str) -> Option<&'static str> {
+    match field {
+        "ext" => Some("add-ext"),
+        _ => None,
+    }
+}
 
 /// The filter a field belongs to: `parent:` is listed as the place it is,
 /// `empty:` as the size.
@@ -100,6 +116,7 @@ pub fn filter_of(field: &str) -> Option<&'static Filter> {
     let key = match field {
         "parent" => "under",
         "empty" => "size",
+        "inzip" | "withzip" => "zip",
         f => f,
     };
     LAUNCH.iter().find(|f| f.field == key)

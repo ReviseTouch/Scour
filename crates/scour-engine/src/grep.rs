@@ -190,7 +190,7 @@ fn read(
     top: u32,
     out: &mut Grepped,
 ) -> Option<u32> {
-    let (places, files) = files_of(rows);
+    let (places, files) = files_of(rows.iter().enumerate());
     for (k, outcome) in expr
         .scan(options, ground, enter, texts, &files, budget)
         .into_iter()
@@ -230,10 +230,11 @@ fn read(
 
 /// The files among these rows, and the row each came from: directories are
 /// in an answer and not in a reading.
-pub(crate) fn files_of(rows: &[scour_core::Hit]) -> (Vec<u32>, Vec<File>) {
+pub(crate) fn files_of<'a>(
+    rows: impl IntoIterator<Item = (usize, &'a scour_core::Hit)>,
+) -> (Vec<u32>, Vec<File>) {
     let mut seen = std::collections::HashSet::new();
-    rows.iter()
-        .enumerate()
+    rows.into_iter()
         // A link is read through its target, which is a row of its own; and
         // no file is read twice in one reading.
         .filter(|(_, hit)| !hit.is_dir && !is_link(hit.meta.mode) && seen.insert(&hit.id))
@@ -254,7 +255,7 @@ fn class_of(kind: Kind, path: &std::path::Path) -> Option<Class> {
     match kind {
         Kind::Audio | Kind::Video => Some(Class::Tagged),
         Kind::Image | Kind::Media => Some(Class::HeaderOnly),
-        Kind::Archive if is_disk_image(ext) => Some(Class::HeaderOnly),
+        Kind::Archive | Kind::Package if is_disk_image(ext) => Some(Class::HeaderOnly),
         _ => None,
     }
 }
@@ -282,6 +283,7 @@ mod tests {
             },
             under: None,
             found: Vec::new(),
+            twins: 0,
         }
     }
 
@@ -292,10 +294,10 @@ mod tests {
             row(1, "/a/again.txt", Kind::File, 0o100644),
             row(2, "/a/link.txt", Kind::File, 0o120777),
             row(3, "/a/film.mkv", Kind::Video, 0o100644),
-            row(4, "/a/disk.iso", Kind::Archive, 0o100644),
+            row(4, "/a/disk.iso", Kind::Package, 0o100644),
             row(5, "/a/pack.zip", Kind::Archive, 0o100644),
         ];
-        let (places, files) = files_of(&rows);
+        let (places, files) = files_of(rows.iter().enumerate());
         assert_eq!(places, [0, 3, 4, 5]);
         let classes: Vec<_> = files.iter().map(|f| f.class).collect();
         assert_eq!(

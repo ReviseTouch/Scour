@@ -20,5 +20,11 @@ serde = { workspace = true }
 [target.'cfg(target_os = "linux")'.dependencies]
 libc = { workspace = true }
 
+# Disk Arbitration speaks Core Foundation: which device a mount is on, and
+# whether it comes out. In the tree already, underneath the window's backend.
+[target.'cfg(target_os = "macos")'.dependencies]
+libc                = { workspace = true }
+core-foundation-sys = "0.8"
+
 [target.'cfg(windows)'.dependencies]
 windows-sys = { workspace = true }

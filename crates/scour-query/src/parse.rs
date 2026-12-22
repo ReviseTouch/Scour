@@ -25,6 +25,7 @@ pub fn parse_at(input: &str, now: i64) -> Ast {
 /// The full form: the clock, and the directory `~` expands to, if any.
 pub fn parse_in(input: &str, now: i64, home: Option<&str>) -> Ast {
     let mut groups = Vec::new();
+    let mut everywhere = false;
     for token in join_parens(join_operators(split_bangs(split_semicolons(join_lists(
         spell_exts(tokenize(input)),
     )))))
@@ -36,6 +37,7 @@ pub fn parse_in(input: &str, now: i64, home: Option<&str>) -> Ast {
         let alts: Vec<(bool, Match)> = split_outside_quotes(&token, '|')
             .into_iter()
             .filter(|a| !a.is_empty())
+            .inspect(|a| everywhere |= is_everywhere(a))
             .filter_map(|a| parse_alt(a, now, home))
             .collect();
         if !alts.is_empty() {
@@ -44,8 +46,16 @@ pub fn parse_in(input: &str, now: i64, home: Option<&str>) -> Ast {
     }
     Ast {
         groups,
+        everywhere,
         ..Ast::default()
     }
+}
+
+/// Whether a term is `all:`, which says where to look and matches nothing.
+fn is_everywhere(term: &str) -> bool {
+    split_field(term)
+        .and_then(|(field, _)| crate::fields::lookup(&field))
+        .is_some_and(|f| f.name == "all")
 }
 
 /// The query with every plain word long enough to be forgiven written `fuzzy:` —
@@ -116,7 +126,11 @@ fn expand(token: &str) -> Vec<String> {
             parts.iter().map(|p| (*p).to_owned()).collect()
         }
     };
-    let Some((field, value)) = split_field(body) else {
+    // `a:krita` is `app:krita`; one letter is otherwise never a field.
+    let split = crate::fields::short_app_words(body)
+        .map(|words| ("app".to_owned(), words))
+        .or_else(|| split_field(body));
+    let Some((field, value)) = split else {
         return vec![token.to_owned()];
     };
     let canonical = match crate::fields::lookup(&field) {
@@ -130,7 +144,8 @@ fn expand(token: &str) -> Vec<String> {
         "pic" => Some("image"),
         "doc" => Some("doc"),
         "exe" => Some("exec"),
-        "zip" => Some("archive"),
+        "archive" => Some("archive"),
+        "pkg" => Some("package"),
         _ => None,
     };
     if let Some(k) = kind {
@@ -141,7 +156,18 @@ fn expand(token: &str) -> Vec<String> {
         // "empty" can only mean a file of no bytes.
         "empty" => return with(&["file:", "size:=0"]),
         // The program files this system starts; the faces add its own list.
-        "app" => return with(&[APP_FILES]),
+        // What follows the colon is a word of the search, as after a space:
+        // the window leaves the caret in the capsule, and `app:krita` found
+        // every program while the word was thrown away.
+        "app" if value.is_empty() => return with(&[APP_FILES]),
+        "app" => return with(&[APP_FILES, value]),
+        "zip" | "inzip" if !value.is_empty() => return with(&["zip:", value]),
+        "withzip" if !value.is_empty() => return with(&["withzip:", value]),
+        // `mine: | ext:o` is one or the other, not `mine:` and a word.
+        "mine" if !value.is_empty() && !value.starts_with('|') => {
+            return with(&["mine:", value]);
+        }
+        "all" if !value.is_empty() => return vec!["all:".to_owned(), value.to_owned()],
         "startwith" if !value.is_empty() => return with(&[&format!("{value}*")]),
         "endwith" if !value.is_empty() => return with(&[&format!("*{value}")]),
         _ => {}
@@ -395,6 +421,11 @@ fn parse_alt(raw: &str, now: i64, home: Option<&str>) -> Option<(bool, Match)> {
     if is_launcher(rest) {
         return None;
     }
+    // `a:`, the applications in two keystrokes, as `app:` reads.
+    if crate::fields::short_app(rest) {
+        let not = if negated { "!" } else { "" };
+        return parse_alt(&format!("{not}{APP_FILES}"), now, home);
+    }
     // `v:`, a type in two keystrokes, one alternative at a time so `v:|i:`
     // is videos or pictures.
     if let Some(k) = crate::fields::short_kind(rest) {
@@ -443,6 +474,10 @@ fn parse_alt(raw: &str, now: i64, home: Option<&str>) -> Option<(bool, Match)> {
             // An index built without contents rejects this explicitly rather
             // than silently finding nothing.
             Some("content") => (!folded.is_empty()).then(|| Match::ContentContains(folded.clone())),
+            Some("zip" | "inzip") => Some(Match::InZip { only: true }),
+            Some("withzip") => Some(Match::InZip { only: false }),
+            Some("mine") => Some(Match::Own),
+            Some("all") => return None,
             Some("node") => parse_node(&folded),
             Some("perm") => parse_perm(&folded),
             // The four single-bit tests, named rather than written in octal.
@@ -559,8 +594,8 @@ fn parse_perm(v: &str) -> Option<Match> {
     }
 }
 
-/// `user:` and `group:` — a number, or a name looked up in `/etc/passwd` on the
-/// machine that owns the files.
+/// `user:` and `group:` — a number, or a name looked up in the account database
+/// of the machine that owns the files.
 fn resolve_owner(field: scour_core::NumField, raw: &str) -> Option<Match> {
     let name = raw.trim();
     if name.is_empty() {
@@ -570,23 +605,79 @@ fn resolve_owner(field: scour_core::NumField, raw: &str) -> Option<Match> {
         return Some(Match::Num(field, Cmp::Eq, n));
     }
     #[cfg(unix)]
-    {
-        let file = if field == scour_core::NumField::Uid {
-            "/etc/passwd"
-        } else {
-            "/etc/group"
-        };
-        let text = std::fs::read_to_string(file).ok()?;
-        for line in text.lines() {
-            let mut parts = line.split(':');
-            if parts.next() == Some(name)
-                && let Some(id) = parts.nth(1).and_then(|s| s.parse::<i64>().ok())
-            {
-                return Some(Match::Num(field, Cmp::Eq, id));
+    let id = if field == scour_core::NumField::Uid {
+        account::user(name)
+    } else {
+        account::group(name)
+    };
+    #[cfg(not(unix))]
+    let id: Option<u32> = None;
+    id.map(|id| Match::Num(field, Cmp::Eq, i64::from(id)))
+}
+
+/// A name in the system's own account database, through the C library:
+/// `/etc/passwd` and `/etc/group` on Linux, and whatever else NSS is told to
+/// ask; on a Mac the directory service, where every person's own account is —
+/// its `/etc/passwd` lists only the system's, and has no group called `root`.
+#[cfg(unix)]
+mod account {
+    use std::ffi::CString;
+
+    /// Large enough for nearly every entry; a group with many members asks for
+    /// more, and gets it.
+    const FIRST: usize = 4096;
+    const MOST: usize = 1 << 20;
+
+    pub(super) fn user(name: &str) -> Option<u32> {
+        let name = CString::new(name).ok()?;
+        let mut buf = vec![0 as libc::c_char; FIRST];
+        loop {
+            // SAFETY: a zeroed struct of pointers and numbers, filled in by the call.
+            let mut entry: libc::passwd = unsafe { std::mem::zeroed() };
+            let mut found: *mut libc::passwd = std::ptr::null_mut();
+            // SAFETY: every pointer is to a live local, the buffer's length is
+            // its own, and the strings it fills stay in that buffer.
+            let rc = unsafe {
+                libc::getpwnam_r(
+                    name.as_ptr(),
+                    &mut entry,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut found,
+                )
+            };
+            if rc == libc::ERANGE && buf.len() < MOST {
+                buf.resize(buf.len() * 4, 0);
+                continue;
             }
+            return (rc == 0 && !found.is_null()).then_some(entry.pw_uid);
         }
     }
-    None
+
+    pub(super) fn group(name: &str) -> Option<u32> {
+        let name = CString::new(name).ok()?;
+        let mut buf = vec![0 as libc::c_char; FIRST];
+        loop {
+            // SAFETY: as in `user`.
+            let mut entry: libc::group = unsafe { std::mem::zeroed() };
+            let mut found: *mut libc::group = std::ptr::null_mut();
+            // SAFETY: as in `user`.
+            let rc = unsafe {
+                libc::getgrnam_r(
+                    name.as_ptr(),
+                    &mut entry,
+                    buf.as_mut_ptr(),
+                    buf.len(),
+                    &mut found,
+                )
+            };
+            if rc == libc::ERANGE && buf.len() < MOST {
+                buf.resize(buf.len() * 4, 0);
+                continue;
+            }
+            return (rc == 0 && !found.is_null()).then_some(entry.gr_gid);
+        }
+    }
 }
 
 fn name_match(text: &str) -> Match {
@@ -798,23 +889,8 @@ pub(crate) fn split_cmp(v: &str) -> (Cmp, &str) {
 
 /// `>1mb`, `<=500kb`, `=0`. Multipliers are binary, as file managers report them.
 fn parse_size(v: &str) -> Option<Match> {
-    let (cmp, rest) = split_cmp(v);
-    let rest = rest.trim();
-    let (num, mult) = if let Some(n) = rest.strip_suffix("tb") {
-        (n, 1024_i64.pow(4))
-    } else if let Some(n) = rest.strip_suffix("gb") {
-        (n, 1024_i64.pow(3))
-    } else if let Some(n) = rest.strip_suffix("mb") {
-        (n, 1024 * 1024)
-    } else if let Some(n) = rest.strip_suffix("kb") {
-        (n, 1024)
-    } else if let Some(n) = rest.strip_suffix('b') {
-        (n, 1)
-    } else {
-        (rest, 1)
-    };
-    let value: f64 = num.trim().parse().ok()?;
-    Some(Match::Size(cmp, (value * mult as f64) as i64))
+    let (cmp, _) = split_cmp(v);
+    Some(Match::Size(cmp, crate::fields::parse_size_value(v)?))
 }
 
 #[cfg(test)]

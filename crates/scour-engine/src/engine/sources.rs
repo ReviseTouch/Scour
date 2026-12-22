@@ -5,6 +5,32 @@ use scour_core::{Change, Error, Hit, Result, ScanOptions, SourceInfo};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+/// How long the first walk waits for every disk to be watched. A folder map of
+/// eight million files is read from a cold spinning disk in about a minute.
+const WATCH_WAIT: std::time::Duration = std::time::Duration::from_secs(180);
+
+/// Watch one source, and keep the watch with the others.
+fn watch_one(shared: &Shared, i: usize, changes: &Sender<Box<Change>>) {
+    let scan = shared.scan();
+    // One source that will not watch does not stop the others.
+    let Ok(handle) = shared.sources[i].watch(&scan, Box::new(Forward(changes.clone()))) else {
+        return;
+    };
+    let mut handles = shared.watches.lock();
+    if shared.stop.load(Ordering::Acquire) {
+        drop(handles);
+        handle.stop();
+        return;
+    }
+    // A rule saved while the map was read reached only the watches there were.
+    let now = shared.scan();
+    if !Arc::ptr_eq(&now, &scan) {
+        handle.retune(&now);
+    }
+    handles.push((i, handle));
+    shared.status.write().watching = handles.len() as u32;
+}
+
 impl Engine {
     pub fn sources(&self) -> Vec<SourceInfo> {
         self.shared.sources.iter().map(|s| s.describe()).collect()
@@ -41,26 +67,40 @@ impl Engine {
     }
 
     /// Start watching every source that can be watched. One that cannot is not an
-    /// error: it has no change feed and is reconciled by rescanning instead.
+    /// error: it has no change feed and is reconciled by rescanning instead. Each
+    /// disk's on a thread of its own, the map a watch needs being read from it: one
+    /// that does not answer is waited for so long and joins when it does.
     pub fn start_watching(&self) -> Result<u32> {
-        let mut started = 0;
-        let scan = self.shared.scan();
-        let mut handles = self.shared.watches.lock();
+        let mut disks: Vec<(Option<String>, Vec<usize>)> = Vec::new();
         for (i, src) in self.shared.sources.iter().enumerate() {
             if !src.caps().contains(scour_core::Caps::WATCH) {
                 continue;
             }
-            match src.watch(&scan, Box::new(Forward(self.changes.clone()))) {
-                Ok(h) => {
-                    handles.push((i, h));
-                    started += 1;
-                }
-                // One source that will not watch does not stop the others.
-                Err(_) => continue,
+            let disk = src.disk();
+            match disks.iter_mut().find(|(d, _)| *d == disk) {
+                Some((_, list)) => list.push(i),
+                None => disks.push((disk, vec![i])),
             }
         }
-        self.shared.status.write().watching = started;
-        Ok(started)
+        let (done, ended) = crossbeam_channel::unbounded::<()>();
+        for (_, list) in disks {
+            let (shared, changes) = (Arc::clone(&self.shared), self.changes.clone());
+            let done = done.clone();
+            let _ = std::thread::Builder::new()
+                .name("scour-watch".into())
+                .spawn(move || {
+                    for i in list {
+                        watch_one(&shared, i, &changes);
+                    }
+                    drop(done);
+                });
+        }
+        drop(done);
+        // Nothing is ever sent: it ends when the last thread has let go.
+        if ended.recv_timeout(WATCH_WAIT) == Err(crossbeam_channel::RecvTimeoutError::Timeout) {
+            scour_core::note!("scourd: a disk is slow to be watched; the others go on without it");
+        }
+        Ok(self.shared.status.read().watching)
     }
 
     /// Subtrees no watcher is covering, gathered from every handle. Empty is the
@@ -152,7 +192,15 @@ impl Engine {
         sent
     }
 
-    /// Queue a full walk of the source with this name: one just added.
+    /// Queue whole walks of the sources with these names: ones just added, and ones
+    /// an engine before this left unfinished.
+    pub fn walk_sources(&self, names: &std::collections::HashSet<String>) -> Result<()> {
+        let sources = &self.shared.sources;
+        let named = |i: &usize| names.contains(&sources[*i].describe().name);
+        self.queue_all((0..sources.len()).filter(named).collect())
+    }
+
+    /// Queue a full walk of the source with this name.
     pub fn walk_source(&self, name: &str) -> Result<()> {
         let idx = self
             .shared
@@ -186,6 +234,9 @@ impl Engine {
         // Grouped by owner, because `recheck` is a source's method.
         let mut by_source: std::collections::BTreeMap<usize, Vec<String>> = Default::default();
         for path in paths {
+            if scour_core::path::split_archive_member(path).is_some() {
+                continue;
+            }
             if let Some(idx) = self.owner_of(path) {
                 by_source.entry(idx).or_default().push(path.clone());
             }

@@ -104,7 +104,10 @@ fn main() -> Result<()> {
     state.optical = kept.optical.clone();
     state.folders = kept.folders.clone();
     state.accents_exact = kept.accents_exact;
+    state.apps_above_off = kept.apps_above_off;
+    state.copies_off = kept.copies_off;
     state.typos = kept.typos.clone();
+    state.own_only = kept.own_only();
 
     if let Some(size) = args.once.clone() {
         // A picture has no loop to wait for a reading on.
@@ -225,6 +228,7 @@ fn snap(
                 off,
             })) => state.ruled(added, config, builtin, off),
             Ok(Beat::Reply(Got::Disks(disks))) => act(state.disks_came(disks), link),
+            Ok(Beat::Reply(Got::Accepted)) => act(state.accepted(), link),
             // A picture of a machine with no service running shows the same
             // line the interactive loop would.
             Ok(Beat::Reply(Got::Booting)) => state.booting(),
@@ -449,9 +453,15 @@ fn run(
             }
             Beat::Reply(Got::Kinds(kinds)) => state.scope_counted(kinds),
             Beat::Reply(Got::Peek(look)) => {
-                state.peek = Some(*look);
-                state.dirty = true;
+                let want = state.peek_came(*look);
+                act(want, link);
             }
+            Beat::Reply(Got::Seen { path, flow }) => state.seen_came(&path, *flow),
+            Beat::Reply(Got::Copies {
+                path,
+                others,
+                total,
+            }) => state.copies_came(path, others, total),
             Beat::Reply(Got::Dupes { groups, waste }) => {
                 state.dupes = groups;
                 state.waste = waste;
@@ -464,6 +474,7 @@ fn run(
                 off,
             }) => state.ruled(added, config, builtin, off),
             Beat::Reply(Got::Disks(disks)) => act(state.disks_came(disks), link),
+            Beat::Reply(Got::Accepted) => act(state.accepted(), link),
             Beat::Reply(Got::Sources { opening, sources }) => {
                 act(state.sources_came(opening, sources), link);
             }
@@ -578,7 +589,16 @@ fn settle(state: &mut App, link: &Link, waiting: &Receiver<Beat>, quiet: u64) {
             Beat::Reply(Got::Usage(usage)) => state.usage = Some(*usage),
             Beat::Reply(Got::Missing(missing)) => state.missing = Some(*missing),
             Beat::Reply(Got::Kinds(kinds)) => state.scope_counted(kinds),
-            Beat::Reply(Got::Peek(look)) => state.peek = Some(*look),
+            Beat::Reply(Got::Peek(look)) => {
+                let want = state.peek_came(*look);
+                act(want, link);
+            }
+            Beat::Reply(Got::Seen { path, flow }) => state.seen_came(&path, *flow),
+            Beat::Reply(Got::Copies {
+                path,
+                others,
+                total,
+            }) => state.copies_came(path, others, total),
             Beat::Reply(Got::Dupes { groups, waste }) => {
                 state.dupes = groups;
                 state.waste = waste;
@@ -593,6 +613,7 @@ fn settle(state: &mut App, link: &Link, waiting: &Receiver<Beat>, quiet: u64) {
                 off,
             }) => state.ruled(added, config, builtin, off),
             Beat::Reply(Got::Disks(disks)) => act(state.disks_came(disks), link),
+            Beat::Reply(Got::Accepted) => act(state.accepted(), link),
             Beat::Reply(Got::Sources { opening, sources }) => {
                 act(state.sources_came(opening, sources), link);
             }
@@ -757,7 +778,22 @@ fn act(want: Want, link: &Link) {
             link.later(Ask::Missing { path: path.clone() });
             link.later(Ask::Kinds { path });
         }
-        Want::Peek(path) => link.later(Ask::Preview { path }),
+        Want::Peek(path, twins) => {
+            link.later(Ask::Preview { path: path.clone() });
+            if let Some(size) = twins {
+                link.later(Ask::Copies {
+                    path,
+                    size,
+                    read: false,
+                });
+            }
+        }
+        Want::Seen(path) => link.later(Ask::Seen { path }),
+        Want::Compare { path, size } => link.later(Ask::Copies {
+            path,
+            size,
+            read: true,
+        }),
         Want::OffRules(off) => link.later(Ask::OffRules(off)),
         Want::Remember(change) => link.later(Ask::Remember(change)),
         // On the slow lane like the rest: `gsettings` is a process to start.

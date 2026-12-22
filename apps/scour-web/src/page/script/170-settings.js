@@ -125,6 +125,15 @@
         keep({ database_max_mb: Number(v) });
         drawSettings();
       });
+    seg("seg-zip-preview-max",
+      [["4", "4 MB"], ["0", "16 MB"], ["64", "64 MB"], ["256", "256 MB"]],
+      String(k.zip_preview_max_mb || 0),
+      (v) => {
+        KEPT.zip_preview_max_mb = Number(v);
+        keep({ zip_preview_max_mb: Number(v) });
+        if (PEEK.on && PEEK.row) { PEEK.path = null; drawPeek(PEEK.row); }
+        drawSettings();
+      });
     seg("seg-check-updates", [["on", T("On")], ["off", T("Off")]], k.updates_off ? "off" : "on", (v) => {
       KEPT.updates_off = v === "off";
       keep({ updates_off: KEPT.updates_off });
@@ -182,6 +191,24 @@
       keep({ accents_exact: KEPT.accents_exact });
       drawSettings();
     });
+    seg("seg-apps-above", [["on", T("On")], ["off", T("Off")]], k.apps_above_off ? "off" : "on", (v) => {
+      KEPT.apps_above_off = v === "off";
+      keep({ apps_above_off: KEPT.apps_above_off });
+      appsAgain();
+      drawSettings();
+    });
+    /* Off, or on from a floor in megabytes; `0` is the service's own, 1. The
+       rows say it again once the service has counted, which moves the list. */
+    seg("seg-copies", [["off", T("Off")], ["0", "1 MB"], ["10", "10 MB"], ["100", "100 MB"]],
+      k.copies_off ? "off" : String(k.copies_min_mb || 0), (v) => {
+        KEPT.copies_off = v === "off";
+        const change = { copies_off: KEPT.copies_off };
+        if (v !== "off") KEPT.copies_min_mb = change.copies_min_mb = Number(v);
+        keep(change);
+        drawSettings();
+      });
+    seg("seg-reach", [["mine", T("My files")], ["", T("Whole system")]],
+      ownOnly() ? "mine" : "", (v) => { pickReach(v); drawSettings(); });
     seg("seg-typos", [["off", T("Off")], ["", T("When nothing is found")], ["always", T("Always")]],
       k.typos === "off" || k.typos === "always" ? k.typos : "", (v) => {
         KEPT.typos = v;
@@ -218,7 +245,7 @@
   }
   /* Documents' kept text, beside the index it serves. */
   /* What shows previews here, asked once: the window says the same, from
-     `scour_preview::means`. */
+     `scour_show::means`. */
   let MEANS = null;
   function drawMeans() {
     const el = document.getElementById("peek-means");

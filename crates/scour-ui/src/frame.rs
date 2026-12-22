@@ -157,6 +157,55 @@ pub fn backspace(
     None
 }
 
+/// Ctrl+Backspace in a capsule, by stages: the word of its value before the
+/// caret, the frame kept; with nothing left in it, the capsule. Slint's word
+/// runs from space to space, so `ext:docx` went whole, frame and all.
+pub fn backspace_word(
+    query: &str,
+    cursor: usize,
+    mut known_field: impl FnMut(&Term) -> bool,
+) -> Option<(String, usize)> {
+    let c = clamp_boundary(query, cursor);
+    let b = query.as_bytes();
+    for t in lens::terms(query) {
+        if c <= t.start || c > t.end {
+            continue;
+        }
+        let Some(head) = head_of(query, &t, &mut known_field) else {
+            continue;
+        };
+        let entry = value_start(query, head, t.end);
+        // A closing quote is the frame's: the caret past it is at the value's end.
+        let close = if entry > head && t.end > entry && b[t.end - 1] == b'"' {
+            t.end - 1
+        } else {
+            t.end
+        };
+        let at = c.min(close);
+        if at <= entry {
+            return Some(if close <= entry {
+                lens::replace(query, &t, "")
+            } else {
+                (query.to_string(), entry)
+            });
+        }
+        let word = |ch: char| ch.is_alphanumeric() || ch == '_';
+        let kept = query[entry..at]
+            .trim_end_matches(|ch: char| !word(ch))
+            .trim_end_matches(word);
+        let mut j = entry + kept.len();
+        // The last of a list goes with the `;` before it: `ext:pdf;docx`, then `ext:pdf`.
+        if at == close {
+            let rest = query[entry..j].trim_end_matches([';', ' ']);
+            if query[entry + rest.len()..j].contains(';') {
+                j = entry + rest.len();
+            }
+        }
+        return Some((format!("{}{}", &query[..j], &query[at..]), j));
+    }
+    None
+}
+
 /// Delete at a capsule's leading edge removes the whole capsule instead of its first letter.
 pub fn delete_forward(
     query: &str,
@@ -226,9 +275,13 @@ pub const SHORT_KINDS: &[(char, &str)] = &[
     ('i', "image"),
     ('d', "doc"),
     ('z', "archive"),
-    ('a', "audio"),
+    ('s', "audio"),
     ('e', "exec"),
 ];
+
+/// The applications in two keystrokes, `a:` for `app:`: the service's
+/// `scour_query::SHORT_APP`.
+pub const SHORT_APP: char = 'a';
 
 /// `:.pdf` as `ext:pdf`, several kept apart by `;`: the service's
 /// `scour_query::short_ext`, which the window's tests hold this to.
@@ -236,16 +289,16 @@ pub fn short_ext(bare: &str) -> Option<String> {
     let rest = bare.strip_prefix(":.")?;
     let ok = |e: &str| {
         !e.is_empty()
-            && e
-                .chars()
+            && e.chars()
                 .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '+'))
     };
     let exts: Vec<&str> = rest.split(';').map(|e| e.trim_start_matches('.')).collect();
     exts.iter().all(|e| ok(e)).then(|| exts.join(";"))
 }
 
-/// `v:` as the capsule it stands for, `kind:video`, and `:.pdf` as
-/// `ext:pdf`, the `!` kept; `None` for any other term.
+/// `v:` as the capsule it stands for, `kind:video`, `a:` as `app:` — and
+/// `a:krita` as `app:krita`, the words kept — and `:.pdf` as `ext:pdf`, the
+/// `!` kept; `None` for any other term.
 pub fn short_kind(raw: &str) -> Option<String> {
     let (not, bare) = match raw.strip_prefix('!') {
         Some(b) => ("!", b),
@@ -253,6 +306,9 @@ pub fn short_kind(raw: &str) -> Option<String> {
     };
     if let Some(exts) = short_ext(bare) {
         return Some(format!("{not}ext:{exts}"));
+    }
+    if let Some(words) = app_words(bare) {
+        return Some(format!("{not}app:{words}"));
     }
     let mut chars = bare.chars();
     let (letter, colon, rest) = (chars.next()?, chars.next()?, chars.next());
@@ -263,10 +319,49 @@ pub fn short_kind(raw: &str) -> Option<String> {
         'İ' | 'I' | 'ı' => 'i',
         c => c.to_lowercase().next()?,
     };
+    if letter == SHORT_APP {
+        return Some(format!("{not}app:"));
+    }
     SHORT_KINDS
         .iter()
         .find(|(c, _)| *c == letter)
         .map(|(_, kind)| format!("{not}kind:{kind}"))
+}
+
+/// The words after `a:` (`!` already off), when there are some: `a:krita`
+/// is `app:krita`. Not a slash: `a:\x` and `a:/x` are a drive's paths.
+fn app_words(bare: &str) -> Option<&str> {
+    let mut chars = bare.char_indices();
+    let (_, letter) = chars.next()?;
+    let (at, colon) = chars.next()?;
+    if colon != ':' || !letter.to_lowercase().eq([SHORT_APP]) {
+        return None;
+    }
+    let rest = &bare[at + 1..];
+    (!rest.is_empty() && !rest.starts_with(['\\', '/'])).then_some(rest)
+}
+
+/// A letter typed right after `a:`: the capsule it stands for, `app:`, with
+/// the letter in it and the caret after it — the words narrow it from the
+/// first. A space, a slash or a backslash is not one: `a: ` is
+/// [`spell_at`]'s, `a:\` a drive's path.
+pub fn spell_app_at(query: &str, caret: usize, typed: &str) -> Option<(String, usize)> {
+    let c = clamp_boundary(query, caret);
+    let first = typed.chars().next()?;
+    if first.is_whitespace() || matches!(first, '\\' | '/' | '"' | '(') {
+        return None;
+    }
+    let t = lens::terms(query).into_iter().find(|t| t.end == c)?;
+    if short_kind(&query[t.start..t.end])?.trim_start_matches('!') != "app:" {
+        return None;
+    }
+    let not = if query[t.start..].starts_with('!') {
+        "!"
+    } else {
+        ""
+    };
+    let out = format!("{}{not}app:{typed}{}", &query[..t.start], &query[c..]);
+    Some((out, t.start + not.len() + "app:".len() + typed.len()))
 }
 
 /// A space typed right after `v:`: the shortcut written out, the space after
@@ -299,6 +394,77 @@ mod tests {
         t.field.is_some()
     }
 
+    /// `a:krita` is `app:krita`: written out whole, on a space, and from the
+    /// first letter typed after the colon. A drive's path is left alone.
+    #[test]
+    fn the_words_after_a_are_the_applications_words() {
+        assert_eq!(short_kind("a:chrome").as_deref(), Some("app:chrome"));
+        assert_eq!(short_kind("!A:chrome").as_deref(), Some("!app:chrome"));
+        assert_eq!(short_kind("a:\\x"), None);
+        assert_eq!(short_kind("a:/x"), None);
+        assert_eq!(short_kind("v:x"), None, "a type takes no words");
+        assert_eq!(spell_out("rapor a:chrome"), "rapor app:chrome");
+        assert_eq!(
+            spell_out("aç a€ ağaç"),
+            "aç a€ ağaç",
+            "a letter after a, not a colon"
+        );
+        assert_eq!(spell_at("a:chrome", 8), Some(("app:chrome ".into(), 11)));
+        assert_eq!(spell_app_at("a:", 2, "c"), Some(("app:c".into(), 5)));
+        assert_eq!(
+            spell_app_at("x !A: y", 5, "k"),
+            Some(("x !app:k y".into(), 8))
+        );
+        assert_eq!(spell_app_at("a:", 2, "/"), None);
+        assert_eq!(spell_app_at("a:", 2, " "), None);
+        assert_eq!(spell_app_at("v:", 2, "c"), None);
+        assert_eq!(
+            spell_app_at("a:c", 3, "h"),
+            None,
+            "once only: then it is a capsule"
+        );
+    }
+
+    /// One Ctrl+Backspace at a time, from `ext:pdf;docx` to nothing: the
+    /// words first, the capsule only once it is empty.
+    #[test]
+    fn ctrl_backspace_takes_a_word_and_the_capsule_only_once_it_is_empty() {
+        let mut q = "rapor ext:pdf;docx".to_string();
+        let mut c = q.len();
+        let mut seen = Vec::new();
+        while let Some((next, at)) = backspace_word(&q, c, known) {
+            seen.push(format!("{next}|{at}"));
+            (q, c) = (next, at);
+        }
+        assert_eq!(seen, ["rapor ext:pdf|13", "rapor ext:|10", "rapor|5"]);
+        // In the middle of a list the `;` stays: only the end of one leaves it hanging.
+        assert_eq!(
+            backspace_word("ext:pdf;docx", 7, known),
+            Some(("ext:;docx".into(), 4))
+        );
+        // Inside quotes the quotes stay until nothing is between them.
+        assert_eq!(
+            backspace_word(r#"under:"a b""#, 11, known),
+            Some((r#"under:"a ""#.into(), 9))
+        );
+        assert_eq!(
+            backspace_word(r#"under:"""#, 8, known),
+            Some((String::new(), 0))
+        );
+        // In the middle of the value, only what is before the caret.
+        assert_eq!(
+            backspace_word("dm:7d rapor", 4, known),
+            Some(("dm:d rapor".into(), 3))
+        );
+        // A capsule whole with nothing in it goes at once; a plain word is not ours.
+        assert_eq!(
+            backspace_word("app: krita", 4, known),
+            Some(("krita".into(), 0))
+        );
+        assert_eq!(backspace_word("rapor", 5, known), None);
+        assert_eq!(backspace_word("ext:pdf rapor", 13, known), None);
+    }
+
     /// `v:` and a space is the type capsule and room for the next term;
     /// anything longer, or a letter that names no type, is left as typed.
     #[test]
@@ -326,9 +492,10 @@ mod tests {
             assert_eq!(spell_at(q, q.len()), None, "{q}");
         }
         assert_eq!(
-            spell_out("v: rapor Z: !a:"),
-            "kind:video rapor kind:archive !kind:audio"
+            spell_out("v: rapor Z: !s: A:"),
+            "kind:video rapor kind:archive !kind:audio app:"
         );
+        assert_eq!(spell_at("a:", 2), Some(("app: ".into(), 5)));
         assert_eq!(spell_out("d:\\proje"), "d:\\proje");
     }
 

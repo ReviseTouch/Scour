@@ -143,29 +143,23 @@ impl Live {
 
     fn swap(&self, kept: &Kept, plan: &Plan) {
         let old = self.engine();
-        // A walk cut short is started again, everywhere: which sources it had
-        // reached is not known from outside. Otherwise only new sources walk.
-        let walk = if old.walking() {
-            Walk::All
-        } else {
-            let had: HashSet<String> = old.sources().into_iter().map(|s| s.name).collect();
-            Walk::Named(
-                plan.sources
-                    .iter()
-                    .map(|p| p.source.name.clone())
-                    .filter(|n| !had.contains(n))
-                    .collect(),
-            )
-        };
+        let had: HashSet<String> = old.sources().into_iter().map(|s| s.name).collect();
         let revision = old.status().revision + 1;
         // Stopped outside the engine's lock, and the old one keeps answering
-        // reads from the shared index meanwhile. The stop joins the worker,
-        // which can sit in a `stat` on a disk that stopped answering; under the
-        // write lock every request in the service waited with it. The new one
-        // is only built after: it drops the rows of sources that are gone.
-        old.shutdown();
+        // reads from the shared index meanwhile. The new one is only built after:
+        // it drops the rows of sources that are gone. The old one's watches hear
+        // on until the new one's are in place.
+        let unfinished = old.retire();
+        let walk = Walk::Named(
+            plan.sources
+                .iter()
+                .map(|p| p.source.name.clone())
+                .filter(|n| !had.contains(n) || unfinished.contains(n))
+                .collect(),
+        );
         let new = Arc::new(crate::wire::engine(
             &kept.config,
+            &kept.dir,
             Arc::clone(&self.index),
             &plan.sources,
             revision,
@@ -176,7 +170,7 @@ impl Live {
             "scourd: the disks changed · {} sources now",
             new.sources().len()
         );
-        start(new, walk);
+        start(new, walk, Some(old));
     }
 
     /// [`Live::swap`], with the index emptied between the two engines: the old
@@ -185,6 +179,7 @@ impl Live {
         let old = self.engine();
         let revision = old.status().revision + 1;
         old.shutdown();
+        let _ = std::fs::remove_file(kept.dir.join("zip-dirs.zst"));
         match self.index.clear() {
             Ok(gone) => scour_core::note!(
                 "scourd: the index was emptied ({gone} rows); walking every source again"
@@ -195,13 +190,14 @@ impl Live {
         }
         let new = Arc::new(crate::wire::engine(
             &kept.config,
+            &kept.dir,
             Arc::clone(&self.index),
             &plan.sources,
             revision,
         ));
         kept.apply_reading(&new);
         *self.engine.write().unwrap_or_else(|p| p.into_inner()) = Arc::clone(&new);
-        start(new, Walk::All);
+        start(new, Walk::All, None);
     }
 
     /// Stop the engine in use, for the process to end.
@@ -212,14 +208,20 @@ impl Live {
 
 /// Watch, then walk, on a thread of its own: the folder map a fanotify reader
 /// needs takes seconds to build and no query needs it. Walking after watching,
-/// because walking first leaves a window covered by neither.
-pub fn start(engine: Arc<Engine>, walk: Walk) {
+/// because walking first leaves a window covered by neither. With an engine it
+/// takes over from, what that one heard since it stopped comes in between.
+pub fn start(engine: Arc<Engine>, walk: Walk, before: Option<Arc<Engine>>) {
     std::thread::spawn(move || {
         // One call, because the order inside it is the invariant that a
         // test can hold on to. See `Engine::cover_then_walk`.
         let started = engine.cover_then_walk(matches!(walk, Walk::All));
-        if let Walk::Named(names) = &walk {
-            walk_named(&engine, names);
+        if let Some(old) = before {
+            engine.succeed(&old);
+        }
+        if let Walk::Named(names) = &walk
+            && let Err(e) = engine.walk_sources(names)
+        {
+            scour_core::note!("scourd: new disks could not be walked: {e}");
         }
         match started {
             Ok((n, skipped)) if skipped.is_empty() => {
@@ -239,15 +241,6 @@ pub fn start(engine: Arc<Engine>, walk: Walk) {
             Err(e) => scour_core::note!("scourd: the first walk could not start: {e}"),
         }
     });
-}
-
-/// A whole walk of each of these sources.
-fn walk_named(engine: &Engine, names: &HashSet<String>) {
-    for name in names {
-        if let Err(e) = engine.walk_source(name) {
-            scour_core::note!("scourd: {name} could not be walked: {e}");
-        }
-    }
 }
 
 /// Wait for disks to come and go, for the life of the process. A burst — a

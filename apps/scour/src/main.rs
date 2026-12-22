@@ -272,6 +272,15 @@ enum Command {
         #[arg(long, value_enum)]
         typos: Option<Typos>,
     },
+    /// Whose files a search shows: `mine` leaves out what the system,
+    /// programs, caches and builds keep; `all` is everything indexed.
+    ///
+    /// With nothing after it, which it is now. Every face shows the same: the
+    /// service keeps the answer. One query says otherwise with `all:` or `mine:`.
+    Reach {
+        #[arg(value_enum)]
+        set: Option<Reach>,
+    },
     /// Documents' kept text — PDF, legacy Office, e-mail: what is kept,
     /// where, and how much. A flag changes it for every face.
     Texts {
@@ -318,6 +327,12 @@ enum Clearable {
 enum OnOff {
     On,
     Off,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
+enum Reach {
+    Mine,
+    All,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, clap::ValueEnum)]
@@ -518,6 +533,18 @@ fn main() -> Result<()> {
                 _ => "offer",
             }
         );
+        return Ok(());
+    }
+    if let (Some(Command::Reach { .. }), scour_proto::Response::Settings(kept)) =
+        (&args.command, &reply)
+    {
+        println!("{}", if kept.own_only() { "mine" } else { "all" });
+        return Ok(());
+    }
+    if let (Some(Command::Reach { set: Some(set) }), scour_proto::Response::Accepted) =
+        (&args.command, &reply)
+    {
+        println!("{}", if *set == Reach::Mine { "mine" } else { "all" });
         return Ok(());
     }
     if let (Some(Command::Updates { .. }), scour_proto::Response::Settings(kept)) =
@@ -746,6 +773,13 @@ fn build(args: &Args) -> Result<Request> {
             change: scour_settings::Change {
                 accents_exact: accents.map(|a| a == Accents::Exact),
                 typos: typos.map(|t| t.kept().to_owned()),
+                ..Default::default()
+            },
+        },
+        Some(Command::Reach { set: None }) => Request::Settings {},
+        Some(Command::Reach { set: Some(set) }) => Request::SetSettings {
+            change: scour_settings::Change {
+                reach: Some(if *set == Reach::Mine { "mine" } else { "" }.to_owned()),
                 ..Default::default()
             },
         },

@@ -111,6 +111,12 @@ pub enum Match {
         /// `mask & value != 0` rather than `mask & value == want`.
         any: bool,
     },
+    /// Somebody's own, rather than the system's or a program's: [`crate::is_own`].
+    Own,
+    /// Include entries inside real `.zip` archives; when `only` is true, skip disk rows.
+    InZip {
+        only: bool,
+    },
 }
 
 /// A column a query can ask a number about. Not every column: `DirId` is an
@@ -146,6 +152,9 @@ pub struct Ast {
     /// match that begins where a word of the name begins.
     #[serde(default)]
     pub strict_typos: bool,
+    /// The query asks of the whole machine, whatever it is otherwise narrowed to.
+    #[serde(default)]
+    pub everywhere: bool,
 }
 
 /// How many typing mistakes a term of this length is forgiven: none up to four
@@ -193,6 +202,66 @@ impl Ast {
     pub fn needs_content(&self) -> bool {
         self.matches()
             .any(|m| matches!(m, Match::ContentContains(_)))
+    }
+
+    /// Whether the query positively opts into searching real `.zip` members (`Some(only)`).
+    pub fn in_zip_mode(&self) -> Option<bool> {
+        let mut found = None;
+        for (negated, m) in self.groups.iter().flat_map(|g| &g.alts) {
+            if let (false, Match::InZip { only }) = (*negated, m) {
+                found = Some(found.unwrap_or(false) || *only);
+            }
+        }
+        found
+    }
+
+    /// The query for the disk half of a `zip:` search, with positive `InZip` arms removed.
+    pub fn without_in_zip(&self) -> Ast {
+        let groups = self
+            .groups
+            .iter()
+            .filter_map(|g| {
+                let alts: Vec<(bool, Match)> = g
+                    .alts
+                    .iter()
+                    .filter(|(neg, m)| !(!*neg && matches!(m, Match::InZip { .. })))
+                    .cloned()
+                    .collect();
+                (!alts.is_empty()).then_some(Group { alts })
+            })
+            .collect();
+        Ast {
+            groups,
+            exact_accents: self.exact_accents,
+            strict_typos: self.strict_typos,
+            everywhere: self.everywhere,
+        }
+    }
+
+    /// Whether the query says itself whose files it is about, so that a choice
+    /// made for every query is not to be added: by name, or by a folder of the
+    /// system's to look in.
+    pub fn says_whose(&self) -> bool {
+        let the_systems = |dir: &str| crate::Place::of(dir).is_the_systems();
+        self.everywhere
+            || self.matches().any(|m| matches!(m, Match::Own))
+            || self
+                .groups
+                .iter()
+                .flat_map(|g| &g.alts)
+                .any(|(not, m)| match m {
+                    Match::Under(dir) | Match::ParentIs(dir) => !not && the_systems(dir),
+                    Match::PathContains(t) => !not && t.starts_with('/') && the_systems(t),
+                    _ => false,
+                })
+    }
+
+    /// The same query of somebody's own files, or of all the others.
+    pub fn whose(mut self, own: bool) -> Ast {
+        self.groups.push(Group {
+            alts: vec![(!own, Match::Own)],
+        });
+        self
     }
 
     /// The plain positive name terms, at least `min_chars` characters long: a negated
@@ -278,5 +347,28 @@ mod tests {
         assert!(Cmp::Ge.holds(5, 5));
         assert!(!Cmp::Gt.holds(5, 5));
         assert_eq!(Cmp::Le.symbol(), "<=");
+    }
+
+    #[test]
+    fn in_zip_mode_tracks_positive_opt_in_only() {
+        assert_eq!(
+            ast(vec![vec![(false, Match::IsDir(false))]]).in_zip_mode(),
+            None
+        );
+        assert_eq!(
+            ast(vec![vec![(true, Match::InZip { only: false })]]).in_zip_mode(),
+            None
+        );
+        let q = ast(vec![
+            vec![(false, Match::InZip { only: false })],
+            vec![(false, Match::NameContains("fatura".into()))],
+        ]);
+        assert_eq!(q.in_zip_mode(), Some(false));
+        assert_eq!(q.without_in_zip().groups.len(), 1);
+        let strict = ast(vec![
+            vec![(false, Match::InZip { only: false })],
+            vec![(false, Match::InZip { only: true })],
+        ]);
+        assert_eq!(strict.in_zip_mode(), Some(true));
     }
 }

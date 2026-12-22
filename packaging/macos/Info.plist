@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<key>CFBundleDevelopmentRegion</key>
+	<string>en</string>
+	<key>CFBundleDisplayName</key>
+	<string>Scour</string>
+	<key>CFBundleExecutable</key>
+	<string>scour-gui</string>
+	<key>CFBundleIconFile</key>
+	<string>scour</string>
+	<key>CFBundleIdentifier</key>
+	<string>com.revisetouch.Scour</string>
+	<key>CFBundleInfoDictionaryVersion</key>
+	<string>6.0</string>
+	<key>CFBundleName</key>
+	<string>Scour</string>
+	<key>CFBundlePackageType</key>
+	<string>APPL</string>
+	<key>CFBundleShortVersionString</key>
+	<string>@VERSION@</string>
+	<key>CFBundleVersion</key>
+	<string>@VERSION@</string>
+	<key>LSApplicationCategoryType</key>
+	<string>public.app-category.utilities</string>
+	<key>LSMinimumSystemVersion</key>
+	<string>11.0</string>
+	<key>NSHighResolutionCapable</key>
+	<true/>
+	<key>NSSupportsAutomaticGraphicsSwitching</key>
+	<true/>
+	<key>NSHumanReadableCopyright</key>
+	<string>MIT OR Apache-2.0</string>
+	<key>NSDesktopFolderUsageDescription</key>
+	<string>Scour lists the names of your files so it can find them. Nothing leaves this Mac.</string>
+	<key>NSDocumentsFolderUsageDescription</key>
+	<string>Scour lists the names of your files so it can find them. Nothing leaves this Mac.</string>
+	<key>NSDownloadsFolderUsageDescription</key>
+	<string>Scour lists the names of your files so it can find them. Nothing leaves this Mac.</string>
+	<key>NSRemovableVolumesUsageDescription</key>
+	<string>Scour lists the names of the files on this disk so it can find them. Nothing leaves this Mac.</string>
+	<key>NSNetworkVolumesUsageDescription</key>
+	<string>Scour lists the names of the files on this disk so it can find them. Nothing leaves this Mac.</string>
+</dict>
+</plist>

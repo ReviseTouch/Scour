@@ -1975,11 +1975,164 @@ A 317 MB SQLite file was read through, a page at a time. The service's
 memory rose to 315 MB at the first search: its words, up to 64 MB, and the
 copy kept of them. It was 14 MB idle.
 
+## A settled query's counts, one walk instead of six (2026-12-06)
+
+Once a query settles, the window used to ask for six walks over the matches:
+the rail's facets (kind, 24 age bands), the narrowing line's facets (kind,
+six extensions, four age bands) and four `size:` counts, one per size chip.
+Now the narrowing line's groups ride on the rail's request, and the four
+counts are size bands in the same walk (`FacetBy::Size`). The line still asks
+alone when the rail splits in two (a `kind:` or `dm:` term) or has not gone
+out by the time the line asks.
+
+Both ways were run on a reflink copy of this machine's index (8.76 M rows),
+alternating, eight warm rounds each. Every answer was the same both ways:
+kinds, extensions and size counts exactly, and age bands by their totals,
+since the bands move with the clock.
+
+| query | six walks | one walk | |
+|---|---:|---:|---|
+| (empty), CPU | 430 ms | 340 ms | −21 %, faster in 8 of 8 |
+| `a`, CPU | 830 ms | 610 ms | −27 %, faster in 8 of 8 |
+| `rapor`, wall | 33.5 ms | 12.7 ms | 2.6× |
+| `ext:pdf`, wall | 72 ms | 29.5 ms | 2.4× |
+| `pdf 2025`, wall | 1.6 ms | 0.3 ms | |
+
+On a broad query most of the cost is decoding each row's columns, not
+walking the rows. So one walk saves a quarter there, and more than half where
+the matching set is small. To save more on the broad queries, a whole block
+would have to be counted from its own minimum and maximum instead of row by
+row. That has not been done.
+
+In a headless GNOME, the window on `scour` sent one facets request for the
+rail and the line together. On `kind:doc` the line asked alone.
+
+## Deep and tail-end pages, reached under filters and size order (2026-12-12)
+
+Scrolling to the middle or the end of a filtered result used to fall back from
+`reach` and `deep::reach` to a full segment walk, keeping up to `offset +
+limit` `Ranked` entries and copying them into a `Candidate` pool (736 MiB peak
+at 7.69 M rows). Now a cache-line-disjoint 1-bit-per-row match bitmap
+(`Matched`) feeds both `reach` (modified order, plus `O(log N)` bisection on
+single-segment timestamp ties) and `deep::reach` (parallelised `Rank::build`
+for name, path and extension order), and `numeric_deep` parallelises the
+histogram and gather passes across segments while skipping `.cols` blocks via
+their zone maps from `offset >= 25,000`.
+
+Both `scourd` builds were run alternately over reflink copies of this
+machine's snapshot (8,782,568 entries, 1,090,766 folders, four segments,
+530.8 MiB on disk, `watch = false`, `on_start = false`), five warm rounds
+(`limit = 200`, `count_cap = 1,000,000`), checking byte-for-byte equality of
+every 200-hit page and total before timing:
+
+```sh
+# Reflink snapshot + two isolated sockets:
+scourd --config ab.toml --index idx-a --state st-a --socket a.sock
+scourd --config ab.toml --index idx-b --state st-b --socket b.sock
+```
+
+| query & order | offset | before | after | |
+|---|---:|---:|---:|---|
+| (empty), modified ↓ | 4,391,200 | 20.84 ms | **1.74 ms** | 12.0×, 5/5 |
+| (empty), modified ↓ | 8,782,368 | 2.13 ms | **1.18 ms** | 1.8×, 5/5 |
+| (empty), name ↑ | 4,391,200 | 26.40 ms | **10.58 ms** | 2.5×, 5/5 |
+| (empty), name ↑ | 8,782,368 | 24.65 ms | **10.54 ms** | 2.3×, 5/5 |
+| (empty), path ↑ | 4,391,200 | 19.14 ms | **9.46 ms** | 2.0×, 5/5 |
+| (empty), path ↑ | 8,782,368 | 19.91 ms | **8.86 ms** | 2.2×, 5/5 |
+| (empty), size ↓ | 200,000 | 145.24 ms | **75.07 ms** | 1.9×, 5/5 |
+| (empty), size ↓ | 4,391,200 | 589.90 ms | **84.87 ms** | 7.0×, 5/5 |
+| (empty), size ↓ | 8,782,368 | 855.63 ms | **97.41 ms** | 8.8×, 5/5 |
+| `file:`, modified ↓ | 3,846,200 | 285.87 ms | **38.83 ms** | 7.4×, 5/5 |
+| `file:`, modified ↓ | 7,692,425 | 247.83 ms | **38.17 ms** | 6.5× |
+| `file:`, name ↑ | 3,846,200 | 821.86 ms | **47.81 ms** | 17.2×, 5/5 |
+| `file:`, name ↑ | 7,692,425 | 1,418.52 ms | **52.20 ms** | 27.2×, 5/5 |
+| `file:`, size ↓ | 200,000 | 155.12 ms | **79.20 ms** | 2.0×, 5/5 |
+| `file:`, size ↓ | 3,846,200 | 488.97 ms | **89.53 ms** | 5.5×, 5/5 |
+| `file:`, size ↓ | 7,692,425 | 276.15 ms | **69.45 ms** | 4.0×, 5/5 |
+| `kind:code`, modified ↓ | 1,004,200 | 108.86 ms | **29.51 ms** | 3.7×, 5/5 |
+| `kind:code`, modified ↓ | 2,008,329 | 64.49 ms | **22.43 ms** | 2.9×, 5/5 |
+| `kind:code`, name ↑ | 1,004,200 | 88.29 ms | **39.52 ms** | 2.2×, 5/5 |
+| `e`, modified ↓ | 6,021,139 | 134.97 ms | **27.15 ms** | 5.0×, 5/5 |
+| `in`, modified ↓ | 1,401,243 | 78.82 ms | **28.94 ms** | 2.7×, 5/5 |
+
+An open window refreshing `offset = 0` (`limit = 200`) on `Await` used to call
+`Shared::reading()` and reset `last_read`, starving `release_memory()`. Gating
+`reading()` on heavy or deep reads and clearing `Prepared` before trimming lets
+the service release mapped pages while a window stays open (`memory = "now"`,
+three tail-end queries followed by six seconds of page-0 refreshes):
+
+| | before | after |
+|---|---:|---:|
+| peak resident (`VmHWM`) during tail-end queries | 929.7 MiB | **340.1 MiB** |
+| resident (`VmRSS`) 6 s later, window polling page 0 | 338.1 MiB | **79.5 MiB** |
+
+## Searches without the lock, deep pages, folder reads and a rebuild's memory (2026-12-22)
+
+Mac mini (12 cores, 16 GB), release builds run in turn over clones of one
+synthetic index of 8,609,024 entries; the answers and the files written are the
+same before and after.
+
+| | before | after |
+|---|---:|---:|
+| worst search while a client has stopped reading its answer | 5,006 ms | **6 ms** |
+| `kind:document`, modified ↓, offset 30,000 | 13.7–14.3 ms | **0.15–0.19 ms** |
+| `kind:document`, name ↑, offset 300,000 | 21.5–23.4 ms | **0.53 ms** |
+| `kind:document`, size ↓, offset 300,000 | 31.4 ms | **3.3 ms** |
+| `rapor`, size ↓, offset 60,000 | 57.5–58.3 ms | **2.4 ms** |
+| (empty), size ↓, offset 4,000,000 | 20.4–22.5 ms | **9.2–9.4 ms** |
+| `path:projeler rapor` | 33.6 ms | **3.7–3.9 ms** |
+| `path:src/main` | 59.3–59.8 ms | **28–29 ms** |
+| rebuild, peak footprint | 877 MB | **738–742 MB** |
+| rebuild, wall | 17.7–17.9 s | 17.7–17.8 s |
+
+```sh
+/usr/bin/time -l target/release/examples/compact_cost <copy of an index> rebuild
+```
+
+A folder's files described by one `getattrlistbulk` instead of an `lstat` each,
+median wall (CPU), `SCOUR_WALK_LSTAT=1` against without, `examples/walkcost.rs`,
+the rows' digests equal over 980,938 rows of five trees:
+
+| | `lstat` | bulk |
+|---|---:|---:|
+| `~/.rustup` | 0.18 s (0.33) | **0.12 s (0.22)** |
+| `~/.cargo` | 1.11 s (1.78) | **0.78 s (1.55)** |
+| `/System/Library` | 3.02 s (5.45) | **2.75 s (4.54)** |
+
+## One's own files, or the whole system (2026-12-22)
+
+What the switch costs a search. Mac mini (12 cores, 16 GB), release build, a
+copy of a real index of 2,287,987 entries of which 798,942 are one's own by the
+rule; ms, best of 15, a page of 200 counted to 10,000. "Left out" is the count
+of what the same query finds in the rest, to 1,000, asked beside the page.
+
+| | whole system | one's own | left out |
+|---|---:|---:|---:|
+| (empty), relevance | 0.27 | 3.38 | 0.22 |
+| (empty), modified ↓ | 0.27 | 3.33 | 0.20 |
+| `a`, relevance | 12.1 | 11.4 | 0.22 |
+| `a`, modified ↓ | 0.51 | 3.97 | 0.25 |
+| `rapor` | 0.13 | 0.19 | 0.10 |
+| `config`, relevance | 3.02 | 2.87 | 0.20 |
+| `ext:pdf` (738 → 523) | 0.18 | 0.18 | 0.12 |
+| `kind:image` | 1.68 | 5.03 | 0.94 |
+| `dm:7d` | 0.42 | 3.33 | 0.28 |
+| `readme` (4,897 → 1,734) | 1.72 | 2.01 | 0.93 |
+
+The folders are read once for each state of the index, 16–26 ms, on the first
+such query. The index's answer and the rule of each whole path agreed on every
+one of the 2,287,987 rows.
+
+```sh
+cargo run --release -p scour-index-native --example own -- <copy of an index>/native 4
+```
+
 ## Reproducing
 
 ```sh
 scripts/bench [label]                         # queries, service CPU/RSS, first frame → /tmp/scour-bench-<label>.txt
 cargo run --release -p scour-index-native --example searchcost
 cargo run --release -p scour-index-native --example build_cost -- segment 1000000
+cargo run --release -p scour-index-native --example settlecost -- /var/tmp/idx/native 8   # a settled query: six walks against one
 python3 scripts/reliability-probe.py 2000     # 2,000 files: create, mutate, replace; checks convergence
 ```

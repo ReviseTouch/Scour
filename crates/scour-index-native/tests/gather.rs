@@ -96,8 +96,13 @@ fn a_deep_numeric_page_is_the_page_the_walk_finds() {
         )
         .expect("remove pending");
 
-    for q in ["", "p1 | p3", "!pdf"] {
+    for q in ["", "file:", "p1 | p3", "!pdf"] {
         for sort in [
+            SortKey::Modified,
+            SortKey::Relevance,
+            SortKey::Name,
+            SortKey::Path,
+            SortKey::Ext,
             SortKey::Size,
             SortKey::Created,
             SortKey::Accessed,

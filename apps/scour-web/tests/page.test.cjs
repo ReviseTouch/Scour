@@ -811,12 +811,12 @@ test('the launcher groups its rows, finds their shortcuts and goes into a held f
   vm.runInContext(section('  const LAUNCH_HEADINGS = ', '\n  function launchHtml('), c);
   const run = (src) => JSON.parse(JSON.stringify(vm.runInContext(src, c)));
   const rows = run('launchRows("", ":")');
-  assert.deepEqual(rows.map((r) => r.field), ['under', 'dm', 'kind', 'ext', 'size', 'fuzzy', 'content']);
-  assert.deepEqual(rows.map((r) => r.icon), ['folder', 'clock', 'shapes', 'ext', 'size', 'approx', 'read']);
-  assert.deepEqual(rows.map((r) => r.heading), ['Narrow', '', '', '', '', 'How it searches', '']);
-  assert.deepEqual(rows.map((r) => r.key), [':l', ':m', ':t', ':e', ':siz', ':f', ':i']);
+  assert.deepEqual(rows.map((r) => r.field), ['under', 'dm', 'kind', 'ext', 'size', 'fuzzy', 'content', 'zip']);
+  assert.deepEqual(rows.map((r) => r.icon), ['folder', 'clock', 'shapes', 'ext', 'size', 'approx', 'read', 'archive']);
+  assert.deepEqual(rows.map((r) => r.heading), ['Narrow', '', '', '', '', 'How it searches', '', '']);
+  assert.deepEqual(rows.map((r) => r.key), [':l', ':m', ':t', ':e', ':siz', ':f', ':i', ':z']);
   c.T = (s) => TR[s] || s;
-  assert.deepEqual(run('launchRows("", ":")').map((r) => r.key), [':ko', ':d', ':t', ':e', ':s', ':f', ':i']);
+  assert.deepEqual(run('launchRows("", ":")').map((r) => r.key), [':ko', ':d', ':t', ':e', ':s', ':f', ':i', ':z']);
   assert.deepEqual(run('launchRows("", ":iç")').map((r) => r.field), ['content']);
   const held = (q) => run(`launchRows(${JSON.stringify(q)}, ":")`).filter((r) => r.held).map((r) => r.field);
   assert.deepEqual(held('rapor :'), []);
@@ -2628,11 +2628,92 @@ test('a letter and a colon is written out as its type when it is left', () => {
   assert.deepEqual(at('İ: rapor', 2), ['kind:image  rapor', 11]);
   assert.equal(at('rapor v:', 5), null);
   for (const q of ['d:\\x', 'v:x', 'q:', 'vv:', 'v']) assert.equal(at(q, q.length), null, q);
-  assert.equal(run('spellOut("v: rapor Z: !a:")'), 'kind:video rapor kind:archive !kind:audio');
+  assert.equal(run('spellOut("v: rapor Z: !s: A:")'), 'kind:video rapor kind:archive !kind:audio app:');
   assert.equal(run('spellOut("d:\\\\proje")'), 'd:\\proje');
   // `:.pdf` is `ext:pdf` (frame.rs a_letter_and_a_colon_is_written_out_when_it_is_left).
   assert.deepEqual(at(':.PDF', 5), ['ext:PDF ', 8]);
   assert.deepEqual(at('rapor !:.pdf;docx', 17), ['rapor !ext:pdf;docx ', 20]);
   assert.equal(run('spellOut(":.pdf rapor")'), 'ext:pdf rapor');
   for (const q of [':.', ':.pdf;', '.pdf', ':.a:b', ':.tar.gz']) assert.equal(at(q, q.length), null, q);
+  // `a:chrome` is `app:chrome`; `a:\x` a drive (frame.rs the_words_after_a_are_the_applications_words).
+  assert.equal(run('spellOut("rapor a:chrome")'), 'rapor app:chrome');
+  assert.equal(run('spellOut("!A:chrome a:\\\\x a:/x")'), '!app:chrome a:\\x a:/x');
+  assert.deepEqual(at('a:chrome', 8), ['app:chrome ', 11]);
+  const typed = (q, caret, ch) => JSON.parse(JSON.stringify(run(`spellAppAt(${JSON.stringify(q)}, ${caret}, ${JSON.stringify(ch)})`)));
+  assert.deepEqual(typed('a:', 2, 'c'), ['app:c', 5]);
+  assert.deepEqual(typed('x !A: y', 5, 'k'), ['x !app:k y', 8]);
+  assert.deepEqual(typed('a: x', 2, 'c'), ['app:c x', 5]);
+  for (const [q, ch] of [['a:', '/'], ['a:', ' '], ['a:', '\\'], ['v:', 'c'], ['a:c', 'h']]) {
+    assert.equal(typed(q, q.indexOf(':') + 1 + (q === 'a:c' ? 1 : 0), ch), null, q + ch);
+  }
+});
+
+test('Ctrl+Backspace takes a word of a capsule and the capsule only once it is empty (frame.rs)', () => {
+  const c = lensModel();
+  Object.assign(c, { q: {}, placeKeyed: () => false, render() {}, lensClose() {}, lastQueryCaret: 0 });
+  vm.runInContext(section('  const EMPTY_TERM = ', '\n'), c);
+  vm.runInContext(section('  function capHeadOf(text, a, b) {', '\n  /* The canonical name'), c);
+  vm.runInContext(section('  /* A capsule taken out whole', '\n  function frameBackspace() {'), c);
+  const press = (value, caret) => {
+    Object.assign(c.q, { value, selectionStart: caret, selectionEnd: caret, setSelectionRange(a) { this.selectionStart = this.selectionEnd = a; } });
+    return vm.runInContext('frameBackspaceWord()', c) ? `${c.q.value}|${c.q.selectionStart}` : null;
+  };
+  // ctrl_backspace_takes_a_word_and_the_capsule_only_once_it_is_empty
+  const seen = [];
+  let [v, at] = ['rapor ext:pdf;docx', 18];
+  for (let r; (r = press(v, at)); ) { seen.push(r); [v, at] = [r.slice(0, r.lastIndexOf('|')), Number(r.slice(r.lastIndexOf('|') + 1))]; }
+  assert.deepEqual(seen, ['rapor ext:pdf|13', 'rapor ext:|10', 'rapor|5']);
+  assert.equal(press('ext:pdf;docx', 7), 'ext:;docx|4');
+  assert.equal(press('under:"a b"', 11), 'under:"a "|9');
+  assert.equal(press('under:""', 8), '|0');
+  assert.equal(press('dm:7d rapor', 4), 'dm:d rapor|3');
+  assert.equal(press('app: krita', 4), 'krita|0');
+  assert.equal(press('rapor', 5), null);
+  assert.equal(press('ext:pdf rapor', 13), null);
+});
+
+test('the only tab shows reset instead of close and clears query, sort and content', () => {
+  const c = context();
+  const strip = { hidden: false, innerHTML: '', addEventListener() {} };
+  let lensClosed = 0, selCleared = 0, rendered = 0, grepped = null, kept = null;
+  Object.assign(c, {
+    T: (s) => s,
+    KEPT: {},
+    COLUMNS: [{ key: 'modified', msgid: 'Modified' }, { key: 'size', msgid: 'Size' }],
+    q: { value: 'kind:image dm:7d', focus() {} },
+    sortKey: 'size',
+    sortDesc: false,
+    grepBar: { hidden: false },
+    grepInput: { value: 'rapor' },
+    focusPath: '/a',
+    wantFocusPath: '/a',
+    clearSel() { selCleared++; },
+    lensClose() { lensClosed++; },
+    putGrep(v) { grepped = v; c.grepInput.value = v; c.grepBar.hidden = !v; },
+    render() { rendered++; },
+    keep(v) { kept = JSON.parse(JSON.stringify(v)); },
+    keyIs: () => false,
+    document: {
+      getElementById: (id) => id === 'stabs' ? strip : { getAttribute: () => 'false' },
+      addEventListener() {},
+    },
+  });
+  vm.runInContext(section('  let TABS = [];', '\n  function render() {'), c);
+  vm.runInContext('drawTabs()', c);
+  assert.ok(strip.innerHTML.includes('data-reset="0"'), 'single tab renders reset action');
+  assert.ok(strip.innerHTML.includes('>×<') && !strip.innerHTML.includes('<svg'), 'single tab uses normal × icon');
+  assert.ok(!strip.innerHTML.includes('data-close='), 'single tab has no close button');
+
+  vm.runInContext('tabNew()', c);
+  assert.ok(strip.innerHTML.includes('data-close="0"') && strip.innerHTML.includes('data-close="1"'));
+  assert.ok(!strip.innerHTML.includes('data-reset='));
+
+  vm.runInContext('tabClose(1)', c);
+  vm.runInContext('tabReset()', c);
+  assert.equal(c.q.value, '');
+  assert.equal(c.sortKey, 'modified');
+  assert.equal(c.sortDesc, true);
+  assert.equal(grepped, '');
+  assert.ok(lensClosed > 0 && selCleared > 0 && rendered > 0);
+  assert.deepEqual(kept, { tabs: [{ query: '', sort: 'modified', descending: true, content: '' }], tab: 0 });
 });

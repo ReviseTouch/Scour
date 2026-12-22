@@ -82,7 +82,11 @@ pub(super) fn wayland_found_again() {
 /// on Slint's timer: a redraw every 500 ms for as long as a field had focus,
 /// twenty frames in ten idle seconds (2026-11-27). Under a `SLINT_BACKEND`
 /// that is not winit's, Slint chooses as it always did.
-pub(super) fn still_caret() {
+///
+/// `quiet`: a Mac's window started out of sight, at login, does not take the
+/// keyboard from whatever is in front, as winit would have it do.
+/// Returns whether the main toolbar extends into the native title bar.
+pub(super) fn still_caret(quiet: bool, main_window: bool) -> bool {
     use slint::PlatformError;
     use slint::platform::{Clipboard, EventLoopProxy, Platform, WindowAdapter};
 
@@ -138,12 +142,38 @@ pub(super) fn still_caret() {
         "" | "winit" => None,
         other => match other.strip_prefix("winit-") {
             Some(renderer) => Some(renderer),
-            None => return,
+            None => return false,
         },
     };
-    if let Ok(backend) = i_slint_backend_winit::Backend::new_with_renderer_by_name(renderer) {
-        let _ = slint::platform::set_platform(Box::new(Still(backend)));
+    let mut builder = i_slint_backend_winit::Backend::builder();
+    if let Some(name) = renderer {
+        builder = builder.with_renderer_name(name);
     }
+    #[cfg(target_os = "macos")]
+    if quiet {
+        use i_slint_backend_winit::winit::platform::macos::EventLoopBuilderExtMacOS;
+        let mut events = i_slint_backend_winit::winit::event_loop::EventLoop::with_user_event();
+        events.with_activate_ignoring_other_apps(false);
+        builder = builder.with_event_loop_builder(events);
+    }
+    #[cfg(target_os = "macos")]
+    if main_window {
+        use i_slint_backend_winit::winit::platform::macos::WindowAttributesExtMacOS;
+        builder = builder.with_window_attributes_hook(|attrs| {
+            attrs
+                .with_fullsize_content_view(true)
+                .with_titlebar_transparent(true)
+                .with_title_hidden(true)
+        });
+    }
+    #[cfg(not(target_os = "macos"))]
+    let _ = (quiet, main_window);
+    let Ok(backend) = builder.build() else {
+        return false;
+    };
+    slint::platform::set_platform(Box::new(Still(backend))).is_ok()
+        && cfg!(target_os = "macos")
+        && main_window
 }
 
 /// Nothing in Scour moves by itself, and since Slint 1.17 a wheel notch is a
@@ -207,26 +237,55 @@ pub(super) fn only_one(service_socket: &str) -> Option<Claim> {
     }
 }
 
-/// Every connection on the lock is a second start asking for the window.
+/// A window started out of sight asks nothing of one that is open: it waits
+/// until that one is closed for good, then takes its place. Before anything
+/// of AppKit's, which would put a second Scour in the Dock.
+#[cfg(target_os = "macos")]
+pub(super) fn wait_turn(service_socket: &str) {
+    let path = format!("{service_socket}.gui");
+    while std::os::unix::net::UnixStream::connect(&path).is_ok() {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+    }
+}
+
+/// A second start asking for the window: it says `show`. A connection that
+/// says nothing is a window waiting for this one to close, asking only
+/// whether it still runs.
 #[cfg(unix)]
 pub(super) fn answer_the_next_start(
     listener: std::os::unix::net::UnixListener,
     weak: slint::Weak<MainWindow>,
 ) {
+    use std::io::Read;
     std::thread::spawn(move || {
         for stream in listener.incoming() {
-            let Ok(stream) = stream else { continue };
+            let Ok(mut stream) = stream else { continue };
+            let _ = stream.set_read_timeout(Some(std::time::Duration::from_secs(1)));
+            let mut said = [0u8; 4];
+            if stream.read_exact(&mut said).is_err() || &said != b"show" {
+                continue;
+            }
             drop(stream);
             let weak = weak.clone();
             let _ = slint::invoke_from_event_loop(move || {
-                let Some(w) = weak.upgrade() else { return };
-                use i_slint_backend_winit::WinitWindowAccessor;
-                w.window().show().ok();
-                w.window().with_winit_window(|ww| {
-                    ww.set_minimized(false);
-                    ww.focus_window();
-                });
+                if let Some(w) = weak.upgrade() {
+                    present(&w);
+                }
             });
         }
+    });
+}
+
+/// The window shown, out of the Dock if it was there, and in front with the
+/// keyboard.
+#[cfg(unix)]
+pub(crate) fn present(w: &MainWindow) {
+    use i_slint_backend_winit::WinitWindowAccessor;
+    #[cfg(target_os = "macos")]
+    crate::resident::bring_forward();
+    w.window().show().ok();
+    w.window().with_winit_window(|ww| {
+        ww.set_minimized(false);
+        ww.focus_window();
     });
 }

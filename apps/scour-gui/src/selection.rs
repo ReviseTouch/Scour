@@ -50,29 +50,33 @@ impl Selection {
     }
 }
 
-pub(super) fn row_geometry(w: &MainWindow, row: usize, bar: bool) -> (f32, f32, f32, f32) {
+/// Where a row's top is from the top of the view, its height, and how much of the
+/// view is clear. From the line shown and not from the top of the result: that far
+/// down a 32-bit distance is only good to 16px.
+pub(super) fn row_geometry(w: &MainWindow, row: usize, bar: bool) -> (f32, f32, f32) {
     let (line, line_h) = if w.get_grid() {
         let per = w.get_per_line().max(1) as usize;
         (row / per, w.get_tile_h())
     } else {
         (row, w.global::<Theme>().get_row_height())
     };
-    let down = w.get_view_down().max(0.0);
-    let clearance = if bar { 32.0 } else { 0.0 };
+    let clearance = if bar { w.get_foot_clear() } else { 0.0 };
     let vis = (w.get_list_shown() - clearance).max(line_h);
-    (line as f32 * line_h, line_h, down, vis)
+    let lines = line as i64 - i64::from(w.get_view_line());
+    (lines as f32 * line_h - w.get_view_part(), line_h, vis)
 }
 
 pub(super) fn row_in_view(w: &MainWindow, row: usize, bar: bool) -> bool {
-    let (top, h, down, vis) = row_geometry(w, row, bar);
-    top + h > down && top < down + vis
+    let (top, h, vis) = row_geometry(w, row, bar);
+    top + h > 0.0 && top < vis
 }
 
+/// How far to scroll for all of a row to show, or `None` when it does.
 pub(super) fn scroll_to_keep_row(w: &MainWindow, row: usize, bar: bool) -> Option<f32> {
-    let (top, h, down, vis) = row_geometry(w, row, bar);
-    if top + h > down + vis {
+    let (top, h, vis) = row_geometry(w, row, bar);
+    if top + h > vis {
         Some(top + h - vis)
-    } else if top < down {
+    } else if top < 0.0 {
         Some(top)
     } else {
         None

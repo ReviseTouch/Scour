@@ -58,7 +58,7 @@ impl Budget {
             || self.until.is_some_and(|t| Instant::now() >= t)
     }
 
-    pub(crate) fn charge(&self, bytes: u64) {
+    pub fn charge(&self, bytes: u64) {
         let spent = self.spent.fetch_add(bytes, Ordering::Relaxed) + bytes;
         if self.rate == 0 {
             return;

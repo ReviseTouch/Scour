@@ -50,7 +50,12 @@ pub(super) fn api_search(stream: &mut TcpStream, client: &Pool, req: &http::Req,
                     // `dir` and `name` spell and which cost 19-29% of a window.
                     serde_json::json!({
                         "name": h.name(),
-                        "dir": h.parent(),
+                        "dir": match scour_core::path::split_archive_member(&h.path) {
+                            Some((arch, inner)) if !inner.contains('/') => format!("{arch}!"),
+                            _ => h.parent().to_owned(),
+                        },
+                        "zip": scour_core::path::archive_location_parts(&h.path)
+                            .map(|(z, d)| [z, d]),
                         "ext": scour_core::ext_of(h.name()),
                         "size": h.meta.size,
                         "disk": h.meta.disk,
@@ -74,6 +79,8 @@ pub(super) fn api_search(stream: &mut TcpStream, client: &Pool, req: &http::Req,
                         // Where a `content:` query found its text, cut in three
                         // at the find: the page counts in UTF-16, not bytes.
                         "found": h.found.iter().filter(|_| text).map(found_json).collect::<Vec<_>>(),
+                        // How many files are exactly this size, when more than one.
+                        "twins": h.twins,
                     })
                 })
                 .collect();
@@ -89,6 +96,8 @@ pub(super) fn api_search(stream: &mut TcpStream, client: &Pool, req: &http::Req,
                     "reading": r.reading,
                     // Only on a search that found nothing: what it nearly found.
                     "similar": r.similar,
+                    // Only while one's own files are shown: what else there is.
+                    "elsewhere": r.elsewhere,
                 }),
             );
         }
@@ -215,17 +224,26 @@ pub(super) fn api_count(stream: &mut TcpStream, client: &Pool, req: &http::Req) 
 /// The same file, several times over, under one folder. Scoped by the report's
 /// `under:` term; sizes only is 84 ms over thirty thousand candidates, and
 /// confirming reads disk, on a button.
-pub(super) fn api_dupes(stream: &mut TcpStream, client: &Pool, req: &http::Req) {
+pub(super) fn api_dupes(stream: &mut TcpStream, client: &Pool, req: &http::Req, may_read: bool) {
     let mb = |k: &str, d: u64| -> u64 {
         req.param(k)
             .and_then(|s| s.parse().ok())
             .unwrap_or(d)
             .saturating_mul(1024 * 1024)
     };
+    let read_budget = mb("budget_mb", 0);
+    if read_budget > 0 && !may_read {
+        http::fail(
+            stream,
+            "403 Forbidden",
+            "reading files is off (--no-preview)",
+        );
+        return;
+    }
     let request = Request::Duplicates {
         under: req.param("under").unwrap_or_default().to_owned(),
         min_size: mb("min_mb", 1),
-        read_budget: mb("budget_mb", 0),
+        read_budget,
         top: req.param("top").and_then(|s| s.parse().ok()).unwrap_or(25),
     };
     match call(client, request) {

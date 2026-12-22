@@ -304,7 +304,12 @@ impl App {
             self.query = scour_ui::query::toggle(&self.query, &term);
             self.caret = self.query.len();
         }
-        if !term.ends_with(':') {
+        let whole = term.strip_suffix(':').is_some_and(lens::whole);
+        if whole && !self.query[self.caret..].starts_with(char::is_whitespace) {
+            self.query.insert(self.caret, ' ');
+            self.caret += 1;
+        }
+        if !term.ends_with(':') || whole {
             self.panel = Panel::None;
         } else {
             self.rebuild_lens();
@@ -510,6 +515,7 @@ impl App {
                         marks: h.marks.clone(),
                     })
                     .collect(),
+                twins: 0,
             })
             .collect();
         let n = hits.len();
@@ -621,7 +627,7 @@ mod tests {
         app.open_context_lens();
         let (_, lines) = app.lens_panel_lines(60);
         let heads: Vec<&str> = lines.iter().map(|l| l.head.as_str()).collect();
-        assert_eq!(heads, ["Narrow", "", "", "", "", "How it searches", ""]);
+        assert_eq!(heads, ["Narrow", "", "", "", "", "How it searches", "", ""]);
         assert!(
             lines[3].text.ends_with("· in the query"),
             "{}",

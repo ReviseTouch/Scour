@@ -54,6 +54,7 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         "What is running, and what it holds.",
     ]));
     w.set_word_show_rail(t(cat, "Show the sidebar"));
+    w.set_word_hide_rail(t(cat, "Hide the sidebar"));
     w.set_word_rail_filters(t(cat, "Filter"));
     w.set_word_rail_folders(t(cat, "Folders"));
     w.set_tree_none(t(cat, "Nothing is indexed yet."));
@@ -107,7 +108,16 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         cat,
         "When a content search is asked to read databases (DB): a larger one is passed by. Read through, not held in memory.",
     ));
+    w.set_set_zip_preview_max(t(cat, "Largest file previewed inside ZIP"));
+    w.set_set_zip_preview_max_note(t(
+        cat,
+        "Entries larger than this inside a .zip archive show a size warning instead of being unpacked for preview.",
+    ));
     w.set_word_grep_databases(t(cat, "Search databases"));
+    w.set_word_grep_case(t(cat, "Match case"));
+    w.set_word_grep_binary(t(cat, "Include binary files"));
+    w.set_word_grep_markup(t(cat, "Search documents' XML, tags included"));
+    w.set_word_files(t(cat, "Files"));
     w.set_set_index_reset(t(cat, "Reset and scan again"));
     w.set_set_index_reset_note(t(
         cat,
@@ -236,6 +246,9 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
     w.set_word_media_install(t(cat, "Install it"));
     w.set_word_peek_full(t(cat, "Full window"));
     w.set_word_peek_unfull(t(cat, "Back to its panel"));
+    w.set_word_archive_open(t(cat, "Open as a folder"));
+    w.set_word_archive_shut(t(cat, "Back to the preview"));
+    w.set_word_archive_back(t(cat, "Back to archive"));
     w.set_word_narrow_all(t(cat, "All"));
     w.set_word_peek(t(cat, "Preview"));
     w.set_word_tab(t(cat, "Tab"));
@@ -268,6 +281,18 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         "A filter's name in the query drawn as a picture — a clock for when, a folder for where — or written out. The caret in it writes it out either way.",
     ));
     w.set_field_words_labels(list(&["Pictures", "Words"]));
+    w.set_set_apps_above(t(cat, "Applications above the files"));
+    w.set_set_apps_above_note(t(
+        cat,
+        "A few words show the applications they name above the files, and Enter starts the first. app: lists them either way.",
+    ));
+    w.set_set_copies(t(cat, "Files that share a size"));
+    w.set_set_copies_note(t(
+        cat,
+        "A file's size says ×3 when three files in the index are exactly that size — perhaps copies; nothing is read for it. The preview compares them. From what size up.",
+    ));
+    w.set_copies_labels(list(&["Off", "1 MB", "10 MB", "100 MB"]));
+    w.set_word_compare(t(cat, "Compare"));
     w.set_word_calendar(t(cat, "Calendar"));
     w.set_cal_hint(t(
         cat,
@@ -279,6 +304,11 @@ fn settings_words(w: &MainWindow, cat: &Catalogue) {
         "letters:scrgui finds scour-gui: those letters in that order, with anything between. fuzzy:word forgives one word its mistakes.",
     ));
     w.set_similar_show(t(cat, "Show similar (Enter)"));
+    w.set_reach_words(list(&scour_ui::reach::WORDS));
+    w.set_reach_notes(list(&scour_ui::reach::NOTES));
+    w.set_elsewhere_show(t(cat, "Show them (Enter)"));
+    w.set_set_reach(t(cat, "Whose files a search shows"));
+    w.set_set_reach_note(t(cat, scour_ui::reach::NOTE));
     w.set_word_similar_always(t(cat, "Always forgive typos"));
     w.set_word_loc(t(cat, "Location"));
     w.set_word_time(t(cat, "Modified"));
@@ -365,6 +395,7 @@ pub(super) fn folder_to_add(typed: &str, have: &[String]) -> Result<String, &'st
 
 pub(super) fn words(window: &MainWindow, cat: &Catalogue) {
     disks::words(window, cat);
+    crate::archive_view::words(window, cat);
     // Punctuation is part of the language, and this runs whenever it changes.
     MARKS.with(|m| {
         m.set((
@@ -380,6 +411,8 @@ pub(super) fn words(window: &MainWindow, cat: &Catalogue) {
     window.set_kind_words(kinds.join("\n").into());
     window.set_tab_search(t(cat, "Search"));
     window.set_tab_report(t(cat, "Report"));
+    window.set_word_tab_close(t(cat, "Close tab"));
+    window.set_word_tab_reset(t(cat, "Reset tab"));
     // The rail's first section is the kinds, and the page calls it `Kind`.
     window.set_scope_label(t(cat, "Kind"));
     window.set_scope_heading(t(cat, "Scope"));
@@ -501,7 +534,24 @@ pub(super) fn dress(window: &MainWindow) {
 
     let fonts = window.global::<Fonts>();
     fonts.set_size(scour_ui::METRICS.size);
-    fonts.set_mono(mono_family().as_str().into());
+    let mono = mono_family();
+    fonts.set_keys(keys_family(&mono).as_str().into());
+    fonts.set_menu_keys(keys_family("").as_str().into());
+    fonts.set_mono(mono.as_str().into());
+}
+
+/// The face a key's name is drawn in. Menlo has every mark a Mac's keys are
+/// written with, but draws ⌘ ⌥ ⇧ ⇥ at half a letter's height, and the system
+/// face has no ⇥ nor ↩ (CoreText, 21 December). Lucida Grande, a Mac's menu
+/// face until 10.10 and still on every Mac, draws them all at the letters'
+/// size; it has ↩, not ⏎. Elsewhere the keys are words, and the face around
+/// them suits them.
+fn keys_family(around: &str) -> String {
+    if cfg!(target_os = "macos") {
+        "Lucida Grande".to_owned()
+    } else {
+        around.to_owned()
+    }
 }
 
 /// A monospace face this machine actually has. **"monospace" is not a family,
@@ -655,9 +705,9 @@ pub(crate) fn language(kept: &scour_settings::Settings, cfg: &scour_config::Conf
 }
 
 /// What shows previews here, as the settings say it: the same words as the
-/// page's, from `scour_preview::means`.
+/// page's, from `scour_show::means`.
 fn peek_means(cat: &Catalogue) -> String {
-    let m = scour_preview::means(scour_preview::quicklook(None).as_deref());
+    let m = scour_show::means(scour_show::quicklook(None).as_deref());
     let or = |s: &str, none: &str| {
         if s.is_empty() {
             t(cat, none).to_string()

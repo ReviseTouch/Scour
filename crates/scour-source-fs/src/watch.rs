@@ -7,14 +7,14 @@
 use std::sync::Arc;
 #[cfg(not(target_os = "linux"))]
 use std::sync::RwLock;
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(test, not(target_os = "linux")))]
 use std::sync::atomic::{AtomicBool, Ordering};
 
 #[cfg(not(target_os = "linux"))]
 use notify::{Event, EventKind, RecursiveMode, Watcher};
 use scour_core::{Change, ChangeSink, Error, Result, ScanOptions, WatchHandle};
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(test, not(target_os = "linux")))]
 use crate::path;
 #[cfg(not(target_os = "linux"))]
 use crate::rules::Rules;
@@ -85,11 +85,57 @@ pub fn start(
         return crate::share::start(&source, walk_as, rules, sink);
     }
 
-    let handler = {
+    // A place still asking is walked when its answer comes: nothing under it
+    // was looked at, by the walk or by this.
+    let asking = source.asking().cloned();
+    let heard: Option<Arc<crate::consent::Heard>> = asking.as_ref().map(|a| {
         let sink = Arc::clone(&sink);
+        let roots = roots.clone();
+        let heard: Arc<crate::consent::Heard> = Arc::new(move |place: &std::path::Path| {
+            for r in &roots {
+                let walk = if place.starts_with(r) {
+                    place
+                } else if r.starts_with(place) {
+                    r.as_path()
+                } else {
+                    continue;
+                };
+                sink.emit(Change::Rescan {
+                    path: path::from_path(walk),
+                });
+            }
+        });
+        a.on_answer(&heard);
+        heard
+    });
+
+    // Links followed lead out of what one stream hears.
+    #[cfg(target_os = "macos")]
+    if !opts.follow_symlinks
+        && let Some(stream) = crate::fsevents::try_start(&source, &rules, &sink, heard.as_ref())
+    {
+        return Ok(stream);
+    }
+
+    let handler = {
+        let sink: Arc<dyn ChangeSink> = Arc::new(relay(Arc::clone(&sink), roots.clone()).map_err(
+            |e| Error::Io {
+                detail: format!("cannot start a watcher: {e}"),
+            },
+        )?);
         let rules = Arc::clone(&rules);
         move |res: notify::Result<Event>| match res {
-            Ok(event) => {
+            Ok(mut event) => {
+                // Not even a `stat` there: it waits for the answer, and every
+                // event after it waits too.
+                if let Some(a) = &asking
+                    && event.paths.iter().any(|p| a.holds(p))
+                {
+                    event.paths.retain(|p| !a.holds(p));
+                    if event.paths.is_empty() {
+                        return;
+                    }
+                }
                 // Copied, not held: filtering under the lock queues events behind a `retune`.
                 let held = match rules.read() {
                     Ok(r) => Arc::clone(&r),
@@ -125,6 +171,7 @@ pub fn start(
 
     let mut watched = 0usize;
     let mut skipped = Vec::new();
+    let mut held = Vec::new();
     // Carry out why the last root was refused: `notify` names it, usually the watch budget.
     let mut refused: Option<String> = None;
     for r in &roots {
@@ -133,6 +180,7 @@ pub fn start(
             r,
             sink.as_ref(),
             &mut skipped,
+            &mut held,
             0,
             opts.follow_symlinks,
         ) {
@@ -156,9 +204,63 @@ pub fn start(
         watcher: std::sync::Mutex::new(watcher),
         stopped: AtomicBool::new(false),
         skipped: std::sync::Mutex::new(skipped),
+        held: std::sync::Mutex::new(held),
         follow_symlinks: opts.follow_symlinks,
         rules,
+        _heard: heard,
     }))
+}
+
+/// How many changes wait between the watcher's thread and the engine.
+#[cfg(any(test, not(target_os = "linux")))]
+const RELAYED: usize = 65_536;
+
+/// Between the watcher's thread and the engine, which may be slow to take a
+/// change: its queue is bounded, so a busy filesystem slows the watcher
+/// rather than queueing all of itself. **Not the watcher's own thread**:
+/// `notify`'s FSEvents backend restarts its stream to watch one more path and
+/// waits, spinning, until that thread is idle, and the engine is what asks
+/// for the path. A thread blocked handing the engine a change while the
+/// engine waited for it to be idle was a full core for two hours on a Mac
+/// (2026-12-17). Changes that do not fit are lost, and the roots walked again.
+#[cfg(any(test, not(target_os = "linux")))]
+#[derive(Debug)]
+struct Relay {
+    queue: std::sync::mpsc::SyncSender<Change>,
+    lost: Arc<AtomicBool>,
+}
+
+#[cfg(any(test, not(target_os = "linux")))]
+impl ChangeSink for Relay {
+    fn emit(&self, change: Change) {
+        if self.queue.try_send(change).is_err() {
+            self.lost.store(true, Ordering::Relaxed);
+        }
+    }
+}
+
+/// A relay into `sink`, for a watcher of `roots`. Its thread ends with the
+/// last [`Relay`], which the watcher's handler holds.
+#[cfg(any(test, not(target_os = "linux")))]
+fn relay(sink: Arc<dyn ChangeSink>, roots: Vec<std::path::PathBuf>) -> std::io::Result<Relay> {
+    let (queue, taken) = std::sync::mpsc::sync_channel::<Change>(RELAYED);
+    let lost = Arc::new(AtomicBool::new(false));
+    let missed = Arc::clone(&lost);
+    std::thread::Builder::new()
+        .name("scour-relay".into())
+        .spawn(move || {
+            for change in taken {
+                sink.emit(change);
+                if missed.swap(false, Ordering::Relaxed) {
+                    for r in &roots {
+                        sink.emit(Change::Rescan {
+                            path: path::from_path(r),
+                        });
+                    }
+                }
+            }
+        })?;
+    Ok(Relay { queue, lost })
 }
 
 /// How far down to keep splitting a refused directory.
@@ -171,6 +273,16 @@ const SPLIT_DEPTH: u32 = 6;
 /// paths are distinct, so the `dedup` beside it is no bound; this is.
 #[cfg(not(target_os = "linux"))]
 const MAX_SKIPPED: usize = 1_024;
+
+/// Whether a recursive watch already reports on `path`. Asked before adding one:
+/// `notify`'s FSEvents backend stops its stream and starts it again from now for
+/// every path added, and what changed in between is never heard.
+/// A root itself is watched again on Windows, where its handle dies with it.
+#[cfg(not(target_os = "linux"))]
+fn is_held(held: &[std::path::PathBuf], path: &std::path::Path) -> bool {
+    held.iter()
+        .any(|h| path.starts_with(h) && (path != h || cfg!(target_os = "macos")))
+}
 
 /// Remember an uncovered subtree, up to [`MAX_SKIPPED`] of them.
 #[cfg(not(target_os = "linux"))]
@@ -197,6 +309,7 @@ fn cover(
     dir: &std::path::Path,
     sink: &dyn ChangeSink,
     skipped: &mut Vec<String>,
+    held: &mut Vec<std::path::PathBuf>,
     depth: u32,
     follow_symlinks: bool,
 ) -> Covered {
@@ -208,7 +321,10 @@ fn cover(
         return Covered::No(None);
     }
     let refused = match watcher.watch(dir, RecursiveMode::Recursive) {
-        Ok(()) => return Covered::Yes,
+        Ok(()) => {
+            held.push(dir.to_owned());
+            return Covered::Yes;
+        }
         Err(e) => e.to_string(),
     };
     // Out of patience. Readable, so a walk can still cover what a watch cannot.
@@ -237,6 +353,7 @@ fn cover(
                     &child.path(),
                     sink,
                     skipped,
+                    held,
                     depth + 1,
                     follow_symlinks,
                 ),
@@ -263,7 +380,7 @@ pub(crate) fn look(
     fresh: bool,
     sink: &dyn ChangeSink,
 ) -> Option<std::fs::Metadata> {
-    match std::fs::symlink_metadata(path) {
+    match std::fs::symlink_metadata(crate::path::to_path(path)) {
         Ok(md) => {
             sink.emit(Change::Upsert(crate::scan::entry_of(
                 id,
@@ -315,17 +432,17 @@ pub(crate) fn translate(
         crate::revisit::note(&text, id, real_modes, sink, md.as_ref());
     };
 
-    // The backend lost track. It arrives as `EventKind::Other` with **no paths**,
-    // and an empty path is how the engine is told to walk everything.
+    // The backend lost track. With **no paths** it cannot say where, and an empty
+    // path is how the engine is told to walk everything. FSEvents names the place:
+    // an excluded one is nobody's to walk, unless something under it is wanted.
     if event.need_rescan() {
-        let mut any = false;
-        for p in event.paths.iter().filter(|p| watched(p)) {
-            sink.emit(Change::Rescan {
-                path: path::from_path(p),
-            });
-            any = true;
+        for p in &event.paths {
+            let text = path::from_path(p);
+            if !rules.excludes_path(&text) || rules.may_contain_allowed(&text) {
+                sink.emit(Change::Rescan { path: text });
+            }
         }
-        if !any {
+        if event.paths.is_empty() {
             sink.emit(Change::Rescan {
                 path: String::new(),
             });
@@ -380,9 +497,14 @@ struct FsWatch {
     /// Kept rather than counted, and behind a lock because a later `cover` adds
     /// to it: "live updates are off somewhere" is not actionable, a path is.
     skipped: std::sync::Mutex<Vec<String>>,
+    /// What is watched with everything under it; see [`is_held`].
+    held: std::sync::Mutex<Vec<std::path::PathBuf>>,
     follow_symlinks: bool,
     /// Shared with the event handler, so [`WatchHandle::retune`] can replace the filter in place.
     rules: SharedRules,
+    /// Kept so the answer to a place's question reaches this watcher, and only
+    /// while it runs.
+    _heard: Option<Arc<crate::consent::Heard>>,
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -408,13 +530,21 @@ impl WatchHandle for FsWatch {
         let Ok(mut watcher) = self.watcher.lock() else {
             return;
         };
-        // Watching a path twice is not a second watch: the backend keys by inode.
+        let Ok(mut watched) = self.held.lock() else {
+            return;
+        };
+        let path = std::path::Path::new(path);
+        // A recursive watch does not follow links, so what one leads to is not held.
+        if !self.follow_symlinks && is_held(&watched, path) {
+            return;
+        }
         let mut skipped = Vec::new();
         cover(
             &mut watcher,
-            std::path::Path::new(path),
+            path,
             &Discard,
             &mut skipped,
+            &mut watched,
             0,
             self.follow_symlinks,
         );

@@ -56,7 +56,7 @@ pub(crate) fn others(gsettings: &Path) -> Result<Vec<(String, Key)>, Error> {
 }
 
 /// A command that starts one of Scour's programs.
-fn runs_scour(command: &str) -> bool {
+pub(crate) fn runs_scour(command: &str) -> bool {
     command.split_whitespace().any(|word| {
         let word = word.trim_matches(|c| c == '\'' || c == '"');
         let base = word.rsplit('/').next().unwrap_or(word);
@@ -113,7 +113,7 @@ pub(crate) fn clear(gsettings: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-fn run(gsettings: &Path, args: &[&str]) -> Result<String, Error> {
+pub(crate) fn run(gsettings: &Path, args: &[&str]) -> Result<String, Error> {
     let out = Command::new(gsettings)
         .args(args)
         .output()
@@ -126,7 +126,7 @@ fn run(gsettings: &Path, args: &[&str]) -> Result<String, Error> {
 }
 
 /// `['/a/', '/b/']` or `@as []` to the paths.
-fn parse_list(s: &str) -> Vec<String> {
+pub(crate) fn parse_list(s: &str) -> Vec<String> {
     let s = s.trim().trim_start_matches("@as").trim();
     let inner = s.trim_start_matches('[').trim_end_matches(']');
     inner
@@ -136,7 +136,7 @@ fn parse_list(s: &str) -> Vec<String> {
         .collect()
 }
 
-fn format_list(paths: &[String]) -> String {
+pub(crate) fn format_list(paths: &[String]) -> String {
     if paths.is_empty() {
         return "@as []".to_owned();
     }
@@ -145,7 +145,7 @@ fn format_list(paths: &[String]) -> String {
 }
 
 /// `'<Super>f'` to `<Super>f`.
-fn unquote(s: &str) -> String {
+pub(crate) fn unquote(s: &str) -> String {
     s.trim().trim_matches('\'').trim_matches('"').to_owned()
 }
 

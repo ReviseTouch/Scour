@@ -22,10 +22,17 @@ fn a_colon_and_a_dot_is_an_extension() {
         (":.pdf;.docx", "ext:pdf;docx"),
         ("rapor !:.pdf", "rapor !ext:pdf"),
     ] {
-        assert_eq!(parse_at(short, 0).groups, parse_at(long, 0).groups, "{short}");
+        assert_eq!(
+            parse_at(short, 0).groups,
+            parse_at(long, 0).groups,
+            "{short}"
+        );
     }
     assert!(parse_at(":.", 0).groups.is_empty());
-    assert_ne!(parse_at(".config", 0).groups, parse_at("ext:config", 0).groups);
+    assert_ne!(
+        parse_at(".config", 0).groups,
+        parse_at("ext:config", 0).groups
+    );
     assert_eq!(crate::short_ext(":.pdf;docx").as_deref(), Some("pdf;docx"));
     for bad in [":.", ":.pdf;", ":.a b", ":.pdf:x", ".pdf", "::.pdf"] {
         assert_eq!(crate::short_ext(bad), None, "{bad}");
@@ -420,6 +427,73 @@ fn app_is_the_program_files_of_this_system() {
     } else {
         "ext:appimage"
     };
-    assert_eq!(parse_at("krita app:", 0).groups, parse_at(&format!("krita {want}"), 0).groups);
+    assert_eq!(
+        parse_at("krita app:", 0).groups,
+        parse_at(&format!("krita {want}"), 0).groups
+    );
     assert_eq!(parse_at("uygulama:", 0).groups, parse_at(want, 0).groups);
+}
+
+/// `user:` and `group:` by name ask the system's own accounts: on a Mac the
+/// person's account is in the directory service, not in `/etc/passwd`, and
+/// group 0 is called `wheel`.
+#[cfg(unix)]
+#[test]
+fn an_owner_is_found_by_name_in_the_systems_accounts() {
+    use scour_core::NumField;
+    let num = |q: &str| match &parse_at(q, 0).groups[..] {
+        [g] => match &g.alts[..] {
+            [(_, Match::Num(field, Cmp::Eq, n))] => Some((*field, *n)),
+            _ => None,
+        },
+        _ => None,
+    };
+    assert_eq!(num("user:root"), Some((NumField::Uid, 0)));
+    let zero = if cfg!(target_os = "macos") {
+        "wheel"
+    } else {
+        "root"
+    };
+    assert_eq!(num(&format!("group:{zero}")), Some((NumField::Gid, 0)));
+    assert_eq!(num("user:1234"), Some((NumField::Uid, 1234)));
+    // Nobody is called that, so it is no field at all.
+    assert_eq!(num("user:no-such-account-here"), None);
+    // Whoever runs the test, wherever their account is kept.
+    // SAFETY: no arguments, no failure.
+    let me = i64::from(unsafe { libc::getuid() });
+    if let Some(name) = std::env::var("USER")
+        .ok()
+        .filter(|n| !n.is_empty() && n != "root")
+    {
+        assert_eq!(num(&format!("user:{name}")), Some((NumField::Uid, me)));
+    }
+}
+
+/// `mine:` is a file's owner, not a word of its name; what follows it is a
+/// term of its own. `all:` asks for nothing, and says the query is about all.
+#[test]
+fn whose_files_a_query_is_about() {
+    use scour_core::Match;
+    let own = |q: &str| parse_at(q, 0).groups[0].alts[0].clone();
+    assert_eq!(own("mine:"), (false, Match::Own));
+    assert_eq!(own("!mine:"), (true, Match::Own));
+    assert_eq!(own("benim:"), (false, Match::Own));
+    assert_eq!(
+        parse_at("mine:rapor", 0).groups,
+        parse_at("mine: rapor", 0).groups
+    );
+    let either = parse_at("mine: | ext:o", 0).groups;
+    assert_eq!((either.len(), either[0].alts.len()), (1, 2), "{either:?}");
+    for q in ["all: rapor", "rapor all:", "all:rapor", "tümü: rapor"] {
+        let asked = parse_at(q, 0);
+        assert_eq!(asked.groups, parse_at("rapor", 0).groups, "{q}");
+        assert!(asked.everywhere && asked.says_whose(), "{q}");
+    }
+    assert!(!parse_at("rapor", 0).says_whose());
+    for q in ["mine: rapor", "under:/etc conf", "under:/home/u/.config x"] {
+        assert!(parse_at(q, 0).says_whose(), "{q}");
+    }
+    for q in ["under:/home/u/Belgeler x", "!under:/etc x"] {
+        assert!(!parse_at(q, 0).says_whose(), "{q}");
+    }
 }

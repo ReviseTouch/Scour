@@ -25,13 +25,14 @@
   /* The kinds as tiles, in `KIND_VALUES` order, with the core's msgids. */
   const KIND_LABELS = [
     ["folder", "Folder"], ["code", "Code"], ["doc", "Document"], ["image", "Image"], ["data", "Data"],
-    ["config", "Configuration"], ["archive", "Archive"], ["exec", "Executable"], ["audio", "Audio"],
+    ["config", "Configuration"], ["archive", "Archive"], ["package", "Package"], ["exec", "Executable"], ["audio", "Audio"],
     ["video", "Video"], ["font", "Font"], ["build", "Build output"], ["file", "File"],
   ];
   /* The other spellings of one kind the service reads (`Kind::from_name`). */
   const KIND_SPELLINGS = {
     folder: ["dir", "klasor", "klas\u00f6r"], code: ["source", "kod", "kaynak"],
     image: ["img", "pic", "gorsel", "g\u00f6rsel", "resim"], archive: ["arsiv", "ar\u015fiv", "zip"],
+    package: ["pkg", "paket"],
     doc: ["document", "belge"],
     exec: ["exe", "bin", "executable", "calistirilabilir", "\u00e7al\u0131\u015ft\u0131r\u0131labilir"],
     audio: ["ses", "muzik", "m\u00fczik"], video: ["film"], build: ["derleme", "cikti", "\u00e7\u0131kt\u0131"],

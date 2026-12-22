@@ -18,7 +18,8 @@ fn a_damaged_index_is_moved_aside_and_built_again() {
     // A second time keeps one copy, the newest.
     drop(opened);
     std::fs::write(dir.join("native-index.json"), "{ again").expect("damage it");
-    assert!(open_index(&dir).is_ok());
+    let again = open_index(&dir);
+    assert!(again.is_ok(), "{:?}", again.err());
     let kept = std::fs::read_to_string(aside.join("native-index.json")).expect("read");
     assert_eq!(kept, "{ again");
 }

@@ -38,6 +38,7 @@ pub const MAP: &[(&str, &str)] = &[
         "in the type panel: Tab goes between kinds and extensions",
     ),
     ("Ctrl+G", "search inside matching files (grep)"),
+    ("F9", "My files, or the whole system"),
     (
         "Alt+← →",
         "in the content field: choose a piece · ~ ! Del change it",
@@ -307,6 +308,7 @@ pub fn press(app: &mut App, key: KeyEvent) -> Want {
             app.dirty = true;
             return Want::Nothing;
         }
+        KeyCode::F(9) => return app.reach_to(!app.own_only),
         // The settings, on the key nothing else here uses; the old keys open
         // them on their own section.
         KeyCode::F(5) => return app.open_settings(Panel::General),
@@ -382,6 +384,23 @@ pub fn press(app: &mut App, key: KeyEvent) -> Want {
             app.dirty = true;
             return Want::Nothing;
         }
+        // Under `app:` the rows are there, only not drawn: no key walks into
+        // them, and Enter opens nothing of them.
+        KeyCode::Down
+        | KeyCode::Up
+        | KeyCode::PageDown
+        | KeyCode::PageUp
+        | KeyCode::Home
+        | KeyCode::End
+            if !app.in_rail && app.apps.alone && app.apps.sel.is_none() =>
+        {
+            return Want::Nothing;
+        }
+        KeyCode::PageDown | KeyCode::PageUp | KeyCode::Home | KeyCode::End
+            if !app.in_rail && app.apps.alone =>
+        {
+            return Want::Nothing;
+        }
         // The applications above the rows have the arrows first.
         KeyCode::Down if !app.in_rail && app.apps.sel.is_some() => return app.apps_walk(1),
         KeyCode::Up if !app.in_rail && app.apps.sel.is_some() => return app.apps_walk(-1),
@@ -410,6 +429,11 @@ pub fn press(app: &mut App, key: KeyEvent) -> Want {
         KeyCode::Enter if app.in_rail => return app.rail_press(),
         // `Shift`: where it lives, as for a row.
         KeyCode::Enter if app.apps.sel.is_some() => return app.apps_start(shift),
+        KeyCode::Enter if !app.in_rail && app.apps.alone => return Want::Nothing,
+        // Nothing of one's own, and something in the whole system: Enter shows it.
+        KeyCode::Enter if app.elsewhere.is_some() && app.pages.total() == 0 => {
+            return app.reach_to(false);
+        }
         // Nothing to open, and something nearly found: Enter shows it.
         KeyCode::Enter if app.similar.is_some() && app.pages.total() == 0 => {
             return app.show_similar();
@@ -533,7 +557,7 @@ fn follow_peek(app: &mut App, want: Want) -> Want {
     match (&want, &peek) {
         // The page matters more: without it there is nothing to peek at.
         (Want::Page { .. }, _) => want,
-        (_, Want::Peek(_)) => peek,
+        (_, Want::Peek(..)) => peek,
         _ => want,
     }
 }
@@ -729,7 +753,7 @@ pub fn mouse(app: &mut App, m: MouseEvent, size: (u16, u16)) -> Want {
                     app.clicked = (!double).then_some((row, now));
                     if double {
                         let (width, _) = size;
-                        let from = if width >= 100 && app.rail {
+                        let from = if app.rail_drawn(width) {
                             crate::draw::RAIL_WIDE
                         } else {
                             0
@@ -757,10 +781,9 @@ pub fn mouse(app: &mut App, m: MouseEvent, size: (u16, u16)) -> Want {
                 Spot::App(i) => {
                     app.in_rail = false;
                     let now = std::time::Instant::now();
-                    let double = app
-                        .apps
-                        .clicked
-                        .is_some_and(|(at, then)| at == i && now.duration_since(then) < DOUBLE_CLICK);
+                    let double = app.apps.clicked.is_some_and(|(at, then)| {
+                        at == i && now.duration_since(then) < DOUBLE_CLICK
+                    });
                     app.apps.clicked = (!double).then_some((i, now));
                     app.apps.sel = Some(i);
                     if double {
@@ -837,7 +860,10 @@ pub fn mouse(app: &mut App, m: MouseEvent, size: (u16, u16)) -> Want {
                 }
                 Spot::GrepMenu(at) => app.grep_menu_choose(Some(at)),
                 Spot::Tool(which) => app.tool(which),
+                Spot::Reach(own) if own != app.own_only => app.reach_to(own),
+                Spot::Reach(_) => Want::Nothing,
                 Spot::Deed(which) => app.deed(which),
+                Spot::Compare => app.compare(),
                 Spot::Query => {
                     app.mode = Mode::Search;
                     Want::Nothing
@@ -878,6 +904,14 @@ pub fn spot_at(app: &App, col: u16, row: u16, size: (u16, u16)) -> Spot {
         };
     }
 
+    // The peek's one button, where the drawing last put it.
+    if let Some((at, from, to)) = app.compare_at.get()
+        && row == at
+        && col >= from
+        && col < to
+    {
+        return Spot::Compare;
+    }
     // The content field's `:` menu, over the counter line and the list.
     let area = ratatui::layout::Rect::new(0, 0, width, height);
     if let Some(at) = crate::draw::content_menu_at(app, area, col, row) {
@@ -890,7 +924,12 @@ pub fn spot_at(app: &App, col: u16, row: u16, size: (u16, u16)) -> Spot {
             None => Spot::Nothing,
         };
     }
-    // The counter line, which carries the tools at its right end.
+    // The counter line: whose files at its start, the tools at its right end.
+    if row == QUERY_HIGH
+        && let Some(own) = crate::draw::reach_at(app, col)
+    {
+        return Spot::Reach(own);
+    }
     if row == QUERY_HIGH && width >= 90 {
         return match crate::draw::tool_at(app, col, width) {
             Some(which) => Spot::Tool(which),
@@ -924,7 +963,7 @@ pub fn spot_at(app: &App, col: u16, row: u16, size: (u16, u16)) -> Spot {
         return Spot::Strip(at);
     }
 
-    let railed = width >= 100 && app.rail;
+    let railed = app.rail_drawn(width);
     if railed && col < RAIL_WIDE {
         if row < RAIL_TOP || row >= list_to {
             return Spot::Nothing;
@@ -1006,11 +1045,13 @@ fn open(app: &mut App, folder: bool) -> Want {
     let Some(hit) = app.here() else {
         return Want::Nothing;
     };
-    let native = scour_core::path::to_path(&hit.path);
+    let is_member = scour_core::path::split_archive_member(&hit.path);
+    let disk = is_member.map_or(hit.path.as_str(), |(arch, _)| arch);
+    let disk_native = scour_core::path::to_path(disk);
     let runs = !hit.is_dir && scour_core::runs_when_opened(hit.name(), hit.meta.mode);
     let name = hit.name().to_owned();
     if folder || runs {
-        scour_openers::reveal(&[native.as_path()]);
+        scour_openers::reveal(&[disk_native.as_path()]);
         if runs && !folder {
             app.note = app
                 .say("{name} is a program: shown in its folder, not run")
@@ -1019,7 +1060,11 @@ fn open(app: &mut App, folder: bool) -> Want {
         }
         return Want::Nothing;
     }
-    let _ = scour_openers::open(native.as_os_str());
+    if is_member.is_some() {
+        scour_openers::reveal(&[disk_native.as_path()]);
+        return Want::Nothing;
+    }
+    let _ = scour_openers::open(disk_native.as_os_str());
     Want::Nothing
 }
 

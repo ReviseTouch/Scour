@@ -244,6 +244,7 @@ pub fn answered(
             meta: gf.meta,
             under: None,
             found: Vec::new(),
+            twins: 0,
         };
         let kind_word = cat.get(gf.kind.msgid());
         let row = crate::rows::row_of(
@@ -254,6 +255,7 @@ pub fn answered(
                 mounts: &s.mounts,
                 kind: &kind_word,
                 frozen_note: &frozen_note,
+                twins_note: "",
                 now,
                 system_icons: false,
             },
@@ -335,6 +337,7 @@ pub fn select(w: &MainWindow, s: &mut State, link: &Link, cat: &Catalogue, fi: i
     w.set_grep_sel(fi);
     crate::grep_list::reveal(w, fi);
     s.peek_path = gf.path.clone();
+    crate::archive_view::follow(w, &gf.path);
     w.set_peeking(true);
     // The heading the list's rows get, path and buttons with it: written here
     // only the name came, under it an empty band and a lone "⋯".
@@ -567,16 +570,32 @@ pub fn wire(
         });
     }
     {
-        let state = Rc::clone(state);
+        let (weak, state, cat) = (window.as_weak(), Rc::clone(state), Rc::clone(cat));
         window.on_grep_opened(move |fi| {
-            let path = state
+            let found = state
                 .borrow()
                 .grep
                 .files
                 .get(fi.max(0) as usize)
-                .map(|f| f.path.clone());
-            if let Some(p) = path {
-                let _ = scour_openers::open(std::ffi::OsStr::new(&p));
+                .map(|f| (f.path.clone(), f.meta.mode));
+            let Some((p, mode)) = found else { return };
+            let runs = scour_core::runs_when_opened(scour_ui::path::leaf(&p), mode);
+            if runs {
+                scour_openers::reveal(&[crate::archive_extract::disk_container_path(&p).as_path()]);
+                if let Some(w) = weak.upgrade() {
+                    let name = scour_ui::path::leaf(&p);
+                    crate::told(
+                        &w,
+                        crate::t(
+                            &cat.borrow(),
+                            "{name} is a program: shown in its folder, not run",
+                        )
+                        .replace("{name}", name)
+                        .into(),
+                    );
+                }
+            } else {
+                crate::open(&p);
             }
         });
     }

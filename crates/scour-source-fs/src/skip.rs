@@ -90,14 +90,74 @@ pub fn virtual_in(mountinfo: &str, roots: &[PathBuf]) -> Vec<String> {
     out
 }
 
-/// [`virtual_in`] for this machine's mounts as they are now.
+/// What a Mac walked from its root leaves out: the parts of the system volume,
+/// whose files are all reached from `/` already — walked too, every file of
+/// `/Users` would be there twice — and the mounts that are `aside`, the ones
+/// macOS keeps from people and an installer's image.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub fn mac_in(mounts: &[(PathBuf, bool)], roots: &[PathBuf]) -> Vec<String> {
+    if !roots.iter().any(|r| r == Path::new("/")) {
+        return Vec::new();
+    }
+    let parts = Path::new("/System/Volumes");
+    let mut out = vec![crate::path::from_path(parts)];
+    for (at, aside) in mounts {
+        let asked_for = roots.iter().any(|r| r.starts_with(at));
+        if *aside && !at.starts_with(parts) && !asked_for {
+            out.push(crate::path::from_path(at));
+        }
+    }
+    out
+}
+
+/// Every mount of this Mac, and whether it is one to leave aside: marked not
+/// to be browsed, or a read-only image that came from the internet.
+#[cfg(target_os = "macos")]
+fn mac_mounts() -> Vec<(PathBuf, bool)> {
+    use std::os::unix::ffi::OsStrExt;
+    // SAFETY: with no buffer it only counts.
+    let n = unsafe { libc::getfsstat(std::ptr::null_mut(), 0, libc::MNT_NOWAIT) };
+    let room = usize::try_from(n).unwrap_or(0) + 8;
+    let mut table: Vec<libc::statfs> = Vec::with_capacity(room);
+    let bytes = (room * size_of::<libc::statfs>()) as libc::c_int;
+    // SAFETY: room for `bytes`, of which it fills whole entries and says how
+    // many; that many are then there.
+    unsafe {
+        let got = libc::getfsstat(table.as_mut_ptr(), bytes, libc::MNT_NOWAIT);
+        table.set_len(usize::try_from(got).unwrap_or(0).min(room));
+    }
+    let image = (libc::MNT_RDONLY | libc::MNT_QUARANTINE) as u32;
+    table
+        .iter()
+        .map(|s| {
+            let at: Vec<u8> = s
+                .f_mntonname
+                .iter()
+                .take_while(|c| **c != 0)
+                .map(|c| *c as u8)
+                .collect();
+            let aside = s.f_flags & libc::MNT_DONTBROWSE as u32 != 0 || s.f_flags & image == image;
+            (PathBuf::from(std::ffi::OsStr::from_bytes(&at)), aside)
+        })
+        .collect()
+}
+
+/// [`virtual_in`], or [`mac_in`], for this machine's mounts as they are now.
 fn virtual_under(roots: &[PathBuf]) -> Vec<String> {
     #[cfg(target_os = "linux")]
     {
         let table = std::fs::read_to_string("/proc/self/mountinfo").unwrap_or_default();
         virtual_in(&table, roots)
     }
-    #[cfg(not(target_os = "linux"))]
+    #[cfg(target_os = "macos")]
+    {
+        // Every other walk is spared the question.
+        if !roots.iter().any(|r| r == Path::new("/")) {
+            return Vec::new();
+        }
+        mac_in(&mac_mounts(), roots)
+    }
+    #[cfg(not(any(target_os = "linux", target_os = "macos")))]
     {
         let _ = roots;
         Vec::new()
@@ -118,6 +178,33 @@ mod tests {
 28 1 0:26 / /home rw shared:9 - btrfs /dev/nvme1n1p5 rw
 29 1 0:27 / /mnt/My\\040Disk rw shared:10 - proc proc rw
 ";
+
+    /// The whole of a Mac is walked once, without what macOS mounts for itself;
+    /// a folder of it is walked as it is.
+    #[test]
+    fn a_mac_walked_from_its_root_holds_each_file_once() {
+        let mounts = [
+            ("/", false),
+            ("/dev", true),
+            ("/System/Volumes/Data", true),
+            ("/Users/u/Library/DeviceFS", true),
+            ("/Volumes/Yedek", false),
+            ("/Volumes/Kur", true),
+        ]
+        .map(|(at, aside)| (PathBuf::from(at), aside));
+        assert_eq!(
+            mac_in(&mounts, &[PathBuf::from("/")]),
+            [
+                "/System/Volumes",
+                "/dev",
+                "/Users/u/Library/DeviceFS",
+                "/Volumes/Kur"
+            ]
+        );
+        assert!(mac_in(&mounts, &[PathBuf::from("/Users/u")]).is_empty());
+        let named = [PathBuf::from("/"), PathBuf::from("/Volumes/Kur/x")];
+        assert!(!mac_in(&mounts, &named).contains(&"/Volumes/Kur".to_owned()));
+    }
 
     /// Only the kernel's own, only under a root, and a root that is one stays.
     #[test]
@@ -160,6 +247,10 @@ impl WatchHandle for Skipping {
 
     fn retune(&self, opts: &ScanOptions) {
         self.inner.retune(&own(opts, &self.roots, &self.skip));
+    }
+
+    fn caught_up(&self) -> bool {
+        self.inner.caught_up()
     }
 
     fn stop(self: Box<Self>) {

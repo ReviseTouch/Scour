@@ -29,7 +29,7 @@ names, cell comments and charts (the five files it missed against
 ## 0. What is already true
 
 Content search exists and is used: `crates/scour-grep` (a leaf: paths in,
-finds out), `crates/scour-extract` (ZIP directory, inflate, XML made plain),
+finds out), `crates/preview/scour-extract` (ZIP directory, inflate, XML made plain),
 `scour-engine/src/grep.rs` (the bounded `grep` request) and
 `scour-engine/src/content.rs` (`content:` in a query, answered as files are
 read). Faces: `scour grep`, MCP `scour_grep`, `content:` in all three
@@ -301,7 +301,7 @@ number.
 
 ### Phase 3 — documents that cannot be streamed, and their cache
 
-1. `crates/scour-doctext` (leaf): `fn text(bytes, format, sink)` over
+1. `crates/preview/scour-doctext` (leaf): `fn text(bytes, format, sink)` over
    `scour_extract::Sink`, with `pdf_oxide`, `office_oxide` (per D1) and
    Xberg behind it. No fallback from one to another: a file the chosen
    library cannot open is `failed`. A PDF with no text layer is `no text`.

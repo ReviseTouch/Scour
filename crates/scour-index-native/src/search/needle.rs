@@ -39,6 +39,46 @@ impl Needle {
     }
 }
 
+/// The last few [`PathSet`]s of one segment. A segment's folders never change,
+/// so neither do these: the second page, the counts beside it and the next look
+/// at the same list read no folder again. A handful of bytes a folder each.
+#[derive(Debug, Default)]
+pub struct PathCache {
+    sets: parking_lot::Mutex<Vec<Kept>>,
+    /// Whose each folder is: a byte a folder, which every query may ask.
+    places: parking_lot::Mutex<Option<std::sync::Arc<[scour_core::Place]>>>,
+}
+
+/// A set, by the term asked for and whether with its marks.
+type Kept = ((String, bool), std::sync::Arc<PathSet>);
+
+/// Two terms of one query, or one being typed and the one before it.
+const PATHS_KEPT: usize = 2;
+
+impl PathCache {
+    pub(crate) fn clear(&self) {
+        *self.sets.lock() = Vec::new();
+        *self.places.lock() = None;
+    }
+
+    /// Whose each of the segment's folders is, by number.
+    pub(super) fn places(seg: &Segment<'_>) -> std::sync::Arc<[scour_core::Place]> {
+        let Some(cache) = seg.paths else {
+            return seg.dirs.places().into();
+        };
+        // Held while they are read: a second query would only read them again.
+        std::sync::Arc::clone(
+            cache
+                .places
+                .lock()
+                .get_or_insert_with(|| seg.dirs.places().into()),
+        )
+    }
+}
+
+/// Folders worth a second thread, about a millisecond of reading them.
+const PARALLEL_DIRS: usize = 32_768;
+
 /// Which directories a path term can be answered from. **A path is a directory,
 /// a separator and a name**, so "the path holds `t`" is the directory holding
 /// `t`, or `t` straddling the separator. Read once a query: 313,641 directories
@@ -70,6 +110,30 @@ pub struct PathSet {
 }
 
 impl PathSet {
+    /// [`PathSet::build`], or the one the segment kept from the last time.
+    pub(super) fn of(
+        term: &str,
+        plain: &str,
+        marked: bool,
+        seg: &Segment<'_>,
+    ) -> std::sync::Arc<PathSet> {
+        let Some(cache) = seg.paths else {
+            return std::sync::Arc::new(PathSet::build(term, plain, marked, seg));
+        };
+        let key = (if marked { term } else { plain }.to_owned(), marked);
+        if let Some((_, set)) = cache.sets.lock().iter().find(|(k, _)| *k == key) {
+            return std::sync::Arc::clone(set);
+        }
+        // Built with the cache let go: two at once build it twice, neither waits.
+        let set = std::sync::Arc::new(PathSet::build(term, plain, marked, seg));
+        let mut kept = cache.sets.lock();
+        if kept.len() >= PATHS_KEPT {
+            kept.remove(0);
+        }
+        kept.push((key, std::sync::Arc::clone(&set)));
+        set
+    }
+
     /// `term` is as the parser folded it and `plain` the same without marks;
     /// `marked` says which of the two a path is asked for.
     pub(super) fn build(term: &str, plain: &str, marked: bool, seg: &Segment<'_>) -> PathSet {
@@ -90,24 +154,39 @@ impl PathSet {
             marked,
         };
         let needle = Needle::new(term);
-        let mut fold = Folded::default();
-        let mut cased = String::new();
         set.in_name = (!term.contains('/')).then(|| Needle::new(term));
-        seg.dirs.each_bytes(|id, dir| {
-            // Folded once and asked twice — the fold a name of this segment
-            // got, or the one that keeps marks when the term is asked of them.
-            let text = (marked && !dir.is_ascii()).then(|| std::str::from_utf8(dir).ok());
-            let folded = match text.flatten() {
-                Some(dir) => {
-                    cased.clear();
-                    DefaultFolder.fold_into(dir, &mut cased);
-                    cased.as_bytes()
+        let read = |from: usize, whole: &mut [bool], ending: &mut [bool]| {
+            let mut fold = Folded::default();
+            let mut cased = String::new();
+            seg.dirs.each_bytes_in(from..from + whole.len(), |id, dir| {
+                // Folded once and asked twice — the fold a name of this segment
+                // got, or the one that keeps marks when the term is asked of them.
+                let text = (marked && !dir.is_ascii()).then(|| std::str::from_utf8(dir).ok());
+                let folded = match text.flatten() {
+                    Some(dir) => {
+                        cased.clear();
+                        DefaultFolder.fold_into(dir, &mut cased);
+                        cased.as_bytes()
+                    }
+                    None => fold.fold_bytes(dir),
+                };
+                whole[id - from] = needle.found_in(folded);
+                ending[id - from] = folded.ends_with(head.as_bytes());
+            });
+        };
+        let threads = search_threads();
+        if count < PARALLEL_DIRS || threads <= 1 {
+            read(0, &mut set.whole, &mut set.ending);
+        } else {
+            let per = count.div_ceil(threads);
+            std::thread::scope(|scope| {
+                let parts = set.whole.chunks_mut(per).zip(set.ending.chunks_mut(per));
+                for (i, (whole, ending)) in parts.enumerate() {
+                    let read = &read;
+                    scope.spawn(move || read(i * per, whole, ending));
                 }
-                None => fold.fold_bytes(dir),
-            };
-            set.whole[id] = needle.found_in(folded);
-            set.ending[id] = folded.ends_with(head.as_bytes());
-        });
+            });
+        }
         if set.in_name.is_some() && std::env::var_os("SCOUR_NO_TRIGRAM").is_none() {
             set.named = seg.tri.candidates(plain.as_bytes());
         }

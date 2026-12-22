@@ -1,18 +1,20 @@
-//! `content:` in a query. The index holds no contents, so the rest of the
-//! query names the candidates and their files are read, in the order asked
-//! for, on a thread of their own; a page is what has been found so far, and
-//! the revision moves when there is more — a waiting face asks again.
+//! `content:` in a query: the rest of it names the candidates, read in the
+//! order asked for on a thread of their own; a page is what has been found so
+//! far, and the revision moves when there is more. Once the index moves under
+//! a reading it is done again to one side, opening only the files that changed.
+
+mod memo;
+mod read;
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 use scour_core::{
-    Ast, Error, FoundLine, Hit, Index, Match, Page, ReadingStage, Result, SearchRequest,
-    SearchResponse, SortKey,
+    Ast, Error, Hit, Index, Match, Page, ReadingStage, Result, SearchResponse, SortKey, Unread,
 };
-use scour_grep::{Budget, Enter, Expr, Ground, Options, Outcome, Texts};
+use scour_grep::{Budget, Enter, Texts};
 
 /// How long a page waits for its rows before answering with what there is.
 const WAIT: Duration = Duration::from_millis(300);
@@ -25,8 +27,11 @@ const SAID: Duration = Duration::from_secs(60);
 const AT_FIRST: usize = 200;
 /// Kept at most: a hundred bytes a row, and nobody scrolls this far.
 const KEPT: usize = 100_000;
-/// A reading older than this is begun again once the index has moved.
+/// Verdicts older than this are not carried into a reading done again, so a
+/// change the index never saw is read in the end.
 const STALE: Duration = Duration::from_secs(300);
+/// Between two readings done again: this, or twenty times what the last took.
+const REDO_GAP: Duration = Duration::from_secs(1);
 /// The revision moves at most this often while rows arrive.
 const TOLD_EVERY: Duration = Duration::from_millis(250);
 const FIRST: u32 = 64;
@@ -51,6 +56,7 @@ pub(crate) fn plan(ast: &Ast) -> Option<Plan> {
             groups: Vec::new(),
             exact_accents: ast.exact_accents,
             strict_typos: ast.strict_typos,
+            everywhere: ast.everywhere,
         },
     };
     for group in &ast.groups {
@@ -106,8 +112,10 @@ pub(crate) fn without(ast: Ast) -> Ast {
 }
 
 /// What the engine lends a reading.
+#[derive(Clone)]
 pub(crate) struct Lent {
     pub index: Arc<dyn Index>,
+    pub zips: Arc<scour_zipcache::ZipCache>,
     pub roots: Vec<String>,
     pub enter: Option<Enter>,
     pub texts: Option<Arc<dyn Texts>>,
@@ -123,6 +131,11 @@ pub(crate) struct Lent {
 #[derive(Default)]
 pub(crate) struct Contents {
     current: Mutex<Option<Arc<Reading>>>,
+    /// The current reading being done again over the moved index, and when
+    /// it begins. Locked after `current`, before any reading's state.
+    next: Mutex<Option<(Arc<Reading>, Instant)>>,
+    /// When the last of those ended, and what it took.
+    last_redo: Mutex<Option<(Instant, Duration)>>,
     /// How often a reading moved the revision, which is not the index moving.
     told: AtomicU64,
 }
@@ -138,10 +151,16 @@ struct Reading {
     plan: Plan,
     sort: SortKey,
     descending: bool,
-    began: Instant,
+    /// Unix seconds when this began.
+    began_at: i64,
     /// The index's own revision when this began.
     index_at: u64,
     budget: Budget,
+    /// Pages are answered from it: false for a reading done again until it
+    /// takes the old one's place.
+    shown: AtomicBool,
+    /// When the oldest verdict it carries was reached.
+    learnt_since: Instant,
     state: Mutex<State>,
     grew: Condvar,
 }
@@ -149,9 +168,17 @@ struct Reading {
 #[derive(Default)]
 struct State {
     hits: Vec<Hit>,
-    /// Candidates already read.
+    /// Disk candidates already read, and how many of them were new to the
+    /// reading this one does again.
     at: u32,
+    fresh: usize,
+    /// Cached `.zip` member candidates, how many have been read, how many new.
+    zip_candidates: Option<Vec<scour_zipcache::Candidate>>,
+    zip_at: usize,
+    zip_fresh: usize,
     scanned: u64,
+    unread: Unread,
+    learnt: memo::Learnt,
     /// Every candidate was read.
     done: bool,
     failed: Option<Error>,
@@ -159,6 +186,54 @@ struct State {
     want: usize,
     until: Option<Instant>,
     running: bool,
+}
+
+impl Reading {
+    fn new(ast: Ast, plan: Plan, sort: SortKey, descending: bool, index_at: u64) -> Reading {
+        Reading {
+            ast,
+            plan,
+            sort,
+            descending,
+            began_at: read::now_secs(),
+            index_at,
+            budget: Budget::unlimited(),
+            shown: AtomicBool::new(true),
+            learnt_since: Instant::now(),
+            state: Mutex::new(State::default()),
+            grew: Condvar::new(),
+        }
+    }
+
+    /// The same query read again over the index at `index_at`, starting from
+    /// what this one learnt, out of sight until it is through.
+    fn again(&self, state: &mut State, index_at: u64) -> (Reading, read::Redo) {
+        let trusted = self.learnt_since.elapsed() < STALE;
+        let learnt = std::mem::take(&mut state.learnt);
+        let redo = read::Redo {
+            memo: if trusted {
+                memo::Memo::of(learnt, &state.hits)
+            } else {
+                memo::Memo::default()
+            },
+            reach: (!state.done).then_some((state.at, state.zip_at)),
+            since: self.began_at,
+        };
+        let mut new = Reading::new(
+            self.ast.clone(),
+            self.plan.clone(),
+            self.sort,
+            self.descending,
+            index_at,
+        );
+        new.shown = AtomicBool::new(false);
+        if trusted {
+            new.learnt_since = self.learnt_since;
+        }
+        let fresh = new.state.get_mut();
+        (fresh.want, fresh.until, fresh.running) = (state.want, state.until, true);
+        (new, redo)
+    }
 }
 
 impl Contents {
@@ -176,54 +251,34 @@ impl Contents {
         let index_now = lent
             .revision
             .wrapping_sub(self.told.load(Ordering::Relaxed));
-        let reading = {
-            let mut current = self.current.lock();
-            let kept = current.as_ref().filter(|r| {
-                let stale =
-                    r.index_at != index_now && r.began.elapsed() > STALE && !r.state.lock().running;
-                // A count has no order: it is answered by whatever reading there is.
-                let ordered = page.limit == 0 || (r.sort == sort && r.descending == descending);
-                r.ast == ast && ordered && !stale
-            });
-            match kept {
-                Some(reading) => Arc::clone(reading),
-                None => {
-                    if let Some(old) = current.take() {
-                        old.budget.stop();
-                    }
-                    let reading = Arc::new(Reading {
-                        ast,
-                        plan,
-                        sort,
-                        descending,
-                        began: Instant::now(),
-                        index_at: index_now,
-                        budget: Budget::unlimited(),
-                        state: Mutex::new(State::default()),
-                        grew: Condvar::new(),
-                    });
-                    *current = Some(Arc::clone(&reading));
-                    reading
-                }
-            }
-        };
+        let mut reading = self.reading_for(ast, plan, sort, descending, page, index_now);
+        if let Some(redone) = self.redo_if_moved(&reading, &lent, index_now) {
+            reading = redone;
+        }
         let need = page.offset as usize + page.limit as usize;
         // A page ahead of the one shown; a count asks for none and gets a first one.
         let want = (need + page.limit as usize).clamp(AT_FIRST, KEPT);
-        let mut state = reading.state.lock();
-        if want > state.want {
-            (state.want, state.until) = (want, Some(Instant::now() + GRANT));
-        }
-        let open = state.until.is_some_and(|until| Instant::now() < until);
-        let idle = !state.running && !state.done && state.failed.is_none();
-        if idle && open && state.hits.len() < state.want {
-            state.running = true;
+        let start = {
+            let mut state = reading.state.lock();
+            if want > state.want {
+                (state.want, state.until) = (want, Some(Instant::now() + GRANT));
+            }
+            let open = state.until.is_some_and(|until| Instant::now() < until);
+            let idle = !state.running && !state.done && state.failed.is_none();
+            let start = idle && open && state.hits.len() < state.want;
+            state.running |= start;
+            start
+        };
+        if start {
+            // One writer at a time: the reading done again starts over later.
+            self.drop_redo();
             let (this, reading) = (Arc::clone(self), Arc::clone(&reading));
             std::thread::Builder::new()
                 .name("scour-content".into())
                 .spawn(move || this.read(&reading, &lent))
                 .map_err(|e| Error::unsupported(format!("reading files: {e}")))?;
         }
+        let mut state = reading.state.lock();
         let deadline = Instant::now() + WAIT;
         // A count waits for the reading itself: there is no row to wait for.
         while state.running && (state.hits.len() < need || page.limit == 0) {
@@ -252,9 +307,111 @@ impl Contents {
                 } else {
                     ReadingStage::Paused
                 },
+                unread: state.unread,
             }),
             ..SearchResponse::default()
         })
+    }
+
+    /// The reading of this query in this order, kept or begun.
+    fn reading_for(
+        &self,
+        ast: Ast,
+        plan: Plan,
+        sort: SortKey,
+        descending: bool,
+        page: Page,
+        index_now: u64,
+    ) -> Arc<Reading> {
+        let mut current = self.current.lock();
+        let kept = current.as_ref().filter(|r| {
+            // A count has no order: it is answered by whatever reading there is.
+            let ordered = page.limit == 0 || (r.sort == sort && r.descending == descending);
+            r.ast == ast && ordered
+        });
+        if let Some(reading) = kept {
+            return Arc::clone(reading);
+        }
+        if let Some(old) = current.take() {
+            old.budget.stop();
+        }
+        self.drop_redo();
+        let reading = Arc::new(Reading::new(ast, plan, sort, descending, index_now));
+        *current = Some(Arc::clone(&reading));
+        reading
+    }
+
+    /// When the index has moved under `reading`, it is done again to one side;
+    /// a page waits a moment for that, as it waits for rows. The reading that
+    /// took its place, if one did in that moment.
+    fn redo_if_moved(
+        self: &Arc<Self>,
+        reading: &Arc<Reading>,
+        lent: &Lent,
+        index_now: u64,
+    ) -> Option<Arc<Reading>> {
+        if reading.index_at == index_now {
+            return None;
+        }
+        let (redo, starts) = {
+            let mut next = self.next.lock();
+            match next.as_ref() {
+                Some((redo, starts)) => (Arc::clone(redo), *starts),
+                None => {
+                    let mut state = reading.state.lock();
+                    let settled = state.at > 0 || state.zip_at > 0 || state.done;
+                    if state.running || state.failed.is_some() || !settled {
+                        return None;
+                    }
+                    let (redo, from) = reading.again(&mut state, index_now);
+                    drop(state);
+                    let (redo, wait) = (Arc::new(redo), self.redo_wait());
+                    let starts = Instant::now() + wait;
+                    let (this, old, new, lent) = (
+                        Arc::clone(self),
+                        Arc::clone(reading),
+                        Arc::clone(&redo),
+                        lent.clone(),
+                    );
+                    let spawned = std::thread::Builder::new()
+                        .name("scour-content".into())
+                        .spawn(move || this.redo(&old, new, from, &lent, wait));
+                    if spawned.is_err() {
+                        return None;
+                    }
+                    *next = Some((Arc::clone(&redo), starts));
+                    (redo, starts)
+                }
+            }
+        };
+        if starts > Instant::now() {
+            return None;
+        }
+        let deadline = Instant::now() + WAIT;
+        let mut state = redo.state.lock();
+        while state.running {
+            if redo.grew.wait_until(&mut state, deadline).timed_out() {
+                break;
+            }
+        }
+        drop(state);
+        let current = self.current.lock();
+        current.as_ref().filter(|c| Arc::ptr_eq(c, &redo)).cloned()
+    }
+
+    /// How long the next reading done again waits before it begins.
+    fn redo_wait(&self) -> Duration {
+        self.last_redo
+            .lock()
+            .map_or(Duration::ZERO, |(ended, took)| {
+                REDO_GAP.max(took * 20).saturating_sub(ended.elapsed())
+            })
+    }
+
+    fn drop_redo(&self) {
+        if let Some((redo, _)) = self.next.lock().take() {
+            redo.budget.stop();
+        }
     }
 
     /// The rows the reading of this query has found so far, in its order;
@@ -294,154 +451,11 @@ impl Contents {
             let mut state = reading.state.lock();
             (state.want, state.until) = (KEPT, Some(Instant::now() + SAID));
         }
+        self.drop_redo();
         // The revision is about to move, and not because the index did.
         self.told.fetch_add(1, Ordering::Relaxed);
         true
     }
-
-    /// The reading thread: candidates a page at a time, in the order asked
-    /// for, until enough is found, the time allowed is up, or another query
-    /// takes its place.
-    fn read(&self, reading: &Reading, lent: &Lent) {
-        let ended = self.read_on(reading, lent);
-        let mut state = reading.state.lock();
-        state.running = false;
-        match ended {
-            Ok(done) => state.done = done,
-            Err(error) => state.failed = Some(error),
-        }
-        drop(state);
-        reading.grew.notify_all();
-        // Told once more at the end: whether it is a floor has changed.
-        self.told.fetch_add(1, Ordering::Relaxed);
-        (lent.touched)();
-    }
-
-    /// `Ok(true)` when every candidate was read.
-    fn read_on(&self, reading: &Reading, lent: &Lent) -> Result<bool> {
-        let ground = Ground::probe(lent.roots.iter().map(|r| scour_core::path::to_path(r)));
-        let expr = Expr::from_clauses(
-            &reading.plan.must,
-            &reading.plan.forbid,
-            scour_grep::Letters {
-                exact_case: false,
-                exact_accents: reading.plan.rest.exact_accents,
-            },
-            scour_core::mistakes_allowed,
-        )
-        .map_err(|e| Error::QuerySyntax {
-            at: 0,
-            expected: e.to_string(),
-        })?;
-        let mut options = Options {
-            hits_per_file: FOUND_PER_FILE,
-            max_size: lent.max_size,
-            ..Options::default()
-        };
-        let (mut width, mut told) = (FIRST, Instant::now());
-        loop {
-            let at = reading.state.lock().at;
-            let found = lent.index.search(&SearchRequest {
-                query: reading.plan.rest.clone(),
-                sort: reading.sort,
-                descending: reading.descending,
-                page: Page {
-                    offset: at,
-                    limit: width,
-                    count_cap: 1,
-                },
-            })?;
-            for batch in found.hits.chunks(BATCH) {
-                if !self.wanted(reading) {
-                    return Ok(false);
-                }
-                // Past the first batch nobody is waiting on this: it gives way.
-                options.quiet = reading.state.lock().at > 0;
-                let (read, holding) = holding(
-                    &expr,
-                    &options,
-                    &ground,
-                    lent.enter.clone(),
-                    lent.texts.clone(),
-                    &reading.budget,
-                    batch,
-                );
-                let mut state = reading.state.lock();
-                state.at = state.at.saturating_add(read as u32);
-                state.scanned += read as u64;
-                let grew = !holding.is_empty();
-                state.hits.extend(holding.into_iter().map(|(row, found)| {
-                    let mut hit = batch[row].clone();
-                    hit.found = found;
-                    hit
-                }));
-                drop(state);
-                reading.grew.notify_all();
-                // Without a find too, though seldom: the count of files read
-                // is on the status line, and one that stands still looks stuck.
-                if told.elapsed() >= if grew { TOLD_EVERY } else { TOLD_EVERY * 4 } {
-                    told = Instant::now();
-                    self.told.fetch_add(1, Ordering::Relaxed);
-                    (lent.touched)();
-                }
-                if read < batch.len() {
-                    return Ok(false);
-                }
-            }
-            if (found.hits.len() as u32) < width {
-                return Ok(true);
-            }
-            width = (width * 8).min(WIDEST);
-        }
-    }
-
-    /// Is there still somebody this reading is for?
-    fn wanted(&self, reading: &Reading) -> bool {
-        let state = reading.state.lock();
-        !reading.budget.exhausted()
-            && state.hits.len() < state.want
-            && state.until.is_some_and(|until| Instant::now() < until)
-    }
-}
-
-/// The rows of `batch` whose files hold every needle, in order, each with
-/// where it holds them, and how many rows from the front were settled — all of
-/// them unless the reading stopped.
-#[allow(clippy::too_many_arguments)]
-fn holding(
-    expr: &Expr,
-    options: &Options,
-    ground: &Ground,
-    enter: Option<Enter>,
-    texts: Option<Arc<dyn Texts>>,
-    budget: &Budget,
-    batch: &[Hit],
-) -> (usize, Vec<(usize, Vec<FoundLine>)>) {
-    let (places, files) = crate::grep::files_of(batch);
-    let mut settled = batch.len();
-    let outcomes = expr.scan(options, ground, enter, texts, &files, budget);
-    let mut rows = Vec::new();
-    for (k, outcome) in outcomes.into_iter().enumerate() {
-        match outcome {
-            Outcome::Found { hits, .. } => {
-                let mut found: Vec<FoundLine> = hits
-                    .into_iter()
-                    .map(|h| FoundLine {
-                        line: h.line,
-                        text: h.text,
-                        at: h.at,
-                        marks: h.marks,
-                    })
-                    .collect();
-                found.truncate(FOUND_PER_FILE);
-                rows.push((places[k] as usize, found));
-            }
-            Outcome::NotReached => settled = settled.min(places[k] as usize),
-            _ => {}
-        }
-    }
-    rows.retain(|(row, _)| *row < settled);
-    (settled, rows)
 }
 
 /// Places a file's row carries: enough for a line under it in a list and a

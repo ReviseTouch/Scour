@@ -424,3 +424,82 @@ fn find_path_tracks_a_row_as_arrivals_push_it_down_and_across_pages() {
     assert_eq!(rows.find_path("/a/later.docx"), Some(SPAN));
     assert_eq!(rows.find_path("/a/missing.docx"), None);
 }
+
+#[test]
+fn failed_system_thumbnails_fall_back_immediately_for_direct_images() {
+    let rows = Rows::default();
+    let items = vec![
+        Row {
+            path: "/a/shot.heic".into(),
+            ktoken: "image".into(),
+            ..Row::default()
+        },
+        Row {
+            path: "/a/clip.avi".into(),
+            ktoken: "video".into(),
+            ..Row::default()
+        },
+        Row {
+            path: "/a/doc.pdf".into(),
+            ktoken: "doc".into(),
+            ..Row::default()
+        },
+        Row {
+            path: "/a/ok.jxl".into(),
+            ktoken: "image".into(),
+            ..Row::default()
+        },
+    ];
+    rows.put(0, items, Vec::new(), 4);
+    {
+        let mut pages = rows.pages.borrow_mut();
+        for kept in pages.rows_mut(0).unwrap() {
+            kept.pic = Pic::Missing;
+        }
+    }
+    let asked = vec![
+        "/a/shot.heic".to_owned(),
+        "/a/clip.avi".to_owned(),
+        "/a/doc.pdf".to_owned(),
+        "/a/ok.jxl".to_owned(),
+    ];
+    let ready = vec!["/a/ok.jxl".to_owned()];
+    rows.made_pictures(&ready);
+    let direct = rows.fallback_pictures(&asked, &ready);
+    assert_eq!(direct.len(), 2);
+    assert_eq!(direct[0].0, "/a/shot.heic");
+    assert_eq!(direct[1].0, "/a/clip.avi");
+    assert!(matches!(direct[0].1, Tile::Direct));
+
+    let pages = rows.pages.borrow();
+    assert_eq!(pages.at(0).unwrap().pic, Pic::Missing);
+    assert_eq!(pages.at(1).unwrap().pic, Pic::Missing);
+    assert_eq!(pages.at(2).unwrap().pic, Pic::Nothing);
+    assert_eq!(pages.at(3).unwrap().pic, Pic::Unknown);
+}
+
+#[test]
+fn in_place_update_and_service_restart_invalidation_are_detected() {
+    let rows = Rows::default();
+    rows.asking(0, 15);
+    rows.put(0, named(&["/a/report.pdf"]), Vec::new(), 1);
+    assert!(rows.changed_last(), "initial load changed length");
+
+    rows.asking(0, 16);
+    rows.put(0, named(&["/a/report.pdf"]), Vec::new(), 1);
+    assert!(!rows.changed_last(), "identical refetch changes nothing");
+
+    let mut modified = named(&["/a/report.pdf"]);
+    modified[0].age = 1;
+    rows.asking(0, 17);
+    rows.put(0, modified, Vec::new(), 1);
+    assert!(rows.changed_last(), "in-place edit marks page changed");
+
+    rows.invalidate();
+    rows.mark(0);
+    assert_eq!(
+        rows.next_page(0, 20, false, true),
+        Some(0),
+        "restarted service at revision 0 triggers refetch"
+    );
+}

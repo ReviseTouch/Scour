@@ -35,6 +35,8 @@ pub enum Ask {
         query_revision: u64,
         query: String,
         half: Half,
+        /// More questions about the same rows, answered by the same walk.
+        with: Vec<scour_core::FacetBy>,
     },
     /// Read the query back: the runs, and what each one is. Sent beside every
     /// search, on the slow lane, since only the newest colouring is ever seen.
@@ -64,6 +66,13 @@ pub enum Ask {
         under: String,
         min_size: u64,
         read_budget: u64,
+    },
+    /// The other files of the previewed one's size, and with `read`, which
+    /// hold the same bytes. Dropped once the preview has moved on.
+    Copies {
+        path: String,
+        size: u64,
+        read: bool,
     },
     /// The rail's folder tree: the folders directly inside `path` with what
     /// each holds, or with `counted`, how many files that query finds under
@@ -134,6 +143,10 @@ pub enum Ask {
     /// The same, for a row beside the one looked at: drawn now so it is in the
     /// service's hand when the arrows arrive. Nothing is said of the answer.
     Warm {
+        path: String,
+    },
+    /// What a packed file holds, every entry, for the preview's folder view.
+    Archive {
         path: String,
     },
     /// What the preview shows of a folder, from the index and with no file read:
@@ -255,6 +268,12 @@ pub enum Got {
         reply: Box<Response>,
     },
     Dupes(Box<Response>),
+    /// Carries the path, as `Peek` does, so an answer about a file nobody is
+    /// looking at any more is dropped.
+    Copies {
+        path: String,
+        reply: Box<Response>,
+    },
     Tree {
         path: String,
         counted: Option<String>,
@@ -272,7 +291,15 @@ pub enum Got {
         slot: u32,
         reply: Box<Response>,
     },
-    Thumbnails(Box<Response>),
+    /// What a packed file holds, or why it could not be read.
+    Archive {
+        path: String,
+        outcome: Result<scour_show::flow::Flow, String>,
+    },
+    Thumbnails {
+        asked: Vec<String>,
+        reply: Box<Response>,
+    },
     /// One tile's direct RGBA pixel buffer decoded off the UI thread.
     Tile {
         path: String,
@@ -305,7 +332,10 @@ pub enum Got {
         outcome: Result<(), String>,
     },
     /// The service could not be reached, with the reason as a sentence.
-    Down(String),
+    Down {
+        why: String,
+        from_await: bool,
+    },
     /// It could, after having been down.
     Up,
     /// Nothing was listening, so one is being started; the lanes are waiting
@@ -323,6 +353,8 @@ pub enum ReplyRevision {
     Query(u64),
     /// The content line's reading, by its generation.
     Grep(u64),
+    /// The long poll, so a refused wait does not leave the loop unarmed.
+    Await,
 }
 
 pub struct Link {
@@ -352,6 +384,9 @@ struct Freshness {
     /// have left is not asked at all — a drawing per file passed over held
     /// the one the hand stopped on behind them.
     peek_path: Arc<std::sync::Mutex<String>>,
+    /// Bumped whenever any lane loses its connection so sibling lanes drop
+    /// dead keep-alive sockets before their next call.
+    epoch: Arc<AtomicU64>,
 }
 
 impl Freshness {
@@ -382,7 +417,10 @@ impl Freshness {
             Ask::PeekDir { generation, .. } => {
                 self.peek.fetch_max(*generation, Ordering::Release);
             }
-            Ask::Peek { path, .. } | Ask::PeekFacts { path } | Ask::Flow { path } => {
+            Ask::Peek { path, .. }
+            | Ask::PeekFacts { path }
+            | Ask::Flow { path }
+            | Ask::Archive { path } => {
                 path.clone_into(&mut self.peek_path.lock().unwrap_or_else(|p| p.into_inner()));
             }
             _ => {}
@@ -401,7 +439,11 @@ impl Freshness {
             Ask::Lens { generation, .. } => *generation == self.lens.load(Ordering::Acquire),
             Ask::Grep { generation, .. } => *generation == self.grep.load(Ordering::Acquire),
             Ask::PeekDir { generation, .. } => *generation == self.peek.load(Ordering::Acquire),
-            Ask::Peek { path, .. } | Ask::PeekFacts { path } | Ask::Flow { path } => {
+            Ask::Peek { path, .. }
+            | Ask::PeekFacts { path }
+            | Ask::Flow { path }
+            | Ask::Archive { path }
+            | Ask::Copies { path, .. } => {
                 *path == *self.peek_path.lock().unwrap_or_else(|p| p.into_inner())
             }
             // Asked once and never superseded.
@@ -499,9 +541,11 @@ impl Link {
         self.freshness.note(&ask);
         let lane = match &ask {
             Ask::Await { .. } => &self.wait,
-            Ask::Peek { .. } | Ask::PeekFacts { .. } | Ask::Flow { .. } | Ask::PeekDir { .. } => {
-                &self.peek
-            }
+            Ask::Peek { .. }
+            | Ask::PeekFacts { .. }
+            | Ask::Flow { .. }
+            | Ask::Archive { .. }
+            | Ask::PeekDir { .. } => &self.peek,
             // Never the fast lane: it coalesces to the newest queued request,
             // which swallows anything asked once. All of these are cheap.
             Ask::Facets { .. }
@@ -527,6 +571,8 @@ impl Link {
             | Ask::Kinds { .. }
             | Ask::Biggest { .. }
             | Ask::Dupes { .. }
+            // A comparison may read gigabytes; nothing may queue behind it.
+            | Ask::Copies { .. }
             | Ask::Tree { .. }
             // Several processes decoding video; nothing may queue behind it.
             | Ask::Thumbnails { .. }
@@ -591,12 +637,16 @@ enum Lane {
     Biggest,
     /// The same file, several times over.
     Dupes,
+    /// The other files of one file's size.
+    Copies,
     /// A folder of the rail's tree listed or counted.
     Tree,
     /// Pictures the desktop has been asked to make.
     Thumbnails,
     /// What can be shown of one file.
     Peek,
+    /// Every entry a packed file holds.
+    Archive,
     /// A folder's preview, in parts.
     PeekDir,
     /// A drawing asked for ahead of the hand: its answer is the service's to keep.
@@ -634,6 +684,7 @@ fn spawn_lane(
 ) {
     std::thread::spawn(move || {
         let mut conn = Lazy::new(addr.as_str(), log.as_path());
+        let mut seen_epoch = 0u64;
         for first in &rx {
             let ask = if coalesce {
                 newest_queued(first, &rx)
@@ -647,15 +698,31 @@ fn spawn_lane(
             if !freshness.accepts(&ask) {
                 continue;
             }
+            let now_epoch = freshness.epoch.load(Ordering::Acquire);
+            if seen_epoch != now_epoch {
+                if conn.client().is_some() {
+                    conn.lost();
+                }
+                seen_epoch = now_epoch;
+            }
+            let pre_open = conn.client().is_some();
             // Reconnect lazily: the window only cares when it has something to ask.
             // A second try inside `open`, because the first failure is what
             // starts a service; it blocks until one is listening or gone.
             match conn.open() {
-                Ok(true) => sink(Got::Up),
+                Ok(true) => {
+                    seen_epoch = freshness.epoch.load(Ordering::Acquire);
+                    sink(Got::Up);
+                }
                 Ok(false) => {}
                 Err(down) => {
-                    if down.first {
-                        sink(Got::Down(down.why));
+                    seen_epoch = freshness.epoch.fetch_add(1, Ordering::AcqRel) + 1;
+                    let from_await = matches!(ask, Ask::Await { .. });
+                    if down.first || from_await {
+                        sink(Got::Down {
+                            why: down.why,
+                            from_await,
+                        });
                     }
                     continue;
                 }
@@ -665,7 +732,9 @@ fn spawn_lane(
             if !freshness.accepts(&ask) {
                 continue;
             }
-            let Some(c) = conn.client() else { continue };
+            if conn.client().is_none() {
+                continue;
+            }
             // Taken before the match consumes the request: an answer for a folder
             // nobody is looking at any more is dropped rather than drawn.
             let weighed = match &ask {
@@ -676,7 +745,9 @@ fn spawn_lane(
                 | Ask::Peek { path, .. }
                 | Ask::PeekFacts { path }
                 | Ask::Flow { path }
+                | Ask::Archive { path }
                 | Ask::PeekDir { path, .. }
+                | Ask::Copies { path, .. }
                 | Ask::Tree { path, .. } => path.clone(),
                 _ => String::new(),
             };
@@ -696,6 +767,10 @@ fn spawn_lane(
                 _ => 0,
             };
             let grep_append = matches!(ask, Ask::Grep { append: true, .. });
+            let thumb_asked = match &ask {
+                Ask::Thumbnails { files, .. } => files.clone(),
+                _ => Vec::new(),
+            };
             let (revision, request, facets) = match ask {
                 Ask::Search {
                     generation,
@@ -727,7 +802,14 @@ fn spawn_lane(
                     query_revision,
                     query,
                     half: _,
-                } => (query_revision, rail_facets(query), Lane::Facets),
+                    with,
+                } => {
+                    let mut request = rail_facets(query);
+                    if let Request::Facets { by, .. } = &mut request {
+                        by.extend(with);
+                    }
+                    (query_revision, request, Lane::Facets)
+                }
                 Ask::Explain {
                     query_revision,
                     query,
@@ -822,6 +904,9 @@ fn spawn_lane(
                     },
                     Lane::Dupes,
                 ),
+                Ask::Copies { path, size, read } => {
+                    (0, Request::Copies { path, size, read }, Lane::Copies)
+                }
                 Ask::Tree {
                     ref path,
                     counted: None,
@@ -860,8 +945,30 @@ fn spawn_lane(
                     (0, Request::Preview { path, at, line }, Lane::Peek)
                 }
                 Ask::PeekFacts { path } => (0, Request::Stat { path }, Lane::Peek),
-                Ask::Flow { path } => (0, Request::Flow { path }, Lane::Peek),
-                Ask::Warm { path } => (0, Request::Flow { path }, Lane::Warm),
+                Ask::Flow { path } => (
+                    0,
+                    Request::Flow {
+                        path,
+                        archive: false,
+                    },
+                    Lane::Peek,
+                ),
+                Ask::Warm { path } => (
+                    0,
+                    Request::Flow {
+                        path,
+                        archive: false,
+                    },
+                    Lane::Warm,
+                ),
+                Ask::Archive { path } => (
+                    0,
+                    Request::Flow {
+                        path,
+                        archive: true,
+                    },
+                    Lane::Archive,
+                ),
                 Ask::PeekDir { request, .. } => (0, request, Lane::PeekDir),
                 Ask::Rules => (0, Request::Rules {}, Lane::Rules),
                 Ask::Volumes => (0, Request::Volumes {}, Lane::Volumes),
@@ -914,11 +1021,33 @@ fn spawn_lane(
             // answer can say where it goes. See `Got::Search`.
 
             let is_preview = matches!(request, Request::Preview { .. });
+            let is_flow = matches!(request, Request::Flow { archive: false, .. });
             let (offset, limit) = match &request {
                 Request::Search { page, .. } => (page.offset, page.limit),
                 _ => (0, 0),
             };
-            match c.call(request) {
+            let mut outcome = match conn.client() {
+                Some(c) => c.call(request.clone()),
+                None => continue,
+            };
+            if pre_open
+                && matches!(
+                    outcome,
+                    Err(scour_core::Error::Unreachable { .. } | scour_core::Error::Io { .. })
+                )
+            {
+                conn.lost();
+                if let Ok(up) = conn.open() {
+                    seen_epoch = freshness.epoch.load(Ordering::Acquire);
+                    if up {
+                        sink(Got::Up);
+                    }
+                    if let Some(c) = conn.client() {
+                        outcome = c.call(request);
+                    }
+                }
+            }
+            match outcome {
                 Ok(reply) => {
                     let reply = Box::new(reply);
                     sink(match facets {
@@ -970,6 +1099,10 @@ fn spawn_lane(
                             reply,
                         },
                         Lane::Dupes => Got::Dupes(reply),
+                        Lane::Copies => Got::Copies {
+                            path: weighed.clone(),
+                            reply,
+                        },
                         Lane::Tree => Got::Tree {
                             path: weighed.clone(),
                             counted: counted.clone(),
@@ -984,9 +1117,19 @@ fn spawn_lane(
                             slot,
                             reply,
                         },
+                        Lane::Archive => Got::Archive {
+                            path: weighed.clone(),
+                            outcome: match *reply {
+                                Response::Flow(flow) => Ok(flow),
+                                _ => Err(String::new()),
+                            },
+                        },
                         // Kept by the service; taken above.
                         Lane::Warm => continue,
-                        Lane::Thumbnails => Got::Thumbnails(reply),
+                        Lane::Thumbnails => Got::Thumbnails {
+                            asked: thumb_asked,
+                            reply,
+                        },
                         Lane::Rules => Got::Rules(reply),
                         Lane::Volumes => Got::Volumes(reply),
                         Lane::Status => Got::Status(reply),
@@ -1013,7 +1156,11 @@ fn spawn_lane(
                         scour_core::Error::Unreachable { .. } | scour_core::Error::Io { .. }
                     ) {
                         conn.lost();
-                        sink(Got::Down(e.to_string()));
+                        seen_epoch = freshness.epoch.fetch_add(1, Ordering::AcqRel) + 1;
+                        sink(Got::Down {
+                            why: e.to_string(),
+                            from_await: matches!(facets, Lane::Await),
+                        });
                     } else if let Lane::Press(press) = facets {
                         sink(Got::Pressed {
                             press,
@@ -1021,35 +1168,57 @@ fn spawn_lane(
                         });
                     } else if matches!(facets, Lane::Resources) {
                         sink(Got::Resources(Err(e.to_string())));
+                    } else if matches!(facets, Lane::Archive) {
+                        sink(Got::Archive {
+                            path: weighed,
+                            outcome: Err(e.to_string()),
+                        });
                     } else if matches!(
                         facets,
                         Lane::Lens | Lane::Narrow | Lane::PeekDir | Lane::Warm
                     ) {
                         // A choice whose count was refused keeps no number, and
                         // a drawing asked ahead is not missed; nothing is said.
+                    } else if matches!(facets, Lane::Thumbnails) {
+                        sink(Got::Thumbnails {
+                            asked: thumb_asked,
+                            reply: Box::new(Response::Thumbnails(
+                                scour_show::thumbs::Made::default(),
+                            )),
+                        });
                     } else if matches!(facets, Lane::Peek) && is_preview {
                         sink(Got::Peek {
                             path: weighed,
-                            reply: Box::new(Response::Preview(scour_preview::Look::default())),
+                            reply: Box::new(Response::Preview(scour_show::Look::default())),
                         });
                     } else {
+                        // A drawing refused: the panel says so where nothing
+                        // else is on show, and the reason is told as any is.
+                        if matches!(facets, Lane::Peek) && is_flow {
+                            sink(Got::Peek {
+                                path: weighed,
+                                reply: Box::new(Response::Flow(Default::default())),
+                            });
+                        }
                         let revision = match facets {
                             Lane::Search => ReplyRevision::Search(revision),
                             Lane::Grep => ReplyRevision::Grep(revision),
                             Lane::Facets | Lane::Count => ReplyRevision::Query(revision),
+                            Lane::Await => ReplyRevision::Await,
                             Lane::Places
                             | Lane::Rules
                             | Lane::Volumes
                             | Lane::Status
-                            | Lane::Await
                             | Lane::Usage
                             | Lane::Missing
                             | Lane::Kinds
                             | Lane::Biggest
                             | Lane::Dupes
+                            | Lane::Copies
                             | Lane::Tree
                             | Lane::Thumbnails
                             | Lane::Peek
+                            | Lane::Archive
                             | Lane::PeekDir
                             | Lane::Warm
                             | Lane::Lens
@@ -1146,6 +1315,7 @@ mod tests {
             query_revision: 2,
             query: "rapor".into(),
             half: Half::Both,
+            with: Vec::new(),
         }));
         assert!(!freshness.accepts(&Ask::Count {
             query_revision: 1,

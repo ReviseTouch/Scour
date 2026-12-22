@@ -108,12 +108,16 @@
       peekBody.className = "peek-body";
       peekBody.textContent = "";
       PEEK.path = null;
+      archiveFollow(null, false);
       if (PEEK.ctrl) PEEK.ctrl.abort();
     } else if (SEL.size > 1) {
       peekMany();
     } else {
+      /* A press on the button took the focus from the row: it is still the
+         one selected. */
       const row = focusedRow();
-      if (row) drawPeek(row.__row);
+      const one = row ? row.__row : [...SEL.values()][0];
+      if (one) drawPeek(one);
     }
   }
 
@@ -121,7 +125,12 @@
 
   /* Each part of the folder a press that searches it, `~` for home: the same
      term "Search this folder" writes. */
-  function peekCrumbsOf(dir) {
+  function peekCrumbsOf(rawDir) {
+    const bang = rawDir ? rawDir.indexOf("!") : -1;
+    const diskFile = bang > 0 ? rawDir.slice(0, bang) : null;
+    const dir = diskFile
+      ? (diskFile.lastIndexOf("/") > 0 ? diskFile.slice(0, diskFile.lastIndexOf("/")) : "/")
+      : rawDir;
     const out = [];
     const part = (label, path) => {
       const b = document.createElement("button");
@@ -194,7 +203,7 @@
     const b = e.target.closest("button[data-act]");
     const f = PEEK.row;
     if (!b || !f) return;
-    const p = f.path + "/" + f.name;
+    const p = joinPath(f.path, f.name);
     if (b.dataset.act === "menu") {
       /* Not on to the page, whose every click shuts the menu. */
       e.stopPropagation();
@@ -245,6 +254,91 @@
     keep({ preview_details: PEEK.details });
   });
 
+  /* ---- the other files of its size: listed, and read only on the press ---- */
+
+  const peekCopies = document.getElementById("peek-copies");
+  /* Lines listed; the same files first once read, the rest counted under. */
+  const COPIES_SHOWN = 8;
+  const COPY_RANK = { same: 0, ends: 1, linked: 2, unread: 3, differs: 4, unreadable: 5 };
+  const COPY_SAID = {
+    same: "same", linked: "same file (link)", ends: "same ends",
+    differs: "different", unreadable: "unreadable", unread: "not read",
+  };
+  let copiesAsk = null;
+  function copiesHead(n) {
+    return n === 1 ? T("1 other file of this size") : T("{n} other files of this size", { n: fmt(n) });
+  }
+  function peekCopiesOf(f, full) {
+    if (copiesAsk) copiesAsk.abort();
+    copiesAsk = null;
+    peekCopies.hidden = true;
+    peekCopies.textContent = "";
+    if (f.is_dir || !(f.twins > 1) || !twinsShown()) return;
+    const head = document.createElement("div");
+    head.className = "pc-head";
+    const said = document.createElement("span");
+    said.textContent = copiesHead(f.twins - 1);
+    const press = document.createElement("button");
+    press.type = "button";
+    press.textContent = T("Compare");
+    press.disabled = true;
+    head.append(said, press);
+    const list = document.createElement("div");
+    list.className = "pc-list";
+    peekCopies.append(head, list);
+    peekCopies.hidden = false;
+    const ask = (read) => {
+      const ctrl = new AbortController();
+      copiesAsk = ctrl;
+      SERVICE.copies(full, f.size, read, ctrl.signal).then((j) => {
+        if (ctrl.signal.aborted || PEEK.path !== full) return;
+        const others = [...(j.others || [])]
+          .sort((a, b) => (COPY_RANK[a.verdict] ?? 6) - (COPY_RANK[b.verdict] ?? 6));
+        const done = others.some((o) => o.verdict);
+        said.textContent = copiesHead(j.total || 0);
+        list.textContent = "";
+        for (const o of others.slice(0, COPIES_SHOWN)) {
+          const line = document.createElement("div");
+          // The name first, then the folder: a path cut at its end loses the name.
+          const cut = o.path.lastIndexOf("/");
+          const name = document.createElement("span");
+          name.className = "pc-name";
+          name.textContent = o.path.slice(cut + 1);
+          const where = document.createElement("span");
+          where.className = "pc-path";
+          where.textContent = homeForm(o.path.slice(0, Math.max(cut, 1)));
+          line.title = o.path;
+          line.append(name, where);
+          if (o.verdict && COPY_SAID[o.verdict]) {
+            const v = document.createElement("span");
+            v.className = o.verdict === "same" ? "pc-said same" : "pc-said";
+            v.textContent = T(COPY_SAID[o.verdict]);
+            line.append(v);
+          }
+          list.append(line);
+        }
+        const left = (j.total || 0) - Math.min(others.length, COPIES_SHOWN);
+        if (left > 0) {
+          const more = document.createElement("div");
+          more.className = "pc-more";
+          more.textContent = T("and {n} more", { n: fmt(left) });
+          list.append(more);
+        }
+        press.textContent = T(done ? "Compared" : "Compare");
+        press.disabled = done || !(j.total > 0);
+      }).catch(() => {
+        /* An older service, or a refusal: the heading goes with the list. */
+        if (!ctrl.signal.aborted) peekCopies.hidden = true;
+      });
+    };
+    press.addEventListener("click", () => {
+      press.disabled = true;
+      press.textContent = T("Comparing…");
+      ask(true);
+    });
+    ask(false);
+  }
+
   /* Dimensions and length are known only to a decoder, so they arrive from
    * the element rather than costing every row a decode at scan time. */
   function addFact(key, value) {
@@ -254,6 +348,59 @@
     const dd = document.createElement("dd");
     dd.textContent = value;
     peekFacts.append(dt, dd);
+  }
+
+  function filetypeBadge(ft) {
+    if (!ft) return "";
+    if (ft.magic_mismatch && ft.magic_name) {
+      return "⚠ " + T("Header signature is {what} (does not match .{ext})", {
+        what: ft.magic_name,
+        ext: ft.ext || "?",
+      });
+    }
+    if (ft.magic_name) return "✓ " + T("Signature verified: {what}", { what: ft.magic_name });
+    if (ft.container) return T("Container: {what}", { what: ft.container });
+    return "";
+  }
+
+  function addFiletypeFacts(ft) {
+    if (!ft || !ft.name) return;
+    addFact(T("Format"), ft.full_name ? `${ft.name} (${ft.full_name})` : ft.name);
+    if (ft.summary) addFact(T("Description"), ft.summary);
+    if (ft.developer) addFact(T("Developer"), ft.developer);
+    const mt = [ft.mime, ft.container].filter(Boolean).join(" · ");
+    if (mt) addFact(T("Media type"), mt);
+    if (ft.magic_name) {
+      addFact(T("File signature"), ft.magic_mismatch ? filetypeBadge(ft) : `✓ ${ft.magic_name}`);
+    }
+  }
+
+  function makeFiletypeCard(ft) {
+    if (!ft || !ft.name) return null;
+    const card = document.createElement("div");
+    card.className = "ft-card" + (ft.magic_mismatch ? " warn" : "");
+    const title = document.createElement("b");
+    title.textContent = ft.ext ? `${ft.name} (.${ft.ext})` : ft.name;
+    card.appendChild(title);
+    const sub = [ft.full_name, ft.developer, ft.mime].filter(Boolean).join(" · ");
+    if (sub) {
+      const sm = document.createElement("code");
+      sm.textContent = sub;
+      card.appendChild(sm);
+    }
+    if (ft.summary) {
+      const desc = document.createElement("p");
+      desc.textContent = ft.summary;
+      card.appendChild(desc);
+    }
+    const badge = filetypeBadge(ft);
+    if (badge) {
+      const bg = document.createElement("span");
+      bg.className = "ft-sig" + (ft.magic_mismatch ? " warn" : "");
+      bg.textContent = badge;
+      card.appendChild(bg);
+    }
+    return card;
   }
 
   /* ---- what is in it ---- */
@@ -279,7 +426,7 @@
 
   /* What cannot be drawn: the file manager's own picture where it made one,
      the kind's otherwise, a sentence, and the desktop's previewer if any. */
-  function showNothing(message, f, thumbPath, nativePath) {
+  function showNothing(message, f, thumbPath, nativePath, ft) {
     peekBody.className = "peek-body";
     peekBody.textContent = "";
     peekCut.hidden = true;
@@ -296,6 +443,8 @@
     const said = document.createElement("p");
     said.textContent = message;
     box.appendChild(said);
+    const card = makeFiletypeCard(ft);
+    if (card) box.appendChild(card);
     if (nativePath) {
       const b = document.createElement("button");
       b.type = "button";
@@ -580,7 +729,7 @@
         row.className = "new";
         const nm = document.createElement("span");
         nm.textContent = f.name;
-        nm.title = f.path + "/" + f.name;
+        nm.title = joinPath(f.path, f.name);
         const when = document.createElement("b");
         when.textContent = f.mtime ? ago(f.mtime) : "";
         row.append(nm, when);
@@ -611,6 +760,7 @@
     const rows = [...SEL.values()].filter(Boolean);
     const key = "many:" + SEL.size + ":" + [...SEL.keys()].join("\n").length;
     if (PEEK.path === key) return;
+    archiveFollow(null, false);
     PEEK.path = key;
     PEEK.many = true;
     clearTimeout(PEEK.timer);
@@ -663,8 +813,9 @@
   function drawPeek(f) {
     if (!PEEK.on || !f) return;
     if (SEL.size > 1) { peekMany(); return; }
-    const full = f.path + "/" + f.name;
+    const full = joinPath(f.path, f.name);
     if (full === PEEK.path) return;
+    archiveFollow(full, false);
     PEEK.path = full;
     PEEK.row = f;
     PEEK.many = false;
@@ -673,6 +824,7 @@
     peekCrumbs.replaceChildren(...peekCrumbsOf(f.path));
     peekActsOf(f.is_dir ? "folder" : "file", 1);
     peekInfoOf(f);
+    peekCopiesOf(f, full);
     peekFoundOf(f);
     showPeekView(false);
     clearTimeout(PEEK.timer);
@@ -690,7 +842,10 @@
       SERVICE.peek(full, ctrl.signal)
         .then((meta) => {
           if (ctrl.signal.aborted) return;
+          addFiletypeFacts(meta.filetype);
           showPeekView(!!meta.flow);
+          const hasOwnPreview = !!(meta.flow || ["image", "video", "audio", "pdf", "pages", "text", "too_large"].includes(meta.shape));
+          archiveFollow(full, !!(meta.opens && hasOwnPreview));
           const url = SERVICE.peekUrl(full);
           const shown = (el) => {
             peekBody.className = "peek-body";
@@ -727,7 +882,7 @@
               stack.appendChild(img);
             }
             shown(stack);
-          } else if (meta.flow && !officeText()) {
+          } else if ((meta.flow && !officeText()) || meta.seen) {
             /* A word processor's document, as it flows: a page of its own that
                runs nothing (the frame and the answer are both sandboxed). */
             const frame = document.createElement("iframe");
@@ -776,9 +931,16 @@
               })
               .catch(() => {});
             read(first ? (first.offset != null ? { at: first.offset } : { line: first.line }) : null);
+          } else if (meta.shape === "too_large") {
+            showNothing(T("Too large to preview inside ZIP ({size} > {limit}). You can raise the limit in Settings or extract it.", {
+              size: bytes(meta.size),
+              limit: bytes(meta.limit || (16 * 1024 * 1024)),
+            }), f, null, null, meta.filetype);
+          } else if (meta.opens) {
+            archiveOpen(false);
           } else {
             showNothing(T("This kind of file cannot be shown here."), f,
-                        meta.thumb ? full : null, meta.native ? full : null);
+                        meta.thumb ? full : null, meta.native ? full : null, meta.filetype);
           }
         })
         .catch((e) => {

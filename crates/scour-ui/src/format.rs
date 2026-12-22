@@ -42,6 +42,17 @@ pub fn compact_bytes(n: u64, decimal: char) -> String {
     }
 }
 
+/// What a size's cell says after the number when other files share it: `×3`,
+/// and `×99+` past that, so the slot it sits in has one width. Nothing for a
+/// file alone at its size, or when nobody counted. Every face draws this.
+pub fn twins(n: u32) -> Option<String> {
+    match n {
+        0 | 1 => None,
+        2..=99 => Some(format!("×{n}")),
+        _ => Some("×99+".to_owned()),
+    }
+}
+
 /// Bytes in a column, compared with the row above: `1,44 MiB`. Binary units,
 /// named, three significant figures, same width whatever the number.
 pub fn size(n: u64, decimal: char) -> String {
@@ -88,8 +99,8 @@ pub fn badge_of(name: &str) -> String {
 /// Seconds in a day, which several of these count in.
 pub const DAY: i64 = 86_400;
 
-/// `YYYY-MM-DD HH:MM` in the person's zone, from `localtime_r`, which knows
-/// daylight saving at *that* instant. Off Unix there is no such call: UTC.
+/// `YYYY-MM-DD HH:MM` in the person's zone, as the system knows it at *that*
+/// instant: `localtime_r` on Unix, the year's zone rules on Windows.
 pub fn stamp(secs: i64) -> String {
     stamp_at(secs, local_offset(secs))
 }
@@ -124,7 +135,15 @@ pub fn local_offset(secs: i64) -> i64 {
     tm.tm_gmtoff as i64
 }
 
-#[cfg(not(unix))]
+#[cfg(windows)]
+pub fn local_offset(secs: i64) -> i64 {
+    windows_zone::offset(secs).unwrap_or(0)
+}
+
+#[cfg(windows)]
+mod windows_zone;
+
+#[cfg(not(any(unix, windows)))]
 pub fn local_offset(_secs: i64) -> i64 {
     0
 }
@@ -146,7 +165,7 @@ fn civil(z: i64) -> (i64, i64, i64) {
 /// Which of the six age bands a moment falls in: 0 is today, 5 is over a year.
 /// One function, so a row in a terminal and the same row in a window match.
 pub fn band(now: i64, mtime: i64) -> usize {
-    match now - mtime {
+    match now.saturating_sub(mtime) {
         a if a < DAY => 0,
         a if a < 7 * DAY => 1,
         a if a < 30 * DAY => 2,
@@ -159,6 +178,15 @@ pub fn band(now: i64, mtime: i64) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shared_size_is_said_in_one_width() {
+        assert_eq!(twins(0), None);
+        assert_eq!(twins(1), None);
+        assert_eq!(twins(2).as_deref(), Some("×2"));
+        assert_eq!(twins(99).as_deref(), Some("×99"));
+        assert_eq!(twins(100).as_deref(), Some("×99+"));
+    }
 
     #[test]
     fn a_number_is_grouped_in_the_language_being_spoken() {

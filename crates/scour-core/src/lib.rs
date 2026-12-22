@@ -7,21 +7,23 @@
 /// Index paths and the operating system's, both ways: a name that is not
 /// UTF-8 is carried in a private-use range and must be decoded to be opened.
 mod accents;
+mod own;
 pub mod path;
 pub mod text;
 pub mod traits;
 pub mod types;
 
+pub use own::{Place, is_own};
 pub use text::{Catalog, DefaultFolder, Folder, Unaccented};
 pub use traits::{ChangeSink, EntrySink, Flow, Index, Source, WatchHandle};
 pub use types::{
     AGE_BANDS, ApplyReport, Ast, Caps, Change, Cmp, Completion, CompletionKind, Coverage, DirUsage,
-    Entry, EntryId, Error, Facet, FacetBy, FacetGroup, FacetRequest, FacetResponse, FoundLine,
-    Group, Hit, IndexStats, Key, Kind, LeftOut, MaintReport, Maintenance, Match, Meta, NumField,
-    Owner, PAGE_ROWS, Page, PrefixSet, Reading, ReadingStage, Result, Role, ScanOptions,
+    Elsewhere, Entry, EntryId, Error, Facet, FacetBy, FacetGroup, FacetRequest, FacetResponse,
+    FoundLine, Group, Hit, IndexStats, Key, Kind, LeftOut, MaintReport, Maintenance, Match, Meta,
+    NumField, Owner, PAGE_ROWS, Page, PrefixSet, Reading, ReadingStage, Result, Role, ScanOptions,
     ScanReport, ScanRequest, SearchRequest, SearchResponse, Similar, SortKey, SourceId, SourceInfo,
-    SourceKind, Span, Status, Subtree, TimeField, TreeNode, UsageRequest, UsageResponse, Walked,
-    ext_of, ext_str, kind_of, mistakes_allowed, mode_string, owner_name, path_digest,
+    SourceKind, Span, Status, Subtree, TimeField, TreeNode, Unread, UsageRequest, UsageResponse,
+    Walked, ext_of, ext_str, kind_of, mistakes_allowed, mode_string, owner_name, path_digest,
     runs_when_opened, under,
 };
 

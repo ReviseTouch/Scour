@@ -3,6 +3,7 @@
 // the same disks at the left of the query bar.
 
 import { Theme, Fonts } from "theme.slint";
+import { KeyTip } from "widgets.slint";
 import { PlaceDir, DiskTile, ScopeDot, PlaceWords, TreeLine } from "types.slint";
 
 // A disk's colour by the wire's kind, and the dot beside its state.
@@ -327,6 +328,7 @@ export component ScopeChip inherits Rectangle {
     in property <[ScopeDot]> dots;
     in property <[ScopeDot]> low;
     in property <string> label;
+    in property <bool> mac;
     callback pressed();
     height: 26px;
     // As wide as what it says, to a limit: "Everywhere" in a fixed 124px was
@@ -334,8 +336,8 @@ export component ScopeChip inherits Rectangle {
     width: min(160px, chip-row.preferred-width);
     border-radius: 7px;
     border-width: Theme.hair;
-    border-color: chip-hit.has-hover ? Theme.ink-3 : Theme.line;
-    background: chip-hit.has-hover ? Theme.hover : Theme.ground;
+    border-color: chip-hit.has-hover ? Theme.ink-3 : root.mac ? transparent : Theme.line;
+    background: chip-hit.has-hover ? Theme.hover : root.mac ? transparent : Theme.ground;
     chip-row := HorizontalLayout {
         padding-left: 8px;
         padding-right: 9px;
@@ -364,6 +366,15 @@ export component ScopeChip inherits Rectangle {
             vertical-alignment: center;
             overflow: elide;
         }
+        if root.mac: VerticalLayout {
+            alignment: center;
+            Image {
+                source: @image-url("icons/tools/chevron.svg");
+                colorize: Theme.ink-2;
+                width: 12px;
+                height: 12px;
+            }
+        }
     }
     chip-hit := TouchArea {
         mouse-cursor: pointer;
@@ -375,12 +386,80 @@ export component ScopeChip inherits Rectangle {
     }
 }
 
+// Whose files a search answers with: somebody's own, or everything indexed.
+// The second half says how many more it holds while the first is in front.
+export component ReachSwitch inherits Rectangle {
+    in property <bool> mac;
+    in property <bool> own;
+    in property <[string]> words;
+    in property <string> more;
+    in property <string> tip;
+    callback picked(bool);
+    // Which half the pointer is on, -1 for neither: whoever owns the tooltip
+    // is told where it goes.
+    callback pointed(int, length, length);
+    height: 24px;
+    width: row.preferred-width;
+    border-radius: root.mac ? 12px : 7px;
+    border-width: Theme.hair;
+    border-color: root.mac ? Theme.rim : Theme.line;
+    background: root.mac ? Theme.control : Theme.dark ? Theme.ground : Theme.panel-2;
+    row := HorizontalLayout {
+        padding: 2px;
+        spacing: 2px;
+        for word[i] in root.words: Rectangle {
+            property <bool> on: (i == 0) == root.own;
+            accessible-role: radio-button;
+            accessible-label: word;
+            accessible-checkable: true;
+            accessible-checked: self.on;
+            accessible-action-default => { root.picked(i == 0); }
+            width: label.preferred-width + (n.text == "" ? 0px : n.preferred-width + 5px) + 18px;
+            border-radius: root.mac ? 10px : 5px;
+            background: self.on ? (root.mac ? Theme.glass : Theme.dark ? Theme.line : Theme.panel)
+                : half.has-hover ? (root.mac ? Theme.control-hover : Theme.hover) : transparent;
+            label := Text {
+                x: 9px;
+                height: parent.height;
+                text: word;
+                color: parent.on || half.has-hover ? Theme.ink : Theme.ink-2;
+                font-size: 12px;
+                font-weight: parent.on ? 600 : 400;
+                vertical-alignment: center;
+            }
+            n := Text {
+                x: 9px + label.preferred-width + 5px;
+                height: parent.height;
+                text: i == 1 ? root.more : "";
+                color: half.has-hover ? Theme.ink-2 : Theme.ink-3;
+                font-size: 12px;
+                vertical-alignment: center;
+            }
+            half := TouchArea {
+                mouse-cursor: pointer;
+                clicked => { root.picked(i == 0); }
+                changed has-hover => {
+                    root.pointed(self.has-hover ? i : -1, self.absolute-position.x,
+                        self.absolute-position.y + self.height + 6px);
+                }
+            }
+        }
+    }
+    KeyTip {
+        x: parent.width - self.width + 4px;
+        y: -6px;
+        text: root.tip;
+    }
+}
+
 // One line of the rail's folder tree: its mark, its icon, its name, and how
 // many files the query finds under it. A press writes it into the query's
 // place group — Ctrl adds it, Alt leaves it out — and the mark alone opens
 // or closes it, writing nothing.
 export component TreeRow inherits Rectangle {
     in property <TreeLine> line;
+    /// Room for the date beside the count, as a packed file's entries have.
+    in property <bool> wide;
     callback toggled();
     // `only`, `also` or `out`.
     callback pressed(string);
@@ -425,13 +504,15 @@ export component TreeRow inherits Rectangle {
 
         VerticalLayout {
             alignment: center;
-            if root.line.icon == "folder" || root.line.icon == "home": Image {
+            if root.line.icon == "folder" || root.line.icon == "home" || root.line.icon == "file": Image {
                 width: 14px;
                 height: 14px;
-                source: root.line.icon == "home" ? @image-url("icons/home.svg") : @image-url("icons/folder.svg");
+                source: root.line.icon == "home" ? @image-url("icons/home.svg")
+                    : root.line.icon == "file" ? @image-url("icons/file.svg")
+                    : @image-url("icons/folder.svg");
                 colorize: root.line.held ? Theme.ink : Theme.ink-3;
             }
-            if root.line.icon != "folder" && root.line.icon != "home": DiskIcon {
+            if root.line.icon != "folder" && root.line.icon != "home" && root.line.icon != "file": DiskIcon {
                 kind: root.line.icon;
                 width: 14px;
                 height: 14px;
@@ -460,6 +541,16 @@ export component TreeRow inherits Rectangle {
             vertical-alignment: center;
             horizontal-alignment: right;
             min-width: 30px;
+        }
+
+        if root.wide && root.line.when != "": Text {
+            text: root.line.when;
+            color: Theme.ink-3;
+            font-size: 11.5px;
+            font-family: Fonts.mono;
+            vertical-alignment: center;
+            horizontal-alignment: right;
+            width: 118px;
         }
     }
 }

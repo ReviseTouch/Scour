@@ -9,11 +9,11 @@ pub fn pick_folder(start: Option<&Path>) -> Option<String> {
     let dir = start.filter(|p| p.is_dir());
     #[cfg(target_os = "macos")]
     {
-        return macos(dir);
+        macos(dir)
     }
     #[cfg(windows)]
     {
-        return windows(dir);
+        windows(dir)
     }
     #[cfg(all(not(target_os = "macos"), not(windows)))]
     {

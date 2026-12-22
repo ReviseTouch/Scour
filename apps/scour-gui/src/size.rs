@@ -179,7 +179,15 @@ pub(super) fn set_zoom(w: &MainWindow, link: &Link, next: f32) {
 
 pub(super) fn apply_zoom(w: &MainWindow) {
     let win = w.window();
-    let want = native_scale(win) * ZOOM.with(std::cell::Cell::get);
+    let zoom = ZOOM.with(std::cell::Cell::get);
+    #[cfg(target_os = "macos")]
+    if w.get_unified_title() {
+        let inset = title_inset(w.get_controls_end(), zoom);
+        if w.get_title_inset() != inset {
+            w.set_title_inset(inset);
+        }
+    }
+    let want = native_scale(win) * zoom;
     if (win.scale_factor() - want).abs() > 0.001 {
         w.global::<Theme>()
             .set_hair(if want >= 1.0 { 1.0 } else { 1.05 / want });
@@ -257,4 +265,19 @@ pub(super) fn keep_size(win: &slint::Window, link: &Rc<Link>, saved: &std::cell:
             ..Default::default()
         },
     });
+}
+
+#[cfg(target_os = "macos")]
+fn title_inset(right: f32, zoom: f32) -> f32 {
+    (right / zoom).ceil() + 12.0
+}
+
+#[cfg(all(test, target_os = "macos"))]
+#[test]
+fn toolbar_stays_clear_of_window_controls_at_every_zoom() {
+    for zoom in [ZOOM_RANGE.0, 0.9, 1.0, 1.25, ZOOM_RANGE.1] {
+        let inset = title_inset(73.5, zoom);
+        assert!((inset - 12.0) * zoom >= 73.5);
+        assert!((inset - 13.0) * zoom < 73.5);
+    }
 }

@@ -72,10 +72,12 @@ impl Table {
                 .filter_map(|r| r.cells.row_data(ci))
                 // The name is held in three parts around the match.
                 .map(|x| {
-                    [&x.text, &x.pre, &x.hit, &x.post]
-                        .iter()
-                        .map(|t| t.chars().count())
-                        .sum::<usize>()
+                    [
+                        &x.text, &x.pre, &x.hit, &x.mid, &x.hit2, &x.mid2, &x.hit3, &x.post,
+                    ]
+                    .iter()
+                    .map(|t| t.chars().count())
+                    .sum::<usize>()
                 })
                 .max();
             let Some(chars) = widest else { continue };
@@ -173,19 +175,34 @@ pub(super) fn relayout(window: &MainWindow, table: &Table) {
 
 /// The headings, in the order they are shown; redone when either changes.
 pub(super) fn set_heads(window: &MainWindow, table: &Table, cat: &Catalogue) {
-    window.set_heads(ModelRc::new(VecModel::from(heads_of(table, cat))));
+    let heads = heads_of(table, cat);
+    // Where the size is, so a press in its `×N` slot can be told apart.
+    let size = heads.iter().position(|h| h.id == "size");
+    window.set_size_col(size.map_or(-1, |i| i as i32));
+    window.set_heads(ModelRc::new(VecModel::from(heads)));
 }
 
 /// The same, without a window — which is what makes the wiring testable.
 pub(super) fn heads_of(table: &Table, cat: &Catalogue) -> Vec<HeadInfo> {
+    let mut sorting = 0;
     table
         .shown
         .iter()
-        .map(|c| HeadInfo {
-            id: c.id.into(),
-            label: t(cat, c.msgid),
-            sort: c.sort.into(),
-            right: c.align == scour_ui::Align::End,
+        .map(|c| {
+            // Counted as Alt+1 … 9 counts them, over the ones that sort.
+            let nth = if c.sort.is_empty() {
+                0
+            } else {
+                sorting += 1;
+                if sorting <= 9 { sorting } else { 0 }
+            };
+            HeadInfo {
+                id: c.id.into(),
+                label: t(cat, c.msgid),
+                sort: c.sort.into(),
+                right: c.align == scour_ui::Align::End,
+                nth,
+            }
         })
         .collect()
 }

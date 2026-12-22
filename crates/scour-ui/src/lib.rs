@@ -13,7 +13,9 @@ pub use palette::*;
 pub use said::*;
 
 pub mod apps;
+pub mod archive;
 pub mod calendar;
+pub mod copies;
 pub mod disks;
 pub mod faces;
 pub mod format;
@@ -26,6 +28,7 @@ pub mod menu;
 pub mod pairs;
 pub mod pattern;
 pub mod query;
+pub mod reach;
 pub mod resources;
 pub mod shortcuts;
 pub mod tree;

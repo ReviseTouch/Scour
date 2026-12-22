@@ -37,11 +37,9 @@ scour-i18n   = { workspace = true }
 scour-launch = { workspace = true }
 # The palette, shared with the Slint window so the two cannot drift.
 scour-ui     = { workspace = true }
-# The one thing here that is not about search. It has no dependency of its own
-# — not even `scour-core` — because "what can be shown of this file" is a
-# question about a file and a decoder, not about an index.
-scour-preview = { workspace = true }
-scour-flow    = { workspace = true }
+# Every way a file is shown: its pages, its pictures and the desktop's
+# thumbnails, from one door.
+scour-show    = { workspace = true }
 # The wastebasket, by the freedesktop specification. Deleting is this
 # process's job rather than the service's — see `api_trash`.
 scour-trash   = { workspace = true }
@@ -52,10 +50,6 @@ scour-openers = { workspace = true }
 scour-sendto  = { workspace = true }
 # What can be started, and starting it: the applications above the files.
 scour-apps    = { workspace = true }
-# The reader and the writer of the desktop's thumbnail cache have to be the
-# same lines; see `icons`. Dependency-free for the same reason `scour-preview`
-# is — where a picture lives is a question about a desktop, not about an index.
-scour-thumbs  = { workspace = true }
 # The desktop's key that opens Scour. Its own crate for the same reason the
 # wastebasket is: which program speaks to GNOME or to KDE is a question about
 # a desktop, not about an index, and all three faces ask it.

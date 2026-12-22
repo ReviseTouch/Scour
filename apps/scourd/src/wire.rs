@@ -30,6 +30,7 @@ pub fn open(config: &Config) -> Result<Arc<dyn Index>> {
 /// loses its rows here, so the engine before this one must have stopped.
 pub fn engine(
     config: &Config,
+    state: &std::path::Path,
     index: Arc<dyn Index>,
     planned: &[crate::disks::Planned],
     first_revision: u64,
@@ -92,7 +93,7 @@ pub fn engine(
         sources,
         index,
         EngineOptions {
-            scan: scan_options(config),
+            scan: scan_options(config, state),
             commit_interval: Duration::from_millis(config.service.commit_interval_ms.max(50)),
             // Never shorter than the burst clock: `commit_interval` is a floor
             // on how often a segment is written at all.
@@ -113,15 +114,28 @@ pub fn engine(
             // ceiling leaves rows that never arrive.
             result_limit: config.ui.result_limit.max(scour_core::PAGE_ROWS),
             first_revision,
+            on_death: Some(indexing_died),
             ..EngineOptions::default()
         },
     );
     // Whatever reads file contents reads as the person asking; see `preview`.
     engine.read_files_as(Arc::new(crate::as_owner::for_a_read));
+    scour_extract::member::purge_legacy_member_dirs(&[&state.join("member-preview")]);
+    engine.cache_zips_in(state.join("zip-dirs.zst"));
     if let Some(documents) = crate::documents::shared() {
         engine.read_documents_with(Arc::clone(documents) as Arc<dyn scour_grep::Texts>);
     }
     engine
+}
+
+/// The engine's own thread has died of a bug, and what it said is in the journal.
+/// Leaving is what gets a new one: a unit starts the service again, and so does
+/// the next face; a service that goes on answers from an index nothing updates.
+fn indexing_died() {
+    scour_core::note!(
+        "scourd: indexing has stopped because of a bug; leaving, to be started again"
+    );
+    std::process::exit(70);
 }
 
 /// How queries are read, as a person set it: [`scour_settings::Settings`]'s
@@ -191,11 +205,18 @@ fn read_machine_memory() -> u64 {
 /// What the settings say of how files are read, given to the engine.
 pub fn apply_reading(engine: &scour_engine::Engine, kept: &scour_settings::Settings) {
     engine.set_reading(reading(kept));
+    engine.set_twins(twins_floor(kept));
     engine.read_files_up_to(largest_read(kept));
     engine.read_databases_up_to(match kept.database_max_mb {
         0 => scour_engine::LARGEST_DATABASE,
         mb => u64::from(mb) << 20,
     });
+}
+
+/// From what size up a row says how many files share its size, as the settings
+/// say: none when that is switched off.
+pub fn twins_floor(kept: &scour_settings::Settings) -> Option<u64> {
+    (!kept.copies_off).then(|| u64::from(kept.copies_min_mb.max(1)) << 20)
 }
 
 /// The largest file read for its words, in bytes, as the settings say.
@@ -215,6 +236,7 @@ pub fn reading(kept: &scour_settings::Settings) -> scour_engine::Reading {
             _ => scour_engine::Typos::Suggest,
         },
         strict_typos: kept.typos_strict,
+        own_only: kept.own_only(),
     }
 }
 
@@ -285,10 +307,8 @@ fn data_dir(config: &Config) -> &std::path::Path {
 
 /// The configured exclusions, plus the platform's own — merged rather than
 /// replaced: adding one directory still leaves `/proc` skipped.
-fn scan_options(config: &Config) -> scour_core::ScanOptions {
-    // Read here rather than passed in: the walk is configured before `main.rs`
-    // opens the settings, and the two must read the same directory.
-    let added = scour_settings::Settings::load(&state_dir(config));
+fn scan_options(config: &Config, state: &std::path::Path) -> scour_core::ScanOptions {
+    let added = scour_settings::Settings::load(state);
     scan_options_with(config, &added)
 }
 
@@ -296,6 +316,22 @@ fn scan_options(config: &Config) -> scour_core::ScanOptions {
 /// under the name the rest of this program uses.
 pub fn state_dir(config: &Config) -> std::path::PathBuf {
     config.state_dir()
+}
+
+/// The state folder and, where it is the usual one, the folder it is in with the
+/// index and what was started from Scour: made if missing, and its owner's alone.
+/// Best effort, as some mounts have no modes.
+pub fn keep_private(state: &std::path::Path) {
+    let data = scour_config::data_dir();
+    let usual = (state.parent() == Some(data.as_path())).then_some(data.as_path());
+    for dir in [Some(state), usual].into_iter().flatten() {
+        let _ = std::fs::create_dir_all(dir);
+        #[cfg(unix)]
+        {
+            use std::os::unix::fs::PermissionsExt as _;
+            let _ = std::fs::set_permissions(dir, std::fs::Permissions::from_mode(0o700));
+        }
+    }
 }
 
 /// What `config.toml` itself asks to skip — no built-ins, nothing a window

@@ -69,21 +69,25 @@ impl Prefix {
         self.disk.fill(0);
         self.files.fill(0);
         let (disk, files) = (&mut self.disk, &mut self.files);
+        let mut is_dir = seg.reading(Field::IsDir);
+        let mut dir_id = seg.reading(Field::DirId);
+        let mut held = seg.reading(Field::Disk);
+        let mut names = seg.reading(Field::Links);
         for row in 0..seg.rows() {
             // A directory's `st_size` is its entry table, not content, so its
             // own row is skipped. A row's share of a hard link is `disk/links`.
             if !seg.is_alive(row) {
                 continue;
             }
-            if seg.num_of(Field::IsDir, row) != 0 {
+            if is_dir.at(row) != 0 {
                 continue;
             }
-            let d = seg.dir_id(row) as usize;
+            let d = dir_id.at(row) as u32 as usize;
             if d >= n {
                 continue;
             }
-            let links = seg.num_of(Field::Links, row).max(1) as u64;
-            disk[d] += seg.num_of(Field::Disk, row).max(0) as u64 / links;
+            let links = names.at(row).max(1) as u64;
+            disk[d] += held.at(row).max(0) as u64 / links;
             files[d] += 1;
         }
         // Shifted by one: after this `v[i]` is everything *before* `i`.
@@ -167,12 +171,14 @@ impl Prefix {
 
         self.rows_ready = true;
         self.rows_deaths = self.deaths;
+        crate::index::trim_allocator();
     }
 
     /// Catch up with the rows that died since the last look. Cheap: a pass over
     /// the live bits, which is an eighth of a byte a row, and a sort of the few.
     fn refresh(&mut self, seg: &Segment<'_>, deaths: u64) {
-        if deaths == self.deaths {
+        // Fewer is a snapshot older than the table, which keeps what it knows.
+        if deaths <= self.deaths {
             return;
         }
         if seg.alive.len() != self.seen.len() {
@@ -311,8 +317,11 @@ impl Cache {
     /// file count. One call, because a page asks about thirty folders at once.
     pub fn subtrees(&mut self, segments: &[Live], paths: &[String]) -> Vec<(u64, u64)> {
         // Retire folded-away segments before allocating their replacements.
-        self.per_segment
-            .retain(|number, _| segments.iter().any(|live| live.number == *number));
+        // One numbered past them all is newer than this snapshot.
+        let newest = segments.iter().map(|live| live.number).max();
+        self.per_segment.retain(|number, _| {
+            newest.is_none_or(|n| *number > n) || segments.iter().any(|live| live.number == *number)
+        });
         let mut out = vec![(0u64, 0u64); paths.len()];
         for live in segments {
             let Ok(seg) = live.view() else { continue };
@@ -356,6 +365,12 @@ impl Cache {
     /// stored column.
     pub fn rows_of(&self, segment: u64) -> Option<&[(u32, i64)]> {
         self.per_segment.get(&segment).map(|p| &p.by_row[..])
+    }
+
+    /// Which state of a segment's rows [`Cache::rows_of`] answers for.
+    pub fn rows_stamp(&self, segment: u64) -> Option<u64> {
+        let prefix = self.per_segment.get(&segment)?;
+        prefix.rows_ready.then_some(prefix.rows_deaths)
     }
 
     /// Drop every table; the next question builds what it needs.

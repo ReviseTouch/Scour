@@ -98,10 +98,23 @@ fn parse_iso_date(s: &str) -> Option<i64> {
     let y: i64 = it.next()?.parse().ok()?;
     let mo: i64 = it.next()?.parse().ok()?;
     let d: i64 = it.next()?.parse().ok()?;
-    if it.next().is_some() || !(1..=12).contains(&mo) || !(1..=31).contains(&d) {
+    if it.next().is_some()
+        || !(1970..=9999).contains(&y)
+        || !(1..=12).contains(&mo)
+        || !(1..=days_in_month(y, mo)).contains(&d)
+    {
         return None;
     }
-    Some(days_from_civil(y, mo, d) * DAY)
+    days_from_civil(y, mo, d).checked_mul(DAY)
+}
+
+fn days_in_month(y: i64, mo: i64) -> i64 {
+    match mo {
+        1 | 3 | 5 | 7 | 8 | 10 | 12 => 31,
+        4 | 6 | 9 | 11 => 30,
+        2 if (y % 4 == 0 && y % 100 != 0) || y % 400 == 0 => 29,
+        _ => 28,
+    }
 }
 
 /// Howard Hinnant's civil-date algorithm: (year, month, day) to days since the
@@ -159,6 +172,9 @@ mod tests {
         assert_eq!(parse_time(TimeField::Modified, "yarin", 0), None);
         assert_eq!(parse_time(TimeField::Modified, "2026-13-01", 0), None);
         assert_eq!(parse_time(TimeField::Modified, "2026-01-32", 0), None);
+        assert_eq!(parse_time(TimeField::Modified, "2026-02-29", 0), None);
+        assert_eq!(parse_time(TimeField::Modified, "2026-04-31", 0), None);
+        assert_eq!(parse_time(TimeField::Modified, "999999999-01-01", 0), None);
         assert_eq!(parse_time(TimeField::Modified, "2026-01-01-01", 0), None);
     }
 

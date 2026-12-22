@@ -10,6 +10,8 @@
 mod actions;
 mod answers;
 mod peeking;
+#[cfg(test)]
+mod scroll_tests;
 mod search;
 mod selection;
 mod size;
@@ -31,7 +33,11 @@ use table::*;
 use wiring::Wiring;
 pub(crate) use wording::*;
 
+mod appearance;
+mod archive_extract;
+mod archive_view;
 mod autostart;
+mod copies;
 mod disks;
 mod drag;
 mod flowing;
@@ -64,6 +70,7 @@ mod qgroup;
 mod qlay;
 mod qlens;
 mod qlist;
+mod qnarrow;
 mod qpair;
 mod qpanel;
 mod qplace;
@@ -73,6 +80,8 @@ mod qtime;
 mod qtype;
 mod qwire;
 mod report;
+#[cfg(target_os = "macos")]
+mod resident;
 mod resource_gauges;
 mod resource_lines;
 mod resources;
@@ -160,6 +169,7 @@ fn named_key(name: &str) -> slint::SharedString {
         "f1" => Key::F1.into(),
         "f2" => Key::F2.into(),
         "f3" => Key::F3.into(),
+        "f6" => Key::F6.into(),
         "f10" => Key::F10.into(),
         "f11" => Key::F11.into(),
         "menu" => Key::Menu.into(),
@@ -167,9 +177,29 @@ fn named_key(name: &str) -> slint::SharedString {
     }
 }
 
+/// The settings' choice for the `×N` beside a size: `off`, or its floor.
+fn copies_choice(kept: &scour_settings::Settings) -> String {
+    if kept.copies_off {
+        "off".to_owned()
+    } else {
+        kept.copies_min_mb.to_string()
+    }
+}
+
 /// A catalogue lookup, converted once to Slint's own string type.
 fn t(cat: &Catalogue, msgid: &str) -> slint::SharedString {
-    cat.get(msgid).as_ref().into()
+    worded(cat, msgid).into()
+}
+
+/// A catalogue string as this window says it: on a Mac, the keys it names in
+/// the Mac's signs, as its keys are ⌘'s and ⌥'s.
+pub(crate) fn worded(cat: &Catalogue, msgid: &str) -> String {
+    let text = cat.get(msgid);
+    if scour_ui::shortcuts::ON_MAC {
+        scour_ui::shortcuts::mac_words(&text)
+    } else {
+        text.into_owned()
+    }
 }
 
 /// How long after a keystroke the search goes out. Zero: a search costs 2 ms, so
@@ -210,6 +240,9 @@ struct State {
     /// The query that shows what the search in sight nearly found, when it
     /// found nothing and the service offered. See `SearchResponse::similar`.
     similar: String,
+    /// Whose files are shown was just changed: the list is asked again once
+    /// the service has it.
+    reach_asked: bool,
     /// Where the volumes are: `Accessed` on `noatime` is the creation time.
     mounts: Vec<scour_places::Mount>,
     /// When somebody last did something here. See [`AWAKE_FOR`].
@@ -273,8 +306,13 @@ struct State {
     exclude_off: Vec<String>,
     /// The folder the report is weighing. Empty is everything indexed.
     scope: String,
-    hits: Vec<scour_core::Hit>,
     down: bool,
+    /// Set when the service drops so the next `Status` reply refreshes stale rows.
+    recover_on_status: bool,
+    /// Whether an `Await` request or its scheduled timer is currently active.
+    await_armed: bool,
+    /// Whether a periodic reconnect probe is running after a lost service.
+    reconnecting: bool,
     /// The index revision this window has seen; the long poll waits past it.
     revision: u64,
     /// A batch of pictures is out. One at a time: a batch is several processes.
@@ -350,6 +388,10 @@ struct Args {
     // the Run key says at login on Windows. See `autostart`.
     #[arg(long, hide = true)]
     start_service: bool,
+    // A Mac: start out of sight and stay, holding the key that shows the
+    // window — what Scour's login agent runs. See `resident`.
+    #[arg(long, hide = true)]
+    background: bool,
     // Hold the key that opens Scour, and nothing else: what the Run key starts
     // at login on Windows. See `keys`.
     #[arg(long, hide = true)]
@@ -374,6 +416,12 @@ struct Args {
     #[arg(long, num_args = 1.., value_name = "PATH")]
     drag: Vec<String>,
 }
+
+const SEARCH_HINT: &str = if cfg!(target_os = "macos") {
+    "Search by name, or type : for filters"
+} else {
+    "file name  ·  ext:pdf  ·  kind:image dm:7d  ·  size:>10mb"
+};
 
 fn main() -> Result<()> {
     // `--version` and `--help` answer and leave, before any socket or window.
@@ -410,7 +458,12 @@ fn main() -> Result<()> {
     let config = scour_config::Config::load_or_default().0;
     // A window from a desktop entry has nowhere for standard error to go.
     crash_log(&config.state_dir());
-    still_caret();
+    let quiet = cfg!(target_os = "macos") && args.background;
+    #[cfg(target_os = "macos")]
+    if quiet {
+        wait_turn(&args.socket.clone().unwrap_or_else(|| config.socket()));
+    }
+    let unified = still_caret(quiet, args.drag.is_empty());
     // Not the one window: the page and the terminal open one per drag, and it
     // needs no service.
     if !args.drag.is_empty() {
@@ -439,6 +492,14 @@ fn main() -> Result<()> {
         &language(&kept, &config),
     ))));
     let window = MainWindow::new().context("the window could not be created")?;
+    window.set_mac(scour_ui::shortcuts::ON_MAC);
+    window.set_unified_title(unified);
+    window.set_blur_panels(
+        cfg!(all(target_os = "macos", feature = "skia"))
+            && !std::env::var("SLINT_BACKEND")
+                .unwrap_or_default()
+                .contains("software"),
+    );
     still_motion();
     // `scour`, the desktop entry's own name: that is how a Wayland desktop
     // finds the icon and the menu entry for a window. **After `new`, before
@@ -511,7 +572,9 @@ fn main() -> Result<()> {
     window.set_accents_ignored(!kept.accents_exact);
     window.set_typos_choice(typos_choice(&kept.typos).into());
     window.set_typos_strict(kept.typos_strict);
+    window.set_own_only(kept.own_only());
     window.set_field_words(kept.field_words);
+    window.set_apps_above(!kept.apps_above_off);
     // Said again: the words were put in above, before the choice was known,
     // and said "offer it" whatever had been chosen.
     window.set_typos_said(typos_said(&cat.borrow(), &window.get_typos_choice()).into());
@@ -547,6 +610,7 @@ fn main() -> Result<()> {
         qb: qwire::QueryBar::off(kept.narrow_off),
         grep: grep_ui::GrepUi::default(),
         similar: String::new(),
+        reach_asked: false,
         mounts: Vec::new(),
         // Awake at birth: opening the window is somebody doing something in it.
         stirred: std::time::Instant::now(),
@@ -585,9 +649,11 @@ fn main() -> Result<()> {
         rules_shown: Default::default(),
         exclude_off: Vec::new(),
         scope: String::new(),
-        hits: Vec::new(),
         revision: 0,
         down: false,
+        recover_on_status: false,
+        await_armed: false,
+        reconnecting: false,
         res: resources::Panel::default(),
     }));
 
@@ -620,10 +686,7 @@ fn main() -> Result<()> {
     window.set_rules_added(ModelRc::from(rules[0].clone()));
     window.set_rules_config(ModelRc::from(rules[1].clone()));
     window.set_rules_builtin(ModelRc::from(rules[2].clone()));
-    window.set_hint(t(
-        &cat.borrow(),
-        "file name  ·  ext:pdf  ·  kind:image dm:7d  ·  size:>10mb",
-    ));
+    window.set_hint(t(&cat.borrow(), SEARCH_HINT));
     said(&window, t(&cat.borrow(), "connecting…"));
     // `""` is "whatever the desktop says", as in the config file.
     window.set_language(language(&kept, &config).as_str().into());
@@ -646,9 +709,7 @@ fn main() -> Result<()> {
             .clamp(scour_ui::preview::PANEL_MIN, scour_ui::preview::PANEL_MAX) as f32,
     );
     // The settings page's choices, as they were left.
-    window
-        .global::<Theme>()
-        .set_chosen(kept.theme.as_str().into());
+    appearance::wear(&window, &kept.theme);
     window.set_language_choice(kept.language.as_str().into());
     window.set_face_default(if kept.face.is_empty() {
         "window".into()
@@ -660,14 +721,19 @@ fn main() -> Result<()> {
     window.set_refresh_choice(kept.refresh_after().as_secs().to_string().into());
     window.set_memory_choice(kept.memory.as_str().into());
     window.set_narrow_on(!kept.narrow_off);
+    window.set_twins_shown(!kept.copies_off);
+    window.set_copies_choice(copies_choice(&kept).into());
     window.set_texts_on(!kept.texts_off);
     window.set_texts_ahead_on(kept.texts_ahead);
     window.set_check_updates_on(!kept.updates_off);
-    // Windows' title bar says "Scour" beside the icon already.
-    window.set_mark_shown(!cfg!(windows));
+    // Windows and macOS already name the app in their own chrome.
+    window.set_mark_shown(!cfg!(any(windows, target_os = "macos")));
     window.set_texts_max_choice(kept.texts_max_mb.to_string().into());
     window.set_content_max_choice(kept.content_max_mb.to_string().into());
     window.set_database_max_choice(kept.database_max_mb.to_string().into());
+    window.set_zip_preview_max_choice(kept.zip_preview_max_mb.to_string().into());
+    archive_extract::init_cleanup();
+    archive_extract::set_preview_limit_mb(kept.zip_preview_max_mb);
     window.set_threads_choice(kept.search_threads.to_string().into());
     window.set_fresh_choice(kept.fresh_within.to_string().into());
     window.set_every_choice(
@@ -919,7 +985,27 @@ fn main() -> Result<()> {
     let _marking = keys::mark_when_shown(&window);
     #[cfg(windows)]
     keys::ensure_listener();
+    // A Mac's window stays once opened, and closing it hides it: the key that
+    // opens it is held by it. Out of sight from the start, at login.
+    #[cfg(target_os = "macos")]
+    {
+        let _held = resident::keep(&window, quiet);
+        let weak = window.as_weak();
+        window.on_title_double_clicked(move || {
+            if let Some(w) = weak.upgrade() {
+                resident::title_double_clicked(&w);
+            }
+        });
+        if !quiet {
+            window.show().context("the window could not be shown")?;
+            resident::measure_title(&window);
+        }
+        slint::run_event_loop_until_quit().context("the event loop failed")?;
+        let _ = window.hide();
+    }
+    #[cfg(not(target_os = "macos"))]
     window.run().context("the event loop failed")?;
+    archive_extract::clear_all_staged();
     #[cfg(unix)]
     drop(claim);
     Ok(())
@@ -980,17 +1066,25 @@ fn apply(
             link.send(Ask::Remember { change });
             link.send(Ask::Texts);
         }
-        Got::Down(why) => {
-            let mut s = state.borrow_mut();
-            s.down = true;
-            s.search_out = false;
-            s.res.lost();
+        Got::Down { why, from_await } => {
+            {
+                let mut s = state.borrow_mut();
+                s.down = true;
+                s.recover_on_status = true;
+                s.search_out = false;
+                if from_await {
+                    s.await_armed = false;
+                }
+                s.res.lost();
+            }
+            copies::clear(w);
             rows.forget_asking();
             w.set_busy(false);
             said(
                 w,
                 format!("{} — {why}", cat.get("the service is not running")).into(),
             );
+            schedule_reconnect(state, link);
         }
         Got::Refused { revision, why } => {
             match revision {
@@ -1000,6 +1094,11 @@ fn apply(
                 ReplyRevision::Search(_) => return,
                 ReplyRevision::Grep(generation) => {
                     grep_ui::refused(w, &mut state.borrow_mut(), cat, generation, &why);
+                    return;
+                }
+                ReplyRevision::Await => {
+                    state.borrow_mut().await_armed = false;
+                    schedule_reconnect(state, link);
                     return;
                 }
                 ReplyRevision::Query(query_revision) => {
@@ -1017,24 +1116,29 @@ fn apply(
             said(w, why.into());
         }
         Got::Up => {
-            let again = {
+            let (was_down, again) = {
                 let mut s = state.borrow_mut();
-                s.down = false;
+                let was_down = std::mem::replace(&mut s.down, false);
                 // What the tree asked of the service that went away is asked again.
                 s.qb.folders.tree.forget();
+                if was_down {
+                    s.background_query = None;
+                    s.count_query = None;
+                }
                 // The question the service was not there for: nothing else
                 // fetches while its rewind is pending.
                 let again = s.rewind && !s.search_out;
                 s.search_out |= again;
-                again.then_some(s.row_limit)
+                (was_down, again.then_some(s.row_limit))
             };
+            if was_down {
+                rows.invalidate();
+                link.send(Ask::Status);
+            }
             if let Some(limit) = again {
                 send_search(state, link, 0, limit);
             }
-            w.set_hint(t(
-                cat,
-                "file name  ·  ext:pdf  ·  kind:image dm:7d  ·  size:>10mb",
-            ));
+            w.set_hint(t(cat, SEARCH_HINT));
         }
         // The empty list is right: there is nothing to show until a service
         // answers. Only the line under it changes.
@@ -1161,7 +1265,7 @@ fn apply(
         }
         // The pictures the service managed to make. `ran` is how many processes a
         // screenful of unseen files actually starts.
-        Got::Thumbnails(reply) => {
+        Got::Thumbnails { asked, reply } => {
             state.borrow_mut().asking_pictures = false;
             let Response::Thumbnails(made) = *reply else {
                 return;
@@ -1172,14 +1276,36 @@ fn apply(
                 made.ran
             ));
             rows.made_pictures(&made.ready);
+            let direct = rows.fallback_pictures(&asked, &made.ready);
+            if !direct.is_empty() {
+                let evicted = tiles::submit(direct);
+                rows.made_pictures(&evicted);
+            }
             // The preview panel may have been the one waiting for it.
             let waiting = state.borrow().peek_path.clone();
-            if !waiting.is_empty() && made.ready.contains(&waiting) {
-                link.send(Ask::Peek {
-                    path: waiting,
-                    at: None,
-                    line: None,
-                });
+            if !waiting.is_empty() {
+                if made.ready.contains(&waiting) {
+                    link.send(Ask::Peek {
+                        path: waiting,
+                        at: None,
+                        line: None,
+                    });
+                } else if asked.contains(&waiting)
+                    && (pixels::is_video(&waiting) || scour_show::picture::is_direct(&waiting))
+                {
+                    peek::request(
+                        w,
+                        peek::Request {
+                            path: &waiting,
+                            is_image: scour_show::picture::is_direct(&waiting),
+                            px: shot_px(w),
+                            waiting_on_service: false,
+                            reading_note: String::new(),
+                            nothing_note: t(cat, "It could not be previewed.").to_string(),
+                            seen: false,
+                        },
+                    );
+                }
             }
         }
         // The panel's two answers, tagged with the path: either may arrive for a
@@ -1192,10 +1318,19 @@ fn apply(
                 Response::Preview(look) => {
                     show_peek(w, cat, link, &path, &look);
                 }
-                Response::Flow(flow) => flowing::show(w, &path, flow, cat.language()),
+                // Refused: nothing else is on show, or what is stands.
+                Response::Flow(flow) if flow.blocks.is_empty() => {
+                    if w.get_peek_text().is_empty() && !w.get_peek_has_shot() {
+                        peeking::cannot(w, cat);
+                    }
+                }
+                Response::Flow(flow) => flowing::show(w, &path, flow, cat),
                 Response::Stat(entry) => peek_facts(w, cat, &entry),
                 _ => {}
             }
+        }
+        Got::Archive { path, outcome } => {
+            archive_view::heard(w, cat, &path, outcome);
         }
         Got::PeekDir { path, slot, reply } => {
             let mut s = state.borrow_mut();
@@ -1207,6 +1342,8 @@ fn apply(
         // **Being the same size is not being the same file**: only `content` —
         // read end to end and compared — licenses the word "duplicate".
         got @ Got::Dupes { .. } => answers::dupes(&cx, got),
+        // The preview's other files of its size; dropped once it has moved on.
+        Got::Copies { path, reply } => copies::heard(w, cat, &path, *reply),
         // A folder of the rail's tree, listed or counted.
         Got::Tree {
             path,

@@ -2,7 +2,7 @@
 //! manager put it back.
 
 use super::*;
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 use std::io::Write;
 use std::path::{Path, PathBuf};
 
@@ -22,14 +22,14 @@ pub fn erase(path: &Path) -> Result<(), Error> {
     Ok(())
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 /// Send one path to the trash and say where it ended up. A file, a directory or a
 /// symlink; a directory goes whole, since a rename moves a tree and never copies.
 pub fn trash(path: &Path) -> Result<PathBuf, Error> {
     into(path, home_trash())
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 /// [`trash`], with the home trash named rather than looked up — so a test
 /// need not set the process-wide `XDG_DATA_HOME` its neighbours also read.
 pub(super) fn into(path: &Path, home: Option<PathBuf>) -> Result<PathBuf, Error> {
@@ -99,7 +99,7 @@ pub(super) fn into(path: &Path, home: Option<PathBuf>) -> Result<PathBuf, Error>
     }
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 /// Rename, refusing to replace whatever is at `to`. Linux says so in one call;
 /// where it cannot — another kernel, a filesystem without the flag — a look
 /// first leaves only the gap between the look and the rename.
@@ -137,7 +137,7 @@ pub(super) fn move_new(from: &Path, to: &Path) -> std::io::Result<()> {
     std::fs::rename(from, to)
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 /// Is there somewhere to put this path, without moving it to find out? For a menu
 /// that would rather grey an item out than fail after the press.
 pub fn can_trash(path: &Path) -> bool {
@@ -151,7 +151,7 @@ pub fn can_trash(path: &Path) -> bool {
     }
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 /// Claim a name by creating its info file, and return both. `create_new` in a
 /// loop: asking whether a name is free and then taking it leaves a gap to race in.
 /// A name whose data file is still in `files/` is not free either, info or no.
@@ -186,7 +186,7 @@ fn claim(dir: &Path, name: &str, from: u32) -> Result<(u32, String, std::fs::Fil
     Err(Error::NoTrash(dir.to_path_buf()))
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 /// `notes.tar.gz` splits at the last dot, not the first: `notes.tar` + `gz`, so
 /// the numbered form stays `notes.tar.2.gz` and still opens.
 pub(super) fn split_extension(name: &str) -> (String, String) {
@@ -197,7 +197,7 @@ pub(super) fn split_extension(name: &str) -> (String, String) {
     }
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 /// Percent-encoding for the specification's `Path=` field: RFC 3986's unreserved
 /// set plus `/`, which stays literal so the file is readable in an editor.
 pub(super) fn encode(s: &str) -> String {
@@ -213,7 +213,7 @@ pub(super) fn encode(s: &str) -> String {
     out
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 /// `YYYY-MM-DDThh:mm:ss` in local time, as the specification says: a file manager
 /// shows this string to a person. `localtime_r` because `std` has no zone database.
 fn local_stamp() -> String {
@@ -234,9 +234,23 @@ fn local_stamp() -> String {
     )
 }
 
-/// Not implemented off Unix: Windows and macOS reach their own trash
-/// through `SHFileOperation` and `NSFileManager`, not this specification. Faces
-/// ask [`can_trash`] first and leave the item out of the menu.
+/// Send one path to the Mac's own trash, from which Finder puts it back, and say
+/// where it ended up: `~/.Trash`, or the trash of the volume it was on.
+#[cfg(target_os = "macos")]
+pub fn trash(path: &Path) -> Result<PathBuf, Error> {
+    crate::mac::trash(path)
+}
+
+/// Whether there is something to trash: a Mac answers for its volumes only
+/// when asked to move a file, so a named path that is there is enough.
+#[cfg(target_os = "macos")]
+pub fn can_trash(path: &Path) -> bool {
+    path.file_name().is_some() && std::fs::symlink_metadata(path).is_ok()
+}
+
+/// Not implemented on Windows, which reaches its own trash through
+/// `SHFileOperation`, not this specification. Faces ask [`can_trash`] first
+/// and leave the item out of the menu.
 #[cfg(not(unix))]
 pub fn trash(_path: &Path) -> Result<PathBuf, Error> {
     Err(Error::Unsupported)

@@ -114,6 +114,34 @@
     return true;
   }
 
+  /* Ctrl+← / Ctrl+→ in the query, the window's `qcaret::term_step`: the
+     caret to the end of the term before or after, inside a closing quote;
+     past the last term, the end. False where there is nowhere further. */
+  function termStep(forward) {
+    const v = q.value;
+    const c = q.selectionStart ?? v.length;
+    const all = terms(v);
+    const here = all.find(([a, b]) => a <= c && c <= b);
+    const rest = ([a, b]) => (b > a + 1 && v[b - 1] === '"' ? b - 1 : b);
+    let at;
+    if (forward) {
+      const from = here ? here[1] : c;
+      const next = all.find(([a]) => a > from);
+      if (next) at = rest(next);
+      else if (c < v.length) at = v.length;
+      else return false;
+    } else {
+      const before = here ? here[0] : c;
+      const prev = [...all].reverse().find(([, b]) => b < before);
+      if (!prev) return false;
+      at = rest(prev);
+    }
+    if (LENS) lensClose();
+    q.setSelectionRange(at, at);
+    paint(q.value);
+    return true;
+  }
+
   /* `scour_ui::query::place_up`: the place term one folder wider, and gone
      once there is nothing above it. Null when the query names no place. */
   function placeUp(text) {
@@ -153,6 +181,24 @@
     } else if (keyIs(e, "csv")) {
       const b = document.getElementById("csv");
       if (b) b.click();
+    } else if (keyIs(e, "reach")) {
+      pickReach(ownOnly() ? "" : "mine");
+    } else if (keyIs(e, "grep-swap")) {
+      /* To the words inside files, opening their line if it is shut; and back. */
+      if (grepBar.hidden) setGrepOpen(true);
+      else if (document.activeElement === grepInput) q.focus();
+      else { grepInput.focus(); grepInput.select(); }
+    } else if (keyIs(e, "add-filter")) {
+      if (!settingsBox.hidden) closeSettings();
+      q.focus();
+      tabToEnd();
+      lensLaunch();
+    } else if (keyIs(e, "add-ext")) {
+      if (!settingsBox.hidden) closeSettings();
+      openOrFocusLensField("ext");
+    } else if ((keyIs(e, "term-prev") || keyIs(e, "term-next")) && e.target === q
+               && termStep(keyIs(e, "term-next"))) {
+      /* Capsule by capsule, rather than word by word. */
     } else if (keyIs(e, "search-here")) {
       keyAct("search-here");
     } else if (keyIs(e, "search-up")) {
@@ -198,6 +244,7 @@
     if (keyIs(e, "rename")) act = "rename";
     else if (keyIs(e, "copy-name")) act = "copy-name";
     else if (keyIs(e, "copy-path") && !String(getSelection())) act = "copy-path";
+    else if (keyIs(e, "copy-folder")) act = "copy-folder";
     if (!act) return;
     e.preventDefault();
     e.stopImmediatePropagation();
@@ -213,7 +260,7 @@
     SEL.clear();
     SEL_AT.clear();
     for (const [idx, f] of LIST.rows) {
-      const p = f.path + "/" + f.name;
+      const p = joinPath(f.path, f.name);
       SEL.set(p, f);
       SEL_AT.set(p, idx);
     }

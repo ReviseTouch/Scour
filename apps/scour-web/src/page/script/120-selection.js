@@ -96,7 +96,7 @@
     for (let i = lo; i <= hi; i++) {
       const f = LIST.rows.get(i);
       if (f) {
-        const p = f.path + "/" + f.name;
+        const p = joinPath(f.path, f.name);
         SEL.set(p, f);
         SEL_AT.set(p, i);
       }
@@ -262,6 +262,9 @@
     if (p) focusPath = p;
     paintSelection();
     drawSelBar();
+    /* A size's `×3`: its copies are listed in the preview, opened if closed. */
+    const twn = e.target.closest(".twn");
+    if (twn && twn.textContent && !PEEK.on) setPeek(true);
   });
 
   body.addEventListener("keydown", (e) => {
@@ -270,7 +273,7 @@
       SEL.clear();
       SEL_AT.clear();
       for (const [idx, f] of LIST.rows) {
-        const p = f.path + "/" + f.name;
+        const p = joinPath(f.path, f.name);
         SEL.set(p, f);
         SEL_AT.set(p, idx);
       }
@@ -437,7 +440,7 @@
     if (strip.length) {
       html += '<div class="mstrip">' + strip.map((it) =>
         `<button type="button" data-act="${it.id}" class="w-${it.weight}" title="${label(it.msgid)}">` +
-        `${icon(it.icon)}${escape_(T(it.short))}</button>`).join("") + "</div>";
+        `${icon(it.icon)}${escape_(T(it.short))}<small class="mskey">${escape_(menuKey(it.id, it.key))}</small></button>`).join("") + "</div>";
     }
     html += '<div class="mline"></div>';
     let last = null;
@@ -506,6 +509,13 @@
         return put(picked.map(leaf).join("\n"), many
           ? T("{n} names copied", { n: fmt(picked.length) })
           : T("name copied"));
+      case "copy-folder": {
+        /* The folder on disk: a member of an archive is in the archive's. */
+        const folders = [...new Set(picked.map((x) => up(archContainer(x))))];
+        return put(folders.join("\n"), folders.length > 1
+          ? T("{n} paths copied", { n: fmt(folders.length) })
+          : T("path copied"));
+      }
 
       case "search-here":
         // Home-relative and quoted when it has a space: one term, read back as typed.

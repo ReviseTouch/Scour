@@ -21,6 +21,10 @@ struct Map {
     /// Name to the roots it had, to see one taken away.
     #[serde(default)]
     roots: BTreeMap<String, Vec<String>>,
+    /// The next number never given out: past every one there is and ever was, or
+    /// the last source taken away would hand its number to the next one added.
+    #[serde(default)]
+    next: u32,
 }
 
 /// What changed since the last run.
@@ -37,6 +41,17 @@ pub struct Assigned {
 
 fn path_of(dir: &Path) -> PathBuf {
     dir.join(FILE)
+}
+
+/// Written beside itself and renamed over: half a file reads as none, and every
+/// source would be numbered afresh over the rows of another.
+fn replace(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    use std::io::Write as _;
+    let beside = path.with_extension("json.new");
+    let mut file = std::fs::File::create(&beside)?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    std::fs::rename(&beside, path)
 }
 
 /// Give every configured source the number it had last time, and say which
@@ -58,7 +73,13 @@ pub fn assign_with_roots(dir: &Path, names: &[String], roots: &[Vec<String>]) ->
         .and_then(|s| serde_json::from_str(&s).ok())
         .unwrap_or_default();
 
-    let mut next = map.ids.values().copied().max().map_or(0, |m| m + 1);
+    let mut next = map
+        .ids
+        .values()
+        .copied()
+        .max()
+        .map_or(0, |m| m + 1)
+        .max(map.next);
     let mut ids = Vec::with_capacity(names.len());
     for name in names {
         let id = *map.ids.entry(name.clone()).or_insert_with(|| {
@@ -75,6 +96,7 @@ pub fn assign_with_roots(dir: &Path, names: &[String], roots: &[Vec<String>]) ->
         .map(|(_, id)| *id)
         .collect();
     map.ids.retain(|name, _| names.contains(name));
+    map.next = next;
     let mut narrowed = Vec::new();
     if roots.len() == names.len() {
         for ((name, now), id) in names.iter().zip(roots).zip(&ids) {
@@ -92,7 +114,9 @@ pub fn assign_with_roots(dir: &Path, names: &[String], roots: &[Vec<String>]) ->
 
     if let Ok(json) = serde_json::to_string_pretty(&map) {
         let _ = std::fs::create_dir_all(dir);
-        let _ = std::fs::write(path_of(dir), json);
+        if let Err(e) = replace(&path_of(dir), json.as_bytes()) {
+            scour_core::note!("scourd: which rows are whose could not be written down: {e}");
+        }
     }
     Assigned {
         ids,
@@ -152,6 +176,12 @@ mod tests {
         // outlive a commit, and a reused number is a wrong answer.
         let added = assign(tmp.path(), &names(&["ev", "yedek", "yeni"]));
         assert_eq!(added.ids, vec![0, 2, 3]);
+
+        // Nor is the highest one, once its source is gone.
+        assign(tmp.path(), &names(&["ev", "yedek"]));
+        let again = assign(tmp.path(), &names(&["ev", "yedek", "bir"]));
+        assert_eq!(again.ids, vec![0, 2, 4]);
+        assert!(!tmp.path().join("sources.json.new").exists());
     }
 
     #[test]

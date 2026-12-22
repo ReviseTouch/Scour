@@ -142,6 +142,41 @@ pub const FIELDS: &[Field] = &[
         about: "the file's contents hold this text; the files are read to find out",
         example: "content:invoice",
     },
+    Field {
+        name: "zip",
+        aliases: &["arsivde", "arşivde"],
+        takes: Takes::Nothing,
+        about: "only entries inside real .zip archives",
+        example: "",
+    },
+    Field {
+        name: "inzip",
+        aliases: &["zipte", "ziponly"],
+        takes: Takes::Nothing,
+        about: "only entries inside real .zip archives",
+        example: "",
+    },
+    Field {
+        name: "withzip",
+        aliases: &["allzip", "arsivdahil", "arşivdahil"],
+        takes: Takes::Nothing,
+        about: "also search inside real .zip archives",
+        example: "",
+    },
+    Field {
+        name: "mine",
+        aliases: &["own", "benim"],
+        takes: Takes::Nothing,
+        about: "your own files, without the system's and what programs keep for themselves",
+        example: "",
+    },
+    Field {
+        name: "all",
+        aliases: &["everywhere", "tumu", "tümü"],
+        takes: Takes::Nothing,
+        about: "the whole system, whatever the search is set to",
+        example: "",
+    },
     // ---- what a filesystem knows and nothing else does --------------------
     // `kind:` is what a file is (a document, an image); `node:` is what the
     // filesystem made it — only `node:` tells a symlink from what it points at.
@@ -199,7 +234,12 @@ pub const FIELDS: &[Field] = &[
         aliases: &[],
         takes: Takes::Text,
         about: "owned by this group, by name or by number",
-        example: "group:root",
+        // Group 0 is `wheel` on a Mac, and there is no `root` there.
+        example: if cfg!(target_os = "macos") {
+            "group:wheel"
+        } else {
+            "group:root"
+        },
     },
     Field {
         name: "depth",
@@ -313,10 +353,17 @@ pub const FIELDS: &[Field] = &[
         example: "",
     },
     Field {
-        name: "zip",
-        aliases: &["archive", "arsiv"],
+        name: "archive",
+        aliases: &["arsiv", "arşiv"],
         takes: Takes::Nothing,
         about: "archives",
+        example: "",
+    },
+    Field {
+        name: "pkg",
+        aliases: &["package", "paket"],
+        takes: Takes::Nothing,
+        about: "packages and disk images",
         example: "",
     },
 ];
@@ -329,26 +376,54 @@ pub const SHORT_KINDS: &[(char, &str)] = &[
     ('i', "image"),
     ('d', "doc"),
     ('z', "archive"),
-    ('a', "audio"),
+    // Sound, ses: `a:` is the applications'.
+    ('s', "audio"),
     ('e', "exec"),
 ];
 
-/// The kind `term` (`!` already off) stands for when it is one of
-/// [`SHORT_KINDS`]: `v:` or `V:`, and `İ:` or `I:` for pictures.
-pub fn short_kind(term: &str) -> Option<&'static str> {
+/// The applications in two keystrokes: `a:` is `app:`, as `v:` is the videos.
+pub const SHORT_APP: char = 'a';
+
+/// The letter of `term` (`!` already off) when it is a letter and a colon
+/// and nothing after it, folded: `V:` is `v`, `İ:` and `I:` are `i`.
+fn short_letter(term: &str) -> Option<char> {
     let mut chars = term.chars();
     let (letter, colon, rest) = (chars.next()?, chars.next()?, chars.next());
     if colon != ':' || rest.is_some() {
         return None;
     }
-    let letter = match letter {
-        'İ' | 'I' | 'ı' => 'i',
-        c => c.to_lowercase().next()?,
-    };
+    match letter {
+        'İ' | 'I' | 'ı' => Some('i'),
+        c => c.to_lowercase().next(),
+    }
+}
+
+/// The kind `term` (`!` already off) stands for when it is one of
+/// [`SHORT_KINDS`]: `v:` or `V:`, and `İ:` or `I:` for pictures.
+pub fn short_kind(term: &str) -> Option<&'static str> {
+    let letter = short_letter(term)?;
     SHORT_KINDS
         .iter()
         .find(|(c, _)| *c == letter)
         .map(|(_, kind)| *kind)
+}
+
+/// The words after [`SHORT_APP`]'s colon (`!` already off): `a:krita` is
+/// `app:krita`. Not a slash: `a:\x` and `a:/x` are a drive's paths.
+pub fn short_app_words(term: &str) -> Option<&str> {
+    let mut chars = term.char_indices();
+    let (_, letter) = chars.next()?;
+    let (at, colon) = chars.next()?;
+    if colon != ':' || !letter.to_lowercase().eq([SHORT_APP]) {
+        return None;
+    }
+    let rest = &term[at + 1..];
+    (!rest.is_empty() && !rest.starts_with(['\\', '/'])).then_some(rest)
+}
+
+/// Whether `term` (`!` already off) is [`SHORT_APP`], `a:` or `A:`.
+pub fn short_app(term: &str) -> bool {
+    short_letter(term) == Some(SHORT_APP)
 }
 
 /// The extensions `term` (`!` already off) stands for when it is `:.pdf`, or
@@ -358,8 +433,7 @@ pub fn short_ext(term: &str) -> Option<String> {
     let rest = term.strip_prefix(":.")?;
     let ok = |e: &str| {
         !e.is_empty()
-            && e
-                .chars()
+            && e.chars()
                 .all(|c| c.is_alphanumeric() || matches!(c, '_' | '-' | '+'))
     };
     let exts: Vec<&str> = rest.split(';').map(|e| e.trim_start_matches('.')).collect();
@@ -370,8 +444,8 @@ pub fn short_ext(term: &str) -> Option<String> {
 /// wants them and not as [`Kind::msgid`] does, so a completion always parses.
 /// `media` still parses but is not offered.
 pub const KIND_VALUES: &[&str] = &[
-    "folder", "code", "doc", "image", "data", "config", "archive", "exec", "audio", "video",
-    "font", "build", "file",
+    "folder", "code", "doc", "image", "data", "config", "archive", "package", "exec", "audio",
+    "video", "font", "build", "file",
 ];
 
 /// Common time values, for the same reason.
@@ -448,7 +522,14 @@ pub(crate) fn parse_size_value(v: &str) -> Option<i64> {
         (rest, 1)
     };
     let value: f64 = num.trim().parse().ok()?;
-    Some((value * mult as f64) as i64)
+    if !value.is_finite() || value < 0.0 {
+        return None;
+    }
+    let bytes = value * mult as f64;
+    if bytes > i64::MAX as f64 {
+        return None;
+    }
+    Some(bytes as i64)
 }
 
 #[cfg(test)]

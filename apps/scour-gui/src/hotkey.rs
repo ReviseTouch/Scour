@@ -109,8 +109,9 @@ pub fn words(w: &MainWindow, cat: &Catalogue) {
     w.set_key_wait_note(t(cat, shortcuts::GIVEN_UNSEEN));
     // On Windows the first-run line asks the other thing worth asking once:
     // nothing here can bind a key there, and a service that starts with the
-    // system is what keeps the index current between windows.
-    if crate::autostart::OFFERED {
+    // system is what keeps the index current between windows. On a Mac the
+    // key is bound already, and held by the window, which has to be running.
+    if crate::service_mode::OFFERED {
         // The service first: it is the faster index and the one that never
         // misses a change. Starting with Windows is the way without rights.
         w.set_key_nudge_text(t(
@@ -119,6 +120,12 @@ pub fn words(w: &MainWindow, cat: &Catalogue) {
         ));
         w.set_key_nudge_yes(t(cat, "Run as a service"));
         w.set_key_nudge_other(t(cat, "Only start with Windows"));
+    } else if crate::autostart::OFFERED {
+        w.set_key_nudge_text(t(
+            cat,
+            "Open Scour with its key from the moment you log in: start Scour at login?",
+        ));
+        w.set_key_nudge_yes(t(cat, "Start at login"));
     } else {
         w.set_key_nudge_text(t(cat, "Open Scour from anywhere: bind Super+F"));
         w.set_key_nudge_yes(t(cat, "Bind Super+F"));
@@ -203,7 +210,14 @@ pub fn wire(w: &MainWindow, link: &Rc<Link>, cat: &Rc<RefCell<Rc<Catalogue>>>) {
             let cat = cat.borrow().clone();
             let custom = crate::wiring::keys::custom();
             let given = shortcuts::given(Face::Window, &custom, sup, ctrl, alt, shift, &name);
-            let key = Key::parse(&spelling(sup, ctrl, alt, shift, &name));
+            // Slint hands a Mac's ⌘ over as Ctrl and its ⌃ as Super; the
+            // desktop's key names them as macOS does.
+            let (command, control) = if shortcuts::ON_MAC {
+                (ctrl, sup)
+            } else {
+                (sup, ctrl)
+            };
+            let key = Key::parse(&spelling(command, control, alt, shift, &name));
             DESK.with(|d| {
                 let mut d = d.borrow_mut();
                 d.nudge_error.clear();
@@ -274,8 +288,13 @@ pub fn wire(w: &MainWindow, link: &Rc<Link>, cat: &Rc<RefCell<Rc<Catalogue>>>) {
                     ..Default::default()
                 },
             });
-            if yes && crate::autostart::OFFERED {
+            if yes && crate::service_mode::OFFERED {
                 w.invoke_service_switch();
+            } else if yes && crate::autostart::OFFERED {
+                if let Err(e) = crate::autostart::set(true) {
+                    DESK.with(|d| d.borrow_mut().nudge_error = e);
+                }
+                w.set_autostart_on(crate::autostart::is_on());
             } else if yes && let Ok(key) = Key::parse(OFFERED) {
                 work(Deed::Bind { key, nudge: true });
             }
@@ -333,9 +352,11 @@ fn draw(w: &MainWindow, cat: &Catalogue) {
         w.set_key_warn(d.warn.as_str().into());
         w.set_key_typed(d.captured.as_ref().map(label).unwrap_or_default().into());
         w.set_key_others(others(cat, &d.others).into());
-        w.set_key_nudge(if crate::autostart::OFFERED {
+        w.set_key_nudge(if crate::service_mode::OFFERED {
             // Asked already, in effect, when the service is what runs.
             !d.seen && !crate::service_mode::active()
+        } else if crate::autostart::OFFERED {
+            !d.seen && !crate::autostart::is_on()
         } else {
             nudge(d.status.as_ref(), d.can_bind, d.seen, !d.others.is_empty())
         });

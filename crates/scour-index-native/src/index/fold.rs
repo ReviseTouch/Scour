@@ -5,7 +5,7 @@ use super::*;
 use crate::build::build_sorted;
 use crate::search::Segment;
 use crate::segment::Live;
-use scour_core::{Entry, Result};
+use scour_core::{Entry, Result, SourceId};
 use std::collections::HashMap;
 
 /// How much larger a segment has to be than everything below it before it stops
@@ -103,9 +103,9 @@ impl NativeIndex {
     }
 
     /// Fold these segments into one, dropping rows that are no longer live —
-    /// **without holding the index against a search**. A segment is written once
-    /// and never edited, so the build runs under the **read** lock; held
-    /// throughout, a query issued during a rebuild waited **22,984 ms**.
+    /// **with no lock**: the build reads a [`Snapshot`], and what dies while it runs
+    /// is taken out of the result before that is shown. Held throughout, a query
+    /// issued during a rebuild waited **22,984 ms**.
     pub(super) fn fold(&self, which_numbers: &[u64]) -> Result<bool> {
         self.fold_to(which_numbers, true)
     }
@@ -129,15 +129,17 @@ impl NativeIndex {
         // Reading `next_segment` under the read lock reserves nothing: a
         // concurrent commit writes its files over the ones this fold has mapped.
         let number = {
-            let mut inner = self.inner.write();
+            let mut inner = self.writing();
             let n = inner.next_segment;
             inner.next_segment += 1;
             inner.meta_dirty |= durable;
             n
         };
-        let (generation, snapshot, bytes) = {
-            let inner = self.inner.read();
-            let segs: Vec<&Live> = inner
+        let read = self.snapshot();
+        // Built without the lock: the files are new ones that nothing names yet, so
+        // nobody can be reading them.
+        let mut folded = {
+            let segs: Vec<&Live> = read
                 .segments
                 .iter()
                 .filter(|s| which_numbers.contains(&s.number))
@@ -150,46 +152,31 @@ impl NativeIndex {
             // The merged segment can carry only one stamp, so the group must
             // share one or be known entirely current — see [`Inner::open`].
             let generation = segs.iter().map(|s| s.generation).max().unwrap_or(0);
-            // Immutable bytes cannot change while the read lock is released, but
-            // a live bitmap can: publishing needs the same death stamps.
-            let snapshot: Vec<(u64, u64)> = segs
-                .iter()
-                .map(|segment| (segment.number, segment.deaths()))
-                .collect();
             let views: Vec<Segment<'_>> = segs.iter().map(|s| s.view()).collect::<Result<_>>()?;
-            let bytes =
-                build_sorted(&mut |emit: &mut dyn FnMut(&Entry)| merge_rows(&segs, &views, emit));
-            (generation, snapshot, bytes)
+            let mut pass = |emit: &mut dyn FnMut(&Entry)| merge_rows(&segs, &views, emit);
+            if durable {
+                self.disk_bytes
+                    .changing(|| Live::build(&self.dir, number, generation, &mut pass))?
+            } else {
+                let bytes = build_sorted(&mut pass);
+                let some = !bytes.alive.is_empty();
+                some.then(|| Live::from_bytes(number, generation, bytes))
+                    .transpose()?
+            }
         };
 
         #[cfg(test)]
         self.pause_fold_before_publish();
 
-        // The segment is written before the lock is taken: it is a new file
-        // that nothing names yet, so nobody can be reading it.
-        let mut folded = if bytes.fnames.is_empty() || bytes.alive.is_empty() {
-            None
-        } else if durable {
-            Some(
-                self.disk_bytes
-                    .changing(|| Live::write(&self.dir, number, generation, &bytes))?,
-            )
-        } else {
-            Some(Live::from_bytes(number, generation, bytes)?)
-        };
-
-        let mut inner = self.inner.write();
-        let current = snapshot.len() == which_numbers.len()
-            && snapshot.iter().all(|&(number, deaths)| {
-                inner
-                    .segments
-                    .iter()
-                    .find(|segment| segment.number == number)
-                    .is_some_and(|segment| segment.deaths() == deaths)
-            });
+        let mut inner = self.writing();
+        let current = which_numbers.iter().all(|n| {
+            read.segments.iter().any(|s| s.number == *n)
+                && inner.segments.iter().any(|s| s.number == *n)
+                && !inner.seen.contains_key(n)
+        });
         if !current {
-            // A commit changed an input after the snapshot: publishing would
-            // bring a removed or replaced row back. Drop the mappings first.
+            // An input went, or a walk that began meanwhile has marked it under
+            // the number this would take away. Drop the mappings first.
             drop(inner);
             drop(folded.take());
             if durable {
@@ -197,6 +184,23 @@ impl NativeIndex {
             }
             trim_allocator();
             return Ok(false);
+        }
+        // What died since the snapshot was read is alive in the result.
+        let mut died_in_it = false;
+        if let Some(live) = &mut folded {
+            let died = Self::died_since(&read, &inner, which_numbers)?;
+            let mut wanted: Vec<(u32, SourceId, &str)> = died
+                .iter()
+                .map(|(source, path)| {
+                    let key = crate::ids::IdMap::key_of(*source, path);
+                    (key, *source, path.as_str())
+                })
+                .collect();
+            wanted.sort_unstable_by_key(|(key, _, _)| *key);
+            if live.kill_paths(&wanted)? > 0 && durable {
+                inner.dirty_alive.insert(live.number);
+                died_in_it = true;
+            }
         }
         // Between the read and the write another commit may have appended a
         // segment. Take a number that is still free and fold only what is there.
@@ -228,11 +232,36 @@ impl NativeIndex {
         // fold has to leave the order it found.
         inner.segments.sort_by_key(|s| s.number);
         if inner.meta_dirty {
+            // Before the manifest names it: the files it replaces go with that, and
+            // a crash in between would have brought back what died while it was built.
+            if died_in_it {
+                self.write_dirty_alive(&mut inner)?;
+            }
             self.save_meta(&mut inner)?;
         }
         drop(inner);
         trim_allocator();
         Ok(true)
+    }
+
+    /// The rows of these segments that were live in `read` and no longer are.
+    fn died_since(read: &Snapshot, now: &Inner, which: &[u64]) -> Result<Vec<(SourceId, String)>> {
+        let mut died = Vec::new();
+        for was in read.segments.iter().filter(|s| which.contains(&s.number)) {
+            let Some(is) = now.segments.iter().find(|s| s.number == was.number) else {
+                continue;
+            };
+            if is.deaths() == was.deaths() {
+                continue;
+            }
+            let seg = was.view()?;
+            died.extend(
+                (0..was.rows())
+                    .filter(|&row| was.is_alive(row) && !is.is_alive(row))
+                    .filter_map(|row| seg.entry(row).map(|e| (e.id.source, e.path))),
+            );
+        }
+        Ok(died)
     }
 
     /// Segments grouped by generation, **by number rather than by position**: a
@@ -292,21 +321,17 @@ impl NativeIndex {
         self.settle()?;
         let before = dir_size(&self.dir);
         match level {
-            Maintenance::Flush => {
-                self.flush(&mut self.inner.write())?;
-                self.persist_unwritten()?;
-            }
+            Maintenance::Flush => self.commit_now()?,
             Maintenance::Idle => {
                 // The segments are mapped, so what they cost is page cache the
                 // kernel reclaims. All this can return is the staging buffer —
                 // and what publishing held in memory, which a quiet moment writes.
+                self.commit_now()?;
                 {
-                    let mut inner = self.inner.write();
-                    self.flush(&mut inner)?;
+                    let mut inner = self.writing();
                     inner.staged.shrink_to_fit();
                     inner.staged_at.shrink_to_fit();
                 }
-                self.persist_unwritten()?;
                 // And the mapped pages whatever came before touched.
                 self.release_memory();
             }
@@ -314,7 +339,7 @@ impl NativeIndex {
             // of segments: at 1,083,334 entries one answers `"rapor"` in 1.11 ms
             // and eleven in 5.20. The largest is spared unless a quarter is dead.
             Maintenance::Compact => {
-                self.flush(&mut self.inner.write())?;
+                self.publish_now()?;
                 // What publishing left a second at a time becomes one segment, in
                 // memory — all of it outside a walk; a refusal leaves it for later.
                 let unwritten: Vec<Vec<u64>> = Self::unwritten_groups(&self.inner.read())
@@ -340,7 +365,7 @@ impl NativeIndex {
             // once, before the first fold** — a loop that re-read the list ran for
             // over ten minutes on 2.1 M entries, a commit landing during each.
             Maintenance::Rebuild => {
-                self.flush(&mut self.inner.write())?;
+                self.commit_now()?;
                 let work: Vec<Vec<u64>> = {
                     let inner = self.inner.read();
                     if inner.open.is_none() && inner.segments.len() > 1 {

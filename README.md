@@ -17,8 +17,8 @@ Rust and depends on no external search engine or database.
 > **Alpha release.** Scour is in daily use on one Linux machine, against an
 > index of 4.8 million entries, and its measurements come from there. The
 > Windows build has been started on one machine and is otherwise untested.
-> macOS compiles and has not been run. The index format may change between
-> releases.
+> macOS has been run on one Mac, from source. The index format may change
+> between releases.
 
 ```
 $ scour "ext:rs size:>10kb dm:7d"
@@ -170,8 +170,27 @@ a Start menu entry, and that folder on PATH. The window asks once whether to
 start Scour with Windows. Every fixed drive is indexed by default. It has been
 run on a few Windows machines and under Wine; network and FAT32 volumes have
 not been tried, and there is no USN journal reader, so the first scan walks
-each drive. **macOS** compiles and has
-not been run. A CI job checks that all three targets compile.
+each drive.
+
+**macOS.** There is no release package yet. Build from source (below), then
+`packaging/macos/make-app.sh` puts `Scour.app` in `~/Applications`; the command
+line tools are inside it, in `Scour.app/Contents/MacOS`. It has been run on one
+Apple silicon Mac. The home folder is indexed by default; the Mac's own disk
+and any other can be switched on in Settings, and a disk plugged in is asked
+about. macOS asks once each for Desktop, Documents, Downloads and the photo
+library; the rest is indexed meanwhile, and each of those once it is answered.
+A build signed ad hoc is a new program to macOS, so it asks again after every
+rebuild; `make-app.sh --help` has two ways to be asked once. The key (⌃⌥F) is
+held by the window, which stays running once opened: closing it takes it off
+the screen and out of the Dock, and the key brings it back at once. The window
+offers once to start Scour at login, out of sight and kept running from then
+on, so the key works from the moment you log in; Settings has the switch. The
+window's keys are a Mac's: ⌘ where Linux and Windows have Ctrl, the Mac's signs
+on screen, and other keys where macOS keeps one for itself (⌘Space, ⌘H, ⌘Tab,
+F11) or a Mac does it another way (⌥← word by word, ⌘↑ the folder above, ⌘⌫ to
+the trash); F1 lists them.
+
+A CI job checks that all three targets compile.
 
 ### From source
 
@@ -309,6 +328,22 @@ under:~/Projeler *.rs         Rust files anywhere under one directory; ~ is your
 path:src ext:rs !test         Rust files under src, excluding tests
 kind:image dm:today           images modified today
 ```
+
+### Your files, or the whole system
+
+The index holds everything; a switch at the start of the strip under the search
+field chooses what a search shows. **My files** leaves out the system's folders,
+hidden files, programs' data and caches, the inside of applications and photo
+libraries, and what builds and package managers make. The other half says how
+many more there are, and where your own files hold nothing, Enter shows the
+system's.
+
+The key is Ctrl+M in the window (⇧⌘M on a Mac), Alt+M in the browser page and F9
+at a terminal; `scour reach mine` and `scour reach all` do the same from the
+command line. One choice serves every face, and it changes the view alone:
+nothing is indexed again. In a query, `mine:` asks for your own files, `!mine:`
+for all the others, and `all:` for everything, whichever way the switch stands.
+A search inside a folder of the system's, `under:/etc`, shows what is there.
 
 `scour syntax` prints the reference. Searching is case-insensitive, and the
 Turkish letters `i`, `ı`, `I` and `İ` are treated as one. Parsing does not

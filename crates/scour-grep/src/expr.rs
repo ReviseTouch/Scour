@@ -129,7 +129,7 @@ impl Expr {
     /// Every word the file must hold, marked everywhere in each line shown:
     /// each word was looked for by a pass of its own, and a line holding two
     /// of them showed only the one its pass found.
-    fn mark_every(&self, outcomes: &mut [Outcome]) {
+    pub(crate) fn mark_every(&self, outcomes: &mut [Outcome]) {
         for outcome in outcomes {
             let Outcome::Found { hits, .. } = outcome else {
                 continue;

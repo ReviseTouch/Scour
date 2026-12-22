@@ -8,6 +8,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 
+use scour_show::{pages, picture};
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
 use crate::pixels::{self, RgbaBuf};
@@ -24,6 +25,8 @@ pub struct Request<'a> {
     pub waiting_on_service: bool,
     pub reading_note: String,
     pub nothing_note: String,
+    /// With no picture of it, what can be seen in it is asked for.
+    pub seen: bool,
 }
 
 struct DocUi {
@@ -52,6 +55,7 @@ enum Task {
         waiting_on_service: bool,
         reading_note: String,
         nothing_note: String,
+        seen: bool,
         weak: slint::Weak<MainWindow>,
     },
     Pages {
@@ -117,32 +121,6 @@ impl Queue {
     }
 }
 
-fn page_to_buf(img: scour_preview::doc::PageImage) -> Option<RgbaBuf> {
-    let expected = (img.width as usize)
-        .checked_mul(img.height as usize)?
-        .checked_mul(4)?;
-    (img.width > 0 && img.height > 0 && img.rgba.len() == expected)
-        .then(|| RgbaBuf::clone_from_slice(&img.rgba, img.width, img.height))
-}
-
-fn resolve_pixels(path: &str, is_image: bool, px: u32) -> Option<RgbaBuf> {
-    if let Some(sharp) = scour_thumbs::cache::existing_for(path, px)
-        && let Some(buf) = pixels::load_cached_png(&sharp)
-    {
-        return Some(buf);
-    }
-    let native = scour_core::path::to_path(path);
-    if is_image && let Some(buf) = pixels::load_direct_image(&native, px) {
-        return Some(buf);
-    }
-    if scour_thumbs::native::available()
-        && let Some(buf) = scour_thumbs::native::picture(&native, px).and_then(pixels::from_picture)
-    {
-        return Some(buf);
-    }
-    scour_thumbs::cache::existing(path).and_then(|p| pixels::load_cached_png(&p))
-}
-
 fn run_open(
     q: &Queue,
     seq: u64,
@@ -153,11 +131,13 @@ fn run_open(
     waiting: bool,
     reading: String,
     nothing: String,
+    seen: bool,
     weak: slint::Weak<MainWindow>,
 ) {
-    let native = scour_core::path::to_path(&path);
-    if scour_preview::doc::is_paged(&native)
-        && let Some(doc) = scour_preview::doc::prepare(&native)
+    let want_paged = pages::is_paged(&scour_core::path::to_path(&path));
+    if want_paged
+        && let Some(paged_native) = crate::archive_extract::staged_preview_path(&path, "peek")
+        && let Some(doc) = pages::prepare(&paged_native)
     {
         if !q.is_current(seq) {
             return;
@@ -171,9 +151,7 @@ fn run_open(
             if !q.is_current(seq) {
                 return;
             }
-            if let Some(buf) =
-                scour_preview::doc::render_page(&doc.source, p, px).and_then(page_to_buf)
-            {
+            if let Some(buf) = pages::render_page(&doc.source, p, px).and_then(pixels::of) {
                 initial.push(((p - 1) as usize, buf));
             }
         }
@@ -187,12 +165,21 @@ fn run_open(
     if !q.is_current(seq) {
         return;
     }
-    let got = resolve_pixels(&path, is_image, px);
+    let resolved = crate::archive_extract::scoped_preview_path(&path);
+    let got = resolved
+        .as_ref()
+        .and_then(|(native, _)| picture::best(pixels::file(&path, native), is_image, px))
+        .and_then(pixels::of);
     // Its own pixels, under it: from the header, which is all that is read.
     let said = is_image
-        .then(|| image::image_dimensions(&native).ok())
+        .then(|| {
+            resolved
+                .as_ref()
+                .and_then(|(native, _)| picture::size_of(native))
+        })
         .flatten()
         .map(|(wd, ht)| scour_ui::preview::picture_said(wd, ht, scour_ui::path::leaf(&path)));
+    drop(resolved);
     if !q.is_current(seq) {
         return;
     }
@@ -207,7 +194,12 @@ fn run_open(
                 w.set_peek_has_shot(true);
                 w.set_peek_note(slint::SharedString::new());
                 w.set_peek_shot_said(said.unwrap_or_default().into());
+                // A thumbnailer was slower than what was seen in the file.
+                if seen && w.get_peek_flowing() {
+                    crate::flowing::clear(&w);
+                }
             }
+            None if seen => w.invoke_peek_unpictured(),
             None if w.get_peek_text().is_empty() => {
                 w.set_peek_note((if waiting { reading } else { nothing }).into());
             }
@@ -221,7 +213,7 @@ fn install_doc(
     seq: u64,
     path: String,
     source: PathBuf,
-    info: scour_preview::doc::DocInfo,
+    info: pages::DocInfo,
     px: u32,
     initial: Vec<(usize, RgbaBuf)>,
 ) {
@@ -281,6 +273,7 @@ fn worker() -> &'static Arc<Queue> {
                             waiting_on_service,
                             reading_note,
                             nothing_note,
+                            seen,
                             weak,
                         } => {
                             if q.is_current(seq) {
@@ -294,6 +287,7 @@ fn worker() -> &'static Arc<Queue> {
                                     waiting_on_service,
                                     reading_note,
                                     nothing_note,
+                                    seen,
                                     weak,
                                 );
                             }
@@ -310,9 +304,8 @@ fn worker() -> &'static Arc<Queue> {
                                 if !q.is_current(seq) {
                                     break;
                                 }
-                                let Some(buf) =
-                                    scour_preview::doc::render_page(&source, (idx + 1) as u32, px)
-                                        .and_then(page_to_buf)
+                                let Some(buf) = pages::render_page(&source, (idx + 1) as u32, px)
+                                    .and_then(pixels::of)
                                 else {
                                     continue;
                                 };
@@ -448,6 +441,7 @@ pub fn request(w: &MainWindow, req: Request<'_>) {
     let waiting_on_service = req.waiting_on_service;
     let reading_note = req.reading_note;
     let nothing_note = req.nothing_note;
+    let seen = req.seen;
     let weak = w.as_weak();
     worker().push_open(|seq| Task::Open {
         seq,
@@ -458,6 +452,7 @@ pub fn request(w: &MainWindow, req: Request<'_>) {
         waiting_on_service,
         reading_note,
         nothing_note,
+        seen,
         weak,
     });
 }
@@ -488,6 +483,7 @@ mod tests {
             waiting_on_service: false,
             reading_note: String::new(),
             nothing_note: String::new(),
+            seen: false,
             weak: slint::Weak::default(),
         });
         q.push_pages(Task::Pages {
@@ -507,6 +503,7 @@ mod tests {
             waiting_on_service: false,
             reading_note: String::new(),
             nothing_note: String::new(),
+            seen: false,
             weak: slint::Weak::default(),
         });
         assert!(!q.is_current(s1));

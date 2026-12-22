@@ -97,6 +97,7 @@ pub(crate) fn facet_json(r: &FacetResponse, added: bool) -> serde_json::Value {
                     FacetBy::Ext { .. } => "ext",
                     FacetBy::Dir { .. } => "dir",
                     FacetBy::Age { .. } => "age",
+                    FacetBy::Size { .. } => "size",
                 },
                 "facets": g.facets.iter()
                     .map(|f| serde_json::json!({ "key": f.key, "count": f.count }))
@@ -105,6 +106,7 @@ pub(crate) fn facet_json(r: &FacetResponse, added: bool) -> serde_json::Value {
             match &g.by {
                 FacetBy::Ext { top } => out["top"] = serde_json::json!(top),
                 FacetBy::Age { edges } => out["edges"] = serde_json::json!(edges),
+                FacetBy::Size { edges } => out["edges"] = serde_json::json!(edges),
                 _ => {}
             }
             out

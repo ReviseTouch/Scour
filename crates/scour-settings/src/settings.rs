@@ -115,6 +115,11 @@ pub struct Settings {
     /// Zero is the service's own, 1024.
     #[serde(default)]
     pub database_max_mb: u32,
+    /// Entries inside a `.zip` archive larger than this many megabytes
+    /// (uncompressed) show a size warning instead of being unpacked for
+    /// preview. Zero is the default, 16.
+    #[serde(default)]
+    pub zip_preview_max_mb: u32,
     /// Never ask GitHub whether a newer release is out. Asked once a day
     /// unless this is set: the one request Scour makes to the internet, and
     /// nothing is downloaded.
@@ -191,10 +196,27 @@ pub struct Settings {
     /// mistake is forgiven anywhere in a match that begins at a word.
     #[serde(default)]
     pub typos_strict: bool,
+    /// Whose files a search is about, in every face: `""` the whole system's,
+    /// `mine` a person's own. Only what is shown: everything is indexed the same.
+    #[serde(default)]
+    pub reach: String,
     /// A filter's header in the query bar written out (`dm:`) rather than drawn
     /// as a picture (a clock). Pictures by default.
     #[serde(default)]
     pub field_words: bool,
+    /// The few applications a query of plain words names, above the files,
+    /// switched off. `app:` lists them all the same. On by default.
+    #[serde(default)]
+    pub apps_above_off: bool,
+    /// A file's row no longer says how many files share its exact size. On by
+    /// default: nothing is read for it, only counted.
+    #[serde(default)]
+    pub copies_off: bool,
+    /// From how many megabytes up a row says it; zero is the service's own, 1.
+    /// Below a megabyte a shared size is mostly chance: 2,703 files of exactly
+    /// 4,096 bytes, measured here, are not copies of each other.
+    #[serde(default)]
+    pub copies_min_mb: u32,
     /// Whether the duplicates panel in the report is open. Closed by default: opening
     /// the report must not also hunt duplicates over thirty thousand candidates.
     #[serde(default)]
@@ -267,6 +289,11 @@ impl Settings {
             _ => 60,
         };
         std::time::Duration::from_secs(seconds)
+    }
+
+    /// Whether a search shows a person's own files only. See [`Settings::reach`].
+    pub fn own_only(&self) -> bool {
+        self.reach == "mine"
     }
 
     /// How long a face in use waits between refreshes. See [`Settings::refresh_every`].
@@ -347,6 +374,15 @@ impl Settings {
             _ => {}
         }
         self
+    }
+
+    /// Maximum uncompressed bytes unpacked to preview a `.zip` entry (`16 MiB` when `0`).
+    pub fn zip_preview_max_bytes(&self) -> u64 {
+        let mb = match self.zip_preview_max_mb {
+            0 => 16,
+            n => u64::from(n),
+        };
+        mb << 20
     }
 
     /// Read them, or start from nothing. A missing, unreadable or unparsable file is

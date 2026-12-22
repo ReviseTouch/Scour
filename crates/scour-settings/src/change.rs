@@ -37,7 +37,14 @@ pub struct Change {
     /// `text`, or `""` to draw. See [`Settings::office_view`].
     pub office_view: Option<String>,
     pub typos_strict: Option<bool>,
+    pub reach: Option<String>,
     pub field_words: Option<bool>,
+    /// See [`Settings::apps_above_off`].
+    pub apps_above_off: Option<bool>,
+    /// See [`Settings::copies_off`].
+    pub copies_off: Option<bool>,
+    /// See [`Settings::copies_min_mb`].
+    pub copies_min_mb: Option<u32>,
     pub dupes_open: Option<bool>,
     pub key_hint_seen: Option<bool>,
     /// A BCP-47 tag, or `""` to hand the decision back to the config file and the
@@ -87,6 +94,8 @@ pub struct Change {
     pub content_max_mb: Option<u32>,
     /// See [`Settings::database_max_mb`].
     pub database_max_mb: Option<u32>,
+    /// See [`Settings::zip_preview_max_mb`].
+    pub zip_preview_max_mb: Option<u32>,
     /// See [`Settings::updates_off`].
     pub updates_off: Option<bool>,
     /// Whether the preview panel stays open. See [`Settings::preview`].
@@ -208,8 +217,21 @@ impl Change {
         if let Some(v) = self.typos_strict {
             to.typos_strict = v;
         }
+        // One word means something; a wrong one must not hide files.
+        if let Some(v) = self.reach {
+            to.reach = if v == "mine" { v } else { String::new() };
+        }
         if let Some(v) = self.field_words {
             to.field_words = v;
+        }
+        if let Some(v) = self.apps_above_off {
+            to.apps_above_off = v;
+        }
+        if let Some(v) = self.copies_off {
+            to.copies_off = v;
+        }
+        if let Some(v) = self.copies_min_mb {
+            to.copies_min_mb = v;
         }
         if let Some(v) = self.key_hint_seen {
             to.key_hint_seen = v;
@@ -293,6 +315,9 @@ impl Change {
         }
         if let Some(v) = self.database_max_mb {
             to.database_max_mb = v;
+        }
+        if let Some(v) = self.zip_preview_max_mb {
+            to.zip_preview_max_mb = v;
         }
         if let Some(v) = self.updates_off {
             to.updates_off = v;

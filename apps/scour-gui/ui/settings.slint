@@ -84,7 +84,7 @@ component KeyTable inherits Card {
                             : l.keys == "" ? root.none-word : l.keys;
                         color: root.waiting == l.id && l.id != "" ? Theme.ink-2
                             : l.keys == "" ? Theme.ink-3 : Theme.q-key;
-                        font-family: (root.waiting == l.id && l.id != "") || l.keys == "" ? "" : Fonts.mono;
+                        font-family: (root.waiting == l.id && l.id != "") || l.keys == "" ? "" : Fonts.keys;
                         font-size: (root.waiting == l.id && l.id != "") || l.keys == "" ? Fonts.small : 11.5px;
                         vertical-alignment: center;
                         overflow: elide;
@@ -141,6 +141,7 @@ export component SettingsPage inherits Rectangle {
     in property <string> set-autostart;
     in property <string> set-autostart-note;
     in property <[string]> grid-labels;
+    in property <bool> autostart-offered;
     in property <bool> autostart-on;
     callback autostart-picked(bool);
     in property <string> set-language;
@@ -227,6 +228,11 @@ export component SettingsPage inherits Rectangle {
     in property <[string]> typos-labels;
     in property <string> typos-choice;
     callback typos-picked(string);
+    in property <bool> own-only;
+    in property <[string]> reach-words;
+    in property <string> set-reach;
+    in property <string> set-reach-note;
+    callback reach-picked(bool);
     in property <string> set-typos-rule;
     in property <string> set-typos-rule-note;
     in property <[string]> typos-rule-labels;
@@ -237,6 +243,16 @@ export component SettingsPage inherits Rectangle {
     in property <[string]> field-words-labels;
     in property <bool> field-words;
     callback field-words-picked(bool);
+    in property <string> set-apps-above;
+    in property <string> set-apps-above-note;
+    in property <bool> apps-above;
+    callback apps-above-picked(bool);
+    // A size held by several files said beside it, `×3`, and from what size
+    // up: `off`, or the floor in megabytes, `0` the service's own.
+    in property <string> set-copies;
+    in property <string> set-copies-note;
+    in property <[string]> copies-labels;
+    in property <string> copies-choice;
     in property <string> set-tabs;
     in property <string> set-tabs-note;
     in property <bool> tabs-on;
@@ -387,6 +403,9 @@ export component SettingsPage inherits Rectangle {
     in property <string> set-database-max;
     in property <string> set-database-max-note;
     in property <string> database-max-choice;
+    in property <string> set-zip-preview-max;
+    in property <string> set-zip-preview-max-note;
+    in property <string> zip-preview-max-choice;
     in property <bool> texts-ahead-on;
     in property <string> set-texts-move;
     callback texts-move();
@@ -584,6 +603,20 @@ export component SettingsPage inherits Rectangle {
                                 // A service starts with Windows anyway.
                                 if !root.service-active: Rectangle { height: Theme.hair; background: Theme.line; }
                                 if !root.service-active: SettingRow {
+                                    label: root.set-autostart;
+                                    note: root.set-autostart-note;
+                                    Choice {
+                                        labels: root.grid-labels;
+                                        values: ["on", "off"];
+                                        value: root.autostart-on ? "on" : "off";
+                                        picked(v) => { root.autostart-picked(v == "on"); }
+                                    }
+                                }
+                            }
+                            // A Mac has no service to move into: only the
+                            // starting at login, which also holds its key.
+                            if root.autostart-offered && !root.service-offered: Card {
+                                SettingRow {
                                     label: root.set-autostart;
                                     note: root.set-autostart-note;
                                     Choice {
@@ -821,6 +854,17 @@ export component SettingsPage inherits Rectangle {
                             spacing: 6px;
                             Card {
                                 SettingRow {
+                                    label: root.set-reach;
+                                    note: root.set-reach-note;
+                                    Choice {
+                                        labels: root.reach-words;
+                                        values: ["mine", ""];
+                                        value: root.own-only ? "mine" : "";
+                                        picked(v) => { root.reach-picked(v == "mine"); }
+                                    }
+                                }
+                                Rectangle { height: Theme.hair; background: Theme.line; }
+                                SettingRow {
                                     label: root.set-accents;
                                     note: root.set-accents-note;
                                     Choice {
@@ -861,6 +905,28 @@ export component SettingsPage inherits Rectangle {
                                         values: ["icons", "words"];
                                         value: root.field-words ? "words" : "icons";
                                         picked(v) => { root.field-words-picked(v == "words"); }
+                                    }
+                                }
+                                Rectangle { height: Theme.hair; background: Theme.line; }
+                                SettingRow {
+                                    label: root.set-apps-above;
+                                    note: root.set-apps-above-note;
+                                    Choice {
+                                        labels: root.grid-labels;
+                                        values: ["on", "off"];
+                                        value: root.apps-above ? "on" : "off";
+                                        picked(v) => { root.apps-above-picked(v == "on"); }
+                                    }
+                                }
+                                Rectangle { height: Theme.hair; background: Theme.line; }
+                                SettingRow {
+                                    label: root.set-copies;
+                                    note: root.set-copies-note;
+                                    Choice {
+                                        labels: root.copies-labels;
+                                        values: ["off", "0", "10", "100"];
+                                        value: root.copies-choice;
+                                        picked(v) => { root.perf-picked("copies", v); }
                                     }
                                 }
                                 Rectangle { height: Theme.hair; background: Theme.line; }
@@ -1263,7 +1329,7 @@ export component SettingsPage inherits Rectangle {
             if root.key-bound: Text {
                 text: root.key-state;
                 color: Theme.q-key;
-                font-family: Fonts.mono;
+                font-family: Fonts.keys;
                 font-size: 11.5px;
             }
             if !root.key-bound: Text {
@@ -1340,7 +1406,7 @@ export component SettingsPage inherits Rectangle {
                             : root.key-typed != "" ? root.key-typed : root.key-hint;
                         color: root.hotkey-waiting ? Theme.ink-2
                             : root.key-typed != "" ? Theme.q-key : Theme.ink-3;
-                        font-family: !root.hotkey-waiting && root.key-typed != "" ? Fonts.mono : "";
+                        font-family: !root.hotkey-waiting && root.key-typed != "" ? Fonts.keys : "";
                         font-size: !root.hotkey-waiting && root.key-typed != "" ? 11.5px : Fonts.small;
                     }
                     key-touch := TouchArea {
@@ -1593,6 +1659,17 @@ export component SettingsPage inherits Rectangle {
                                         values: ["256", "0", "4096", "16384"];
                                         value: root.database-max-choice;
                                         picked(v) => { root.perf-picked("database-max", v); }
+                                    }
+                                }
+                                Rectangle { height: Theme.hair; background: Theme.line; }
+                                SettingRow {
+                                    label: root.set-zip-preview-max;
+                                    note: root.set-zip-preview-max-note;
+                                    Choice {
+                                        labels: ["4 MB", "16 MB", "64 MB", "256 MB"];
+                                        values: ["4", "0", "64", "256"];
+                                        value: root.zip-preview-max-choice;
+                                        picked(v) => { root.perf-picked("zip-preview-max", v); }
                                     }
                                 }
                             }

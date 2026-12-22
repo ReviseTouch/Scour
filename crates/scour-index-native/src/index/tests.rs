@@ -5,7 +5,7 @@ use crate::segment::Live;
 use scour_core::{Change, Entry, Hit, Index, Maintenance, SearchRequest, SourceId};
 use std::path::{Path, PathBuf};
 
-fn row(source: u32, path: &str, size: i64) -> Entry {
+pub(super) fn row(source: u32, path: &str, size: i64) -> Entry {
     Entry {
         id: scour_core::EntryId::path_hash(SourceId(source), path),
         path: path.to_owned(),
@@ -18,14 +18,14 @@ fn row(source: u32, path: &str, size: i64) -> Entry {
     }
 }
 
-fn commit_rows(index: &NativeIndex, rows: impl IntoIterator<Item = Entry>) {
+pub(super) fn commit_rows(index: &NativeIndex, rows: impl IntoIterator<Item = Entry>) {
     index
         .apply(&mut rows.into_iter().map(Change::Upsert))
         .expect("apply rows");
     index.commit().expect("commit rows");
 }
 
-fn hits(index: &NativeIndex) -> Vec<Hit> {
+pub(super) fn hits(index: &NativeIndex) -> Vec<Hit> {
     index
         .search(&SearchRequest {
             page: scour_core::Page::new(0, 100),
@@ -35,20 +35,20 @@ fn hits(index: &NativeIndex) -> Vec<Hit> {
         .hits
 }
 
-fn publish_rows(index: &NativeIndex, rows: impl IntoIterator<Item = Entry>) {
+pub(super) fn publish_rows(index: &NativeIndex, rows: impl IntoIterator<Item = Entry>) {
     index
         .apply(&mut rows.into_iter().map(Change::Upsert))
         .expect("apply rows");
     index.publish().expect("publish rows");
 }
 
-fn paths(index: &NativeIndex) -> Vec<String> {
+pub(super) fn paths(index: &NativeIndex) -> Vec<String> {
     let mut out: Vec<String> = hits(index).into_iter().map(|h| h.path).collect();
     out.sort();
     out
 }
 
-fn segment_files(dir: &Path) -> Vec<String> {
+pub(super) fn segment_files(dir: &Path) -> Vec<String> {
     let mut out: Vec<String> = std::fs::read_dir(dir)
         .expect("read dir")
         .filter_map(|e| e.ok()?.file_name().into_string().ok())
@@ -221,6 +221,42 @@ fn a_pass_counts_what_it_wrote_and_not_what_it_found_unchanged() {
     assert_eq!(index.fresh(generation + 1), 0);
 }
 
+/// A walk whose `stat` of a file failed knows the name and nothing else: the row
+/// keeps what it had, and a name not seen before is still found.
+#[test]
+fn a_failed_stat_leaves_the_row_it_could_not_read() {
+    let tmp = tempfile::tempdir().expect("tmpdir");
+    let index = NativeIndex::open_or_create(tmp.path()).expect("create");
+    commit_rows(&index, [row(0, "/w/a.txt", 7)]);
+    let generation = index.begin_generation().expect("generation");
+    publish_rows(&index, [row(0, "/w/a.txt", 0), row(0, "/w/b.txt", 0)]);
+    index
+        .sweep(
+            SourceId(0),
+            &["/w".to_string()],
+            generation,
+            &scour_core::PrefixSet::default(),
+        )
+        .expect("sweep");
+    assert_eq!(paths(&index), ["/w/a.txt", "/w/b.txt"]);
+    let a = hits(&index).into_iter().find(|h| h.path == "/w/a.txt");
+    assert_eq!(a.expect("a.txt").meta.size, 7);
+}
+
+/// Every file's name is in here, and an index an older version made is mended.
+#[cfg(unix)]
+#[test]
+fn the_index_is_its_owners_alone() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let tmp = tempfile::tempdir().expect("tmpdir");
+    let dir = tmp.path().join("native");
+    std::fs::create_dir(&dir).expect("mkdir");
+    std::fs::set_permissions(&dir, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let _index = NativeIndex::open_or_create(&dir).expect("open");
+    let mode = std::fs::metadata(&dir).expect("stat").permissions().mode();
+    assert_eq!(mode & 0o777, 0o700);
+}
+
 #[test]
 fn traced_rows_are_counted_by_the_folder_six_levels_down() {
     let paths: Vec<String> = [
@@ -349,7 +385,7 @@ fn restore_blocked_file(path: &Path, saved: &Path) {
     std::fs::rename(saved, path).expect("restore file");
 }
 
-fn two_segment_index(dir: &Path) -> std::sync::Arc<NativeIndex> {
+pub(super) fn two_segment_index(dir: &Path) -> std::sync::Arc<NativeIndex> {
     let index = std::sync::Arc::new(NativeIndex::open_or_create(dir).expect("create"));
     commit_rows(&index, [row(0, "/w/victim.txt", 1)]);
     commit_rows(&index, [row(0, "/w/keeper.txt", 2)]);
@@ -898,4 +934,61 @@ fn an_empty_commit_retries_a_fold_manifest_failure() {
     let reopened = NativeIndex::open_or_create(tmp.path()).expect("reopen");
     assert_eq!(reopened.stats().expect("stats").segments, 1);
     assert_eq!(hits(&reopened).len(), 2);
+}
+
+#[test]
+fn reopened_multi_source_index_removes_leaves_on_second_source_and_counts_shared_sizes() {
+    let tmp = tempfile::tempdir().expect("tmpdir");
+    {
+        let index = NativeIndex::open_or_create(tmp.path()).expect("open");
+        index
+            .apply(
+                &mut [
+                    Change::Upsert(row(0, "/home/a.bin", 2_000_000)),
+                    Change::Upsert(row(1, "/mnt/depo/b.bin", 2_000_000)),
+                    Change::Upsert(row(1, "/mnt/depo/c.bin", 999)),
+                    Change::Upsert(row(0, "/home/.gitignore", 12)),
+                    Change::Upsert(row(0, "/home/x.averylongextension", 34)),
+                ]
+                .into_iter(),
+            )
+            .expect("apply");
+        index.commit().expect("commit");
+    }
+    let reopened = NativeIndex::open_or_create(tmp.path()).expect("reopen");
+    let shared = reopened
+        .shared_sizes(1_048_576, &|| false)
+        .expect("shared sizes");
+    assert_eq!(shared.get(&2_000_000), Some(&2));
+    assert!(!shared.contains_key(&999));
+
+    // Stage a row on source 0 first, then delete a leaf on source 1.
+    reopened
+        .apply(
+            &mut [
+                Change::Upsert(row(0, "/home/new.txt", 10)),
+                Change::RemoveSubtree {
+                    path: "/mnt/depo/b.bin".into(),
+                },
+            ]
+            .into_iter(),
+        )
+        .expect("apply after reopen");
+    reopened.commit().expect("commit after reopen");
+    assert!(!hits(&reopened).iter().any(|h| h.path == "/mnt/depo/b.bin"));
+
+    let dotfile = reopened
+        .search(&SearchRequest {
+            query: scour_query::parse("*.gitignore"),
+            ..SearchRequest::default()
+        })
+        .expect("search dotfile");
+    assert_eq!(dotfile.hits.len(), 1);
+    let long_ext = reopened
+        .search(&SearchRequest {
+            query: scour_query::parse("*.averylongextension"),
+            ..SearchRequest::default()
+        })
+        .expect("search long ext");
+    assert_eq!(long_ext.hits.len(), 1);
 }

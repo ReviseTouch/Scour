@@ -43,8 +43,21 @@ impl Plan {
 /// out, when nobody wrote any; plugged-in and network disks once chosen, or as
 /// [`Settings::removable`] and [`Settings::network`] say; folders added from a
 /// face, unless a disk already holds them.
-/// With no disk found at all, the configuration's own default.
+/// With no disk found at all, the configuration's own default — and on a Mac
+/// always, the home folder there, with every disk to be chosen: a Mac's disk
+/// is mostly the system's own files, and its people's are in their homes.
 pub fn plan(
+    config: &Config,
+    volumes: &[Volume],
+    settings: &Settings,
+    later: &HashSet<String>,
+) -> Plan {
+    plan_for(cfg!(target_os = "macos"), config, volumes, settings, later)
+}
+
+/// [`plan`] on a Mac, or anywhere else.
+fn plan_for(
+    mac: bool,
     config: &Config,
     volumes: &[Volume],
     settings: &Settings,
@@ -55,11 +68,16 @@ pub fn plan(
     } else {
         Vec::new()
     };
-    let mut sources = given.clone();
+    let to_choose = mac || config.sources_given();
+    let mut sources = if mac {
+        config.sources.clone()
+    } else {
+        given.clone()
+    };
     let mut system = HashSet::new();
     let mut disks = Vec::new();
     for v in volumes {
-        let state = state_of(v, &given, config.sources_given(), settings, later);
+        let state = state_of(v, &given, to_choose, settings, later);
         if matches!(state, DiskState::Auto | DiskState::Chosen) {
             sources.push(source_of(v));
             if v.kind == Kind::System {
@@ -106,6 +124,9 @@ pub fn plan(
 /// and the name the default source always had, so its rows stay.
 fn home_apart(config: &Config, sources: &[SourceCfg], volumes: &[Volume]) -> Option<SourceCfg> {
     let home = config.sources.iter().find(|s| s.name == "home")?;
+    if sources.iter().any(|s| s.name == home.name) {
+        return None;
+    }
     let [root] = home.roots.as_slice() else {
         return None;
     };

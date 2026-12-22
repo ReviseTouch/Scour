@@ -149,6 +149,16 @@ pub fn system_language() -> String {
     if let Some(tag) = windows_locale() {
         return tag;
     }
+    // Nor in a program a Mac starts by itself: the first of the languages chosen
+    // in System Settings, `tr-TR`. A script that says `LANG=C` still gets English.
+    #[cfg(target_os = "macos")]
+    if !["LC_ALL", "LC_MESSAGES", "LANG"]
+        .iter()
+        .any(|k| std::env::var_os(k).is_some_and(|v| !v.is_empty()))
+        && let Some(tag) = mac_language()
+    {
+        return tag;
+    }
     "en".into()
 }
 
@@ -159,6 +169,16 @@ fn windows_locale() -> Option<String> {
     // SAFETY: a buffer of LOCALE_NAME_MAX_LENGTH, its length passed with it.
     let n = unsafe { GetUserDefaultLocaleName(buf.as_mut_ptr(), buf.len() as i32) };
     let name = String::from_utf16_lossy(buf.get(..usize::try_from(n).ok()?.checked_sub(1)?)?);
+    (!name.is_empty()).then_some(name)
+}
+
+#[cfg(target_os = "macos")]
+fn mac_language() -> Option<String> {
+    use objc2_core_foundation::{CFArray, CFLocale, CFRetained, CFString};
+    let all = CFLocale::preferred_languages()?;
+    // SAFETY: CFLocaleCopyPreferredLanguages answers an array of strings.
+    let all = unsafe { CFRetained::cast_unchecked::<CFArray<CFString>>(all) };
+    let name = all.get(0)?.to_string();
     (!name.is_empty()).then_some(name)
 }
 
@@ -269,6 +289,9 @@ mod tests {
         for (k, _) in &saved {
             unsafe { std::env::remove_var(k) };
         }
+        // With none of them at all, a Mac's own choice is asked for.
+        #[cfg(target_os = "macos")]
+        assert_eq!(system_language(), mac_language().expect("a Mac names one"));
         unsafe { std::env::set_var("LANG", "C") };
         assert_eq!(system_language(), "en");
 

@@ -74,7 +74,7 @@
   /* Every write goes through `putRows` and every removal through `dropRows`,
    * so `LIST.seen` cannot drift from what the cache holds. */
 
-  const fullPath = (f) => f.path + "/" + f.name;
+  const fullPath = (f) => joinPath(f.path, f.name);
 
   /* One window, replacing those indices. Only a refresh can hold an arrival,
    * or the whole list flashes when the reading-ahead first runs. */
@@ -169,7 +169,7 @@
     LIST.exact = exact;
     if (grepReady) drawGrepMeter(false);
     empty.hidden = LIST.total !== 0;
-    if (LIST.total !== 0) similarBox.hidden = true;
+    if (LIST.total !== 0) similarBox.hidden = elsewhereBox.hidden = true;
     dropBeyond();
     dropShort();
   }
@@ -274,7 +274,7 @@
       const sized = has("size") ? [] : NARROW_SIZES;
       Promise.all([
         SERVICE.get("facets", { q: text, by: "kind,ext,age", edges: "1,7,30,365" }, signal).catch(() => null),
-        HOME && !has("under") && !has("parent") ? SERVICE.get("usage", { path: HOME, top: 4294967295, q: text }, signal).catch(() => null) : null,
+        HOME && !has("under") && !has("parent") ? SERVICE.get("usage", { path: HOME, top: 64, q: text }, signal).catch(() => null) : null,
         Promise.all(sized.map(([term]) =>
           SERVICE.get("count", { q: text + " size:" + term, cap: 1000000 }, signal).then((r) => (r.capped ? 0 : r.total)).catch(() => 0))),
       ]).then(([f, u, counts]) => {

@@ -112,6 +112,16 @@ impl Ground {
             None => wide,
         }
     }
+
+    /// Whether reading `path` would fetch data from a remote FUSE mount.
+    pub fn is_remote(&self, path: &Path) -> bool {
+        self.remote(self.lane_of(path))
+    }
+
+    /// Reader concurrency for the volume holding `path`.
+    pub fn readers_for(&self, path: &Path, cores: usize) -> usize {
+        self.readers(self.lane_of(path), cores)
+    }
 }
 
 /// Every lane this wide, for measuring: `SCOUR_GREP_READERS`.

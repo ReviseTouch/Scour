@@ -1,0 +1,49 @@
+[package]
+name        = "scour-doctext"
+description = "The words of a PDF, a legacy Office file or an e-mail, through libraries that live in a process of their own."
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# **Nothing of Scour's but a model.** Linked by `apps/scour-extractor` alone: these
+# libraries parse what anybody can put on a disk, so they run in a process
+# that may crash, and the service never links them. Pinned exactly — each
+# release of a 0.x library is a change to measure (`docs/bench/phase-0.md`).
+[dependencies]
+pdf_oxide    = { version = "=0.3.78", default-features = false }
+office_oxide = { version = "=0.1.17", default-features = false }
+# The one thing of Scour's: the model a word processor's document is drawn
+# from, which is `serde` alone and reads nothing (`crates/preview/scour-flow`).
+scour-flow   = { workspace = true }
+# Which reader a name asks for: the format table.
+scour-formats = { workspace = true }
+mail-parser  = { version = "=0.11.9", default-features = false, features = ["full_encoding"] }
+# OpenDocument's parts, read as office_oxide reads Microsoft's: the same two
+# crates at the versions it already brings, so nothing new is built.
+zip          = { version = "9.1", default-features = false, features = ["deflate"] }
+quick-xml    = "0.42"
+# Markdown, read as CommonMark with GitHub's tables, at the version Slint
+# already brings; no HTML of its own (`default-features = false`).
+pulldown-cmark = { version = "0.13.4", default-features = false }
+memchr       = { workspace = true }
+flate2       = { workspace = true }
+# A web font's packing; what a PDF's own reader already brings.
+brotli-decompressor = "6.4"
+# A notebook is JSON.
+serde_json   = { workspace = true }
+# A font's names, its letters drawn and written as a PNG: the versions Slint
+# and the image crate already bring.
+ttf-parser   = "0.25.1"
+ab_glyph     = "0.2.32"
+png          = "0.18.1"
+# The code pages a message's and an RTF document's bytes are read through.
+scour-extract = { workspace = true }
+# A 3D model's triangles, measured and drawn: Scour's own, reading what the
+# file holds and nothing of the disk.
+scour-mesh   = { workspace = true }

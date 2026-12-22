@@ -5,8 +5,9 @@ use crate::lens;
 
 /// How many stand above the files on a query of plain words.
 pub const ABOVE: usize = 3;
-/// How many `app:` lists.
-pub const ONLY: usize = 60;
+/// How many `app:` lists: every one, near enough. They are all a face shows
+/// under it, so a cut at sixty left T to Z out of `app:` alone.
+pub const ONLY: usize = 400;
 /// How many the phone's strip holds, above its files.
 pub const STRIP: usize = 4;
 
@@ -39,8 +40,24 @@ fn asked(query: &str, least: usize) -> Ask {
     let mut other = false;
     for t in lens::terms(query) {
         let raw = &query[t.start..t.end];
-        if t.field == Some("app") && !t.not {
+        // `app:`, or `a:` and `a:krita` before they are written out. What
+        // follows the colon narrows them as a word after a space does: the
+        // window leaves the caret in the capsule, and `app:krita` listed
+        // every application.
+        let long = t
+            .field
+            .is_none()
+            .then(|| crate::frame::short_kind(raw))
+            .flatten();
+        let short = long.as_deref().and_then(|l| l.strip_prefix("app:"));
+        if (t.field == Some("app") || short.is_some()) && !t.not {
             only = true;
+            let value = if t.field.is_some() {
+                t.value.as_str()
+            } else {
+                short.unwrap_or_default()
+            };
+            words.extend(value.trim_matches('"').split_whitespace().map(fold));
             continue;
         }
         let plain = t.field.is_none()
@@ -63,6 +80,15 @@ fn asked(query: &str, least: usize) -> Ask {
         return Ask::No;
     }
     Ask::Above(words)
+}
+
+/// [`ask`], with the applications above the files switched off when `above`
+/// is false — the person's setting. `app:` asks for them all the same.
+pub fn ask_with(query: &str, above: bool) -> Ask {
+    match ask(query) {
+        Ask::Above(_) if !above => Ask::No,
+        asked => asked,
+    }
 }
 
 /// One application as the rule sees it.
@@ -122,8 +148,10 @@ pub fn used(count: u32, last: i64, now: i64) -> u32 {
 }
 
 /// The indices of `items` that `words` name, best first, at most `limit`.
-/// The fit decides, then use, then the shorter name. No words is every item,
-/// by use and then by name: what `app:` alone lists.
+/// The fit decides, then use, then the shorter name: `fire` puts Firefox
+/// before Firefox Developer Edition. No words is every item, by use and then
+/// in the alphabet's order, what `app:` alone lists: by length there, before
+/// anything was started, Vim and Zed came first and the rest looked thrown.
 pub fn order(words: &[String], items: &[Named], now: i64, limit: usize) -> Vec<usize> {
     order_with(words, items, now, limit, |_| None)
 }
@@ -137,6 +165,7 @@ pub fn order_with(
     limit: usize,
     beside: impl Fn(usize) -> Option<u32>,
 ) -> Vec<usize> {
+    let shorter = !words.is_empty();
     let mut scored: Vec<(u32, u32, usize)> = items
         .iter()
         .enumerate()
@@ -155,7 +184,14 @@ pub fn order_with(
     scored.sort_by(|a, b| {
         b.0.cmp(&a.0)
             .then(b.1.cmp(&a.1))
-            .then_with(|| items[a.2].name.chars().count().cmp(&items[b.2].name.chars().count()))
+            .then_with(|| {
+                let len = |i: usize| items[i].name.chars().count();
+                if shorter {
+                    len(a.2).cmp(&len(b.2))
+                } else {
+                    std::cmp::Ordering::Equal
+                }
+            })
             .then_with(|| fold(items[a.2].name).cmp(&fold(items[b.2].name)))
     });
     scored.into_iter().take(limit).map(|(_, _, i)| i).collect()
@@ -190,7 +226,13 @@ fn pieces(name: &str) -> Vec<String> {
 /// Folded as a typed name is matched: case aside, dotted and dotless i one.
 pub fn fold(s: &str) -> String {
     s.chars()
-        .map(|c| if matches!(c, 'İ' | 'I' | 'ı') { 'i' } else { c })
+        .map(|c| {
+            if matches!(c, 'İ' | 'I' | 'ı') {
+                'i'
+            } else {
+                c
+            }
+        })
         .collect::<String>()
         .to_lowercase()
 }
@@ -218,10 +260,34 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_with_words_is_app_with_words() {
+        assert_eq!(ask("a:chrome"), Ask::Only(vec!["chrome".into()]));
+        assert_eq!(
+            ask("A:Chr web"),
+            Ask::Only(vec!["chr".into(), "web".into()])
+        );
+        assert_eq!(ask("!a:chrome"), Ask::No);
+    }
+
+    #[test]
+    fn the_setting_takes_them_off_plain_words_and_leaves_app_alone() {
+        assert!(matches!(ask_with("firefox", true), Ask::Above(_)));
+        assert_eq!(ask_with("firefox", false), Ask::No);
+        assert_eq!(ask_with("app:fire", false), Ask::Only(vec!["fire".into()]));
+        assert_eq!(ask_with("ext:pdf", true), Ask::No);
+    }
+
+    #[test]
     fn the_line_beside_a_name_says_where_it_came_from_when_that_is_news() {
-        assert_eq!(about("Web Browser", "Application", true, None), "Web Browser");
+        assert_eq!(
+            about("Web Browser", "Application", true, None),
+            "Web Browser"
+        );
         assert_eq!(about("", "Application", true, None), "Application");
-        assert_eq!(about("Image Editor", "Flatpak", false, None), "Image Editor · Flatpak");
+        assert_eq!(
+            about("Image Editor", "Flatpak", false, None),
+            "Image Editor · Flatpak"
+        );
         assert_eq!(
             about("", "Portable", false, Some("/opt/tools")),
             "Portable · /opt/tools"
@@ -238,8 +304,23 @@ mod tests {
         assert_eq!(ask("visual code"), Ask::Above(w("visual code")));
         assert_eq!(ask("İnkscape"), Ask::Above(vec!["inkscape".into()]));
         assert_eq!(ask("app: kri"), Ask::Only(w("kri")));
+        assert_eq!(ask("app:kri"), Ask::Only(w("kri")));
+        assert_eq!(ask("app:\"visual code\""), Ask::Only(w("visual code")));
+        assert_eq!(ask("a:"), Ask::Only(vec![]));
+        assert_eq!(ask("A: kri"), Ask::Only(w("kri")));
+        assert_eq!(ask("s:"), Ask::No);
         assert_eq!(ask("uygulama:"), Ask::Only(vec![]));
-        for q in ["", "f", "rapor ext:pdf", "*.pdf", "~/x", "!tmp", "a|b", "dm:7d", ":.pdf"] {
+        for q in [
+            "",
+            "f",
+            "rapor ext:pdf",
+            "*.pdf",
+            "~/x",
+            "!tmp",
+            "a|b",
+            "dm:7d",
+            ":.pdf",
+        ] {
             assert_eq!(ask(q), Ask::No, "{q}");
         }
     }
@@ -248,7 +329,16 @@ mod tests {
     fn a_phone_asks_from_the_first_letter_and_nothing_else_changes() {
         assert_eq!(ask_from_a_letter("w"), Ask::Above(w("w")));
         assert_eq!(ask_from_a_letter("İ"), Ask::Above(vec!["i".into()]));
-        for q in ["fire", "app: kri", "", "rapor ext:pdf", "*.pdf", "!tmp", "a|b", ":.pdf"] {
+        for q in [
+            "fire",
+            "app: kri",
+            "",
+            "rapor ext:pdf",
+            "*.pdf",
+            "!tmp",
+            "a|b",
+            ":.pdf",
+        ] {
             assert_eq!(ask_from_a_letter(q), ask(q), "{q}");
         }
     }
@@ -273,10 +363,30 @@ mod tests {
         let none: Vec<String> = vec![];
         let now = 100 * 86_400;
         let items = [
-            Named { name: "Files", also: &none, count: 0, last: 0 },
-            Named { name: "Firefox", also: &none, count: 3, last: now },
-            Named { name: "Fish", also: &none, count: 20, last: 0 },
-            Named { name: "Gimp", also: &none, count: 99, last: now },
+            Named {
+                name: "Files",
+                also: &none,
+                count: 0,
+                last: 0,
+            },
+            Named {
+                name: "Firefox",
+                also: &none,
+                count: 3,
+                last: now,
+            },
+            Named {
+                name: "Fish",
+                also: &none,
+                count: 20,
+                last: 0,
+            },
+            Named {
+                name: "Gimp",
+                also: &none,
+                count: 99,
+                last: now,
+            },
         ];
         assert_eq!(order(&w("fi"), &items, now, 3), vec![2, 1, 0]);
         // Twenty starts long ago weigh less than twenty this week.
@@ -290,9 +400,24 @@ mod tests {
     fn another_way_of_naming_ranks_by_its_own_score() {
         let none: Vec<String> = vec![];
         let items = [
-            Named { name: "Firefox", also: &none, count: 0, last: 0 },
-            Named { name: "Phone", also: &none, count: 0, last: 0 },
-            Named { name: "Gimp", also: &none, count: 0, last: 0 },
+            Named {
+                name: "Firefox",
+                also: &none,
+                count: 0,
+                last: 0,
+            },
+            Named {
+                name: "Phone",
+                also: &none,
+                count: 0,
+                last: 0,
+            },
+            Named {
+                name: "Gimp",
+                also: &none,
+                count: 0,
+                last: 0,
+            },
         ];
         // `ara` names none of them; the phone answers it all the same.
         let dials = |i: usize| (i == 1).then_some(60);
@@ -301,5 +426,42 @@ mod tests {
         let low = |i: usize| (i == 2).then_some(10);
         assert_eq!(order_with(&w("fi"), &items, 0, 4, low), vec![0, 2]);
         assert_eq!(order(&w("ara"), &items, 0, 4), Vec::<usize>::new());
+    }
+
+    #[test]
+    fn app_alone_before_anything_ran_is_the_alphabet_and_words_prefer_the_shorter() {
+        let none: Vec<String> = vec![];
+        let n = |name| Named {
+            name,
+            also: &none,
+            count: 0,
+            last: 0,
+        };
+        let items = [
+            n("Zed"),
+            n("CMake"),
+            n("Meld"),
+            n("Vim"),
+            n("Deste"),
+            n("Firefox Developer Edition"),
+            n("Firefox"),
+        ];
+        let names = |ix: Vec<usize>| ix.into_iter().map(|i| items[i].name).collect::<Vec<_>>();
+        assert_eq!(
+            names(order(&[], &items, 0, 10)),
+            [
+                "CMake",
+                "Deste",
+                "Firefox",
+                "Firefox Developer Edition",
+                "Meld",
+                "Vim",
+                "Zed"
+            ]
+        );
+        assert_eq!(
+            names(order(&w("fire"), &items, 0, 10)),
+            ["Firefox", "Firefox Developer Edition"]
+        );
     }
 }

@@ -168,6 +168,28 @@ fn the_page_and_the_shared_list_agree_on_the_mistaken_words() {
     );
 }
 
+/// And on what a reading passed over: the same words, in the same order.
+#[test]
+fn the_page_and_the_shared_list_agree_on_what_a_reading_passed_over() {
+    let at = PAGE
+        .find("const UNREAD_SAID = [")
+        .expect("page.html has no UNREAD_SAID");
+    let body = &PAGE[at..];
+    let body = &body[..body.find("];").expect("UNREAD_SAID does not end")];
+    let every = scour_ui::Unread {
+        too_big: 1,
+        unreadable: 1,
+        no_reader: 1,
+        locked: 1,
+        offline: 1,
+        no_text: 1,
+        broken: 1,
+    };
+    let page: Vec<&str> = body.lines().filter_map(|l| l.split('"').nth(3)).collect();
+    let shared: Vec<&str> = every.said().map(|(_, msgid)| msgid).collect();
+    assert_eq!(page, shared);
+}
+
 /// The icon beside the name and on the tab is the desktop's, decoded back
 /// to the same bytes: a `+` or a raw `#` in a data URL breaks the picture.
 #[test]
@@ -483,7 +505,8 @@ fn the_page_formats_as_the_crate_does() {
         "{}\nconst sizes = {};\nconst stamps = {};\nconst names = {};\n\
          console.log(JSON.stringify(sizes.map((n) => [sizeAt(n, \".\"), sizeAt(n, \",\")])));\n\
          console.log(JSON.stringify(stamps.map(([s, o]) => stampAt(s, o))));\n\
-         console.log(JSON.stringify(names.map(badgeOf)));\n",
+         console.log(JSON.stringify(names.map(badgeOf)));\n\
+         console.log(JSON.stringify([0, 1, 2, 3, 99, 100, 4000000000].map(twinsText)));\n",
         &PAGE[from..to],
         list(sizes.iter().map(u64::to_string).collect()),
         list(stamps.iter().map(|(s, o)| format!("[{s},{o}]")).collect()),
@@ -510,7 +533,17 @@ fn the_page_formats_as_the_crate_does() {
     let mut next = || -> serde_json::Value {
         serde_json::from_str(lines.next().expect("a line of output")).expect("JSON")
     };
-    let (said_sizes, said_stamps, said_names) = (next(), next(), next());
+    let (said_sizes, said_stamps, said_names, said_twins) = (next(), next(), next(), next());
+    for (i, n) in [0u32, 1, 2, 3, 99, 100, 4_000_000_000]
+        .into_iter()
+        .enumerate()
+    {
+        assert_eq!(
+            said_twins[i],
+            scour_ui::format::twins(n).unwrap_or_default(),
+            "{n} files of one size"
+        );
+    }
     for (i, &n) in sizes.iter().enumerate() {
         for (j, mark) in ['.', ','].into_iter().enumerate() {
             assert_eq!(
@@ -830,7 +863,7 @@ fn the_first_search_does_not_wait_for_the_kind_taxonomy() {
 #[test]
 fn sorting_does_not_recount_query_facets() {
     assert!(
-        PAGE.contains("const queryChanged = LIST.query !== text;"),
+        PAGE.contains("const queryChanged = LIST.query !== text || REACH_MOVED;"),
         "render does not distinguish a new query from a new ordering"
     );
     assert!(
@@ -1271,6 +1304,7 @@ fn every_rendered_row_fact_invalidates_the_live_row_cache() {
         "f.group",
         "f.disk",
         "f.items",
+        "f.twins",
         "under.disk",
         "under.files",
     ] {
@@ -1652,6 +1686,140 @@ fn the_pages_folder_tree_is_the_crates() {
         Ok(out) => out,
         Err(e) => {
             eprintln!("the_pages_folder_tree_is_the_crates: skipped, no node here ({e})");
+            let _ = std::fs::remove_file(&path);
+            return;
+        }
+    };
+    let _ = std::fs::remove_file(&path);
+    assert!(
+        out.status.success(),
+        "node failed: {}",
+        String::from_utf8_lossy(&out.stderr)
+    );
+    let got: Vec<Value> = serde_json::from_slice(&out.stdout).expect("the harness printed JSON");
+    assert_eq!(got.len(), want.len(), "a step missing");
+    for (i, (g, w)) in got.iter().zip(&want).enumerate() {
+        assert_eq!(g, w, "step {i} differs between the page and the crate");
+    }
+}
+
+/// A packed file's folders are the window's: the page's copy of
+/// `scour_ui::archive` (`131-archive.js`) is run under `node` through the same
+/// presses and keys over the same entries, and says the same lines after
+/// each. No node, no check.
+#[test]
+fn the_pages_archive_tree_is_the_crates() {
+    use scour_ui::archive::{Archive, Entry, Row};
+    use scour_ui::tree::Key;
+    use serde_json::{Value, json};
+
+    let from = PAGE
+        .find("  /* ---- the crate's archive ---- */")
+        .expect("the page has no block of the crate's archive");
+    let to = PAGE
+        .find("  /* ---- end of the crate's archive ---- */")
+        .expect("the block of the crate's archive has no end");
+    let e = |path: &str, size: &str, when: &str, folder: bool| Entry {
+        path: path.into(),
+        size: size.into(),
+        when: when.into(),
+        folder,
+    };
+    // A document's parts, folders never named, odd separators, names a
+    // case apart, and letters past the first plane: what orders them.
+    let sets = [
+        vec![
+            e("word/document.xml", "12 KB", "2026-11-28 13:04", false),
+            e("[Content_Types].xml", "1 KB", "", false),
+            e("_rels/.rels", "590 B", "", false),
+            e("word/media/image1.png", "88 KB", "", false),
+            e("word/_rels/document.xml.rels", "1 KB", "", false),
+            e("docProps/", "", "", true),
+            e("docProps/app.xml", "700 B", "", false),
+            e("Word/upper.xml", "1 B", "", false),
+            e("./x\\y.txt", "2 B", "", false),
+            e("Ünlü/ğ.txt", "3 B", "", false),
+            e("🙂/a", "1 B", "", false),
+            e("z/", "", "", true),
+        ],
+        vec![
+            e("project/", "", "", true),
+            e("project/src/main.rs", "4 KB", "2025-01-02 03:04", false),
+            e("project/README.md", "1 KB", "", false),
+        ],
+        vec![],
+    ];
+    let keys = [
+        ("down", Key::Down),
+        ("down", Key::Down),
+        ("right", Key::Right),
+        ("right", Key::Right),
+        ("down", Key::Down),
+        ("left", Key::Left),
+        ("left", Key::Left),
+        ("last", Key::Last),
+        ("up", Key::Up),
+        ("first", Key::First),
+        ("right", Key::Right),
+    ];
+    let row_json = |r: &Row| {
+        json!({
+            "key": r.key, "label": r.label, "depth": r.depth, "folder": r.folder,
+            "open": r.open, "may_open": r.may_open, "size": r.size, "files": r.files,
+            "when": r.when, "cursor": r.cursor,
+        })
+    };
+    let mut want: Vec<Value> = Vec::new();
+    for set in &sets {
+        let mut a = Archive::new(set);
+        want.push(json!(a.files()));
+        want.push(json!(a.rows().iter().map(row_json).collect::<Vec<_>>()));
+        for (_, key) in keys {
+            let rows = a.rows();
+            let changed = a.key(&rows, key);
+            want.push(json!([changed, a.cursor]));
+        }
+        a.press("word");
+        a.press("project/src");
+        want.push(json!(a.toggle("word/media")));
+        want.push(json!(a.toggle("[Content_Types].xml")));
+        want.push(json!(a.rows().iter().map(row_json).collect::<Vec<_>>()));
+    }
+    let sets_json: Vec<Value> = sets
+        .iter()
+        .map(|set| {
+            json!(set
+                .iter()
+                .map(|e| json!({ "path": e.path, "size": e.size, "when": e.when, "folder": e.folder }))
+                .collect::<Vec<_>>())
+        })
+        .collect();
+    let harness = format!(
+        "{block}\n\
+         const out = [];\n\
+         const row = (r) => ({{ key: r.key, label: r.label, depth: r.depth, folder: r.folder, open: r.open, may_open: r.may_open, size: r.size, files: r.files, when: r.when, cursor: r.cursor }});\n\
+         for (const set of {sets}) {{\n\
+           const a = new ArchiveTree(set);\n\
+           out.push(a.files());\n\
+           out.push(a.rows().map(row));\n\
+           for (const k of {keys}) {{ const changed = a.key(a.rows(), k); out.push([changed, a.cursor]); }}\n\
+           a.press(\"word\");\n\
+           a.press(\"project/src\");\n\
+           out.push(a.toggle(\"word/media\"));\n\
+           out.push(a.toggle(\"[Content_Types].xml\"));\n\
+           out.push(a.rows().map(row));\n\
+         }}\n\
+         console.log(JSON.stringify(out));\n",
+        block = &PAGE[from..to],
+        sets = json!(sets_json),
+        keys = json!(keys.iter().map(|(n, _)| n).collect::<Vec<_>>()),
+    );
+    let path = std::env::temp_dir().join(format!("scour-archive-check-{}.js", std::process::id()));
+    std::fs::write(&path, &harness).expect("writing the harness out");
+    let out = match std::process::Command::new("node").arg(&path).output() {
+        Ok(out) => out,
+        Err(e) => {
+            eprintln!("the_pages_archive_tree_is_the_crates: skipped, no node here ({e})");
             let _ = std::fs::remove_file(&path);
             return;
         }

@@ -48,6 +48,7 @@ pub(crate) fn wire(wiring: &Wiring) {
     }
     qwire::wire(window, state, link, cat);
     crate::foldertree::wire(window, state, link);
+    crate::archive_view::wire(window, state, link, cat);
     grep_ui::wire(window, state, link, cat);
 
     // Two buttons: one writes a file, the other opens the settings. A second
@@ -105,7 +106,7 @@ pub(crate) fn wire(wiring: &Wiring) {
             let item = |id: &str, msgid: &str, key: &str, rule: bool| MenuItem {
                 id: format!("text:{id}").into(),
                 label: t(&cat, msgid),
-                key: key.into(),
+                key: scour_ui::shortcuts::shown(key).into(),
                 rule,
                 ..Default::default()
             };
@@ -267,7 +268,7 @@ pub(crate) fn wire(wiring: &Wiring) {
         let link = Rc::clone(link);
         window.on_theme_picked(move |theme| {
             if let Some(w) = weak.upgrade() {
-                w.global::<Theme>().set_chosen(theme.clone());
+                appearance::wear(&w, &theme);
             }
             link.send(Ask::Remember {
                 change: scour_settings::Change {
@@ -377,9 +378,30 @@ pub(crate) fn wire(wiring: &Wiring) {
                     w.set_content_max_choice(value.clone());
                     change.content_max_mb = value.parse().ok();
                 }
+                // Off, or on from a floor: the rows say it again once the
+                // service has counted, which moves the list.
+                "copies" => {
+                    w.set_copies_choice(value.clone());
+                    let on = value != "off";
+                    w.set_twins_shown(on);
+                    if !on {
+                        crate::copies::clear(&w);
+                    }
+                    change.copies_off = Some(!on);
+                    if on {
+                        change.copies_min_mb = value.parse().ok();
+                    }
+                }
                 "database-max" => {
                     w.set_database_max_choice(value.clone());
                     change.database_max_mb = value.parse().ok();
+                }
+                "zip-preview-max" => {
+                    w.set_zip_preview_max_choice(value.clone());
+                    let mb = value.parse().unwrap_or(0);
+                    crate::archive_extract::set_preview_limit_mb(mb);
+                    change.zip_preview_max_mb = Some(mb);
+                    state.borrow_mut().peek_path.clear();
                 }
                 _ => {
                     w.set_fresh_choice(value.clone());
@@ -562,8 +584,29 @@ pub(crate) fn wire(wiring: &Wiring) {
     }
 
     {
+        let weak = window.as_weak();
+        let link = Rc::clone(link);
+        let cat = Rc::clone(cat);
+        window.on_peek_compare(move || {
+            let Some(w) = weak.upgrade() else { return };
+            crate::copies::compare(&w, &cat.borrow(), &link);
+        });
+    }
+    {
+        let weak = window.as_weak();
+        // A row's `×N`: its copies are listed in the preview, which follows
+        // the selection the press has just made, so it is opened if closed.
+        window.on_copies_asked(move |_| {
+            let Some(w) = weak.upgrade() else { return };
+            if !w.get_peeking() {
+                w.invoke_peek_toggled();
+            }
+        });
+    }
+    {
         let link = Rc::clone(link);
         let state = Rc::clone(state);
+        let cat = Rc::clone(cat);
         let weak = window.as_weak();
         window.on_peek_toggled(move || {
             stir(&state, &link);
@@ -571,11 +614,12 @@ pub(crate) fn wire(wiring: &Wiring) {
             let on = !w.get_peeking();
             w.set_peeking(on);
             if !on {
-                peek::clear(&w);
+                peeking::close(&w, &state, &cat.borrow());
                 w.set_peek_full(false);
+            } else {
+                // So the next tick asks about whatever is selected.
+                state.borrow_mut().peek_path.clear();
             }
-            // So the next tick asks about whatever is selected.
-            state.borrow_mut().peek_path.clear();
             link.send(Ask::Remember {
                 change: scour_settings::Change {
                     preview: Some(on),
@@ -655,7 +699,21 @@ pub(crate) fn wire(wiring: &Wiring) {
         let weak = window.as_weak();
         window.on_peek_crumb(move |path| {
             if let Some(w) = weak.upgrade() {
-                crate::search::put_term(&w, &crate::qwire::place_term(&path));
+                let target = match scour_core::path::split_archive_member(&path) {
+                    Some((arch, _)) => scour_ui::path::folder(arch).to_owned(),
+                    None => path.trim_end_matches('!').to_owned(),
+                };
+                crate::search::put_term(&w, &crate::qwire::place_term(&target));
+            }
+        });
+    }
+
+    {
+        let weak = window.as_weak();
+        let link = Rc::clone(link);
+        window.on_peek_unpictured(move || {
+            if let Some(w) = weak.upgrade() {
+                crate::peeking::ask_flow(&link, &w.get_peek_path());
             }
         });
     }
@@ -666,21 +724,21 @@ pub(crate) fn wire(wiring: &Wiring) {
         window.on_peek_native_open(move || {
             let Some(w) = weak.upgrade() else { return };
             let path = w.get_peek_path().to_string();
-            let Some(cmd) = scour_preview::quicklook(None) else {
+            let Some(cmd) = scour_show::quicklook(None) else {
                 return;
             };
-            let mut c = std::process::Command::new(&cmd[0]);
-            c.args(&cmd[1..])
-                .arg(scour_core::path::to_path(&path))
-                .stdin(std::process::Stdio::null())
-                .stdout(std::process::Stdio::null())
-                .stderr(std::process::Stdio::null());
-            // Waited for off the loop, so it leaves no zombie behind.
-            if let Ok(mut child) = c.spawn() {
-                std::thread::spawn(move || {
+            std::thread::spawn(move || {
+                let native = crate::archive_extract::staged_open_path(&path);
+                let mut c = std::process::Command::new(&cmd[0]);
+                c.args(&cmd[1..])
+                    .arg(native)
+                    .stdin(std::process::Stdio::null())
+                    .stdout(std::process::Stdio::null())
+                    .stderr(std::process::Stdio::null());
+                if let Ok(mut child) = c.spawn() {
                     let _ = child.wait();
-                });
-            }
+                }
+            });
         });
     }
 
@@ -1067,6 +1125,9 @@ pub(crate) fn wire(wiring: &Wiring) {
             // because it is worded where it arrives.
             *held.borrow_mut() = Rc::new(Catalogue::for_language(&speak));
             words(&w, &held.borrow());
+            if w.get_mac() {
+                link.send(Ask::Places);
+            }
             set_heads(&w, &table.borrow(), &held.borrow());
             link.send(Ask::Remember {
                 change: scour_settings::Change {
@@ -1152,7 +1213,7 @@ fn open_peek_menu(w: &MainWindow, cat: &Catalogue, x: f32, y: f32) -> bool {
     let item = |id: &str, msgid: &str, key: &str, off: bool| MenuItem {
         id: format!("peek:{id}").into(),
         label: t(cat, msgid),
-        key: key.into(),
+        key: scour_ui::shortcuts::shown(key).into(),
         off,
         ..Default::default()
     };

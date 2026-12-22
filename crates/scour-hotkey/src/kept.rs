@@ -8,11 +8,14 @@ use std::path::Path;
 use crate::hotkey::Error;
 use crate::key::Key;
 
-/// The key a Mac opens Scour with until somebody chooses another.
-pub const MAC_DEFAULT: &str = "super+shift+f";
+/// The key a Mac opens Scour with until somebody chooses another: Control,
+/// Option and F, the keys Windows has. A key held here is taken from every
+/// program, so it is none that programs use: Command, Shift and F is "find in
+/// all files" in editors, and the text search in Scour's own window.
+pub const MAC_DEFAULT: &str = "ctrl+alt+f";
 
 /// Why a combination cannot be registered on a Mac. A msgid.
-pub const MAC_REFUSED: &str = "A key here needs Command, Control or Option with it, and has to be a letter, a digit, a function key or a named key such as space.";
+pub const MAC_REFUSED: &str = "A key here needs Command, Control or Option with it, and has to be a letter, a digit, a punctuation mark, a function key or a named key such as space.";
 
 pub fn current(file: &Path) -> Result<Option<Key>, Error> {
     let text = match std::fs::read_to_string(file) {
@@ -26,13 +29,13 @@ pub fn current(file: &Path) -> Result<Option<Key>, Error> {
     }
     // Anything parses as a key's name; only what can be registered is one.
     match Key::parse(text) {
-        Ok(key) if key.mac().is_some() => Ok(Some(key)),
+        Ok(key) if key.mac_holdable() => Ok(Some(key)),
         _ => Err(Error::Unreadable(text.to_owned())),
     }
 }
 
 pub fn bind(file: &Path, key: &Key) -> Result<(), Error> {
-    if key.mac().is_none() {
+    if !key.mac_holdable() {
         return Err(Error::Refused(MAC_REFUSED));
     }
     write(file, &key.to_string())

@@ -364,7 +364,7 @@ impl Store {
     pub fn put(&self, key: &Key, kept: &Kept) -> io::Result<()> {
         let mut inner = self.shared.inner.lock();
         if let Kept::Words(text) = kept
-            && (inner.full || !inner.table.has_room(&key.path))
+            && (inner.full || text.len() > u32::MAX as usize || !inner.table.has_room(&key.path))
         {
             if let Some(old) = inner.table.remove(&key.path) {
                 inner.dead += u64::from(old.len);
@@ -372,6 +372,11 @@ impl Store {
             }
             inner.refuse(&key.path, text.len());
             return Ok(());
+        }
+        if let Kept::Words(text) = kept
+            && inner.pending.len().saturating_add(text.len()) > u32::MAX as usize
+        {
+            inner.seal();
         }
         let mut row = Row {
             size: key.size,
@@ -448,44 +453,61 @@ impl Store {
         let mut moved: Vec<(String, Row, Row)> = Vec::new();
         let mut written: Vec<(u32, u64)> = Vec::new();
         let mut kept_dead = 0u64;
-        let (mut fill, mut next) = (Vec::new(), self.shared.reserve()?);
-        for group in snapshot.chunk_by(|a, b| a.1.block == b.1.block) {
-            let n = group[0].1.block;
-            let Ok(text) = block::read(&self.shared.dir, n) else {
-                continue;
-            };
-            let live: u64 = group.iter().map(|(_, r)| u64::from(r.len)).sum();
-            let raw = text.len() as u64;
-            if live * KEEP_SHARE.1 >= raw * KEEP_SHARE.0 {
-                kept_dead += raw.saturating_sub(live);
-                continue;
-            }
-            for (path, row) in group {
-                let Some(words) = text_at(&text, row) else {
+        let pack_res = (|| -> io::Result<()> {
+            let (mut fill, mut next) = (Vec::new(), self.shared.reserve()?);
+            for group in snapshot.chunk_by(|a, b| a.1.block == b.1.block) {
+                let n = group[0].1.block;
+                let Ok(text) = block::read(&self.shared.dir, n) else {
                     continue;
                 };
-                let new = Row {
-                    block: next,
-                    offset: fill.len() as u32,
-                    ..*row
-                };
-                fill.extend_from_slice(words.as_bytes());
-                moved.push((path.clone(), *row, new));
-                if fill.len() >= BLOCK {
-                    written.push((
-                        next,
-                        block::write(&self.shared.dir, next, &fill, block::FAST)?,
-                    ));
-                    fill.clear();
-                    next = self.shared.reserve()?;
+                let live: u64 = group.iter().map(|(_, r)| u64::from(r.len)).sum();
+                let raw = text.len() as u64;
+                if live * KEEP_SHARE.1 >= raw * KEEP_SHARE.0 {
+                    kept_dead += raw.saturating_sub(live);
+                    continue;
+                }
+                for (path, row) in group {
+                    let Some(words) = text_at(&text, row) else {
+                        continue;
+                    };
+                    if fill.len().saturating_add(words.len()) > u32::MAX as usize {
+                        written.push((
+                            next,
+                            block::write(&self.shared.dir, next, &fill, block::FAST)?,
+                        ));
+                        fill.clear();
+                        next = self.shared.reserve()?;
+                    }
+                    let new = Row {
+                        block: next,
+                        offset: fill.len() as u32,
+                        ..*row
+                    };
+                    fill.extend_from_slice(words.as_bytes());
+                    moved.push((path.clone(), *row, new));
+                    if fill.len() >= BLOCK {
+                        written.push((
+                            next,
+                            block::write(&self.shared.dir, next, &fill, block::FAST)?,
+                        ));
+                        fill.clear();
+                        next = self.shared.reserve()?;
+                    }
                 }
             }
-        }
-        if !fill.is_empty() {
-            written.push((
-                next,
-                block::write(&self.shared.dir, next, &fill, block::FAST)?,
-            ));
+            if !fill.is_empty() {
+                written.push((
+                    next,
+                    block::write(&self.shared.dir, next, &fill, block::FAST)?,
+                ));
+            }
+            Ok(())
+        })();
+        if let Err(e) = pack_res {
+            for (n, _) in written {
+                let _ = std::fs::remove_file(block::path_of(&self.shared.dir, n));
+            }
+            return Err(e);
         }
         let gone: Vec<u32>;
         {

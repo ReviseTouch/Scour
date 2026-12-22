@@ -20,10 +20,17 @@ fn the_tiles_are_the_kinds_in_their_order_with_the_core_s_msgids() {
 
 #[test]
 fn a_value_is_keyed_as_the_facet_keys_it() {
+    for (_, all) in KIND_SPELLINGS {
+        for &s in *all {
+            assert_eq!(s, crate::lens::fold_key(s), "{s} is not in folded form");
+        }
+    }
     assert_eq!(value_key("ext", ".PDF"), "pdf");
     assert_eq!(value_key("kind", "belge"), "doc");
     assert_eq!(value_key("kind", "RESİM"), "image");
     assert_eq!(value_key("kind", "çıktı"), "build");
+    assert_eq!(value_key("kind", "ÇIKTI"), "build");
+    assert_eq!(value_key("kind", "çalıştırılabilir"), "exec");
     assert_eq!(value_key("kind", "media"), "media");
     assert_eq!(value_key("kind", "Code"), "code");
 }

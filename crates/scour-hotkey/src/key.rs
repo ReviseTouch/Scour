@@ -211,22 +211,36 @@ impl Key {
             }
             rest = &rest[close + 2..];
         }
-        if rest.is_empty() {
+        Key::from_keysym(&mods, rest)
+    }
+
+    /// The key alone as an X keysym: `f`, `quotedbl`, `Return`, `F2`. What
+    /// GNOME, COSMIC, Sway, i3, Hyprland and XFCE all write, each after its
+    /// own spelling of the modifiers.
+    pub fn keysym(&self) -> String {
+        gnome_key(&self.key)
+    }
+
+    /// A key from modifiers already read and an X keysym. `None` for no key.
+    pub fn from_keysym(mods: &[Modifier], sym: &str) -> Option<Key> {
+        if sym.is_empty() {
             return None;
         }
+        let mut mods: Vec<Modifier> = mods.to_vec();
         mods.sort();
+        mods.dedup();
         // A keysym name for punctuation, or a name from the table, or a key as is.
         let key = NAMED
             .iter()
-            .find(|(_, sym)| *sym == rest)
+            .find(|(_, name)| *name == sym)
             .map(|(c, _)| c.to_string())
             .or_else(|| {
                 SPECIAL
                     .iter()
-                    .find(|(_, sym, _)| *sym == rest)
+                    .find(|(_, name, _)| name.eq_ignore_ascii_case(sym))
                     .map(|(ours, _, _)| (*ours).to_owned())
             })
-            .or_else(|| normalise(rest))?;
+            .or_else(|| normalise(sym))?;
         Some(Key { mods, key })
     }
 
@@ -395,23 +409,23 @@ impl Key {
         }
         let key = match self.codes() {
             Some((vk, _, _)) => WinKey::Code(vk),
-            None => {
-                // `"` as typed, or `quotedbl` as GNOME spells it.
-                let mut chars = self.key.chars();
-                let c = match (chars.next(), chars.next()) {
-                    (Some(c), None) => Some(c),
-                    _ => NAMED
-                        .iter()
-                        .find(|(_, sym)| *sym == self.key)
-                        .map(|&(c, _)| c),
-                };
-                match c {
-                    Some(c) if c.is_ascii_punctuation() => WinKey::Char(c),
-                    _ => return None,
-                }
-            }
+            None => WinKey::Char(self.punctuation()?),
         };
         Some((mods, key))
+    }
+
+    /// The key as a punctuation mark: `"` as typed, or `quotedbl` as GNOME
+    /// spells it. Which key makes it is the keyboard layout's to say.
+    fn punctuation(&self) -> Option<char> {
+        let mut chars = self.key.chars();
+        let c = match (chars.next(), chars.next()) {
+            (Some(c), None) => Some(c),
+            _ => NAMED
+                .iter()
+                .find(|(_, sym)| *sym == self.key)
+                .map(|&(c, _)| c),
+        };
+        c.filter(char::is_ascii_punctuation)
     }
 
     /// Whether Scour can hold this key on Windows, one way or the other.
@@ -446,6 +460,30 @@ impl Key {
     /// for a key with no code of its own.
     pub fn mac(&self) -> Option<(u32, u32)> {
         let (_, _, code) = self.codes()?;
+        let mods = self.mac_mods();
+        (mods & !MAC_SHIFT != 0).then_some((code, mods))
+    }
+
+    /// A Mac's hot key for a punctuation mark, `ctrl+"` — the key left of 1
+    /// on a Turkish keyboard, as on Linux and Windows: Carbon's modifiers and
+    /// the character. A hot key is registered by key code, and which key
+    /// makes `"`, with which shift, is the keyboard layout's to say; the
+    /// listener asks it. `None` as for [`Key::mac`].
+    pub fn mac_char(&self) -> Option<(u32, char)> {
+        if self.codes().is_some() {
+            return None;
+        }
+        let c = self.punctuation()?;
+        let mods = self.mac_mods();
+        (mods & !MAC_SHIFT != 0).then_some((mods, c))
+    }
+
+    /// Whether a Mac can hold this key at all: by its code, or as a mark.
+    pub fn mac_holdable(&self) -> bool {
+        self.mac().is_some() || self.mac_char().is_some()
+    }
+
+    fn mac_mods(&self) -> u32 {
         let mut mods = 0;
         for m in &self.mods {
             mods |= match m {
@@ -455,7 +493,7 @@ impl Key {
                 Modifier::Shift => MAC_SHIFT,
             };
         }
-        (mods & !MAC_SHIFT != 0).then_some((code, mods))
+        mods
     }
 }
 

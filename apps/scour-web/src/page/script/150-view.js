@@ -298,7 +298,7 @@
     showDetails();              // the preview's "Details", written before the words came
     if (PEEK.on && !peek.hidden) {
       const row = focusedRow();
-      if (row && row.__row) { peekFactsOf(row.__row); peekFoundOf(row.__row); }
+      if (row && row.__row) { peekInfoOf(row.__row); peekFoundOf(row.__row); }
     }
     if (window.SCOUR && window.SCOUR.relabel) window.SCOUR.relabel();
     /* The rows carry `ago(...)` and a kind label, and the pool skips a row

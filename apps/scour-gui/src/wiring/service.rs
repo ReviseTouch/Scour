@@ -63,7 +63,8 @@ pub(crate) fn wire(wiring: &Wiring) {
         });
     }
 
-    // Starting with Windows without the service: the account's Run key.
+    // Starting at login without the service: the account's Run key on
+    // Windows, an agent of the account's on a Mac.
     {
         let weak = window.as_weak();
         window.on_autostart_picked(move |on| {
@@ -79,6 +80,8 @@ pub(crate) fn wire(wiring: &Wiring) {
     if service_mode::active() {
         std::thread::spawn(service_mode::tidy);
     }
+    #[cfg(target_os = "macos")]
+    std::thread::spawn(autostart::keep_current);
 
     // The tabs switched on or off; the tabs themselves are kept either way.
     {

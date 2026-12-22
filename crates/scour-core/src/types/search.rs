@@ -181,6 +181,16 @@ pub struct Hit {
     /// first few places. Empty for every other query.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub found: Vec<FoundLine>,
+    /// How many files the index holds of exactly this one's size, itself among
+    /// them, when that is more than one and the size is over the floor a person
+    /// chose: a copy is possible, not proven — nothing was read. Zero otherwise,
+    /// and from a service that does not count them.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub twins: u32,
+}
+
+fn is_zero(n: &u32) -> bool {
+    *n == 0
 }
 
 /// One place a `content:` query found its text in a file.
@@ -238,6 +248,7 @@ impl From<&Entry> for Hit {
             // What is under an entry is a question about the index, and this has none.
             under: None,
             found: Vec::new(),
+            twins: 0,
         }
     }
 }
@@ -271,9 +282,21 @@ pub struct SearchResponse {
     /// typing mistakes. Only when it found nothing, and only when asked to offer.
     #[serde(default)]
     pub similar: Option<Similar>,
+    /// What the same query finds beside one's own files, when only those were
+    /// asked. On a first page, and only when there is any.
+    #[serde(default)]
+    pub elsewhere: Option<Elsewhere>,
     /// How far the reading has got, on a query with `content:` in it.
     #[serde(default)]
     pub reading: Option<Reading>,
+}
+
+/// How many files a search of one's own left out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Elsewhere {
+    pub total: u64,
+    /// True when counting stopped early, so `total` is a floor.
+    pub capped: bool,
 }
 
 /// Files read for a `content:` query so far, and whether more will be.
@@ -282,6 +305,66 @@ pub struct Reading {
     /// Files opened and read.
     pub files: u64,
     pub stage: ReadingStage,
+    /// Candidates not read for their words, and why.
+    #[serde(default, skip_serializing_if = "Unread::is_empty")]
+    pub unread: Unread,
+}
+
+/// Files a reading passed over, by why: a file not read is not a file
+/// without the words.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct Unread {
+    /// Larger than the bound a person chose (`content_max_mb`).
+    pub too_big: u64,
+    /// Refused or failed when opened.
+    pub unreadable: u64,
+    /// A PDF or legacy Office document, with no document reader installed.
+    pub no_reader: u64,
+    /// Held open by a program that shares it with nobody (Windows).
+    pub locked: u64,
+    /// A cloud placeholder or a file on a fetching FUSE mount.
+    pub offline: u64,
+    /// A document that opened and holds no text: a scan.
+    pub no_text: u64,
+    /// A document that would not open: damaged, encrypted or misnamed.
+    pub broken: u64,
+    /// Not text, so no word is read in it.
+    pub binary: u64,
+    /// A picture, a sound, a video or a disk image.
+    pub media: u64,
+}
+
+impl Unread {
+    pub fn is_empty(&self) -> bool {
+        *self == Unread::default()
+    }
+
+    /// The candidates that may hold the words and were not read for them:
+    /// everything but `binary` and `media`.
+    pub fn may_hold(&self) -> u64 {
+        self.too_big
+            + self.unreadable
+            + self.no_reader
+            + self.locked
+            + self.offline
+            + self.no_text
+            + self.broken
+    }
+}
+
+impl std::ops::AddAssign for Unread {
+    fn add_assign(&mut self, other: Unread) {
+        self.too_big += other.too_big;
+        self.unreadable += other.unreadable;
+        self.no_reader += other.no_reader;
+        self.locked += other.locked;
+        self.offline += other.offline;
+        self.no_text += other.no_text;
+        self.broken += other.broken;
+        self.binary += other.binary;
+        self.media += other.media;
+    }
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -324,6 +407,12 @@ pub enum FacetBy {
     /// than, anything past the last in one keyed `older`. Keys are the edges as text.
     Age {
         edges: Vec<u32>,
+    },
+    /// How large the matching rows are, as `size:` reads a row: its own size, a
+    /// folder's entry included. `edges` are **bytes**, ascending; a row lands in
+    /// the first band whose edge it is not larger than, past the last in `larger`.
+    Size {
+        edges: Vec<u64>,
     },
 }
 
@@ -489,6 +578,7 @@ mod tests {
             meta: Meta::UNKNOWN,
             under: None,
             found: Vec::new(),
+            twins: 0,
         };
         assert_eq!(h.name(), "c.txt");
     }

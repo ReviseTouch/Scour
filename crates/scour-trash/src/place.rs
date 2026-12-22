@@ -1,9 +1,9 @@
 //! Which trash a file goes to: the home one, or its own volume's.
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 use std::path::{Path, PathBuf};
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(super) fn home_trash() -> Option<PathBuf> {
     let base = match std::env::var_os("XDG_DATA_HOME") {
         Some(v) if !v.is_empty() => PathBuf::from(v),
@@ -12,7 +12,7 @@ pub(super) fn home_trash() -> Option<PathBuf> {
     Some(base.join("Trash"))
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 /// The trash at the top of the volume a path lives on. `.Trash/$uid` only when
 /// `.Trash` is a real directory with the sticky bit, else `.Trash-$uid`.
 pub(super) fn volume_trash(path: &Path) -> Option<PathBuf> {
@@ -35,7 +35,7 @@ pub(super) fn volume_trash(path: &Path) -> Option<PathBuf> {
     own_dir(&own, uid).then_some(own)
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 /// Make the directory if it is not there, and say whether it is this account's
 /// own: a real directory, not a link, owned by `uid`. `.Trash` is writable by
 /// everyone and the top of a shared disk often is, so anyone can make the
@@ -49,7 +49,7 @@ pub(super) fn own_dir(dir: &Path, uid: u32) -> bool {
         .is_ok_and(|md| md.is_dir() && !md.file_type().is_symlink() && md.uid() == uid)
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 /// Walk up until the device number changes: that is the mount point.
 fn mount_point_of(path: &Path) -> Option<PathBuf> {
     use std::os::unix::fs::MetadataExt;
@@ -66,7 +66,7 @@ fn mount_point_of(path: &Path) -> Option<PathBuf> {
     }
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 /// Which trash directory is this, and what is the volume under it?
 pub(super) fn top_dir_of(trash: &Path) -> Option<PathBuf> {
     let name = trash.file_name()?.to_string_lossy().into_owned();
@@ -80,7 +80,7 @@ pub(super) fn top_dir_of(trash: &Path) -> Option<PathBuf> {
     None
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(super) fn same_device(a: &Path, b: &Path) -> bool {
     use std::os::unix::fs::MetadataExt;
     // The trash may not exist yet: ask the nearest parent that does.
@@ -99,7 +99,7 @@ pub(super) fn same_device(a: &Path, b: &Path) -> bool {
     }
 }
 
-#[cfg(unix)]
+#[cfg(all(unix, not(target_os = "macos")))]
 pub(super) fn absolute(path: &Path) -> PathBuf {
     if path.is_absolute() {
         path.to_path_buf()

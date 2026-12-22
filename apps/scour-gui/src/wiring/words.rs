@@ -30,6 +30,23 @@ pub(crate) fn wire(wiring: &Wiring) {
     {
         let weak = window.as_weak();
         let link = Rc::clone(link);
+        window.on_apps_above_picked(move |on| {
+            if let Some(w) = weak.upgrade() {
+                w.set_apps_above(on);
+                // Laid out again for the query in sight.
+                super::apps::follow(&w, &w.get_query());
+            }
+            link.send(Ask::Remember {
+                change: scour_settings::Change {
+                    apps_above_off: Some(!on),
+                    ..Default::default()
+                },
+            });
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let link = Rc::clone(link);
         window.on_typos_strict_picked(move |strict| {
             if let Some(w) = weak.upgrade() {
                 w.set_typos_strict(strict);
@@ -44,6 +61,24 @@ pub(crate) fn wire(wiring: &Wiring) {
             link.send(Ask::Remember {
                 change: scour_settings::Change {
                     typos_strict: Some(strict),
+                    ..Default::default()
+                },
+            });
+        });
+    }
+    {
+        let weak = window.as_weak();
+        let link = Rc::clone(link);
+        let state = Rc::clone(state);
+        window.on_reach_picked(move |own| {
+            if let Some(w) = weak.upgrade() {
+                w.set_own_only(own);
+            }
+            // The list is asked again when the service has answered this.
+            state.borrow_mut().reach_asked = true;
+            link.send(Ask::Remember {
+                change: scour_settings::Change {
+                    reach: Some(if own { "mine" } else { "" }.to_owned()),
                     ..Default::default()
                 },
             });

@@ -10,9 +10,13 @@ use std::cell::RefCell;
 use std::rc::Rc;
 
 use i_slint_common::styled_text::{FormattedSpan, Style, StyledTextParagraph};
-use scour_flow::{Align, Block, Flow, Locale, Marks, Para, Sheet};
+use scour_show::flow::{Align, Block, Flow, Locale, Marks, Para, Sheet};
 
+use crate::pixels::{self, RgbaBuf};
 use crate::ui::{FlowCell, FlowRow, GridCellView, GridRowView, MainWindow};
+use std::sync::atomic::{AtomicU64, Ordering};
+
+static FLOW_GEN: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     /// The book on show, and how its numbers are punctuated: a tab picks a
@@ -90,11 +94,12 @@ fn has_find(block: &Block, m: &Marks) -> bool {
     }
 }
 
-/// Draw `flow` for `path`, which the preview is showing, in `language`.
-pub fn show(w: &MainWindow, path: &str, flow: Flow, language: &str) {
+/// Draw `flow` for `path`, which the preview is showing, in `cat`'s words.
+pub fn show(w: &MainWindow, path: &str, mut flow: Flow, cat: &scour_i18n::Catalogue) {
     let started = std::time::Instant::now();
+    flow.say(&|msgid| crate::worded(cat, msgid));
     let blocks = flow.blocks.len();
-    draw(w, path, flow, language);
+    draw(w, path, flow, cat.language());
     crate::trace(&format!(
         "flow: {blocks} blocks drawn in {:.1} ms, {:.1} ms after it was asked",
         started.elapsed().as_secs_f64() * 1e3,
@@ -103,6 +108,7 @@ pub fn show(w: &MainWindow, path: &str, flow: Flow, language: &str) {
 }
 
 fn draw(w: &MainWindow, path: &str, flow: Flow, language: &str) {
+    let generation = FLOW_GEN.fetch_add(1, Ordering::AcqRel) + 1;
     TEXT.with(|t| *t.borrow_mut() = flow.plain_text(&Locale::of(language)));
     DRAWN.with(|d| *d.borrow_mut() = path.to_owned());
     let marks = found_words(w);
@@ -186,9 +192,15 @@ fn draw(w: &MainWindow, path: &str, flow: Flow, language: &str) {
         .name("scour-flow-pictures".into())
         .spawn(move || {
             for (row, data) in pictures {
+                if FLOW_GEN.load(Ordering::Acquire) != generation {
+                    break;
+                }
                 let Some(buf) = decode(&data) else { continue };
                 let (weak, path) = (weak.clone(), path.clone());
                 let _ = slint::invoke_from_event_loop(move || {
+                    if FLOW_GEN.load(Ordering::Acquire) != generation {
+                        return;
+                    }
                     let Some(w) = weak.upgrade() else { return };
                     if w.get_peek_path().as_str() != path || !w.get_peek_flowing() {
                         return;
@@ -231,6 +243,7 @@ impl Card {
 
 /// Back to nothing: another file, or none.
 pub fn clear(w: &MainWindow) {
+    FLOW_GEN.fetch_add(1, Ordering::AcqRel);
     TEXT.with(|t| t.borrow_mut().clear());
     DRAWN.with(|d| d.borrow_mut().clear());
     if w.get_peek_flow_marks().row_count() > 0 {
@@ -300,7 +313,7 @@ pub fn pick(w: &MainWindow, index: usize) {
 /// A row's cells across every column, the missing ones blank, so the grid's
 /// lines run the whole width.
 fn cells(
-    r: &scour_flow::GridRow,
+    r: &scour_show::flow::GridRow,
     px: &[f32],
     locale: &Locale,
     marks: &Marks,
@@ -379,21 +392,8 @@ fn cells(
 }
 
 /// A picture's bytes as pixels, if they are a kind this window decodes.
-fn decode(data: &str) -> Option<slint::SharedPixelBuffer<slint::Rgba8Pixel>> {
-    let bytes = scour_flow::decode(data)?;
-    let img = image::load_from_memory(&bytes).ok()?;
-    // The panel is narrow: no picture needs more than this across.
-    let img = if img.width() > 1200 {
-        img.resize(1200, 1200 * 4, image::imageops::FilterType::Triangle)
-    } else {
-        img
-    };
-    let rgba = img.to_rgba8();
-    Some(slint::SharedPixelBuffer::clone_from_slice(
-        rgba.as_raw(),
-        rgba.width(),
-        rgba.height(),
-    ))
+fn decode(data: &str) -> Option<RgbaBuf> {
+    scour_show::picture::in_a_document(&scour_show::flow::decode(data)?).and_then(pixels::of)
 }
 
 fn rows_of(block: &Block) -> Vec<FlowRow> {

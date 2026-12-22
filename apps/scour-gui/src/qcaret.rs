@@ -56,6 +56,50 @@ pub fn arrow(w: &MainWindow, s: &Rc<RefCell<State>>, forward: bool) -> bool {
     true
 }
 
+/// Ctrl+← / Ctrl+→: the caret to the end of the term before or after the one
+/// it is in, inside a closing quote, so what is typed next goes into that
+/// capsule. Past the last term, the end of the query; false where there is
+/// nowhere further to go.
+pub fn term_step(w: &MainWindow, s: &Rc<RefCell<State>>, forward: bool) -> bool {
+    let text = w.get_query().to_string();
+    let c = s.borrow().qb.cursor.min(text.len());
+    let terms = lens::terms(&text);
+    let here = terms.iter().find(|t| t.start <= c && c <= t.end);
+    let rest = |t: &lens::Term| {
+        if t.end > t.start + 1 && text[..t.end].ends_with('"') {
+            t.end - 1
+        } else {
+            t.end
+        }
+    };
+    let at = if forward {
+        let from = here.map_or(c, |t| t.end);
+        match terms.iter().find(|t| t.start > from) {
+            Some(t) => rest(t),
+            None if c < text.len() => text.len(),
+            None => return false,
+        }
+    } else {
+        let before = here.map_or(c, |t| t.start);
+        match terms.iter().rev().find(|t| t.end < before) {
+            Some(t) => rest(t),
+            None => return false,
+        }
+    };
+    {
+        let mut st = s.borrow_mut();
+        st.qb.anchor = at;
+        st.qb.cursor = at;
+        st.qb.lenses.close();
+        st.qb.lenses.editing = false;
+    }
+    w.set_lens_open(false);
+    w.set_anchor_to(-1);
+    w.set_caret_to(at as i32);
+    w.set_caret_ask(w.get_caret_ask() + 1);
+    true
+}
+
 /// The pill over a whole place group: taken out, or turned into "in none of
 /// them" and back, the pointer kept on it so a second `!` undoes the first.
 pub fn group_pill(

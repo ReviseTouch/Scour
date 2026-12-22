@@ -4,10 +4,18 @@
 //! `fanotify`, macOS's `getattrlistbulk` — goes behind this same `Source` trait.
 //! Walking rather than reading volume metadata costs minutes on a first scan.
 
+/// A folder's files described by one call.
+#[cfg(target_os = "macos")]
+mod bulk;
+/// The places a Mac asks the person about before they may be read.
+mod consent;
 /// One mark a filesystem instead of one watch a directory. Linux only, and only
 /// when a privileged helper has handed the descriptor over.
 #[cfg(target_os = "linux")]
 mod fanotify;
+/// What changed on a Mac, read on from the last run.
+#[cfg(target_os = "macos")]
+mod fsevents;
 /// Which filesystems that descriptor can hear.
 #[cfg(target_os = "linux")]
 mod marks;

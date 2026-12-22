@@ -26,6 +26,8 @@ pub(super) struct ToIndex {
     pub(super) show: Option<Show>,
     /// Shared by the walks of one pass, so the count shown is all of them.
     pub(super) counter: Arc<AtomicU64>,
+    /// See [`Beat`].
+    pub(super) beat: Arc<Beat>,
 }
 
 /// Whether the index holds nothing under these roots: an empty index, or a disk
@@ -64,6 +66,14 @@ pub(super) const SHOW_FIRST: Duration = Duration::from_secs(1);
 
 const SHOW_MOST: Duration = Duration::from_secs(16);
 
+impl Show {
+    /// The next showing, twice as far off as this one was.
+    pub(super) fn later(&mut self) {
+        self.every = (self.every * 2).min(SHOW_MOST);
+        self.at = Instant::now() + self.every;
+    }
+}
+
 impl ToIndex {
     /// Make what the walk has found so far searchable and say so. The waits double,
     /// so a long walk shows itself a dozen times rather than once a second.
@@ -76,8 +86,7 @@ impl ToIndex {
         }
         self.stop.touched_now();
         if let Some(s) = self.show.as_mut() {
-            s.every = (s.every * 2).min(SHOW_MOST);
-            s.at = Instant::now() + s.every;
+            s.later();
         }
     }
 
@@ -86,6 +95,11 @@ impl ToIndex {
             return;
         }
         let batch = std::mem::replace(&mut self.buffer, Vec::with_capacity(BATCH));
+        if self.beat.is_left() {
+            // The pass these rows belong to has ended without them.
+            self.failed = true;
+            return;
+        }
         if let Err(e) = self.index.apply(&mut batch.into_iter()) {
             scour_core::note!("scourd: a batch of the scan was not indexed: {e}");
             self.failed = true;
@@ -96,6 +110,7 @@ impl ToIndex {
 impl EntrySink for ToIndex {
     fn push(&mut self, entry: Entry) -> Flow {
         self.seen += 1;
+        self.beat.on();
         self.buffer.push(Change::Upsert(entry));
         if self.buffer.len() >= BATCH {
             self.flush();
@@ -107,7 +122,7 @@ impl EntrySink for ToIndex {
                 self.show();
             }
         }
-        if self.stop.stop.load(Ordering::Relaxed) {
+        if self.stop.stop.load(Ordering::Relaxed) || self.beat.is_left() {
             Flow::Stop
         } else {
             Flow::Continue
@@ -115,6 +130,7 @@ impl EntrySink for ToIndex {
     }
 
     fn stopping(&self) -> bool {
-        self.stop.stop.load(Ordering::Relaxed)
+        self.beat.on();
+        self.stop.stop.load(Ordering::Relaxed) || self.beat.is_left()
     }
 }

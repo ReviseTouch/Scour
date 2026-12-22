@@ -62,6 +62,25 @@ pub(super) fn grep_answer(r: scour_engine::Grepped) -> scour_proto::GrepResponse
     }
 }
 
+/// The other files of one file's size, each with its verdict when one was read.
+pub(super) fn copies_answer(c: scour_engine::Copies) -> Response {
+    let verdict = |i: usize| c.verdicts.get(i).map_or("", |v| v.token()).to_owned();
+    Response::Copies {
+        size: c.size,
+        others: c
+            .others
+            .iter()
+            .enumerate()
+            .map(|(i, path)| scour_proto::Twin {
+                path: path.clone(),
+                verdict: verdict(i),
+            })
+            .collect(),
+        total: c.total,
+        read: c.read,
+    }
+}
+
 pub(super) fn duplicates_answer(r: scour_dupes::Report) -> Response {
     Response::Duplicates {
         groups: r

@@ -5,6 +5,17 @@
 use std::path::Path;
 
 pub(crate) fn may_keep(document: &Path, cache: &Path) -> bool {
+    let real;
+    let document = match document
+        .to_str()
+        .and_then(scour_core::path::split_archive_member)
+    {
+        Some((archive, _)) => {
+            real = scour_core::path::to_path(archive);
+            real.as_path()
+        }
+        None => document,
+    };
     decide(encrypted(document), encrypted(cache), || {
         same_volume(document, cache)
     })

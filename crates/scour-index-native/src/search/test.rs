@@ -73,15 +73,17 @@ pub(super) enum Test {
     /// string: `str::contains` constructs a Two-Way searcher on every call, and
     /// this is called once a row where the walk cannot stop early.
     NameHas(Needle),
+    /// The name ends with these folded bytes, for an anchored `*suffix` glob.
+    NameEndsWith(Box<[u8]>),
     /// The name matches this wildcard pattern, anchored end to end.
     NameGlob(String),
-    /// The extension, taken from the name, is one of these. `dirs` is whether a
-    /// directory can have one: asked as `ext:` it cannot — `Trabzon 2. Grup` is a
-    /// folder, not a file of type ` grup` — and asked as `*.rs` it can.
-    Ext { list: Vec<String>, dirs: bool },
+    /// The extension, taken from the name, is one of these. Directories have none.
+    Ext { list: Vec<String> },
     /// Which directories hold the term, and what a row's name has to start with
     /// for a match that straddles the last separator. See [`PathSet`].
-    PathIn(Box<PathSet>),
+    PathIn(std::sync::Arc<PathSet>),
+    /// Whose the row is: its folder's place, then its own name.
+    Own(std::sync::Arc<[scour_core::Place]>),
     /// Matches nothing. What an impossible condition compiles to — an `under:`
     /// naming a directory that is not in the table, say.
     Never,
@@ -95,7 +97,7 @@ impl Test {
             Test::Never => 0,
             Test::Num { .. } | Test::DirIn(_) | Test::KindIn(_) | Test::Bits { .. } => 1,
             Test::Depth { .. } => 2,
-            Test::Ext { .. } => 3,
+            Test::Ext { .. } | Test::NameEndsWith(_) => 3,
             Test::NameHas(_) | Test::NameGlob(_) => 10,
             Test::NameHasMarked(_) | Test::NameGlobMarked { .. } => 12,
             Test::NameLetters(_) => 14,
@@ -104,7 +106,7 @@ impl Test {
             Test::NameHasCased { .. } => 20,
             // Two bitmap lookups and, rarely, a prefix test — dearer than a
             // number and cheaper than a name search.
-            Test::PathIn(_) => 8,
+            Test::PathIn(_) | Test::Own(_) => 8,
             Test::Regex(_) => 60,
             Test::RegexMarked(_) => 80,
         }
@@ -226,33 +228,25 @@ pub(super) fn compile_match(
             _ => Test::NameHas(Needle::new(&plain(t))),
         },
         Match::NameLetters(t) => Test::NameLetters(Letters::new(&plain(t))),
-        // `*.rs` is the common wildcard and is exactly an extension test — one
-        // short string read instead of a matcher over the whole name: 175 ms
-        // against 47.
-        Match::NameGlob(p) => match p.strip_prefix("*.") {
-            Some(ext) if !ext.is_empty() && !ext.contains(['*', '?', '.']) => {
-                // A pattern over the name, so a directory called `mod.rs` matches.
-                Test::Ext {
-                    list: vec![plain(ext)],
-                    dirs: true,
-                }
+        // `*suffix` is the common wildcard and needs only a trailing byte slice
+        // comparison over the folded name, without extension eligibility limits.
+        Match::NameGlob(p) if marked(p) => Test::NameGlobMarked {
+            want: p.clone(),
+            folded: plain(p),
+        },
+        Match::NameGlob(p) => match p.strip_prefix('*') {
+            Some(suffix) if !suffix.contains(['*', '?']) => {
+                Test::NameEndsWith(suffix.as_bytes().into())
             }
-            _ if marked(p) => Test::NameGlobMarked {
-                want: p.clone(),
-                folded: plain(p),
-            },
             _ => Test::NameGlob(p.clone()),
         },
         // **A path is a directory and a name, and there are eight times fewer
         // directories than rows.** Building every row's path cost 1.66 s over
         // three million rows; the directory table plus a number per row, 120 ms.
-        Match::PathContains(t) => {
-            Test::PathIn(Box::new(PathSet::build(t, &plain(t), marked(t), seg)))
-        }
+        Match::PathContains(t) => Test::PathIn(PathSet::of(t, &plain(t), marked(t), seg)),
         // An extension is compared without its marks, whatever the query says.
         Match::Ext(list) => Test::Ext {
             list: list.iter().map(|e| plain(e)).collect(),
-            dirs: false,
         },
         Match::IsDir(want) => Test::Num {
             field: Field::IsDir,
@@ -328,7 +322,9 @@ pub(super) fn compile_match(
             }),
             None => Test::Never,
         },
+        Match::Own => Test::Own(PathCache::places(seg)),
         Match::ContentContains(_) => return Err(scour_core::Error::ContentNotIndexed),
+        Match::InZip { .. } => Test::Never,
     })
 }
 
@@ -351,6 +347,18 @@ pub(super) fn evaluate(test: &Test, seg: &Segment<'_>, row: usize, name: &[u8]) 
             }
         }
         Test::DirIn(scope) => scope.contains(seg.num(Field::DirId, row) as u32),
+        Test::Own(places) => {
+            let place = places.get(seg.dir_id(row) as usize);
+            let place = place.copied().unwrap_or(scour_core::Place::Plain);
+            place != scour_core::Place::Away
+                && (place.enter(name).is_own()
+                    // The fold sets marks aside, and a rule's names have none.
+                    || (!seg.names.is_as_long(row)
+                        && seg
+                            .names
+                            .get(row)
+                            .is_some_and(|n| place.enter(n.as_bytes()).is_own())))
+        }
         Test::Depth { depths, cmp, value } => {
             let dir = seg.num(Field::DirId, row) as usize;
             // A row sits one level below the directory holding it.
@@ -412,16 +420,17 @@ pub(super) fn evaluate(test: &Test, seg: &Segment<'_>, row: usize, name: &[u8]) 
             let k = seg.num(Field::Kind, row);
             (0..16).contains(&k) && mask & 1 << k != 0
         }
-        Test::Ext { list, dirs } => {
+        Test::Ext { list } => {
             // A directory has no extension, so `ext:` never matches one. The
             // column read only happens for a name that already looked right.
             let ext = crate::extension_order::extension(name);
             !ext.is_empty()
                 && list.iter().any(|e| e.as_bytes() == ext)
                 && spelling_is_eligible(seg, row, ext)
-                && (*dirs || seg.num(Field::IsDir, row) == 0)
+                && seg.num(Field::IsDir, row) == 0
         }
         Test::NameHas(n) => n.found_in(name),
+        Test::NameEndsWith(suffix) => name.ends_with(suffix),
         Test::NameGlob(p) => match std::str::from_utf8(name) {
             Ok(name) => scour_query::glob_matches(p, name),
             Err(_) => false,

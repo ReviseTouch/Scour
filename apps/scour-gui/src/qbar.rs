@@ -48,7 +48,17 @@ pub const NOT_W: f32 = 11.0;
 pub fn has_icon(field: &str) -> bool {
     matches!(
         field,
-        "fuzzy" | "under" | "parent" | "dm" | "kind" | "ext" | "size" | "content"
+        "fuzzy"
+            | "under"
+            | "parent"
+            | "dm"
+            | "kind"
+            | "ext"
+            | "size"
+            | "content"
+            | "zip"
+            | "inzip"
+            | "withzip"
     )
 }
 
@@ -184,7 +194,7 @@ impl Field {
             }
             // A filter with nothing after its colon is left out of the search:
             // drawn idle, a ring with no tint, until it holds something.
-            let tone = if t.field.is_some() && t.value.trim().is_empty() {
+            let tone = if lens::unwritten(&t) {
                 3
             } else if t.not {
                 2

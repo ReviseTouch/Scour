@@ -67,6 +67,7 @@ fn of_kind_always(token: &str) -> &'static str {
         "video" | "media" => "\u{f03d}",
         "audio" => "\u{f001}",
         "archive" => "\u{f1c6}",
+        "package" => "\u{f487}",
         "exec" => "\u{f085}",
         "data" => "\u{f1c0}",
         "config" => "\u{f013}",

@@ -155,9 +155,9 @@ fn ext_opens_the_type_panel_on_its_extensions() {
     let q = "ext:pdf";
     open(&mut lenses, q);
     let o = lenses.open.as_ref().unwrap();
-    assert_eq!(o.items.len(), 14, "thirteen kinds and the pdf held");
-    assert_eq!(o.sel, 13);
-    assert_eq!(o.items[13].value, Some(("ext", "pdf".to_string())));
+    assert_eq!(o.items.len(), 15, "fourteen kinds and the pdf held");
+    assert_eq!(o.sel, 14);
+    assert_eq!(o.items[14].value, Some(("ext", "pdf".to_string())));
 }
 
 #[test]

@@ -53,18 +53,12 @@ scour-settings = { workspace = true }
 # For one shape alone: `view.slint.size`, the free-form corner of the settings
 # where a face keeps what only it can mean.
 serde_json     = { workspace = true }
-# The desktop's thumbnail cache: where a picture lives, and which kinds are
-# never worth looking for one. **Nothing here makes a thumbnail** — that starts
-# processes, and the service is the only thing allowed to; this window asks it,
-# exactly as the browser page does.
-scour-thumbs   = { workspace = true }
-# For the `Preview` reply's type alone: what a file *is* is the service's
-# decision — it needs the file's first eight kilobytes — and this only draws it.
-scour-preview  = { workspace = true }
-# A word processor's document as it flows: the model the service sends.
-scour-flow     = { workspace = true }
-# Which pictures the window decodes itself: the format table.
-scour-formats  = { workspace = true }
+# Every way a file is shown — its pages, its pictures, sound and video, the
+# desktop's thumbnails — from one door. What a file *is* stays the service's
+# answer: that needs the file's first eight kilobytes. **Nothing here starts a
+# thumbnailer** — the service is the only thing allowed to; this window asks
+# it, exactly as the browser page does.
+scour-show     = { workspace = true }
 # For the `Places` reply's type alone; the answer comes over the socket.
 scour-places   = { workspace = true }
 # The wastebasket and the clipboard, both by way of what the desktop already
@@ -83,18 +77,7 @@ scour-name     = { workspace = true }
 scour-openers  = { workspace = true }
 scour-apps     = { workspace = true }
 scour-sendto   = { workspace = true }
-# Decodes cached PNGs and the pictures the format table marks `direct` into
-# RGBA pixel buffers off the UI thread: PNG and JPEG as i-slint-core already
-# brings them, and GIF, WebP, BMP, ICO and TIFF so those show with no
-# thumbnailer on the desktop (2026-11-28).
-image          = { version = "=0.25.10", default-features = false, features = [
-    "png", "jpeg", "gif", "webp", "bmp", "ico", "tiff",
-] }
-# Photoshop's PSD and PSB: their flattened picture, read as it is scaled.
-scour-psd      = { workspace = true }
-# Sound and video, played in the preview by the system's own player.
-scour-media    = { workspace = true }
-scour-tags     = { workspace = true }
+scour-archive  = { workspace = true }
 anyhow       = { workspace = true }
 # The same two flags the terminal face has, spelled the same way — and an
 # answer to `--version` that is not a window.
@@ -166,6 +149,15 @@ rfd = { version = "0.15", default-features = false, features = ["async-std", "xd
 # is tried on the desktop where it failed, this stays, X11 only.
 [target.'cfg(all(unix, not(target_vendor = "apple")))'.dependencies]
 copypasta = { version = "=0.10.2", default-features = false, features = ["x11"] }
+
+# A Mac: the window stays running and holds the key that opens it.
+# See `resident`.
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2            = "0.6"
+objc2-foundation = "0.3"
+objc2-app-kit    = "0.3"
+block2           = "0.6"
+libc             = { workspace = true }
 
 [target.'cfg(windows)'.dependencies]
 windows = { version = "0.62", features = [

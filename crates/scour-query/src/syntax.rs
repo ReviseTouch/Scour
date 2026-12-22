@@ -50,12 +50,15 @@ indexes paths, so a path term is a scan of them.
 | `file:` | files only |
 | `folder:` | folders only |
 | `size:>1mb` | larger than a megabyte |
-| `kind:code` | one of: folder, code, doc, image, data, config, archive, exec, audio, video, font, build, file |
+| `kind:code` | one of: folder, code, doc, image, data, config, archive, package, exec, audio, video, font, build, file (also `extractable` for archive + package) |
 | `dm:7d` | modified in the last 7 days |
 | `dc:2026-01-31` | created on that day |
 | `da:>2026-01-01` | accessed after that day |
 | `content:invoice` | the file's contents hold this text; the files the rest of the query names are read, so narrow it |
 | `content:~invoice` | the contents hold this word or one a letter off, as `fuzzy:` forgives it; `content:\~x` is a tilde |
+| `zip:` | walk and search entries inside real `.zip` archives (`inzip:` alias; `withzip:` for disk + `.zip` together) |
+| `mine:` | your own files: not the system's, nor what programs and their tools keep for themselves; `!mine:` is all the others |
+| `all:` | the whole system for this query, when searches are set to your own files |
 
 ## What the filesystem knows
 
@@ -99,8 +102,9 @@ is never applied for you, and **nothing narrows it**: every name is read.
 the filesystem **made** it, and it is the only one that can tell a symlink
 from what it points at.
 
-Names are resolved on the machine holding the index, from `/etc/passwd` and
-`/etc/group`, because that is where the answer to "who is `root`" lives.
+Names are resolved on the machine holding the index, from its own accounts —
+`/etc/passwd` and `/etc/group`, or a Mac's directory service — because that is
+where the answer to "who is `root`" lives.
 
 **The permission bits are only as true as the filesystem.** A mount that
 supplies them — NTFS, the FAT family — has them withheld at index time rather
@@ -124,8 +128,9 @@ reads the expansion back — nothing happens that cannot be seen.
 | `size:1mb..2mb` | `size:>=1mb size:<=2mb` — open at either end too: `size:1mb..` |
 | `dm:2026-01-01..2026-02-01` | the same, for dates |
 | `<a\|b> c` | grouping, as `(a\|b) c` |
-| `pic:` `audio:` `video:` `doc:` `exe:` `zip:` | `kind:image`, `kind:audio`, … |
-| `v:` `i:` `d:` `z:` `a:` `e:` | the same in two keystrokes: video, image, doc, archive, audio, exec. The window and the page write it out as the `kind:` capsule when it is left |
+| `pic:` `audio:` `video:` `doc:` `exe:` `archive:` `pkg:` | `kind:image`, `kind:audio`, … |
+| `v:` `i:` `d:` `z:` `s:` `e:` | the same in two keystrokes: video, image, doc, archive, sound, exec. The window and the page write it out as the `kind:` capsule when it is left |
+| `app:` `a:` | the applications, the system's own above the files and its program files among them; words after it, with or without a space (`app:krita`), narrow both |
 | `empty:` | a file of no bytes |
 | `startwith:IMG_` | `IMG_*` |
 | `endwith:.pdf` | `*.pdf` |

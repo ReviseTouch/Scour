@@ -108,7 +108,13 @@ fn every_request_round_trips() {
         },
         Request::Facets {
             query: String::new(),
-            by: vec![FacetBy::Ext { top: 5 }],
+            by: vec![
+                FacetBy::Ext { top: 5 },
+                FacetBy::Age { edges: vec![1, 7] },
+                FacetBy::Size {
+                    edges: vec![102_399, 1 << 30],
+                },
+            ],
         },
         Request::Tree {
             path: "/a".into(),
@@ -181,6 +187,11 @@ fn every_request_round_trips() {
         Request::Thumbnails {
             files: vec!["/a/b.png".into()],
             size: Some(512),
+        },
+        Request::Copies {
+            path: "/a/film.mkv".into(),
+            size: 5 << 20,
+            read: true,
         },
     ];
     let mut names = Vec::new();
@@ -348,6 +359,21 @@ fn every_response_round_trips() {
             ready: vec!["/a/b.png".into()],
             ran: 1,
         }),
+        Response::Copies {
+            size: 5 << 20,
+            others: vec![
+                Twin {
+                    path: "/b/film.mkv".into(),
+                    verdict: "same".into(),
+                },
+                Twin {
+                    path: "/c/film.mkv".into(),
+                    verdict: String::new(),
+                },
+            ],
+            total: 2,
+            read: 10 << 20,
+        },
     ];
     for r in all {
         let json = serde_json::to_string(&r)

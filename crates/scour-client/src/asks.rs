@@ -33,6 +33,39 @@ pub fn count_all(query: String) -> Request {
     }
 }
 
+/// How many program files `app:` looks at: more than its list shows, so
+/// the copies left out still leave it full.
+pub const PROGRAMS: u32 = 200;
+
+/// The program files a query names, for `app:`: the query as typed, which the
+/// service already reads as program files, newest first. The faces show them
+/// among the applications, not as files.
+pub fn programs(query: String) -> Request {
+    Request::Search {
+        query,
+        sort: scour_core::SortKey::Modified,
+        descending: true,
+        page: scour_core::Page {
+            offset: 0,
+            limit: PROGRAMS,
+            count_cap: PROGRAMS,
+        },
+    }
+}
+
+/// The files a [`programs`] answer holds.
+pub fn program_paths(answer: scour_proto::Response) -> Vec<std::path::PathBuf> {
+    match answer {
+        scour_proto::Response::Search(r) => r
+            .hits
+            .into_iter()
+            .filter(|h| !h.is_dir)
+            .map(|h| std::path::PathBuf::from(h.path))
+            .collect(),
+        _ => Vec::new(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

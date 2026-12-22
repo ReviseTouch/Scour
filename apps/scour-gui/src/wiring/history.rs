@@ -83,7 +83,9 @@ pub(crate) fn wire(wiring: &Wiring) {
         // opening the folder alone selected nothing.
         window.on_reveal(move |i| {
             if let Some(path) = path_of(&rows, i) {
-                scour_openers::reveal(&[scour_core::path::to_path(&path).as_path()]);
+                scour_openers::reveal(&[
+                    crate::archive_extract::disk_container_path(&path).as_path()
+                ]);
             }
         });
     }
@@ -96,9 +98,18 @@ pub(crate) fn wire(wiring: &Wiring) {
             let Some(path) = path_of(&rows, i) else {
                 return;
             };
-            println!("{path}");
-            if let Some(w) = weak.upgrade() {
-                told(&w, t(&cat, "path printed to the terminal"));
+            match scour_clip::text(&path) {
+                Ok(()) => {
+                    if let Some(w) = weak.upgrade() {
+                        told(&w, t(&cat, "path copied"));
+                    }
+                }
+                Err(e) => {
+                    println!("{path}");
+                    if let Some(w) = weak.upgrade() {
+                        told(&w, format!("{e}").into());
+                    }
+                }
             }
         });
     }

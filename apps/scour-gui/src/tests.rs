@@ -183,6 +183,7 @@ fn the_rail_composes_with_the_text_rather_than_replacing_it() {
         qb: Default::default(),
         grep: Default::default(),
         similar: String::new(),
+        reach_asked: false,
         mounts: Vec::new(),
         indexed: 0,
         stirred: std::time::Instant::now(),
@@ -220,9 +221,11 @@ fn the_rail_composes_with_the_text_rather_than_replacing_it() {
         rules_shown: Default::default(),
         exclude_off: Vec::new(),
         scope: String::new(),
-        hits: Vec::new(),
         revision: 0,
         down: false,
+        recover_on_status: false,
+        await_armed: false,
+        reconnecting: false,
         res: crate::resources::Panel::default(),
     };
     assert_eq!(full_query(&s), "rapor");
@@ -261,6 +264,7 @@ fn sorting_reuses_query_scoped_sidebar_and_count_work() {
         qb: Default::default(),
         grep: Default::default(),
         similar: String::new(),
+        reach_asked: false,
         mounts: Vec::new(),
         stirred: std::time::Instant::now(),
         refresh: std::time::Duration::from_secs(2),
@@ -302,9 +306,11 @@ fn sorting_reuses_query_scoped_sidebar_and_count_work() {
         added_files: Vec::new(),
         exclude_off: Vec::new(),
         scope: String::new(),
-        hits: Vec::new(),
         revision: 0,
         down: false,
+        recover_on_status: false,
+        await_armed: false,
+        reconnecting: false,
         res: crate::resources::Panel::default(),
     };
 
@@ -486,6 +492,8 @@ fn every_line_of_the_screen_of_keys_has_a_word_in_every_translated_language() {
             "That key types or moves in the query; hold Ctrl or Alt with it",
             "That key is kept for something that cannot move",
             "The browser keeps that key for itself",
+            "macOS keeps that key for itself",
+            "On a Mac, Option with a letter types a character; hold ⌘ with it",
             "That line cannot be changed",
         ]) {
             assert!(c.has(msgid), "{} has no word for {msgid:?}", c.locale());
@@ -590,6 +598,13 @@ fn only_two_positive_numbers_count_as_a_remembered_size() {
 #[test]
 fn the_bar_spells_out_the_types_the_service_reads() {
     assert_eq!(scour_ui::frame::SHORT_KINDS, scour_query::SHORT_KINDS);
+    assert_eq!(scour_ui::frame::SHORT_APP, scour_query::SHORT_APP);
+    let short = format!("{}:", scour_query::SHORT_APP);
+    assert!(scour_query::short_app(&short));
+    assert_eq!(
+        scour_query::parse_at(&short, 0),
+        scour_query::parse_at(&scour_ui::frame::short_kind(&short).unwrap(), 0)
+    );
     for (c, kind) in scour_query::SHORT_KINDS {
         let short = format!("{c}:");
         assert_eq!(scour_query::short_kind(&short), Some(*kind));
@@ -600,11 +615,37 @@ fn the_bar_spells_out_the_types_the_service_reads() {
             "{short}"
         );
     }
-    for t in [":.pdf", ":.PDF;docx", ":.", ":.a b", ".pdf", ":.x;", ":.tar.gz"] {
+    for t in [
+        ":.pdf",
+        ":.PDF;docx",
+        ":.",
+        ":.a b",
+        ".pdf",
+        ":.x;",
+        ":.tar.gz",
+    ] {
         assert_eq!(
             scour_ui::frame::short_ext(t),
             scour_query::short_ext(t),
             "{t}"
+        );
+    }
+}
+
+/// The window keeps its own short list of fields that are whole with nothing
+/// after the colon; the service's table says which those are. A field added
+/// to either and not the other would be dropped as unwritten, or kept empty.
+#[test]
+fn the_window_knows_the_fields_the_service_takes_whole() {
+    for f in scour_ui::lens::fields() {
+        let field = scour_query::FIELDS
+            .iter()
+            .find(|x| x.name == f)
+            .unwrap_or_else(|| panic!("{f} is no field"));
+        assert_eq!(
+            scour_ui::lens::whole(f),
+            field.takes == scour_query::Takes::Nothing,
+            "{f}"
         );
     }
 }

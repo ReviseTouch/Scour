@@ -27,6 +27,32 @@ fn t(msgid: &str) -> String {
     catalogue().get(msgid).into_owned()
 }
 
+/// How far a `content:` reading got, and what it passed over that may hold
+/// the words: a file not read is not a file without them.
+fn reading_said(reading: scour_core::Reading) -> String {
+    use scour_core::ReadingStage::{Done, Running};
+    let mut said = t(scour_ui::reading_said(
+        reading.stage == Running,
+        reading.stage == Done,
+    ))
+    .replace("{n}", &reading.files.to_string());
+    let u = reading.unread;
+    let unread = scour_ui::Unread {
+        too_big: u.too_big,
+        unreadable: u.unreadable,
+        no_reader: u.no_reader,
+        locked: u.locked,
+        offline: u.offline,
+        no_text: u.no_text,
+        broken: u.broken,
+    };
+    for (n, msgid) in unread.said() {
+        said.push_str(" · ");
+        said.push_str(&t(msgid).replace("{n}", &n.to_string()));
+    }
+    said
+}
+
 /// A label, padded so the column lines up whatever language it is in.
 fn label(msgid: &str) -> String {
     // Twelve columns and a space: `değiştirilme` is exactly twelve characters,
@@ -147,7 +173,19 @@ pub fn human(reply: &Response, echo: Option<&str>) -> Result<()> {
                     String::new()
                 }
             );
+            if let Some(reading) = r.reading {
+                eprintln!("{}", reading_said(reading));
+            }
             complain(&r.misread, echo);
+            if let Some(more) = r.elsewhere {
+                eprintln!(
+                    "{}{} {} — scour 'all: {}'",
+                    more.total,
+                    if more.capped { "+" } else { "" },
+                    t("more in the whole system"),
+                    echo.unwrap_or_default()
+                );
+            }
             if let Some(similar) = &r.similar {
                 eprintln!(
                     "{}: {}{} — scour '{}'",
@@ -292,6 +330,16 @@ pub fn human(reply: &Response, echo: Option<&str>) -> Result<()> {
                 println!("{path}");
             }
         }
+        // No CLI command asks for one file's copies either: each path, and
+        // what it is to the file asked about once read.
+        Response::Copies { others, .. } => {
+            for o in others {
+                match scour_ui::copies::said(&o.verdict) {
+                    Some(said) => println!("{}  [{}]", shown(&o.path), t(said)),
+                    None => println!("{}", shown(&o.path)),
+                }
+            }
+        }
         // Built-in first and marked: only the other list can be edited, and the
         // built-in one does nearly all of the excluding.
         Response::Rules {
@@ -347,7 +395,7 @@ pub fn human(reply: &Response, echo: Option<&str>) -> Result<()> {
                 };
                 println!(
                     "{:<26} {:<16} {:>10} {:>16}  {}{}  {}",
-                    t(scour_ui::disks::state(d.state.as_str())),
+                    t(scour_ui::disks::state_with(d.state.as_str(), d.seen.any())),
                     t(scour_ui::disks::kind(v.kind.as_str())),
                     size,
                     free,

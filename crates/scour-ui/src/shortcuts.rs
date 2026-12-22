@@ -6,6 +6,10 @@
 //! The faces differ where a browser keeps a key for itself (`Ctrl+T` opens a
 //! browser tab, so the page's tabs are on `Alt`) or where only one of them has
 //! the thing at all. A key line holds its alternatives two spaces apart.
+//!
+//! On a Mac the window's `Ctrl` is ⌘, as Slint hands Command over, and it
+//! shows its keys with the Mac's signs; where macOS has the key, or a Mac
+//! does it another way, [`MAC`] gives the window others.
 
 use crate::faces::Face;
 use std::collections::BTreeMap;
@@ -63,8 +67,17 @@ pub struct Shortcut {
 impl Shortcut {
     /// This face's keys as they come, empty where it has none.
     pub fn keys(&self, face: Face) -> &'static str {
+        self.keys_on(face, ON_MAC)
+    }
+
+    /// This face's keys on a Mac, or anywhere else.
+    pub fn keys_on(&self, face: Face, mac: bool) -> &'static str {
         match face {
             Face::Page => self.page,
+            Face::Window if mac => MAC
+                .iter()
+                .find(|(id, _)| *id == self.id)
+                .map_or(self.window, |&(_, keys)| keys),
             _ => self.window,
         }
     }
@@ -140,9 +153,38 @@ pub const KEYS: &[Shortcut] = &[
     ),
     both("past", "Alt+↓  Ctrl+H", "Past searches", Group::Search),
     both(
+        "term-prev",
+        "Ctrl+←",
+        "The term before, capsule by capsule",
+        Group::Search,
+    ),
+    both("term-next", "Ctrl+→", "The term after", Group::Search),
+    both(
+        "add-filter",
+        "Ctrl+K",
+        "Add a filter at the end",
+        Group::Search,
+    ),
+    both("add-ext", "Ctrl+E", "Add an extension", Group::Search),
+    both(
         "grep",
         "Ctrl+G  Ctrl+Shift+F",
         "Search inside files",
+        Group::Search,
+    ),
+    split(
+        "reach",
+        "Ctrl+M",
+        "Alt+M",
+        "My files, or the whole system",
+        Group::Search,
+    ),
+    // A browser takes F6 to its address bar before the page hears it.
+    split(
+        "grep-swap",
+        "F6  Ctrl+Shift+G",
+        "Ctrl+Shift+G",
+        "Between the query and the words inside files",
         Group::Search,
     ),
     fixed(
@@ -199,6 +241,12 @@ pub const KEYS: &[Shortcut] = &[
     both("rename", "F2", "Rename…", Group::Row),
     both("copy-path", "Ctrl+C", "Copy the path", Group::Row),
     both("copy-name", "Ctrl+Shift+C", "Copy the name", Group::Row),
+    both(
+        "copy-folder",
+        "Ctrl+Alt+C",
+        "Copy the folder's path",
+        Group::Row,
+    ),
     both("trash", "Delete", "Move to trash", Group::Row),
     both("delete", "Shift+Delete", "Delete permanently…", Group::Row),
     both("menu", "Shift+F10  Menu", "Its menu", Group::Row),
@@ -256,6 +304,46 @@ pub const KEYS: &[Shortcut] = &[
         "That tab; 9 is the last",
         Group::Tabs,
     ),
+];
+
+/// This window is a Mac's: its `Ctrl` is ⌘ and [`MAC`] holds its keys.
+pub const ON_MAC: bool = cfg!(target_os = "macos");
+
+/// The window's keys on a Mac, where they are not the table's. macOS keeps
+/// some for itself: ⌘Space is Spotlight, ⌘H hides the application, ⌘Tab goes
+/// to another, F11 shows the desktop. Option with a letter or a digit types a
+/// character there (⌥7 is `{` on a Turkish keyboard), so those go with ⌘ too.
+/// The rest are how a Mac does it: ⌥← word by word, ⌘↑ the enclosing folder,
+/// ⌘⌫ to the trash, ⇧⌘P the preview, ⌘Y the history; ⌘M is the Dock's.
+pub const MAC: &[(&str, &str)] = &[
+    ("lens", "Ctrl+Shift+Space"),
+    ("reach", "Ctrl+Shift+M"),
+    ("past", "Alt+↓  Ctrl+Y"),
+    ("term-prev", "Alt+←"),
+    ("term-next", "Alt+→"),
+    ("search-here", "Ctrl+↓"),
+    ("search-up", "Ctrl+↑"),
+    ("trash", "Ctrl+Backspace  Delete"),
+    ("delete", "Ctrl+Alt+Backspace  Shift+Delete"),
+    ("details", "Ctrl+Shift+P  Alt+Enter"),
+    ("full", "Ctrl+Alt+F"),
+    ("sort", "Ctrl+Alt+1 … 9"),
+    ("tab-next", "Ctrl+Alt+→  Ctrl+PgDn"),
+    ("tab-prev", "Ctrl+Alt+←  Ctrl+PgUp"),
+];
+
+/// What macOS does with a key before a Mac's window hears of it, `Ctrl`
+/// being ⌘: Spotlight, the Finder's search, hiding, quitting, the other
+/// applications, the desktop.
+pub const MAC_KEPT: &[&str] = &[
+    "Ctrl+Space",
+    "Ctrl+Alt+Space",
+    "Ctrl+H",
+    "Ctrl+Alt+H",
+    "Ctrl+Q",
+    "Ctrl+Tab",
+    "Ctrl+Shift+Tab",
+    "F11",
 ];
 
 /// The alternatives of a key line: `F1  Ctrl+/` is `F1` and `Ctrl+/`.
@@ -408,6 +496,27 @@ pub fn menu_key(face: Face, custom: &Custom, id: &str, printed: &'static str) ->
     }
 }
 
+/// The little tag over a thing while Ctrl or Alt is held: what is left to
+/// press of the line's first key that holds that modifier and not the other,
+/// `Shift` written `⇧`; empty when no key of the line starts so. `held` is
+/// `ctrl` or `alt`.
+pub fn tip(face: Face, custom: &Custom, id: &str, held: &str) -> String {
+    let Some(s) = find(id) else {
+        return String::new();
+    };
+    let (want, not) = match held {
+        "ctrl" => ("Ctrl+", "Alt+"),
+        "alt" => ("Alt+", "Ctrl+"),
+        _ => return String::new(),
+    };
+    alternatives(&effective(face, custom, s))
+        .find_map(|k| {
+            let rest = k.strip_prefix(want)?;
+            (!rest.starts_with(not)).then(|| rest.replace("Shift+", "⇧"))
+        })
+        .unwrap_or_default()
+}
+
 /// A key's name, the way the table writes it: `Ctrl`, `Alt`, `Shift` in that
 /// order, then the key. A letter is upper case; a sign is the sign itself,
 /// and the Shift that made it is not said (`Ctrl+/`, on any layout).
@@ -436,6 +545,12 @@ pub fn chord(ctrl: bool, alt: bool, shift: bool, key: &str) -> String {
 /// can. What is left: a key with Ctrl or Alt, or a function key, that nothing
 /// fixed and nothing the face's host keeps already answers.
 pub fn refuse(face: Face, chord: &str) -> Option<&'static str> {
+    refuse_on(face, chord, ON_MAC)
+}
+
+/// [`refuse`] on a Mac, or anywhere else.
+pub fn refuse_on(face: Face, chord: &str, mac: bool) -> Option<&'static str> {
+    let mac = mac && face == Face::Window;
     let (mods, key) = match chord.rfind('+') {
         // `Ctrl++`: the key is the last sign, not the empty after it.
         Some(i) if i + 1 == chord.len() => (&chord[..i.saturating_sub(1)], "+"),
@@ -448,19 +563,27 @@ pub fn refuse(face: Face, chord: &str) -> Option<&'static str> {
     if !held && !alone {
         return Some("That key types or moves in the query; hold Ctrl or Alt with it");
     }
+    if mac && MAC_KEPT.contains(&chord) {
+        return Some("macOS keeps that key for itself");
+    }
+    let types = key.chars().count() == 1 && !"←↑→↓".contains(key);
+    if mac && types && mods.split('+').all(|m| m == "Alt" || m == "Shift") {
+        return Some("On a Mac, Option with a letter types a character; hold ⌘ with it");
+    }
     let kept = KEYS
         .iter()
         .filter(|s| s.fixed)
-        .flat_map(|s| alternatives(s.keys(face)))
+        .flat_map(|s| alternatives(s.keys_on(face, mac)))
         .any(|k| k == chord);
     let family = |m: &str| {
         mods == m && key.len() == 1 && key.chars().all(|c| c.is_ascii_digit() && c != '0')
     };
+    // ⌘Y redoes nothing on a Mac; ⇧⌘Z does.
     let editing = matches!(
         chord,
-        "Ctrl+V" | "Ctrl+X" | "Ctrl+Z" | "Ctrl+Y" | "Ctrl+Shift+Z" | "Ctrl++"
-    );
-    if kept || family("Alt") || family("Ctrl") || editing {
+        "Ctrl+V" | "Ctrl+X" | "Ctrl+Z" | "Ctrl+Shift+Z" | "Ctrl++"
+    ) || (chord == "Ctrl+Y" && !mac);
+    if kept || family("Alt") || family("Ctrl") || (mac && family("Ctrl+Alt")) || editing {
         return Some("That key is kept for something that cannot move");
     }
     // What a browser does with a key before the page hears of it.
@@ -538,6 +661,8 @@ fn tidy(face: Face, custom: &mut Custom, s: &Shortcut) {
 
 /// Why a key cannot open Scour from anywhere: on its own it types.
 pub const GIVEN_ALONE: &str = "A key alone types everywhere; hold Super, Ctrl or Alt with it";
+/// The same on a Mac, in its own keys.
+pub const GIVEN_ALONE_MAC: &str = "A key alone types everywhere; hold ⌘, ⌃ or ⌥ with it";
 /// `{key}`: a key nearly every program has, which the desktop would take from all.
 pub const GIVEN_EVERYWHERE: &str =
     "{key} is used by nearly every program; as the key that opens Scour, no program would get it";
@@ -564,7 +689,9 @@ pub struct Given {
 }
 
 /// `key` as the table names it: `C`, `F2`, `Space`, `↓`, `"`. Super is what
-/// no key of Scour's own holds, so a key with it costs nothing inside.
+/// no key of Scour's own holds, so a key with it costs nothing inside. On a
+/// Mac Super is ⌘: the window's Ctrl, where ⌃ is in none of its keys, while
+/// the page takes either.
 pub fn given(
     face: Face,
     custom: &Custom,
@@ -574,11 +701,16 @@ pub fn given(
     shift: bool,
     key: &str,
 ) -> Given {
+    let (ctrl, sup) = match face {
+        Face::Window if ON_MAC => (sup, ctrl),
+        Face::Page if ON_MAC => (sup || ctrl, false),
+        _ => (ctrl, sup),
+    };
     let function = key.starts_with('F') && key[1..].parse::<u8>().is_ok();
     let alone = function || matches!(key, "Print" | "Pause" | "Menu" | "Insert");
     if !sup && !ctrl && !alt && !alone {
         return Given {
-            refused: Some(GIVEN_ALONE),
+            refused: Some(if ON_MAC { GIVEN_ALONE_MAC } else { GIVEN_ALONE }),
             ..Given::default()
         };
     }
@@ -587,8 +719,13 @@ pub fn given(
     }
     let chord = chord(ctrl, alt, shift, key);
     let letter = key.chars().count() == 1 && key.chars().all(|c| c.is_ascii_alphabetic());
-    let everywhere =
-        ctrl && !alt && !shift && letter && "ACFNOPQRSTVWXYZ".contains(&key.to_uppercase());
+    // ⌘H hides a program and ⌘M puts its window in the Dock.
+    let everyones = if ON_MAC {
+        "ACFHMNOPQRSTVWXYZ"
+    } else {
+        "ACFNOPQRSTVWXYZ"
+    };
+    let everywhere = ctrl && !alt && !shift && letter && everyones.contains(&key.to_uppercase());
     let inside = lines(face, custom)
         .iter()
         .find(|r| alternatives(&r.keys).any(|k| k == chord))
@@ -600,11 +737,150 @@ pub fn given(
     }
 }
 
-/// The desktop's key as the table writes keys: `Super+F`, `Ctrl+Alt+S`.
-/// `key` is in the desktop key's spelling.
+/// The desktop's key as the table writes keys: `Super+F`, `Ctrl+Alt+S`; on
+/// a Mac with its signs, Super being ⌘ and Ctrl ⌃: `⇧⌘F`. `key` is in the
+/// desktop key's spelling.
 pub fn desktop_label(sup: bool, ctrl: bool, alt: bool, shift: bool, key: &str) -> String {
-    let rest = chord(ctrl, alt, shift, &from_desktop(key));
+    desktop_label_on(ON_MAC, sup, ctrl, alt, shift, key)
+}
+
+/// [`desktop_label`] on a Mac, or anywhere else.
+pub fn desktop_label_on(
+    mac: bool,
+    sup: bool,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+    key: &str,
+) -> String {
+    let named = from_desktop(key);
+    if mac {
+        let sign = named.chars().count() == 1 && !named.chars().all(char::is_alphabetic);
+        let mut out = String::new();
+        for (held, mark) in [(ctrl, "⌃"), (alt, "⌥"), (shift && !sign, "⇧"), (sup, "⌘")] {
+            if held {
+                out.push_str(mark);
+            }
+        }
+        out.push_str(mac_key(&named));
+        return out;
+    }
+    let rest = chord(ctrl, alt, shift, &named);
     if sup { format!("Super+{rest}") } else { rest }
+}
+
+/// Keys as the window shows them: on a Mac in its signs, ⌥ ⇧ ⌘ in Apple's
+/// order and no plus between (`⇧⌘P`, `⌘⌫  ⌦`); elsewhere as the table writes
+/// them. Two spaces still part the alternatives.
+pub fn shown(keys: &str) -> String {
+    shown_on(keys, ON_MAC)
+}
+
+/// [`shown`] on a Mac, or anywhere else.
+pub fn shown_on(keys: &str, mac: bool) -> String {
+    if !mac {
+        return keys.to_string();
+    }
+    keys.split("  ")
+        .map(|chord| {
+            let (ctrl, alt, shift, key) = held_of(chord);
+            format!("{}{}", marks(ctrl, alt, shift), mac_key(key))
+        })
+        .collect::<Vec<_>>()
+        .join("  ")
+}
+
+/// A sentence of the window's as a Mac says it: the keys it names in the
+/// Mac's signs. `Ctrl+T` is `⌘T`, `Alt+click` `⌥-click`, a lone `Ctrl` `⌘`;
+/// a lone `Alt` is `⌥` only beside a lone Ctrl, as on its own it may be a
+/// word (Turkish `Alt klasörler`).
+pub fn mac_words(text: &str) -> String {
+    if !text.contains("Ctrl") && !text.contains("Alt+") && !text.contains("Shift+") {
+        return text.to_string();
+    }
+    let parts = |c: char| c.is_whitespace() || ",;:()·“”".contains(c);
+    let mut tokens: Vec<&str> = Vec::new();
+    let mut start = 0;
+    for (i, c) in text.char_indices() {
+        if parts(c) {
+            tokens.extend([&text[start..i], &text[i..i + c.len_utf8()]]);
+            start = i + c.len_utf8();
+        }
+    }
+    tokens.push(&text[start..]);
+    let alt_is_a_key = tokens.contains(&"Ctrl");
+    tokens
+        .into_iter()
+        .map(|tok| match tok {
+            "Ctrl" => "⌘".to_string(),
+            "Alt" if alt_is_a_key => "⌥".to_string(),
+            _ => mac_token(tok).unwrap_or_else(|| tok.to_string()),
+        })
+        .collect()
+}
+
+/// One word of a sentence that is a key, in the Mac's signs; `None` if it is
+/// not one. What follows the key stays: `Ctrl+G'yi`, `Ctrl+T.`.
+fn mac_token(tok: &str) -> Option<String> {
+    let (ctrl, alt, shift, rest) = held_of(tok);
+    if rest.len() == tok.len() || rest.is_empty() {
+        return None;
+    }
+    let cut = rest
+        .char_indices()
+        .skip(1)
+        .find(|&(i, c)| c == '\'' || (c == '.' && i + 1 == rest.len()))
+        .map_or(rest.len(), |(i, _)| i);
+    let (key, after) = rest.split_at(cut);
+    let word = key.chars().count() > 1 && key.chars().all(char::is_lowercase);
+    let marks = marks(ctrl, alt, shift);
+    Some(if word {
+        format!("{marks}-{key}{after}")
+    } else {
+        format!("{marks}{}{after}", mac_key(key))
+    })
+}
+
+/// The modifiers a key as the table writes it holds, and what is left.
+fn held_of(chord: &str) -> (bool, bool, bool, &str) {
+    let (mut ctrl, mut alt, mut shift) = (false, false, false);
+    let mut rest = chord;
+    loop {
+        if let Some(r) = rest.strip_prefix("Ctrl+") {
+            ctrl = true;
+            rest = r;
+        } else if let Some(r) = rest.strip_prefix("Alt+") {
+            alt = true;
+            rest = r;
+        } else if let Some(r) = rest.strip_prefix("Shift+") {
+            shift = true;
+            rest = r;
+        } else {
+            return (ctrl, alt, shift, rest);
+        }
+    }
+}
+
+/// A Mac's signs for the window's modifiers, `Ctrl` being ⌘.
+fn marks(ctrl: bool, alt: bool, shift: bool) -> String {
+    [(alt, "⌥"), (shift, "⇧"), (ctrl, "⌘")]
+        .iter()
+        .filter(|(held, _)| *held)
+        .map(|(_, mark)| *mark)
+        .collect()
+}
+
+/// A key's name as a Mac's keyboard and menus write it. Return is ⏎, not
+/// the menus' ↩: the window's face has no ↩ (nor ↵), and a menu showed a
+/// lone ⌘ beside "Open its folder" (20 December).
+fn mac_key(key: &str) -> &str {
+    match key {
+        "Enter" => "⏎",
+        "Backspace" => "⌫",
+        "Delete" => "⌦",
+        "Tab" => "⇥",
+        other => other,
+    }
 }
 
 /// A key of the table in the desktop key's spelling (`scour-hotkey`'s),

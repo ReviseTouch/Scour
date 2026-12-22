@@ -90,6 +90,7 @@ fn line(r: &Row) -> TreeLine {
         out: r.out,
         cursor: r.cursor,
         dim: r.count == Some(0),
+        when: SharedString::new(),
     }
 }
 
