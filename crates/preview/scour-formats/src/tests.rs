@@ -59,12 +59,13 @@ fn an_extension_is_found_in_any_case_and_nothing_else_is() {
 /// `.dot` is Graphviz's as often, `.pot` gettext's.
 const VARIANTS: &[&str] = &[
     "docm", "dotm", "dotx", "xlsm", "xltm", "xltx", "pptm", "potm", "potx", "ppsm", "ppsx", "ott",
-    "ots", "otp", "fodt", "fods", "fodp",
+    "ots", "otp", "fodt", "fods", "fodp", "sxw", "stw", "sxc", "stc", "sxi", "sti", "pps", "xlt",
+    "xlsb",
 ];
 /// The variants that are zips read here, as their documents are.
 const ZIPPED: &[&str] = &[
     "docm", "dotm", "dotx", "xlsm", "xltm", "xltx", "pptm", "potm", "potx", "ppsm", "ppsx", "ott",
-    "ots", "otp",
+    "ots", "otp", "sxw", "stw", "sxc", "stc", "sxi", "sti",
 ];
 
 /// Since 2026-12-06, the pictures `scour_preview::picture` draws, in both
@@ -73,6 +74,8 @@ const ZIPPED: &[&str] = &[
 /// of its document.
 #[rustfmt::skip]
 const DRAWN: &[&str] = &[
+    // Since 2026-12-22, a CAD program's drawing, from above.
+    "dxf",
     // The picture kept in a compound file.
     "vsd", "vst", "vss", "pub", "max", "sldprt", "sldasm", "slddrw", "ipt", "iam", "idw", "ipn",
     "tga", "tpic", "qoi", "dds", "hdr", "rgbe", "xyze", "exr",
@@ -164,7 +167,8 @@ const HELP: &[&str] = &["chm"];
 
 /// Of `DRAWN`, those that are text: read for their words like any.
 const DRAWN_TEXT: &[&str] = &[
-    "pub", "xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds", "ff", "rle", "key", "std", "template",
+    "dxf", "pub", "xbm", "xpm", "eps", "epsf", "epsi", "hdr", "dds", "ff", "rle", "key", "std",
+    "template",
 ];
 
 fn drawn_binary() -> Vec<&'static str> {
@@ -283,8 +287,21 @@ fn the_same_documents_are_made_into_pages_and_flow() {
                 ],
                 &["zip", "jar", "whl", "tar", "tgz", "gz", "cbt"],
                 &[
-                    "ipynb", "msg", "rtf", "rar", "7z", "db", "db3", "dbf", "sqlite", "sqlite3",
-                    "mdb", "accdb"
+                    "ipynb",
+                    "msg",
+                    "rtf",
+                    "rar",
+                    "7z",
+                    "db",
+                    "db3",
+                    "dbf",
+                    "sqlite",
+                    "sqlite3",
+                    "mdb",
+                    "accdb",
+                    "emlx",
+                    "oft",
+                    "mobileconfig",
                 ],
                 &["ttf", "otf", "ttc", "otc"],
                 &["rst", "adoc", "asciidoc", "org"],
@@ -320,7 +337,7 @@ fn words_are_read_where_they_were() {
         rows(Format::handed_over),
         with(
             &[
-                "pdf", "doc", "dot", "xls", "xlt", "ppt", "pps", "pot", "eml"
+                "pdf", "doc", "dot", "xls", "xlt", "ppt", "pps", "pot", "eml", "emlx", "oft"
             ],
             &["msg", "mht", "mhtml"]
         )
@@ -338,6 +355,8 @@ fn words_are_read_where_they_were() {
         ("eml", "eml"),
         ("pdf", "pdf"),
         ("msg", "msg"),
+        ("emlx", "eml"),
+        ("oft", "msg"),
     ] {
         assert_eq!(of(ext).unwrap().read, Read::Extractor(name), "{ext}");
     }
@@ -385,7 +404,7 @@ fn a_zip_is_opened_and_passed_by_as_it_was() {
                 "dll", "dylib", "exe", "o", "obj", "a", "lib", "rlib", "rmeta", "pdb", "class",
                 "dex", "pyc", "wasm", "7z", "rar", "gz", "bz2", "xz", "zst", "lz4", "iso", "img",
                 "dmg", "pdf", "db", "sqlite", "parquet", "dbf", "accdb", "edb", "fdb", "ibd",
-                "ldb", "mdb", "mdf", "myd", "myi", "ndf", "nsf", "realm", "sdf",
+                "ldb", "mdb", "mdf", "myd", "myi", "ndf", "nsf", "realm", "sdf", "xlsb",
             ]
         ),
     );

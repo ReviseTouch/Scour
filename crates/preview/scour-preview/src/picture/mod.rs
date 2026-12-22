@@ -83,6 +83,7 @@ enum Reader {
     Compound,
     /// A metafile's records, played: EMF, WMF, and either gzipped.
     Metafile,
+    Dxf,
 }
 
 fn reader(ext: &str) -> Option<Reader> {
@@ -145,6 +146,7 @@ fn reader(ext: &str) -> Option<Reader> {
         "afdesign" | "afphoto" | "afpub" | "af" => Scan,
         "dwg" | "dwt" => Dwg,
         "emf" | "wmf" | "emz" | "wmz" => Metafile,
+        "dxf" => Dxf,
         _ => return None,
     })
 }
@@ -238,6 +240,7 @@ fn is(r: Reader, head: &[u8]) -> bool {
         Dwg => embedded::is_dwg(head),
         Compound => head.starts_with(&scour_extract::compound::COMPOUND),
         Metafile => scour_vector::is_metafile(head),
+        Dxf => scour_vector::is_dxf(head),
     }
 }
 
@@ -296,6 +299,10 @@ fn drawn(path: &Path, side: u32) -> Option<PageImage> {
         Reader::Cbz => embedded::first_picture(path)?,
         Reader::Metafile => {
             let drawing = scour_vector::draw(&read_whole(path)?)?;
+            return crate::pages::svg_data_fitting(drawing.svg.as_bytes(), side);
+        }
+        Reader::Dxf => {
+            let drawing = scour_vector::dxf(&read_whole(path)?)?;
             return crate::pages::svg_data_fitting(drawing.svg.as_bytes(), side);
         }
         Reader::Zip(names) => embedded::member(path, names, side)?,

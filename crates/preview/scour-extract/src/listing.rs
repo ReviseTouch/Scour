@@ -86,9 +86,46 @@ fn open_regular(path: &Path) -> Result<File, String> {
 }
 
 pub fn listing_of(path: &Path) -> Result<Flow, String> {
-    let mut file = open_regular(path)?;
+    read_as(format_of(path).map(|f| f.like), open_regular(path)?)
+}
+
+/// The same for a file whose name says nothing of it, by its first bytes: a
+/// browser's `History`, a package renamed. None for one listed by no reader.
+pub fn listing_by_bytes(path: &Path) -> Option<Result<Flow, String>> {
+    let mut file = open_regular(path).ok()?;
+    let mut head = [0u8; 512];
+    let got = file.read(&mut head).ok()?;
+    let kind = kind_of(&head[..got])?;
+    std::io::Seek::rewind(&mut file).ok()?;
+    Some(read_as(Some(kind), file))
+}
+
+/// The first bytes of what is read here whatever it is called.
+const KINDS: &[(&[u8], &str)] = &[
+    (b"SQLite format 3\0", "sqlite"),
+    (b"\0\x01\0\0Standard ", "mdb"),
+    (b"Rar!\x1a\x07", "rar"),
+    (b"7z\xbc\xaf\x27\x1c", "7z"),
+    (b"\x93NUMPY", "npy"),
+    (b"!<arch>\ndebian", "deb"),
+    (&[0xed, 0xab, 0xee, 0xdb], "rpm"),
+    (b"MSCF\0\0\0\0", "cab"),
+    (b"QFI\xfb", "img"),
+    (b"KDMV", "img"),
+];
+
+fn kind_of(head: &[u8]) -> Option<&'static str> {
+    if head.get(257..262) == Some(b"ustar") {
+        return Some("tar");
+    }
+    let (_, kind) = KINDS.iter().find(|(start, _)| head.starts_with(start))?;
+    Some(kind)
+}
+
+/// `file` read by the reader of `kind`; without one, as an archive.
+fn read_as(kind: Option<&str>, mut file: File) -> Result<Flow, String> {
     let len = file.metadata().map_err(|e| e.to_string())?.len();
-    match format_of(path).map(|f| f.like) {
+    match kind {
         Some("mdb") => crate::access::database(file),
         Some("npy") => crate::array::npy(&file, len),
         Some("npz") => crate::array::npz(&mut file, len),

@@ -50,7 +50,7 @@ fn office(bytes: &[u8], format: Format) -> Result<String, String> {
 /// Its subject and every body part as text; attachments are files of their own.
 fn mail(bytes: &[u8], cap: usize) -> Result<String, String> {
     let message = mail_parser::MessageParser::default()
-        .parse(bytes)
+        .parse(crate::mail::message_of(bytes))
         .ok_or("not a message")?;
     let mut out = String::new();
     if let Some(subject) = message.subject() {

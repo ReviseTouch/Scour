@@ -78,6 +78,14 @@ fn nothing_else(path: &Path, look: &Look) -> bool {
             .is_some_and(|f| f.thumb || (f.direct && crate::picture::draws_this(path)))
 }
 
+/// A database or an archive no reader is named for, by its bytes.
+fn nameless(path: &Path) -> Option<Result<Flow, String>> {
+    let named = scour_extract::format_of(path).is_some_and(|f| f.flows);
+    (!named)
+        .then(|| scour_extract::listing_by_bytes(path))?
+        .filter(Result::is_ok)
+}
+
 /// Whether it is drawn as it flows: where its pages are not made, and with
 /// something to read it — a listing is read in this process and needs none.
 fn flows(asked: Asked<'_>, look: &Look, documents: bool) -> bool {
@@ -115,6 +123,8 @@ pub fn flow(path: &Path, archive: bool, documents: Option<&dyn Documents>) -> Re
         scour_extract::entries_of(path)
     } else if scour_extract::lists(path) {
         scour_extract::listing_of(path)
+    } else if let Some(listed) = nameless(path) {
+        listed
     } else {
         documents
             .ok_or("no extractor is installed to read documents")?

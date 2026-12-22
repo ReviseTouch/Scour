@@ -13,6 +13,8 @@ use scour_flow::{Align, Block, Cell, Flow, GridCell, GridRow, Para, Picture, Row
 
 use crate::flow::{BLANKS, LINK, finish_sheet};
 
+mod old;
+
 /// A part read at most: past this a document is not a preview's.
 const MOST_PART: u64 = 64 << 20;
 /// Elements kept of a part's tree.
@@ -185,7 +187,7 @@ fn parse(xml: &[u8]) -> Result<El, String> {
     while stack.len() > 1 {
         close(&mut stack);
     }
-    Ok(stack.pop().unwrap_or_default())
+    Ok(old::renewed(stack.pop().unwrap_or_default()))
 }
 
 fn top(stack: &mut [El]) -> &mut El {
@@ -509,7 +511,7 @@ fn length(v: &str) -> Option<f32> {
     let n: f32 = v[..split].parse().ok()?;
     let per = match &v[split..] {
         "pt" | "" => 1.0,
-        "in" => 72.0,
+        "in" | "inch" => 72.0,
         "cm" => 72.0 / 2.54,
         "mm" => 72.0 / 25.4,
         "pc" => 12.0,
