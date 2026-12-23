@@ -276,21 +276,24 @@ impl<'a> TrigramIndex<'a> {
         Lookup::Absent
     }
 
-    fn decode(count: u32, bytes: &[u8]) -> Vec<u32> {
-        // Every entry is at least a byte: a count the list cannot hold is
-        // damage, and is not allowed to size anything.
+    /// The blocks of a list, ascending; `None` for one that is damaged, which
+    /// narrows nothing.
+    fn decode(&self, count: u32, bytes: &[u8]) -> Option<Vec<u32>> {
+        // Every entry is at least a byte: a count the list cannot hold is not
+        // allowed to size anything.
         let mut out = Vec::with_capacity((count as usize).min(bytes.len()));
         let mut at = 0usize;
-        let mut block = 0u32;
-        for _ in 0..count {
-            let Some((delta, used)) = varint::get(bytes.get(at..).unwrap_or_default()) else {
-                break;
-            };
-            block = block.wrapping_add(delta as u32);
-            out.push(block);
+        let mut block = 0u64;
+        for nth in 0..count {
+            let (delta, used) = varint::get(bytes.get(at..)?)?;
+            block = block.checked_add(delta)?;
+            if nth > 0 && delta == 0 || block >= u64::from(self.blocks) {
+                return None;
+            }
+            out.push(block as u32);
             at += used;
         }
-        out
+        Some(out)
     }
 
     /// Blocks that could contain `folded`. `None` means walk everything — a
@@ -314,18 +317,16 @@ impl<'a> TrigramIndex<'a> {
                 Lookup::Blocks { count, bytes } => lists.push((count, bytes)),
             }
         }
-        if lists.is_empty() {
-            return None;
-        }
         // Cheapest first: the intersection only shrinks, so every later pass
         // is over the smallest set so far.
         lists.sort_unstable_by_key(|(count, _)| *count);
-        let mut out = Self::decode(lists[0].0, lists[0].1);
-        for (count, bytes) in &lists[1..] {
-            if out.is_empty() {
-                break;
-            }
-            let other = Self::decode(*count, bytes);
+        let mut lists = lists
+            .into_iter()
+            .filter_map(|(count, bytes)| self.decode(count, bytes));
+        let mut out = lists.next()?;
+        while !out.is_empty()
+            && let Some(other) = lists.next()
+        {
             out = intersect(&out, &other);
         }
         // Narrowing to most of the index is not narrowing. The walk would visit
@@ -354,16 +355,19 @@ impl<'a> TrigramIndex<'a> {
         let mut held = vec![0u8; self.blocks as usize];
         for same in keys.chunk_by(|a, b| a == b) {
             let weight = same.len();
-            match self.lookup(same[0]) {
-                Lookup::Absent => {}
+            let blocks = match self.lookup(same[0]) {
+                Lookup::Absent => continue,
+                Lookup::Everywhere => None,
+                Lookup::Blocks { count, bytes } => self.decode(count, bytes),
+            };
+            let Some(blocks) = blocks else {
                 // Held by every block, as far as anyone can say.
-                Lookup::Everywhere => need = need.saturating_sub(weight),
-                Lookup::Blocks { count, bytes } => {
-                    for block in Self::decode(count, bytes) {
-                        if let Some(n) = held.get_mut(block as usize) {
-                            *n = n.saturating_add(weight as u8);
-                        }
-                    }
+                need = need.saturating_sub(weight);
+                continue;
+            };
+            for block in blocks {
+                if let Some(n) = held.get_mut(block as usize) {
+                    *n = n.saturating_add(weight as u8);
                 }
             }
         }
@@ -496,6 +500,38 @@ mod tests {
         assert!(idx.is_empty());
         assert_eq!(idx.candidates(b"rapor"), None);
         assert!(TrigramIndex::open(&[], &[]).is_none());
+    }
+
+    /// Whatever a damaged list says, the blocks come in order, each once and none
+    /// past the last: what searches them counts on it.
+    #[test]
+    fn a_damaged_list_gives_blocks_in_order_or_none() {
+        let names: Vec<String> = (0..4_000)
+            .map(|i| format!("{}{i}.txt", ["rapor", "file", "x"][i / 40 % 3]))
+            .collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (dict, post) = build(&refs);
+        let mut unread = 0;
+        for at in 0..post.len() {
+            for byte in [0, 1, 0x7f, 0x80, 0xff] {
+                let mut bad = post.clone();
+                bad[at] = byte;
+                let idx = TrigramIndex::open(&dict, &bad).expect("open");
+                for blocks in [
+                    idx.candidates(b"rapor"),
+                    idx.candidates(b"rapor12"),
+                    idx.candidates_near(b"rapor12", 2),
+                ] {
+                    let Some(blocks) = blocks else {
+                        unread += 1;
+                        continue;
+                    };
+                    assert!(blocks.is_sorted_by(|a, b| a < b), "{at}: {blocks:?}");
+                    assert!(blocks.last().is_none_or(|&b| b < idx.blocks()));
+                }
+            }
+        }
+        assert!(unread > 0);
     }
 
     #[test]

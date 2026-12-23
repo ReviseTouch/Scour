@@ -18,7 +18,10 @@ const NONE: u32 = u32::MAX;
 /// bytes.
 pub(super) const MOST: usize = 1 << (16 - KIND_BITS);
 const KIND_BITS: u32 = 4;
-const _: () = assert!(scour_core::Kind::ALL.len() <= 1 << KIND_BITS);
+
+/// In a kind's place: a row left out, its name's bytes being damaged.
+const UNREADABLE: u16 = (1 << KIND_BITS) - 1;
+const _: () = assert!(scour_core::Kind::ALL.len() <= UNREADABLE as usize);
 
 /// A segment's live rows in order, with some of its columns, decoded a block at
 /// a time.
@@ -84,7 +87,9 @@ struct Head<'a> {
     dir: u32,
     is_dir: bool,
     mode: i64,
+    /// Empty, and `is_readable` unset, where the bytes are not a name.
     name: String,
+    is_readable: bool,
 }
 
 impl<'a> Head<'a> {
@@ -101,6 +106,7 @@ impl<'a> Head<'a> {
             is_dir: false,
             mode: 0,
             name: String::new(),
+            is_readable: false,
         };
         head.advance().then_some(head)
     }
@@ -112,9 +118,24 @@ impl<'a> Head<'a> {
         let [mtime, dir, is_dir, mode] = self.rows.values(row);
         (self.row, self.mtime, self.dir) = (row, mtime, dir as u32);
         (self.is_dir, self.mode) = (is_dir != 0, mode);
+        let name = self.names.read(&self.rows.seg.names, row);
+        self.is_readable = name.is_some();
         self.name.clear();
-        self.name.push_str(self.names.at(&self.rows.seg.names, row));
+        self.name.push_str(name.unwrap_or_default());
         true
+    }
+
+    /// The row's directory as the result numbers it.
+    fn dir_in(&mut self, dirs: &mut DirWriter) -> u32 {
+        match self.dirs.get_mut(self.dir as usize) {
+            Some(dir) if *dir != NONE => *dir,
+            known => {
+                let path = self.rows.seg.dirs.get(self.dir).unwrap_or_default();
+                let dir = dirs.intern(&path);
+                known.into_iter().for_each(|known| *known = dir);
+                dir
+            }
+        }
     }
 
     /// Newest first, the path breaking a tie: the order [`crate::build`] makes.
@@ -131,8 +152,10 @@ pub(super) struct Merge<'a> {
     ids: Vec<IdMap<'a>>,
     /// Each segment's rows as the result numbers them, until the id map is made.
     placed: Vec<Vec<u32>>,
-    /// The segment and, in the low bits, the kind of every row of the result.
+    /// The segment and, in the low bits, the kind of every row in turn; how many
+    /// of them the result has.
     from: Vec<u16>,
+    rows: u32,
 }
 
 impl<'a> Merge<'a> {
@@ -143,6 +166,7 @@ impl<'a> Merge<'a> {
             ids,
             placed: Vec::new(),
             from: Vec::new(),
+            rows: 0,
         }
     }
 }
@@ -163,20 +187,16 @@ impl Rows for Merge<'_> {
             }
         }
         while let Some(head) = heads.last_mut() {
-            let dir = match head.dirs.get_mut(head.dir as usize) {
-                Some(dir) if *dir != NONE => *dir,
-                known => {
-                    let path = head.rows.seg.dirs.get(head.dir).unwrap_or_default();
-                    let dir = dirs.intern(&path);
-                    known.into_iter().for_each(|known| *known = dir);
-                    dir
-                }
-            };
-            each(dir, &head.name);
-            self.placed[head.at][head.row] = self.from.len() as u32;
-            let kind = scour_core::kind_of(head.is_dir, &head.name, head.mode);
-            let from = (head.at as u16) << KIND_BITS;
-            self.from.push(from | u16::from(kind.as_u8()));
+            let mut kind = UNREADABLE;
+            if head.is_readable {
+                each(head.dir_in(dirs), &head.name);
+                self.placed[head.at][head.row] = self.rows;
+                self.rows += 1;
+                kind = scour_core::kind_of(head.is_dir, &head.name, head.mode)
+                    .as_u8()
+                    .into();
+            }
+            self.from.push((head.at as u16) << KIND_BITS | kind);
             if !head.advance() {
                 heads.pop();
                 continue;
@@ -192,8 +212,8 @@ impl Rows for Merge<'_> {
 
     fn ids(&mut self) -> Vec<u8> {
         let placed = std::mem::take(&mut self.placed);
-        crate::ids::merged(&self.ids, &placed, self.from.len()).unwrap_or_else(|| {
-            // A map that lacks a row: the digests are made again.
+        crate::ids::merged(&self.ids, &placed, self.rows as usize).unwrap_or_else(|| {
+            // A map that is damaged: the digests are made again.
             let mut ids = IdWriter::new();
             for (seg, placed) in self.segments.iter().zip(&placed) {
                 let mut names = Reader::default();
@@ -212,7 +232,7 @@ impl Rows for Merge<'_> {
         for &from in &self.from {
             let kind = from & ((1 << KIND_BITS) - 1);
             let from = &mut going[usize::from(from >> KIND_BITS)];
-            let Some(row) = from.next() else {
+            let Some(row) = from.next().filter(|_| kind != UNREADABLE) else {
                 continue;
             };
             let mut values = [0; Field::ALL.len()];
@@ -227,96 +247,4 @@ impl Rows for Merge<'_> {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-    use crate::segment::Live;
-    use scour_core::{Entry, EntryId, Meta, SourceId};
-
-    /// Three segments with dates in common, two sources, dead rows and names of
-    /// every spelling: folded into one, every file is what the entries left in
-    /// them would have been built into.
-    #[test]
-    fn a_fold_builds_what_the_rows_themselves_would_have() {
-        let mut state = 0x9e37_79b9_7f4a_7c15u64;
-        let mut next = |below: usize| {
-            state = state
-                .wrapping_mul(6_364_136_223_846_793_005)
-                .wrapping_add(1);
-            (state >> 33) as usize % below
-        };
-        let names = [
-            "rapor.PDF",
-            "İzin.txt",
-            "a",
-            "a-b",
-            "a.b",
-            "ağaç.rs",
-            "Makefile",
-            "x.o",
-        ];
-        let mut lives = Vec::new();
-        let mut left: Vec<Entry> = Vec::new();
-        for (number, rows) in [(1u64, 900), (2, 70), (3, 33)] {
-            let mut entries: Vec<Entry> = (0..rows)
-                .map(|i| {
-                    let dir = ["/a", "/a-b", "/a/a", "/a.b/c", "", "/a/x/y"][next(6)];
-                    let path = format!("{dir}/{}{number}{i}", names[next(names.len())]);
-                    let is_dir = next(9) == 0;
-                    Entry {
-                        id: EntryId::path_hash(SourceId(next(2) as u32), &path),
-                        path,
-                        is_dir,
-                        meta: Meta {
-                            mtime: 1_000 + next(40) as i64,
-                            size: next(5_000) as i64 - 1,
-                            mode: [0o644, 0o755][next(2)],
-                            links: next(3) as i64,
-                            ..Meta::UNKNOWN
-                        },
-                    }
-                })
-                .collect();
-            let mut live = Live::from_bytes(number, 0, crate::build(&entries)).expect("live");
-            entries.sort_by(|a, b| (b.meta.mtime, &a.path).cmp(&(a.meta.mtime, &b.path)));
-            for (row, entry) in entries.into_iter().enumerate() {
-                match next(5) {
-                    0 => drop(live.kill(row)),
-                    _ => left.push(entry),
-                }
-            }
-            lives.push(live);
-        }
-        left.sort_by(|a, b| (b.meta.mtime, &a.path).cmp(&(a.meta.mtime, &b.path)));
-        let want = crate::build_sorted(&mut |emit| left.iter().for_each(&mut *emit));
-        let views: Vec<_> = lives
-            .iter()
-            .map(|live| live.view().expect("view"))
-            .collect();
-        let ids = || lives.iter().map(|live| live.ids().expect("ids")).collect();
-        let got = crate::build::build_in_memory(&mut Merge::new(&views, ids()));
-        // And with maps that say nothing, whose digests are made again.
-        let blind = vec![IdMap::default(); 3];
-        let again = crate::build::build_in_memory(&mut Merge::new(&views, blind));
-        for got in [got, again] {
-            assert_eq!(got.ids, want.ids);
-            assert_eq!(got.dirs, want.dirs);
-            assert_eq!(got.cols, want.cols);
-            assert_eq!(
-                (got.spell, got.fnames),
-                (want.spell.clone(), want.fnames.clone())
-            );
-            assert_eq!(
-                (got.porder, got.norder),
-                (want.porder.clone(), want.norder.clone())
-            );
-            assert_eq!(
-                (got.eorder, got.alive),
-                (want.eorder.clone(), want.alive.clone())
-            );
-            assert_eq!(
-                (got.tri_dict, got.tri_post),
-                (want.tri_dict.clone(), want.tri_post.clone())
-            );
-        }
-    }
-}
+mod tests;

@@ -116,8 +116,13 @@ impl TableWriter {
 /// The table of rows drawn from several segments: the entries of each one's own
 /// under the numbers its rows were `placed` at, `u32::MAX` for a row left out.
 /// No path is read, and nothing is sorted but a share of the digests at a time.
-/// `None` when the maps do not hold `len` such rows.
+/// `None` when the maps do not hold `len` such rows, each once: what is wrong in
+/// one is not carried on.
 pub(crate) fn merged(maps: &[IdMap<'_>], placed: &[Vec<u32>], len: usize) -> Option<Vec<u8>> {
+    if !maps.iter().all(IdMap::is_whole) {
+        return None;
+    }
+    let mut met = vec![0u64; len.div_ceil(64)];
     let mut out = TableWriter::new(len);
     let mut maps: Vec<_> = maps.iter().map(|map| map.iter().peekable()).collect();
     let mut share: Vec<u64> = Vec::new();
@@ -126,6 +131,7 @@ pub(crate) fn merged(maps: &[IdMap<'_>], placed: &[Vec<u32>], len: usize) -> Opt
             let mine = |&(hash, _): &(u32, u32)| hash >> (32 - SHARE_BITS) == high;
             while let Some((hash, row)) = map.next_if(mine) {
                 if let Some(&row) = placed.get(row as usize).filter(|&&row| row != u32::MAX) {
+                    met[row as usize / 64] |= 1 << (row % 64);
                     share.push(u64::from(hash) << 32 | u64::from(row));
                 }
             }
@@ -135,7 +141,8 @@ pub(crate) fn merged(maps: &[IdMap<'_>], placed: &[Vec<u32>], len: usize) -> Opt
             out.push((one >> 32) as u32, one as u32);
         }
     }
-    (out.len == len).then(|| out.finish())
+    let rows: u32 = met.iter().map(|word| word.count_ones()).sum();
+    (out.len == len && rows as usize == len).then(|| out.finish())
 }
 
 /// The leading digest bits [`merged`] sorts one value of at a time.
@@ -184,6 +191,15 @@ impl<'a> IdMap<'a> {
             starts: &bytes[4..table],
             entries: &bytes[table..],
         })
+    }
+
+    /// Whether the buckets follow one another from the first entry to the last,
+    /// and the entries too.
+    fn is_whole(&self) -> bool {
+        let last = 1usize << self.bits;
+        let starts = (0..=last).map(|bucket| self.start(bucket));
+        let ends = self.start(0) == 0 && self.start(last) == self.len;
+        ends && starts.is_sorted() && self.iter().is_sorted()
     }
 
     pub fn len(&self) -> usize {
