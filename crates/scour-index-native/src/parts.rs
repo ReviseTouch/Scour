@@ -49,7 +49,7 @@ pub(crate) fn worth_sharing(blocks: usize) -> bool {
         std::env::var("SCOUR_SPLIT_BLOCKS")
             .ok()
             .and_then(|v| v.parse().ok())
-            .unwrap_or(4_096)
+            .unwrap_or(1_024)
     });
     blocks >= least && search_threads() > 1
 }
