@@ -4,45 +4,23 @@
 //! a syscall, so nothing reaches `fsnotify`. Paths an event arrived for are re-read
 //! on a widening clock — 0.55 µs a `statx`, against 1.3 s a pass over `/proc/*/maps`.
 
-use std::collections::HashMap;
+mod list;
+
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
 use scour_core::{ChangeSink, SourceId};
 
-/// How long to wait before each look, and there are only ever four.
-/// The first is short because the file is probably still being written; the last
-/// is a floor, so a mapping held for a week costs six `statx` calls an hour.
-const TIERS: [Duration; 4] = [
-    Duration::from_secs(5),
-    Duration::from_secs(30),
-    Duration::from_secs(120),
-    Duration::from_secs(600),
-];
+use list::{List, Seen};
 
-/// How many paths may be remembered at once — about 400 KB.
-/// The oldest goes when a new one arrives: least recently touched is least likely
-/// to still be open.
-const CAP: usize = 4_096;
-
-/// What a path looked like when it was last examined, and when to look next.
-struct Seen {
-    id: SourceId,
-    real_modes: bool,
-    sink: Arc<dyn ChangeSink>,
-    next: Instant,
-    tier: usize,
-    /// The two fields a mapped write can move, compared rather than trusted.
-    size: u64,
-    mtime: i64,
-    /// Roughly when this was last touched, for choosing what to forget.
-    stamp: Instant,
-}
+/// Looks due this close to each other are made together, or thousands of paths
+/// a while old are as many wakings.
+const TOGETHER: Duration = Duration::from_secs(1);
 
 #[derive(Default)]
 struct Shared {
-    paths: Mutex<HashMap<String, Seen>>,
+    list: Mutex<List>,
     wake: Condvar,
     stop: AtomicBool,
 }
@@ -82,7 +60,7 @@ fn shared() -> &'static Arc<Shared> {
 }
 
 /// Remember a path, or move one already remembered back to the first tier.
-/// Takes the metadata the look already read: a hash lookup and no syscall.
+/// Takes the metadata the look already read: no syscall.
 pub(crate) fn note(
     path: &str,
     id: SourceId,
@@ -91,49 +69,31 @@ pub(crate) fn note(
     md: Option<&std::fs::Metadata>,
 ) {
     // A directory has no content to be written behind our back.
-    if md.is_none_or(|m| m.is_dir()) {
-        return;
-    }
-    let md = md.expect("checked");
-    let now = Instant::now();
-    let it = shared();
-    let Ok(mut paths) = it.paths.lock() else {
+    let Some(md) = md.filter(|md| !md.is_dir()) else {
         return;
     };
-    if let Some(seen) = paths.get_mut(path) {
-        seen.id = id;
-        seen.real_modes = real_modes;
-        seen.sink = Arc::clone(sink);
-        seen.tier = 0;
-        seen.next = now + TIERS[0];
-        let (size, mtime) = shape(md);
-        seen.size = size;
-        seen.mtime = mtime;
-        seen.stamp = now;
-    } else {
-        if paths.len() >= CAP
-            && let Some(oldest) = paths
-                .iter()
-                .min_by_key(|(_, s)| s.stamp)
-                .map(|(p, _)| p.clone())
-        {
-            paths.remove(&oldest);
+    let (size, mtime) = shape(md);
+    let seen = Seen {
+        id,
+        real_modes,
+        sink: Arc::clone(sink),
+        size,
+        mtime,
+    };
+    shared().note(path, seen);
+}
+
+impl Shared {
+    fn note(&self, path: &str, seen: Seen) {
+        let Ok(mut list) = self.list.lock() else {
+            return;
+        };
+        let sooner = list.note(path, seen, Instant::now());
+        drop(list);
+        if sooner {
+            self.wake.notify_one();
         }
-        paths.insert(
-            path.to_owned(),
-            Seen {
-                id,
-                real_modes,
-                sink: Arc::clone(sink),
-                next: now + TIERS[0],
-                tier: 0,
-                size: shape(md).0,
-                mtime: shape(md).1,
-                stamp: now,
-            },
-        );
     }
-    it.wake.notify_one();
 }
 
 // Only the fanotify reader calls this, and that is Linux.
@@ -144,8 +104,8 @@ pub(crate) fn note(
 pub(crate) fn forget(path: &str) {
     // Nothing has ever been noted: do not start the thread to say so.
     let Some(it) = started() else { return };
-    if let Ok(mut paths) = it.paths.lock() {
-        paths.remove(path);
+    if let Ok(mut list) = it.list.lock() {
+        list.forget(path);
     }
 }
 
@@ -164,50 +124,35 @@ static LIVE: AtomicBool = AtomicBool::new(false);
 
 fn run(it: &Arc<Shared>) {
     LIVE.store(true, Ordering::Relaxed);
-    let mut due: Vec<String> = Vec::new();
+    let mut due: Vec<Arc<str>> = Vec::new();
     while !it.stop.load(Ordering::Relaxed) {
-        let wait = {
-            let Ok(mut paths) = it.paths.lock() else {
+        {
+            let Ok(mut list) = it.list.lock() else {
                 return;
             };
             let now = Instant::now();
             due.clear();
-            due.extend(
-                paths
-                    .iter()
-                    .filter(|(_, s)| s.next <= now)
-                    .map(|(p, _)| p.clone()),
-            );
+            list.take_due(now, &mut due);
             if due.is_empty() {
                 // Sleep until the earliest deadline. An empty list waits for ever.
-                let next = paths.values().map(|s| s.next).min();
-                let wait = next.map_or(Duration::from_secs(3_600), |at| {
-                    at.saturating_duration_since(now)
-                        .max(Duration::from_millis(1))
+                let wait = list.next().map_or(Duration::from_secs(3_600), |at| {
+                    at.saturating_duration_since(now).max(TOGETHER)
                 });
-                let Ok((_g, _t)) = it.wake.wait_timeout(paths, wait) else {
+                list.asleep = list.next().map(|_| now + wait);
+                let Ok(_woken) = it.wake.wait_timeout(list, wait) else {
                     return;
                 };
                 continue;
             }
-            // Advance the tier under the lock, so a slow look cannot start twice.
-            for p in &due {
-                if let Some(s) = paths.get_mut(p) {
-                    s.tier = (s.tier + 1).min(TIERS.len() - 1);
-                    s.next = now + TIERS[s.tier];
-                }
-            }
-            Duration::ZERO
-        };
-        let _ = wait;
+        }
 
         for p in &due {
             // The lock is not held across the `stat` or the emit.
             let md = std::fs::symlink_metadata(crate::path::to_path(p));
-            let Ok(mut paths) = it.paths.lock() else {
+            let Ok(mut list) = it.list.lock() else {
                 return;
             };
-            let Some(seen) = paths.get_mut(p) else {
+            let Some(seen) = list.get_mut(p) else {
                 continue;
             };
             match md {
@@ -219,14 +164,14 @@ fn run(it: &Arc<Shared>) {
                     seen.size = size;
                     seen.mtime = mtime;
                     let (id, real_modes, sink) = (seen.id, seen.real_modes, Arc::clone(&seen.sink));
-                    drop(paths);
+                    drop(list);
                     crate::watch::look(id, real_modes, p, false, sink.as_ref());
                 }
                 // Gone. `look` turns that into a removal, as a watcher would.
                 Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
                     let (id, real_modes, sink) = (seen.id, seen.real_modes, Arc::clone(&seen.sink));
-                    paths.remove(p);
-                    drop(paths);
+                    list.forget(p);
+                    drop(list);
                     crate::watch::look(id, real_modes, p, false, sink.as_ref());
                 }
                 Err(_) => {}
@@ -237,31 +182,8 @@ fn run(it: &Arc<Shared>) {
 
 #[cfg(test)]
 mod tests {
+    use super::list::TIERS;
     use super::*;
-
-    #[test]
-    fn the_clock_widens_and_then_stops_widening() {
-        // Four looks and then a floor: a week-old mapping is still examined.
-        let mut tier = 0usize;
-        let mut seen = Vec::new();
-        for _ in 0..8 {
-            seen.push(TIERS[tier]);
-            tier = (tier + 1).min(TIERS.len() - 1);
-        }
-        assert_eq!(
-            seen,
-            [
-                Duration::from_secs(5),
-                Duration::from_secs(30),
-                Duration::from_secs(120),
-                Duration::from_secs(600),
-                Duration::from_secs(600),
-                Duration::from_secs(600),
-                Duration::from_secs(600),
-                Duration::from_secs(600),
-            ]
-        );
-    }
 
     #[test]
     fn a_directory_is_never_remembered() {
@@ -269,16 +191,30 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let md = std::fs::symlink_metadata(dir.path()).expect("stat");
         assert!(md.is_dir());
-        // `note` returns early, and the observable effect is that nothing started.
-        let before = LIVE.load(Ordering::Relaxed);
-        note(
-            &dir.path().to_string_lossy(),
-            SourceId(0),
-            true,
-            &(Arc::new(Discard) as Arc<dyn ChangeSink>),
-            Some(&md),
-        );
-        assert_eq!(LIVE.load(Ordering::Relaxed), before);
+        let path = dir.path().to_string_lossy();
+        let sink: Arc<dyn ChangeSink> = Arc::new(Discard);
+        note(&path, SourceId(0), true, &sink, Some(&md));
+        let mut list = shared().list.lock().expect("the list");
+        assert!(list.get_mut(&path).is_none());
+    }
+
+    /// Heard of a file remembered as it is now, by a list and a thread of the
+    /// test's own: a burst in another test would push it off the service's.
+    fn remembered(file: &std::path::Path) -> Arc<Heard> {
+        let it: Arc<Shared> = Arc::default();
+        let theirs = Arc::clone(&it);
+        std::thread::spawn(move || run(&theirs));
+        let heard: Arc<Heard> = Arc::default();
+        let (size, mtime) = shape(&std::fs::symlink_metadata(file).expect("stat"));
+        let seen = Seen {
+            id: SourceId(0),
+            real_modes: true,
+            sink: Arc::clone(&heard) as Arc<dyn ChangeSink>,
+            size,
+            mtime,
+        };
+        it.note(&file.to_string_lossy(), seen);
+        heard
     }
 
     /// The whole point, end to end: a file changes with no event, and it is
@@ -288,12 +224,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let file = dir.path().join("db.sqlite");
         std::fs::write(&file, b"one").expect("write");
-        let path = file.to_string_lossy().into_owned();
-
-        let heard: Arc<Heard> = Arc::default();
-        let sink: Arc<dyn ChangeSink> = Arc::clone(&heard) as Arc<dyn ChangeSink>;
-        let md = std::fs::symlink_metadata(&file).expect("stat");
-        note(&path, SourceId(0), true, &sink, Some(&md));
+        let heard = remembered(&file);
 
         // Changed behind the watcher's back, the way a mapped write would move it.
         std::fs::write(&file, b"one and then some more").expect("rewrite");
@@ -315,12 +246,7 @@ mod tests {
         let dir = tempfile::tempdir().expect("tempdir");
         let file = dir.path().join("quiet.bin");
         std::fs::write(&file, b"unchanging").expect("write");
-        let path = file.to_string_lossy().into_owned();
-
-        let heard: Arc<Heard> = Arc::default();
-        let sink: Arc<dyn ChangeSink> = Arc::clone(&heard) as Arc<dyn ChangeSink>;
-        let md = std::fs::symlink_metadata(&file).expect("stat");
-        note(&path, SourceId(0), true, &sink, Some(&md));
+        let heard = remembered(&file);
 
         std::thread::sleep(TIERS[0] + Duration::from_secs(2));
         assert_eq!(
