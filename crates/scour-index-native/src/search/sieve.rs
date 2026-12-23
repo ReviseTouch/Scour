@@ -7,15 +7,22 @@
 //! out of order.
 
 use super::cut::Cut;
+use super::test::{depth_in, place_in};
 use super::*;
 use crate::columns::{BLOCK, Field};
-use scour_core::Cmp;
+use scour_core::{Cmp, Place};
+use std::borrow::Cow;
 
-/// A segment's rows seen through a plan. Blocks are asked for in any order;
-/// what was read for one is kept until the next.
+/// A segment's rows seen through a plan, by one thread. Blocks are asked for in
+/// any order; what was read for one is kept until the next.
 pub(crate) struct Sieve<'a, 'p> {
+    plan: Cow<'p, Plan>,
+    rows: Rows<'a>,
+}
+
+/// The rows of one block, and what was read of them.
+struct Rows<'a> {
     seg: Segment<'a>,
-    plan: &'p Plan,
     cut: Cut<'a>,
     values: [i64; BLOCK],
 }
@@ -23,24 +30,26 @@ pub(crate) struct Sieve<'a, 'p> {
 impl<'a, 'p> Sieve<'a, 'p> {
     pub(crate) fn new(seg: &Segment<'a>, plan: &'p Plan) -> Sieve<'a, 'p> {
         Sieve {
-            seg: *seg,
-            plan,
-            cut: Cut::new(seg.folded),
-            values: [0; BLOCK],
+            plan: plan.for_one_thread(),
+            rows: Rows {
+                seg: *seg,
+                cut: Cut::new(seg.folded),
+                values: [0; BLOCK],
+            },
         }
     }
 
     /// The block's rows that are live and match, its first row lowest.
     #[inline]
     pub(crate) fn matching(&mut self, block: usize) -> u32 {
-        self.cut.turn_to(block);
-        let mut left = self.seg.alive_in(block);
-        let plan = self.plan;
-        for clause in &plan.clauses {
+        let rows = &mut self.rows;
+        rows.cut.turn_to(block);
+        let mut left = rows.seg.alive_in(block);
+        for clause in &self.plan.clauses {
             if left == 0 {
                 break;
             }
-            left = self.passing(clause, block, left);
+            left = rows.passing(clause, block, left);
         }
         left
     }
@@ -48,9 +57,11 @@ impl<'a, 'p> Sieve<'a, 'p> {
     /// The folded name of a row of the block last asked about.
     #[inline]
     pub(crate) fn name(&mut self, i: usize) -> &'a [u8] {
-        self.cut.name(i)
+        self.rows.cut.name(i)
     }
+}
 
+impl Rows<'_> {
     /// Those of `left` that any alternative of the clause takes.
     fn passing(&mut self, clause: &Clause, block: usize, left: u32) -> u32 {
         let mut taken = 0u32;
@@ -90,27 +101,61 @@ impl<'a, 'p> Sieve<'a, 'p> {
                 got if *any => got != 0,
                 got => got == *want,
             }),
+            Test::Depth { depths, cmp, value } => self.values(Field::DirId, block, |dir| {
+                cmp.holds(depth_in(depths, dir), *value)
+            }),
             Test::NameHas(term) => self.cut.holding(term),
             Test::NameEndsWith(end) => self.cut.holding(end.closed()),
-            // The rest are asked of a row at a time, of the rows that could:
-            // those whose fold holds the term, or ends in one of the endings.
             Test::NameHasMarked(term) => {
-                let could = self.cut.holding(&term.folded);
-                self.each(test, block, open & could)
+                let (_, longer) = self.seg.names.respelled(block);
+                self.spelled(test, term, longer, block, open)
             }
-            Test::NameHasCased { folded, .. } => {
-                let could = self.cut.holding(folded);
-                self.each(test, block, open & could)
-            }
-            Test::Ext { ends, .. } if !ends.is_empty() => {
-                let could = ends
-                    .iter()
-                    .fold(0, |hits, end| hits | self.cut.holding(end.closed()));
-                self.each(test, block, open & could)
+            Test::NameHasCased(term) => {
+                let (other, _) = self.seg.names.respelled(block);
+                self.spelled(test, term, other, block, open)
             }
             Test::PathIn(set) => self.in_paths(test, set, block, open),
-            _ => self.each(test, block, open),
+            _ => {
+                let could = self.could(test, block, open);
+                self.each(test, block, open & could)
+            }
         }
+    }
+
+    /// The rows worth asking what only a row by itself can answer.
+    fn could(&mut self, test: &Test, block: usize, open: u32) -> u32 {
+        match test {
+            Test::Ext { ends, .. } if !ends.is_empty() => ends
+                .iter()
+                .fold(0, |held, end| held | self.cut.holding(end.closed())),
+            Test::NameNear { halves, .. } if !halves.is_empty() => halves
+                .iter()
+                .fold(0, |held, half| held | self.cut.holding(half)),
+            Test::NameGlob(wild) | Test::NameGlobMarked { folded: wild, .. } => {
+                let mut could = open;
+                for piece in &wild.pieces {
+                    if could != 0 {
+                        could &= self.cut.holding(piece);
+                    }
+                }
+                could
+            }
+            Test::Own(places) => self.values(Field::DirId, block, |dir| {
+                place_in(places, dir) != Place::Away
+            }),
+            _ => open,
+        }
+    }
+
+    /// The rows whose fold holds a term and whose spelling does: the fold itself,
+    /// but for the rows of `other`, which are asked one by one.
+    fn spelled(&mut self, test: &Test, term: &Spelled, other: u32, block: usize, open: u32) -> u32 {
+        let could = open & self.cut.holding(&term.folded);
+        let mut hits = could & !other;
+        if hits != 0 {
+            hits &= self.cut.holding(&term.want);
+        }
+        hits | self.each(test, block, could & other)
     }
 
     /// A path holds a term in its folder, in its name, or across the slash
@@ -118,7 +163,7 @@ impl<'a, 'p> Sieve<'a, 'p> {
     fn in_paths(&mut self, test: &Test, set: &PathSet, block: usize, open: u32) -> u32 {
         let known = |of: &[bool], dir: i64| of.get(dir as usize).copied().unwrap_or(false);
         let mut hits = self.values(Field::DirId, block, |dir| known(&set.whole, dir));
-        let ending = self.values(Field::DirId, block, |dir| known(&set.ending, dir));
+        let ending = self.those(|dir| known(&set.ending, dir));
         if let Some(term) = &set.in_name {
             // A name is asked with its marks where the path is.
             if set.marked {
@@ -144,6 +189,11 @@ impl<'a, 'p> Sieve<'a, 'p> {
     /// The rows whose value passes.
     fn values(&mut self, field: Field, block: usize, passes: impl Fn(i64) -> bool) -> u32 {
         self.seg.cols.decode(field, block, &mut self.values);
+        self.those(passes)
+    }
+
+    /// The same of the values last decoded.
+    fn those(&self, passes: impl Fn(i64) -> bool) -> u32 {
         let mut hits = 0u32;
         for (i, &value) in self.values.iter().enumerate() {
             hits |= u32::from(passes(value)) << i;

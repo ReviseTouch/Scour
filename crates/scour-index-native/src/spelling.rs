@@ -275,6 +275,13 @@ impl<'a> Spelling<'a> {
         row < self.rows && (low & high) >> (row % BLOCK) & 1 == 0
     }
 
+    /// The rows of a block spelled otherwise than their fold, and of those the
+    /// ones [`Spelling::is_as_long`] denies.
+    pub(crate) fn respelled(&self, block: usize) -> (u32, u32) {
+        let (low, high, _) = self.block(block);
+        (low | high, high)
+    }
+
     /// The row's spelling with case set aside and its marks kept — what
     /// `DefaultFolder` makes of it. Written from the fold and its codes where
     /// they say it all, which is every Turkish name; folded again for the rest.

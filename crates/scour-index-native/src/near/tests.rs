@@ -208,23 +208,31 @@ fn the_bit_columns_agree_with_the_table_on_every_mixture() {
             .collect()
     };
     let mut found = [0usize; 2];
+    let mut halved = 0;
     for _ in 0..40_000 {
         let term = word(&mut next, 9);
         let name = word(&mut next, 24);
         let want = from_words(&term, &name);
         for edits in 0..=3u8 {
-            let got = Near::new(&term, edits, Rule::WordStart)
-                .expect("fits")
-                .found_in(name.as_bytes());
+            let near = Near::new(&term, edits, Rule::WordStart).expect("fits");
+            let got = near.found_in(name.as_bytes());
             assert_eq!(
                 got,
                 name.contains(term.as_str()) || want <= usize::from(edits),
                 "{term:?} in {name:?}, {edits}"
             );
             found[usize::from(got)] += 1;
+            // What is near holds a half of the term, or its middle swapped.
+            let halves = near.halves();
+            if got && !halves.is_empty() {
+                halved += 1;
+                let held = halves.iter().any(|half| name.contains(half.as_str()));
+                assert!(held, "{term:?} in {name:?}: none of {halves:?}");
+            }
         }
     }
     assert!(found[0] > 10_000 && found[1] > 10_000, "{found:?}");
+    assert!(halved > 1_000, "{halved}");
 }
 
 #[test]

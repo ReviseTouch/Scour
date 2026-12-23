@@ -7,9 +7,9 @@ use crate::parts::search_threads;
 use memchr::memmem::Finder;
 use scour_core::text::{DefaultFolder, Folder};
 
-/// A term as it was typed, and the same without its marks.
-#[derive(Debug)]
-pub(super) struct Marked {
+/// A term as a name is to be spelled, and as its fold then is.
+#[derive(Debug, Clone)]
+pub(super) struct Spelled {
     pub(super) want: Needle,
     pub(super) folded: Needle,
 }
@@ -48,7 +48,7 @@ impl Needle {
 
 /// What a name ends with, held with the NUL that ends a name in the arena: a
 /// block of names is searched for it as for any other term.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Ending(Needle);
 
 impl Ending {
@@ -66,15 +66,40 @@ impl Ending {
     }
 }
 
+/// A wildcard pattern and what stands between its wildcards. A name that
+/// matches holds every piece, which a block of names is asked first.
+#[derive(Debug, Clone)]
+pub(super) struct Wild {
+    pub(super) pattern: String,
+    /// The longest first: it leaves the fewest names.
+    pub(super) pieces: Vec<Needle>,
+}
+
+impl Wild {
+    pub(super) fn new(pattern: String) -> Wild {
+        let mut pieces: Vec<&str> = pattern.split(['*', '?']).collect();
+        pieces.retain(|piece| !piece.is_empty());
+        pieces.sort_by_key(|piece| std::cmp::Reverse(piece.len()));
+        Wild {
+            pieces: pieces.into_iter().map(Needle::new).collect(),
+            pattern,
+        }
+    }
+}
+
 /// The last few [`PathSet`]s of one segment. A segment's folders never change,
 /// so neither do these: the second page, the counts beside it and the next look
 /// at the same list read no folder again. A handful of bytes a folder each.
 #[derive(Debug, Default)]
 pub struct PathCache {
     sets: parking_lot::Mutex<Vec<Kept>>,
-    /// Whose each folder is: a byte a folder, which every query may ask.
-    places: parking_lot::Mutex<Option<std::sync::Arc<[scour_core::Place]>>>,
+    /// Whose each folder is and how deep: three bytes a folder, once asked.
+    places: Once<scour_core::Place>,
+    depths: Once<u16>,
 }
+
+/// Something of every folder, by number.
+type Once<T> = parking_lot::Mutex<Option<std::sync::Arc<[T]>>>;
 
 /// A set, by the term asked for and whether with its marks.
 type Kept = ((String, bool), std::sync::Arc<PathSet>);
@@ -86,21 +111,27 @@ impl PathCache {
     pub(crate) fn clear(&self) {
         *self.sets.lock() = Vec::new();
         *self.places.lock() = None;
+        *self.depths.lock() = None;
     }
 
     /// Whose each of the segment's folders is, by number.
     pub(super) fn places(seg: &Segment<'_>) -> std::sync::Arc<[scour_core::Place]> {
-        let Some(cache) = seg.paths else {
-            return seg.dirs.places().into();
-        };
-        // Held while they are read: a second query would only read them again.
-        std::sync::Arc::clone(
-            cache
-                .places
-                .lock()
-                .get_or_insert_with(|| seg.dirs.places().into()),
-        )
+        once(seg.paths.map(|p| &p.places), || seg.dirs.places())
     }
+
+    /// How deep each of them is.
+    pub(super) fn depths(seg: &Segment<'_>) -> std::sync::Arc<[u16]> {
+        once(seg.paths.map(|p| &p.depths), || seg.dirs.depths())
+    }
+}
+
+/// What the segment keeps, read where nobody has yet. Held while it is read: a
+/// second query would only read it again.
+fn once<T>(kept: Option<&Once<T>>, read: impl FnOnce() -> Vec<T>) -> std::sync::Arc<[T]> {
+    let Some(kept) = kept else {
+        return read().into();
+    };
+    std::sync::Arc::clone(kept.lock().get_or_insert_with(|| read().into()))
 }
 
 /// Folders worth a second thread, about a millisecond of reading them.
