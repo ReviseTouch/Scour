@@ -23,9 +23,16 @@ pub struct Needle {
 }
 
 impl Needle {
+    /// No name holds a NUL, where a block's names meet: a term that asks for one
+    /// asks for a byte no text has.
     pub(super) fn new(needle: &str) -> Needle {
+        let bytes = needle.bytes().map(|b| if b == 0 { 0xff } else { b });
+        Needle::of(&bytes.collect::<Vec<u8>>())
+    }
+
+    fn of(bytes: &[u8]) -> Needle {
         Needle {
-            finder: Finder::new(needle.as_bytes()).into_owned(),
+            finder: Finder::new(bytes).into_owned(),
         }
     }
 
@@ -53,7 +60,9 @@ pub(super) struct Ending(Needle);
 
 impl Ending {
     pub(super) fn new(end: &str) -> Ending {
-        Ending(Needle::new(&format!("{end}\0")))
+        let mut closed = Needle::new(end).folded().to_vec();
+        closed.push(0);
+        Ending(Needle::of(&closed))
     }
 
     pub(super) fn closed(&self) -> &Needle {

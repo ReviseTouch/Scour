@@ -3,7 +3,7 @@
 //! A name's end was found with a `memchr` a row and a term with a search a row:
 //! nine nanoseconds of the inner loop before anything was compared. Here the
 //! block's thirty-two names are one stretch of bytes. No name holds a NUL and no
-//! term does, so a match found in the stretch lies inside one name.
+//! term but at its end, so a match found in the stretch lies inside one name.
 
 use super::Needle;
 use super::bits::equal;
@@ -65,7 +65,8 @@ impl<'a> Cut<'a> {
         self.placed = 0;
     }
 
-    fn is_long(&self) -> bool {
+    /// Whether the block is too long to be masked.
+    pub(super) fn is_long(&self) -> bool {
         self.len > CHUNKS * 64
     }
 
@@ -146,8 +147,10 @@ impl<'a> Cut<'a> {
     /// Which names hold the term, a bit each.
     pub(super) fn holding(&mut self, term: &Needle) -> u32 {
         if self.is_long() {
-            return (0..BLOCK).fold(0, |hits, i| {
-                hits | u32::from(i < self.rows() && term.found_in(self.name(i))) << i
+            // Each with its NUL, which an ending is looked for with.
+            return (0..self.rows()).fold(0, |hits, i| {
+                let name = self.starts[i] as usize..self.starts[i + 1] as usize;
+                hits | u32::from(term.found_in(&self.bytes[name])) << i
             });
         }
         match *term.folded() {

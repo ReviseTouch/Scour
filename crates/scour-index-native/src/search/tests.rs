@@ -94,7 +94,8 @@ fn names(rows: usize, longest: usize) -> Vec<String> {
 /// not full, and blocks too long to be masked.
 #[test]
 fn a_block_of_names_is_searched_as_its_names_are() {
-    for longest in [14, 90, 200, 1_000] {
+    for longest in [14, 90, 200, 1_000, 4_000] {
+        let mut long = 0;
         let names = names(10 * BLOCK + 7, longest);
         let mut writer = NameWriter::new();
         names.iter().for_each(|name| writer.push(name));
@@ -103,10 +104,11 @@ fn a_block_of_names_is_searched_as_its_names_are() {
         let mut cut = Cut::new(arena);
         for block in (0..11).chain([3, 0, 11, 10]) {
             cut.turn_to(block);
+            long += u32::from(cut.is_long());
             let row = |i: usize| arena.get(block * BLOCK + i);
             for term in [
                 "", "a", "b", ".", "z", "ab", "ba", "aa", "a.", "zz", "aba", "x.rs", "bab", "n",
-                "ss", "abab-", "cab.c",
+                "ss", "abab-", "cab.c", "\0", "b\0", "\0a",
             ] {
                 let has = cut.holding(&Needle::new(term));
                 let ends = cut.holding(Ending::new(term).closed());
@@ -123,14 +125,21 @@ fn a_block_of_names_is_searched_as_its_names_are() {
                 assert_eq!(cut.name(i), row(i).unwrap_or_default().as_bytes());
             }
         }
+        assert_eq!(long > 0, longest == 4_000, "{long} long blocks");
     }
 }
 
-/// The two ways of asking what matches say the same of every row.
+/// The two ways of asking what matches say the same of every row, also where a
+/// block is too long to be masked.
 #[test]
 fn a_block_is_sieved_as_its_rows_are_accepted() {
+    sieve_as_accepted(90);
+    sieve_as_accepted(4_000);
+}
+
+fn sieve_as_accepted(longest: usize) {
     const NOW: i64 = 1_785_000_000;
-    let entries: Vec<Entry> = names(20 * BLOCK + 9, 90)
+    let entries: Vec<Entry> = names(20 * BLOCK + 9, longest)
         .into_iter()
         .enumerate()
         .map(|(i, name)| {
@@ -209,6 +218,7 @@ fn a_block_is_sieved_as_its_rows_are_accepted() {
         "~abab",
         "regex:^1.*b$",
         "regex:ñ|!regex:b",
+        "x.rs\0|bab",
     ] {
         let plan = Plan::compile(&scour_query::parse_at(query, NOW), &seg).expect("plan");
         let mut sieve = Sieve::new(&seg, &plan);
