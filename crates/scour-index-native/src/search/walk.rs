@@ -3,9 +3,11 @@
 
 use super::*;
 use crate::columns::{BLOCK, Field};
+use crate::matched::without;
+use crate::parts::{Stretches, on_threads, search_threads, shared, worth_sharing};
 use scour_core::{Hit, SortKey};
 use std::cell::Cell;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 /// What a search asks for, and what it is allowed to spend. `count_cap` bounds the
 /// walk **only once the page has been decided**, which a keyed text order never
@@ -50,55 +52,58 @@ pub struct Found {
     pub rows_built: u64,
 }
 
+/// Whether a row that matches must not be shown: a removal disappears from
+/// searches at once, while erasing it from a segment waits for the next commit.
+pub type Veto<'a> = dyn Fn(&Segment<'_>, usize) -> bool + Sync + 'a;
+
 /// Walk the segment and answer.
 pub fn run(seg: &Segment<'_>, plan: &Plan, want: Wanted) -> Found {
     run_with(seg, plan, want, None, &[])
 }
 
-/// The same walk, with a veto over rows that match but must not be shown: a
-/// removal disappears from searches at once, while erasing it from a segment
-/// waits for the next commit. The veto runs *after* the query accepts a row,
-/// being the dearer of the two.
+/// The same walk under a [`Veto`], asked *after* the query accepts a row, being
+/// the dearer of the two.
 pub fn run_with(
     seg: &Segment<'_>,
     plan: &Plan,
     want: Wanted,
-    mut conceals: Option<&mut dyn FnMut(&Segment<'_>, usize, &[u8]) -> bool>,
+    conceals: Option<&Veto<'_>>,
     // What each directory row has under it, by row, sorted — see `sizes.rs`.
     // **Only `sort:size` reads it**, and only for directory rows. Empty means the
     // caller has not built it, and a folder then sorts by its own `Size` column.
     folders: &[(u32, i64)],
 ) -> Found {
+    let need = want.offset + want.limit;
+    if need == 0 {
+        let blocks = blocks_worth_opening(seg, plan);
+        let (total, read) = count_in(seg, plan, conceals, &blocks, want.count_cap);
+        return Found {
+            total: total.min(want.count_cap) as u64,
+            capped: total >= want.count_cap,
+            early_exit: total >= want.count_cap,
+            rows_visited: read,
+            ..Found::default()
+        };
+    }
     /* **A stored text or path order under a query that reads names**, tried
      * first where it can pay: each position costs a name read from its block's
      * start, so it wins only when matches are common, and is given up for the
      * ordinary walk after a budget. `e` sorted by name was 223 ms of reading
      * every name on 4.5 M rows to keep two hundred. */
-    let need = want.offset + want.limit;
     let budget = need.saturating_mul(NAMED_STREAM_TRIES);
     if plan.needs_name()
-        && need > 0
         && matches!(want.sort, SortKey::Name | SortKey::Path | SortKey::Ext)
         && budget <= seg.rows() / NAMED_STREAM_SHARE
-        && let Some(found) = walk_segment(
-            seg,
-            plan,
-            want,
-            conceals.as_deref_mut(),
-            folders,
-            Some(budget),
-            None,
-            None,
-        )
+        && let Some(found) =
+            walk_segment(seg, plan, want, conceals, folders, Some(budget), None, None)
     {
         return found;
     }
     /* **A walk of most of a large segment is made in parts, a thread each.**
      * Nothing but the walk itself knows it is one, so it is asked to hand its
-     * blocks back rather than walk them. Not under a veto, which is one
-     * closure and not shareable; not for hits, which the merge does not take. */
+     * blocks back rather than walk them. Not for hits, which the merge does not
+     * take. */
     let mut split: Option<Vec<u32>> = None;
-    let may_split = want.rank_only && conceals.is_none() && need > 0 && search_threads() > 1;
     if let Some(found) = walk_segment(
         seg,
         plan,
@@ -107,25 +112,68 @@ pub fn run_with(
         folders,
         None,
         None,
-        may_split.then_some(&mut split),
+        want.rank_only.then_some(&mut split),
     ) {
         return found;
     }
     let blocks = split.expect("a walk with no budget answers or splits");
-    in_parts(seg, plan, want, folders, &blocks)
+    in_parts(seg, plan, want, conceals, folders, &blocks)
 }
 
-/// Candidate blocks below which a walk stays on one thread: half a million
-/// rows, about ten milliseconds of the dearest walk. `SCOUR_SPLIT_BLOCKS`
-/// overrides, which is how the tests put every walk they make through parts.
-fn split_blocks() -> usize {
-    static N: std::sync::OnceLock<usize> = std::sync::OnceLock::new();
-    *N.get_or_init(|| {
-        std::env::var("SCOUR_SPLIT_BLOCKS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(16_384)
-    })
+/// How many rows of these blocks match, and how many were looked at: all of
+/// them, or enough to say there are `cap`. A common term has that many in the
+/// first few blocks, so those are counted before any thread is started.
+fn count_in(
+    seg: &Segment<'_>,
+    plan: &Plan,
+    conceals: Option<&Veto<'_>>,
+    blocks: &[u32],
+    cap: usize,
+) -> (usize, u64) {
+    let count = |sieve: &mut Sieve<'_, '_>, block: u32| {
+        let from = block as usize * BLOCK;
+        let mut found = sieve.matching(block as usize);
+        if let Some(hides) = conceals {
+            found = without(found, |i| hides(seg, from + i));
+        }
+        let read = seg.rows().saturating_sub(from).min(BLOCK);
+        (found.count_ones() as usize, read as u64)
+    };
+    let (first, rest) = blocks.split_at(match worth_sharing(blocks.len()) {
+        true => blocks.len() / SPLIT_AFTER,
+        false => blocks.len(),
+    });
+    let (mut total, mut visited) = (0usize, 0u64);
+    let mut sieve = Sieve::new(seg, plan);
+    for &block in first {
+        if total >= cap {
+            break;
+        }
+        let (found, read) = count(&mut sieve, block);
+        total += found;
+        visited += read;
+    }
+    if total >= cap || rest.is_empty() {
+        return (total, visited);
+    }
+    let total = AtomicUsize::new(total);
+    let read = shared(rest.len(), |stretches| {
+        let mut sieve = Sieve::new(seg, plan);
+        let mut visited = 0u64;
+        while total.load(Ordering::Relaxed) < cap
+            && let Some(stretch) = stretches.next()
+        {
+            let mut found = 0;
+            for &block in &rest[stretch] {
+                let (more, read) = count(&mut sieve, block);
+                found += more;
+                visited += read;
+            }
+            total.fetch_add(found, Ordering::Relaxed);
+        }
+        visited
+    });
+    (total.into_inner(), visited + read.iter().sum::<u64>())
 }
 
 /// The share of its blocks a stored-order walk reads before it asks to be
@@ -133,62 +181,23 @@ fn split_blocks() -> usize {
 /// there, and where they are rare a sixteenth is what was wasted.
 const SPLIT_AFTER: usize = 16;
 
-/// Threads one search may use. `SCOUR_SEARCH_THREADS` overrides, for measuring;
-/// 1 keeps every walk whole.
-pub(crate) fn search_threads() -> usize {
-    static ENV: std::sync::OnceLock<Option<usize>> = std::sync::OnceLock::new();
-    let env = *ENV.get_or_init(|| {
-        std::env::var("SCOUR_SEARCH_THREADS")
-            .ok()
-            .and_then(|v| v.parse().ok())
-    });
-    let chosen = env.unwrap_or_else(|| match SEARCH_THREADS.load(Ordering::Relaxed) {
-        0 => std::thread::available_parallelism()
-            .map_or(1, |n| n.get())
-            .min(8),
-        n => n,
-    });
-    chosen.max(1)
-}
-
-/// How many threads one large walk is split over, as the settings say; zero
-/// is the measured default, the cores up to eight. `SCOUR_SEARCH_THREADS`
-/// still wins, which is how the measurements pin it.
-static SEARCH_THREADS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
-
-/// Split large walks over this many threads from now on; zero for the default.
-pub fn set_search_threads(n: usize) {
-    SEARCH_THREADS.store(n, Ordering::Relaxed);
-}
-
-/// One walk made as several, over equal shares of its candidate blocks. Each
-/// part keeps its own page of candidates and its own count; the caller's merge
+/// One walk made as several, over stretches of its candidate blocks. Each part
+/// keeps its own page of candidates and its own count; the caller's merge
 /// orders what they hand back, as it orders the segments.
 fn in_parts(
     seg: &Segment<'_>,
     plan: &Plan,
     want: Wanted,
+    conceals: Option<&Veto<'_>>,
     folders: &[(u32, i64)],
     blocks: &[u32],
 ) -> Found {
-    let per = blocks.len().div_ceil(search_threads()).max(1);
-    let parts: Vec<Found> = std::thread::scope(|scope| {
-        let walks: Vec<_> = blocks
-            .chunks(per)
-            .map(|part| {
-                scope.spawn(move || {
-                    walk_segment(seg, plan, want, None, folders, None, Some(part), None)
-                        .expect("a part of a walk always answers")
-                })
-            })
-            .collect();
-        walks
-            .into_iter()
-            .map(|walk| match walk.join() {
-                Ok(found) => found,
-                Err(panic) => std::panic::resume_unwind(panic),
-            })
-            .collect()
+    let backwards = want.sort == SortKey::Modified && !want.descending;
+    let stretches = Stretches::of(blocks.len(), backwards);
+    let parts: Vec<Found> = on_threads(search_threads(), || {
+        let part = Some((blocks, &stretches));
+        walk_segment(seg, plan, want, conceals, folders, None, part, None)
+            .expect("a part of a walk always answers")
     });
     let counted: u64 = parts.iter().map(|p| p.total).sum();
     Found {
@@ -212,25 +221,23 @@ const NAMED_STREAM_SHARE: usize = 32;
 
 /// [`run_with`]'s walk. With `named`, a stored order is streamed even though the
 /// query reads names, for at most that many positions; `None` if they run out.
-fn walk_segment<'v>(
+fn walk_segment(
     seg: &Segment<'_>,
     plan: &Plan,
     want: Wanted,
-    // Its own lifetime for the closure, so that a first try can borrow it briefly.
-    mut conceals: Option<&mut (dyn FnMut(&Segment<'_>, usize, &[u8]) -> bool + 'v)>,
+    conceals: Option<&Veto<'_>>,
     folders: &[(u32, i64)],
     named: Option<usize>,
-    // The candidate blocks to walk instead of the plan's own: one share of a
-    // walk being made in parts. Never streamed, a stream reading no blocks.
-    part: Option<&[u32]>,
+    // Where the candidate blocks come from instead of the plan: a walk being
+    // made in parts. Never streamed, a stream reading no blocks.
+    part: Option<(&[u32], &Stretches)>,
     // Where to leave the candidate blocks, returning `None`, if this turns out
     // to be a walk worth making in parts. See [`in_parts`].
     split: Option<&mut Option<Vec<u32>>>,
 ) -> Option<Found> {
-    let has_veto = conceals.is_some();
     // A name-reading query streams only when asked to, and then reads the name.
     let streams_names = named.is_some();
-    let reads_names = has_veto || plan.needs_name();
+    let reads_names = plan.needs_name();
     // A `Cell` rather than a plain counter because the block loop below reads it
     // while the closure that increments it is alive.
     let counted = Cell::new(0usize);
@@ -253,11 +260,7 @@ fn walk_segment<'v>(
     See `DirPaths`. */
     let mut dir_paths = DirPaths::default();
 
-    // The terms relevance scores against, and they have to be the merge's terms:
-    // each segment picks the best `need` of its own rows and `sort_hits` orders
-    // what they hand over. `filterable` cannot serve — for `ext:rs` it answers
-    // `.rs`, which every match contains by definition.
-    let score_terms: Vec<Vec<u8>> = if want.sort == SortKey::Relevance {
+    let score_terms: Vec<Needle> = if want.sort == SortKey::Relevance {
         plan.score_terms()
     } else {
         Vec::new()
@@ -280,7 +283,7 @@ fn walk_segment<'v>(
     // both of which can only remove. Hoisted above the walk because how much of
     // the segment survived decides whether the path order can be streamed.
     let blocks = match part {
-        Some(part) => part.to_vec(),
+        Some(_) => Vec::new(),
         None => blocks_worth_opening(seg, plan),
     };
 
@@ -291,7 +294,6 @@ fn walk_segment<'v>(
      * worst case at twice the walk. */
     let n_blocks = seg.rows().div_ceil(BLOCK);
     let path_stream = want.sort == SortKey::Path
-        && need > 0
         && (!plan.needs_name() || streams_names)
         && seg.porder.is_some_and(|o| o.rows() == seg.rows())
         && part.is_none()
@@ -300,7 +302,6 @@ fn walk_segment<'v>(
     // the keyed walk and the merge compare it. A query that reads names stays on
     // the sequential arena walk, whose locality this would discard.
     let name_stream = want.sort == SortKey::Name
-        && need > 0
         && (!plan.needs_name() || streams_names)
         && seg.norder.is_some_and(|o| o.rows() == seg.rows())
         && part.is_none()
@@ -309,7 +310,6 @@ fn walk_segment<'v>(
     // primary values; the boundary map keeps descending order from reversing the
     // large ties.
     let extension_stream = want.sort == SortKey::Ext
-        && need > 0
         && (!plan.needs_name() || streams_names)
         && seg.eorder.is_some_and(|o| o.rows() == seg.rows())
         && part.is_none()
@@ -328,18 +328,16 @@ fn walk_segment<'v>(
         return None;
     }
 
-    // Whether the walk has to read names at all — decided here because the
-    // direction depends on it. A streamed text order reads none: a name is wanted
-    // only for rows that end up as merge candidates.
+    // Whether a row's own name goes into its key. A streamed text order reads
+    // none: a name is wanted only for rows that end up as merge candidates.
     let sort_reads_name = !stored_forward
         && !position_stream
-        && matches!(want.sort, SortKey::Name | SortKey::Ext | SortKey::Path);
-    let by_row = !plan.needs_name() && !has_veto && !sort_reads_name;
+        && matches!(want.sort, SortKey::Name | SortKey::Ext | SortKey::Relevance);
 
     /* **Oldest-first is the same walk backwards**: 60–82 ms against 1,321–2,168 on
-     * 2.24 M rows. Only when the walk does not read names — the folded arena
-     * stores no offsets, so there is no reading it backwards. */
-    let backwards = want.sort == SortKey::Modified && !want.descending && by_row;
+     * 2.24 M rows, for a query that reads names as for one that does not — a
+     * block's names are found from its own offset, whichever block came before. */
+    let backwards = want.sort == SortKey::Modified && !want.descending;
     // A streamed path order belongs here: the rows arrive already in the order
     // asked for, so there is nothing to select and no boundary to keep.
     let stored_order = stored_forward || backwards || position_stream;
@@ -351,36 +349,36 @@ fn walk_segment<'v>(
      * that the trim and the final selection cannot answer it differently. See
      * [`key_is_exact`]. */
     let exact = key_is_exact(want.sort);
-    let mut done = false;
+    let done = Cell::new(false);
 
     /* **A number the rows are not stored in can still stop early**: every block
      * records the minimum and maximum of every column, so the blocks are opened
-     * best first. `need == 0` is a count, with no page to bound. */
-    let bounded = !stored_order && need > 0 && sort_field(want.sort).is_some();
+     * best first. */
+    let bounded = !stored_order && sort_field(want.sort).is_some();
     /* The worst row the page currently holds, once it holds a page of them, in
      * the block order's key space where smaller is better — see [`zone_key`].
      * `None` until the page fills, because until then nothing is out of reach. */
     let worst: Cell<Option<(i64, u32)>> = Cell::new(None);
-    /* Set when no unopened block can reach the page: the walk can no longer change
-     * *which* rows are returned, so the only thing left to walk for is the count,
-     * which may stop at `count_cap`. Before it is set, the cap must not. */
-    let closed = Cell::new(false);
+    /* Set when a stored order's page is full and can no longer change. What is
+     * left to walk for is the count, which may stop at `count_cap`. Before it is
+     * set, the cap must not stop anything: it turned "the largest forty" into
+     * "the largest forty among the five hundred newest". */
+    let settled = Cell::new(false);
     /* The date the page ends on, once there is a page. A backwards walk yields
      * dates in order but paths *reversed* within a date, and the merge sorts ties
      * by path, so the walk runs to the end of that group and hands all of it over. */
     let mut edge: Option<i64> = None;
+    // Both conditions: a page that is decided, and enough counted for the total
+    // beside it to be honest. The first alone is what made the engine this
+    // replaces report a page and a lie.
+    let enough = || {
+        let enough = settled.get() && (count_apart || counted.get() >= want.count_cap);
+        done.set(done.get() || enough);
+        enough
+    };
 
-    let mut visit = |row: usize, name: &[u8]| -> bool {
-        visited += 1;
-        if !seg.is_alive(row) || !plan.accepts(seg, row, name) {
-            return true;
-        }
-        if let Some(veto) = conceals.as_deref_mut()
-            && veto(seg, row, name)
-        {
-            return true;
-        }
-        counted.set(counted.get() + 1);
+    // One matching row, for a page still being decided.
+    let mut place = |row: usize, name: &[u8]| {
         if backwards {
             let when = seg.num(Field::Mtime, row);
             if kept.len() < need {
@@ -391,31 +389,28 @@ fn walk_segment<'v>(
             } else if edge == Some(when) {
                 // Still inside the group the page ends on. See `edge`.
                 kept.push(row as u32);
-            } else if counted.get() >= want.count_cap {
-                // Past that group, and enough counted for the total to be
-                // honest. Both, for the reason the forward walk gives below.
-                done = true;
-                return false;
+            } else {
+                settled.set(true);
             }
-        } else if stored_order {
-            if kept.len() < need {
-                kept.push(row as u32);
+            return;
+        }
+        if stored_order {
+            kept.push(row as u32);
+            settled.set(kept.len() >= need);
+            return;
+        }
+        if want.sort == SortKey::Relevance {
+            // Only what the page's worst row leaves reachable is scored in full.
+            let floor = match &bar {
+                Some((SortValue::Num(held), _)) if want.descending => *held,
+                _ => i64::MIN,
+            };
+            let steps = || seg.dirs.steps(seg.dir_id(row));
+            match relevance_from(name, &score_terms, floor, steps) {
+                Some(score) => scratch = SortValue::Num(score),
+                None => return,
             }
-            // Both conditions must hold: enough rows for the page, and enough
-            // counted for the total to be honest. The first alone is what made
-            // the engine this replaces report a page and a lie.
-            if kept.len() >= need && (count_apart || counted.get() >= want.count_cap) {
-                done = true;
-                return false;
-            }
-        } else if !closed.get() {
-            // Any other order has to see every match before it knows which forty
-            // win, so the count cap must not stop the walk here: it turned "the
-            // largest forty" into "the largest forty among the five hundred
-            // newest".
-            if need == 0 {
-                return true;
-            }
+        } else {
             sort_value_into(
                 &mut scratch,
                 seg,
@@ -426,72 +421,35 @@ fn walk_segment<'v>(
                 folders,
                 &mut dir_paths,
             );
-            // Rejected before it is kept, which for a path is before its
-            // string is copied out of the buffer it was built in.
-            if out_of_page(&bar, &scratch, row as u32, want.descending, exact) {
-                return true;
-            }
-            keyed.push((scratch.clone(), row as u32));
-            // **A page's worth, not a corpus's.** Throwing rows away is only safe
-            // when the key is the whole answer, and an abbreviated name key ties
-            // rows that are not equal — `narrow`'s job. One selection per `need`
-            // pushes is amortised constant and leaves the boundary at `need - 1`.
-            if keyed.len() >= trim_at {
-                narrow(&mut keyed, need, want.descending, exact);
-                trim_at = keyed.len().saturating_mul(2);
-                if bounded {
-                    if let (SortValue::Num(v), at) = &keyed[need - 1] {
-                        worst.set(Some((zone_key(*v, want.descending), *at)));
-                    }
-                } else {
-                    // **The row gate, and only where the block gate cannot run.**
-                    // Under `zone_order` the boundary is refreshed every `need`
-                    // *matches*, and a staler `worst` skips fewer blocks.
-                    bar = Some(keyed[need - 1].clone());
-                }
-            }
-        } else if counted.get() >= want.count_cap {
-            // The page can no longer change and the total is believed: `closed`
-            // is the block loop's statement that nothing left can reach the page,
-            // and the cap makes the number beside it honest.
-            done = true;
-            return false;
         }
-        true
-    };
-
-    // Nothing here reads a name, and the *sort* has to be asked too: `sort_value`
-    // reading the empty name gave every row sorted by name the same key, at a cost
-    // of 1,117,687 rows built to return forty.
-    let mut walk = |from: usize, to: usize, rev: bool| -> bool {
-        if by_row {
-            if rev {
-                for row in (from..to).rev() {
-                    if !visit(row, b"") {
-                        return false;
-                    }
+        // Rejected before it is kept, which for a path is before its
+        // string is copied out of the buffer it was built in.
+        if out_of_page(&bar, &scratch, row as u32, want.descending, exact) {
+            return;
+        }
+        keyed.push((scratch.clone(), row as u32));
+        // **A page's worth, not a corpus's.** Throwing rows away is only safe
+        // when the key is the whole answer, and an abbreviated name key ties
+        // rows that are not equal — `narrow`'s job. One selection per `need`
+        // pushes is amortised constant and leaves the boundary at `need - 1`.
+        if keyed.len() >= trim_at {
+            narrow(&mut keyed, need, want.descending, exact);
+            trim_at = keyed.len().saturating_mul(2);
+            if bounded {
+                if let (SortValue::Num(v), at) = &keyed[need - 1] {
+                    worst.set(Some((zone_key(*v, want.descending), *at)));
                 }
             } else {
-                for row in from..to {
-                    if !visit(row, b"") {
-                        return false;
-                    }
-                }
+                // **The row gate, and only where the block gate cannot run.**
+                // Under `zone_order` the boundary is refreshed every `need`
+                // *matches*, and a staler `worst` skips fewer blocks.
+                bar = Some(keyed[need - 1].clone());
             }
-            return true;
         }
-        let mut go = true;
-        // The **folded** arena: a search matches folded text, and folding
-        // it here instead was 24.4 ns of the 40.5 a row used to cost.
-        seg.folded.walk_range(from, to, |row, name| {
-            go = visit(row, name);
-            go
-        });
-        go
     };
 
     // Whether any candidate block was left unopened, which is what
-    // [`Found::early_exit`] reports; `visit` sets `done` for the other way out.
+    // [`Found::early_exit`] reports; `enough` sets `done` for the other way out.
     let mut skipped = false;
     // What is left of a name-reading stream's budget; unlimited otherwise.
     let mut tries = named.unwrap_or(usize::MAX);
@@ -511,206 +469,199 @@ fn walk_segment<'v>(
                 .filter(|_| extension_stream)
                 .map(|order| GroupedPositions::Extension(order, Default::default()))
         });
-    if let Some(mut positions) = grouped_positions {
-        /* Ascending text keys are the position list as written; descending reads
-         * primary-key groups from the end but each group forwards. Ties stay
-         * newest-first then path-first in both directions. */
-        if want.descending {
+    if position_stream {
+        // One row, wherever the order says the next one is.
+        let mut visit = |row: usize| -> bool {
+            visited += 1;
+            if !seg.is_alive(row) {
+                return true;
+            }
+            let name = if reads_names {
+                seg.folded.get(row).unwrap_or_default().as_bytes()
+            } else {
+                b""
+            };
+            if !plan.accepts(seg, row, name) || conceals.is_some_and(|hides| hides(seg, row)) {
+                return true;
+            }
+            counted.set(counted.get() + 1);
+            if !settled.get() {
+                place(row, name);
+            }
+            !enough()
+        };
+        if let Some(mut positions) = grouped_positions {
+            /* Ascending text keys are the position list as written; descending reads
+             * primary-key groups from the end but each group forwards. Ties stay
+             * newest-first then path-first in both directions. */
             let mut end = positions.rows();
-            while end > 0 {
-                let Some(start) = positions.group_at_or_before(end - 1) else {
-                    break;
+            let mut from = 0;
+            while from < end {
+                let group = match want.descending {
+                    true => match positions.group_at_or_before(end - 1) {
+                        Some(start) => start..end,
+                        None => break,
+                    },
+                    false => from..end,
                 };
-                for i in start..end {
+                for i in group.clone() {
                     if out_of_tries(&mut tries) {
                         return None;
                     }
                     let Some(row) = positions.at(i) else {
                         continue;
                     };
-                    let name = if reads_names {
-                        seg.folded.get(row as usize).unwrap_or_default().as_bytes()
-                    } else {
-                        b""
-                    };
-                    if !visit(row as usize, name) {
-                        end = 0;
+                    if !visit(row as usize) {
+                        from = end;
                         break;
                     }
                 }
-                if end > 0 {
-                    end = start;
-                }
+                end = group.start;
             }
-        } else {
-            for i in 0..positions.rows() {
+        } else if let Some(positions) = seg.porder.filter(|_| path_stream) {
+            /* **The page is the first `need` positions that survive.** What it gives
+             * up is locality — consecutive positions are scattered rows — against not
+             * making the read at all: two hundred rows against 2,235,402. The block
+             * filters are ignored, soundly: both only remove rows `accepts` rejects. */
+            let n = positions.rows();
+            for i in 0..n {
+                let at = if want.descending { n - 1 - i } else { i };
                 if out_of_tries(&mut tries) {
                     return None;
                 }
-                let Some(row) = positions.at(i) else {
+                // A position naming a row this segment does not hold is damage the
+                // reader has already refused to pass on.
+                let Some(row) = positions.at(at) else {
                     continue;
                 };
-                let name = if reads_names {
-                    seg.folded.get(row as usize).unwrap_or_default().as_bytes()
+                if !visit(row as usize) {
+                    break;
+                }
+            }
+        }
+    } else {
+        let mut sieve = Sieve::new(seg, plan);
+        // One block, its matches counted together and placed until the page is.
+        let mut walk = |block: u32| -> bool {
+            let from = block as usize * BLOCK;
+            visited += seg.rows().saturating_sub(from).min(BLOCK) as u64;
+            let mut found = sieve.matching(block as usize);
+            if let Some(hides) = conceals {
+                found = without(found, |i| hides(seg, from + i));
+            }
+            counted.set(counted.get() + found.count_ones() as usize);
+            while found != 0 && !settled.get() {
+                let i = if backwards {
+                    found.ilog2()
+                } else {
+                    found.trailing_zeros()
+                };
+                found &= !(1 << i);
+                let name = if sort_reads_name {
+                    sieve.name(i as usize)
                 } else {
                     b""
                 };
-                if !visit(row as usize, name) {
-                    break;
-                }
+                place(from + i as usize, name);
             }
-        }
-    } else if let Some(positions) = seg.porder.filter(|_| path_stream) {
-        /* **The page is the first `need` positions that survive.** What it gives
-         * up is locality — consecutive positions are scattered rows — against not
-         * making the read at all: two hundred rows against 2,235,402. The block
-         * filters are ignored, soundly: both only remove rows `accepts` rejects. */
-        let n = positions.rows();
-        for i in 0..n {
-            let at = if want.descending { n - 1 - i } else { i };
-            // A position naming a row this segment does not hold is damage the
-            // reader has already refused to pass on.
-            if out_of_tries(&mut tries) {
-                return None;
-            }
-            let Some(row) = positions.at(at) else {
-                continue;
-            };
-            let name = if reads_names {
-                seg.folded.get(row as usize).unwrap_or_default().as_bytes()
-            } else {
-                b""
-            };
-            if !visit(row as usize, name) {
-                break;
-            }
-        }
-    }
-    // **Best block first.** The blocks are opened in the order of what their
-    // stored maximum — or minimum, ascending — could contribute, and the walk ends
-    // when the page's worst row beats everything the next could hold.
-    else if let Some(field) = sort_field(want.sort).filter(|_| bounded) {
-        /* **The ordering is built when it can pay for itself, and not before**: it
-         * saves nothing until there is a page for a block to be out of reach *of*,
-         * and building it anyway measured 9.6–10.9 ms against 8.6–9.0 on an
-         * already-narrow `rapor` sorted by size. */
-        let mut order: Vec<(i64, u32)> = Vec::new();
-        let mut ordered = false;
-        let mut at = 0usize;
-        let mut stopped = false;
-        loop {
-            if !ordered && worst.get().is_some() {
-                order = zone_order(seg, field, want.descending, &blocks[at..], folders);
-                ordered = true;
-                at = 0;
-            }
-            let block = if ordered {
-                let Some(&(reach, block)) = order.get(at) else {
-                    break;
-                };
-                if out_of_reach(worst.get(), reach, block) {
-                    break;
-                }
-                block
-            } else {
-                let Some(&block) = blocks.get(at) else {
-                    break;
-                };
-                block
-            };
-            at += 1;
-            let from = block as usize * BLOCK;
-            let to = ((block as usize + 1) * BLOCK).min(seg.rows());
-            stopped = !walk(from, to, false);
-            if stopped {
-                break;
-            }
-        }
-        let mut left: Vec<u32> = if ordered {
-            order[at..].iter().map(|&(_, b)| b).collect()
-        } else {
-            blocks[at..].to_vec()
+            !enough()
         };
-        // **The count is a separate obligation, and this is where it is paid.**
-        // The page is settled and the total is not, so what is left of the blocks
-        // is walked for the count alone. `closed` is what lets `count_cap` stop.
-        if !stopped && counted.get() < want.count_cap {
-            closed.set(true);
-            left.sort_unstable();
-            for (from, to) in runs_of(&left, seg.rows()) {
-                if !walk(from, to, false) {
-                    break;
+        // **Best block first.** The blocks are opened in the order of what their
+        // stored maximum — or minimum, ascending — could contribute, and the walk ends
+        // when the page's worst row beats everything the next could hold.
+        if let Some(field) = sort_field(want.sort).filter(|_| bounded) {
+            /* **The ordering is built when it can pay for itself, and not before**: it
+             * saves nothing until there is a page for a block to be out of reach *of*,
+             * and building it anyway measured 9.6–10.9 ms against 8.6–9.0 on an
+             * already-narrow `rapor` sorted by size. */
+            let mut order: Vec<(i64, u32)> = Vec::new();
+            let mut ordered = false;
+            let mut at = 0usize;
+            loop {
+                if !ordered && worst.get().is_some() {
+                    order = zone_order(seg, field, want.descending, &blocks[at..], folders);
+                    ordered = true;
+                    at = 0;
                 }
-            }
-        } else {
-            skipped = !left.is_empty();
-        }
-    }
-    // Every other order walks the candidates in row order, or from the far end
-    // when the stored order is being read backwards.
-    else {
-        let large = blocks.len() >= split_blocks() && !backwards;
-        let mut from_block = 0usize;
-        // Whether the walk said it needs nothing more.
-        let mut finished = false;
-        if let Some(split) = split.filter(|_| large) {
-            // A keyed walk sees every match whatever it finds; the stored order
-            // may be done within its first blocks.
-            if stored_order {
-                from_block = blocks.len() / SPLIT_AFTER;
-                for (from, to) in runs_of(&blocks[..from_block], seg.rows()) {
-                    if !walk(from, to, false) {
-                        finished = true;
+                let block = if ordered {
+                    let Some(&(reach, block)) = order.get(at) else {
+                        break;
+                    };
+                    if out_of_reach(worst.get(), reach, block) {
                         break;
                     }
+                    block
+                } else {
+                    let Some(&block) = blocks.get(at) else {
+                        break;
+                    };
+                    block
+                };
+                at += 1;
+                walk(block);
+            }
+            let mut left: Vec<u32> = if ordered {
+                order[at..].iter().map(|&(_, b)| b).collect()
+            } else {
+                blocks[at..].to_vec()
+            };
+            // **The count is a separate obligation, and this is where it is paid.**
+            // The page is settled and the total is not, so what is left of the blocks
+            // is read for the count alone.
+            let short = want.count_cap.saturating_sub(counted.get());
+            if short > 0 {
+                left.sort_unstable();
+                let (more, read) = count_in(seg, plan, conceals, &left, short);
+                counted.set(counted.get() + more);
+                visited += read;
+                skipped = more >= short;
+            } else {
+                skipped = !left.is_empty();
+            }
+        }
+        // Every other order walks the candidates in row order, or from the far end
+        // when the stored order is being read backwards.
+        else {
+            let mut walk_all = |blocks: &[u32]| match backwards {
+                true => blocks.iter().rev().all(|&block| walk(block)),
+                false => blocks.iter().all(|&block| walk(block)),
+            };
+            if let Some((blocks, stretches)) = part {
+                while let Some(stretch) = stretches.next()
+                    && walk_all(&blocks[stretch])
+                {}
+            } else if let Some(split) = split.filter(|_| worth_sharing(blocks.len())) {
+                // A keyed walk sees every match whatever it finds; the stored order
+                // may be done within its first blocks.
+                let first = match stored_order {
+                    true => blocks.len() / SPLIT_AFTER,
+                    false => 0,
+                };
+                let first = match backwards {
+                    true => &blocks[blocks.len() - first..],
+                    false => &blocks[..first],
+                };
+                if first.is_empty() || walk_all(first) {
+                    *split = Some(blocks);
+                    return None;
                 }
-            }
-            if !finished {
-                *split = Some(blocks);
-                return None;
-            }
-        }
-        let mut runs = runs_of(&blocks[from_block..], seg.rows());
-        if backwards {
-            runs.reverse();
-        }
-        for (from, to) in runs {
-            if finished || !walk(from, to, backwards) {
-                break;
+            } else {
+                walk_all(&blocks);
             }
         }
     }
 
-    let done = done || skipped;
+    let done = done.get() || skipped;
     // A stream that ran out has counted every match; one that stopped at the
     // page has not, and a walk with no page is the count.
-    let (total, capped) = if count_apart && done {
-        let count = walk_segment(
-            seg,
-            plan,
-            // In the stored order, the one a count may stop at its cap in.
-            Wanted {
-                sort: SortKey::Modified,
-                descending: true,
-                offset: 0,
-                limit: 0,
-                ..want
-            },
-            conceals,
-            folders,
-            None,
-            None,
-            None,
-        )
-        .expect("a walk with no budget always answers");
-        visited += count.rows_visited;
-        (count.total, count.capped)
+    let total = if count_apart && done {
+        let (total, read) = count_in(seg, plan, conceals, &blocks, want.count_cap);
+        visited += read;
+        total
     } else {
-        (
-            counted.get().min(want.count_cap) as u64,
-            counted.get() >= want.count_cap,
-        )
+        counted.get()
     };
+    let (total, capped) = (total.min(want.count_cap) as u64, total >= want.count_cap);
 
     // The candidates, each with what it sorts by. The stored order needs no
     // selection, but still has to say what it sorts by: whoever merges this
@@ -788,7 +739,7 @@ fn walk_segment<'v>(
         // this path is the one that did not sort, so it scores from scratch.
         let owned: Vec<String> = score_terms
             .iter()
-            .map(|t| String::from_utf8_lossy(t).into_owned())
+            .map(|t| String::from_utf8_lossy(t.folded()).into_owned())
             .collect();
         let terms: Vec<&str> = owned.iter().map(String::as_str).collect();
         sort_hits(&mut hits, want.sort, want.descending, &terms);
@@ -814,37 +765,16 @@ fn walk_segment<'v>(
 /// questions about the whole matching set rather than a page of it. `f` is given
 /// the row; a caller that wants the name reads it. False if `f` stopped it.
 pub fn walk_matches(seg: &Segment<'_>, plan: &Plan, mut f: impl FnMut(usize) -> bool) -> bool {
-    let blocks = blocks_worth_opening(seg, plan);
-    let by_row = !plan.needs_name();
-    let mut i = 0usize;
-    while i < blocks.len() {
-        let mut j = i;
-        while j + 1 < blocks.len() && blocks[j + 1] == blocks[j] + 1 {
-            j += 1;
-        }
-        let from = blocks[i] as usize * BLOCK;
-        let to = ((blocks[j] as usize + 1) * BLOCK).min(seg.rows());
-        if by_row {
-            for row in from..to {
-                if seg.is_alive(row) && plan.accepts(seg, row, b"") && !f(row) {
-                    return false;
-                }
-            }
-        } else {
-            let mut go = true;
-            // The **folded** arena, exactly as a search walks it: the spelled
-            // name means `RAPOR.pdf` quietly does not match `rapor`.
-            seg.folded.walk_range(from, to, |row, name| {
-                if seg.is_alive(row) && plan.accepts(seg, row, name) {
-                    go = f(row);
-                }
-                go
-            });
-            if !go {
+    let mut sieve = Sieve::new(seg, plan);
+    for &block in &blocks_worth_opening(seg, plan) {
+        let mut found = sieve.matching(block as usize);
+        while found != 0 {
+            let i = found.trailing_zeros() as usize;
+            found &= found - 1;
+            if !f(block as usize * BLOCK + i) {
                 return false;
             }
         }
-        i = j + 1;
     }
     true
 }

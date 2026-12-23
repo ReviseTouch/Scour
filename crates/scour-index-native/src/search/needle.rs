@@ -3,6 +3,7 @@
 
 use super::*;
 use crate::names::Folded;
+use crate::parts::search_threads;
 use memchr::memmem::Finder;
 use scour_core::text::{DefaultFolder, Folder};
 
@@ -16,7 +17,7 @@ pub(super) struct Marked {
 /// A needle the query owns, prepared once: `str::contains` constructs a Two-Way
 /// searcher on every call, and folding the row into a buffer before searching
 /// keeps SIMD on both the fold and the search.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Needle {
     finder: Finder<'static>,
 }
@@ -33,9 +34,35 @@ impl Needle {
         self.finder.find(folded).is_some()
     }
 
+    /// Where the needle first is in this folded text.
+    #[inline]
+    pub(super) fn place_in(&self, folded: &[u8]) -> Option<usize> {
+        self.finder.find(folded)
+    }
+
     /// The needle as the parser folded it — what the trigram index is keyed on.
     pub(super) fn folded(&self) -> &[u8] {
         self.finder.needle()
+    }
+}
+
+/// What a name ends with, held with the NUL that ends a name in the arena: a
+/// block of names is searched for it as for any other term.
+#[derive(Debug)]
+pub(super) struct Ending(Needle);
+
+impl Ending {
+    pub(super) fn new(end: &str) -> Ending {
+        Ending(Needle::new(&format!("{end}\0")))
+    }
+
+    pub(super) fn closed(&self) -> &Needle {
+        &self.0
+    }
+
+    pub(super) fn bytes(&self) -> &[u8] {
+        let closed = self.0.folded();
+        &closed[..closed.len() - 1]
     }
 }
 
@@ -225,8 +252,3 @@ impl PathSet {
 /// table records — stay under the gap between two rungs even after a long name
 /// has taken its 255.
 pub(super) const STEP: i64 = 8;
-
-/// Where `needle` first appears in `haystack`.
-pub(super) fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    memchr::memmem::find(haystack, needle)
-}

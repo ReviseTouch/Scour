@@ -116,7 +116,7 @@ impl Rank {
             };
         }
         let strides = rows.div_ceil(STRIDE);
-        let threads = crate::search::search_threads();
+        let threads = crate::parts::search_threads();
         if rows < 262_144 || threads <= 1 {
             let mut prefix = Vec::with_capacity(strides);
             let mut running = 0u32;

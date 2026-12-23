@@ -784,9 +784,7 @@ impl NativeIndex {
             let plan = Plan::compile(&req.query, seg)?;
             let doomed = Doomed::new(seg, &inner.hidden_prefixes);
             let conceals = !doomed.is_empty();
-            let mut veto = |seg: &Segment<'_>, row: usize, _name: &[u8]| {
-                doomed.takes(seg, row, seg.dir_id(row))
-            };
+            let veto = |seg: &Segment<'_>, row: usize| doomed.takes(seg, row, seg.dir_id(row));
             // **A query with no conditions matches every live row**, and the
             // segment already keeps that number. Walking for the total took
             // **1.233 s** across 2,094,185 rows against 5.5 ms for the page.
@@ -815,7 +813,7 @@ impl NativeIndex {
                     count_cap: if matches_all { need } else { budget },
                     rank_only: true,
                 },
-                conceals.then_some(&mut veto as &mut dyn FnMut(&Segment<'_>, usize, &[u8]) -> bool),
+                conceals.then_some(&veto as &crate::search::Veto<'_>),
                 // Only `sort:size` reads this and it never *builds* it: a cold
                 // cache means a folder sorts by its own column, and building here
                 // would put ninety milliseconds inside a keystroke.

@@ -102,7 +102,7 @@ pub(super) fn sort_value(
     row: usize,
     name: &[u8],
     key: SortKey,
-    terms: &[Vec<u8>],
+    terms: &[Needle],
     folders: &[(u32, i64)],
     dirs: &mut DirPaths,
 ) -> SortValue {
@@ -124,7 +124,7 @@ pub(super) fn sort_value_into(
     row: usize,
     name: &[u8],
     key: SortKey,
-    terms: &[Vec<u8>],
+    terms: &[Needle],
     folders: &[(u32, i64)],
     dirs: &mut DirPaths,
 ) {
@@ -375,9 +375,9 @@ pub(crate) fn sort_hits(hits: &mut [Hit], key: SortKey, desc: bool, terms: &[&st
             // Scored again here rather than carried: this merges rows from
             // several segments, each scored against the same terms.
             let r = if key == SortKey::Relevance {
-                let folded: Vec<Vec<u8>> = terms
+                let folded: Vec<Needle> = terms
                     .iter()
-                    .map(|t| Unaccented.fold(t).into_bytes())
+                    .map(|t| Needle::new(&Unaccented.fold(t)))
                     .collect();
                 // The distance is recomputed from the path because a `Hit` carries
                 // no directory number. Same function, same answer.

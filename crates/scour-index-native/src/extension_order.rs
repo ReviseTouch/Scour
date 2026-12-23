@@ -76,15 +76,46 @@ impl<'a> ExtensionOrder<'a> {
         crate::name_order::group_at_or_before(self.groups, self.rows, i)
     }
 
-    /// Whether position `i` begins an equal-extension group. One bit, where
-    /// [`ExtensionOrder::group_at_or_before`] scans back to the group's start —
-    /// asked of every position of a large group, a square of it.
-    pub(crate) fn starts_group(&self, i: usize) -> bool {
-        i < self.rows
-            && self
-                .groups
-                .get(i / 8)
-                .is_some_and(|byte| byte >> (i % 8) & 1 != 0)
+    /// Chunks there are, each of up to thirty-two positions.
+    pub(crate) fn chunks(&self) -> usize {
+        self.rows.div_ceil(CHUNK)
+    }
+
+    /// The groups met in these chunks, each as the first of its rows that
+    /// `takes` and how many it takes; one taken none of is left out, and one
+    /// that runs on past either end is given by the part of it here.
+    pub(crate) fn groups_in(
+        &self,
+        chunks: std::ops::Range<usize>,
+        takes: impl Fn(u32) -> bool,
+        mut each: impl FnMut(u32, u64),
+    ) {
+        let mut rows = [0u32; CHUNK];
+        let (mut first, mut count) = (0u32, 0u64);
+        for chunk in chunks {
+            let from = chunk * CHUNK;
+            let n = self.rows.saturating_sub(from).min(CHUNK);
+            // A chunk that cannot be read holds no row, but its groups end.
+            if self.decode(chunk, &mut rows).is_none() {
+                rows.fill(u32::MAX);
+            }
+            let starts = crate::matched::rows_in(self.groups, chunk);
+            for (i, &row) in rows[..n].iter().enumerate() {
+                if starts >> i & 1 != 0 && count > 0 {
+                    each(first, count);
+                    count = 0;
+                }
+                if (row as usize) < self.rows && takes(row) {
+                    if count == 0 {
+                        first = row;
+                    }
+                    count += 1;
+                }
+            }
+        }
+        if count > 0 {
+            each(first, count);
+        }
     }
 
     /// The rows of one chunk, or nothing where its bytes do not hold them.

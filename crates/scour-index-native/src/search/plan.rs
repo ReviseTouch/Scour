@@ -40,7 +40,7 @@ fn filterable(test: &Test) -> Option<Vec<u8>> {
     match test {
         Test::NameHas(n) | Test::NameHasCased { folded: n, .. } => Some(n.folded().to_vec()),
         Test::NameHasMarked(m) => Some(m.folded.folded().to_vec()),
-        Test::NameEndsWith(s) if s.len() >= 3 => Some(s.to_vec()),
+        Test::NameEndsWith(end) if end.bytes().len() >= 3 => Some(end.bytes().to_vec()),
         // A name with extension `pdf` contains `.pdf`. One extension only: a list
         // would need the union of its lists, not the intersection.
         Test::Ext { list, .. } => match &list[..] {
@@ -216,12 +216,15 @@ impl Plan {
         true
     }
 
-    pub(crate) fn score_terms(&self) -> Vec<Vec<u8>> {
+    /// The terms a name is scored by: the merge's terms too, each segment
+    /// picking the best of its own rows by them. `filterable` cannot serve —
+    /// for `ext:rs` it answers `.rs`, which every match holds by definition.
+    pub(crate) fn score_terms(&self) -> Vec<Needle> {
         self.clauses
             .iter()
             .filter_map(|c| match &c.alts[..] {
-                [(false, Test::NameHas(n))] if !n.folded().is_empty() => Some(n.folded().to_vec()),
-                [(false, Test::NameHasMarked(m))] => Some(m.folded.folded().to_vec()),
+                [(false, Test::NameHas(n))] if !n.folded().is_empty() => Some(n.clone()),
+                [(false, Test::NameHasMarked(m))] => Some(m.folded.clone()),
                 _ => None,
             })
             .collect()
@@ -244,24 +247,4 @@ pub(crate) fn blocks_worth_opening(seg: &Segment<'_>, plan: &Plan) -> Vec<u32> {
             .filter(|&b| seg.block_alive(b as usize) && plan.block_possible(seg, b as usize))
             .collect(),
     }
-}
-
-/// Adjacent blocks as row ranges. Coalesced first rather than as the walk goes,
-/// so a dense set costs no more seeking than a full walk, and the backwards walk
-/// can take the same runs from the far end.
-pub(crate) fn runs_of(blocks: &[u32], rows: usize) -> Vec<(usize, usize)> {
-    let mut runs: Vec<(usize, usize)> = Vec::new();
-    let mut i = 0usize;
-    while i < blocks.len() {
-        let mut j = i;
-        while j + 1 < blocks.len() && blocks[j + 1] == blocks[j] + 1 {
-            j += 1;
-        }
-        runs.push((
-            blocks[i] as usize * BLOCK,
-            ((blocks[j] as usize + 1) * BLOCK).min(rows),
-        ));
-        i = j + 1;
-    }
-    runs
 }

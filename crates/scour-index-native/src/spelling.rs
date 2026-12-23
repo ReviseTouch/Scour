@@ -399,17 +399,6 @@ impl Reader {
         std::str::from_utf8(spelled).ok()
     }
 
-    /// The row's folded name, and whether its spelling is as long byte for
-    /// byte ([`Spelling::is_as_long`]): nothing is rebuilt to say so.
-    pub(crate) fn folded<'a>(
-        &mut self,
-        names: &Spelling<'a>,
-        row: usize,
-    ) -> Option<(&'a [u8], bool)> {
-        let (name, patch) = self.find(names, row)?;
-        Some((name, matches!(patch, Patch::Same | Patch::Flips(_))))
-    }
-
     /// The row's folded name and what its spelling adds, stepping on from the
     /// last row read when that is nearer than the block's start.
     fn find<'a>(&mut self, names: &Spelling<'a>, row: usize) -> Option<(&'a [u8], Patch<'a>)> {

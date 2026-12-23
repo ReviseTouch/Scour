@@ -13,6 +13,7 @@ mod fold;
 mod matching;
 mod meta;
 mod reach;
+mod tally;
 pub(crate) use commit::trim_allocator;
 use commit::*;
 use doomed::*;

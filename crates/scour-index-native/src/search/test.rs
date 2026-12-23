@@ -74,11 +74,16 @@ pub(super) enum Test {
     /// this is called once a row where the walk cannot stop early.
     NameHas(Needle),
     /// The name ends with these folded bytes, for an anchored `*suffix` glob.
-    NameEndsWith(Box<[u8]>),
+    NameEndsWith(Ending),
     /// The name matches this wildcard pattern, anchored end to end.
     NameGlob(String),
     /// The extension, taken from the name, is one of these. Directories have none.
-    Ext { list: Vec<String> },
+    /// `ends` are the same as endings with their dot, for a list short enough
+    /// to be looked for in a block's names; empty for a longer one.
+    Ext {
+        list: Vec<String>,
+        ends: Vec<Ending>,
+    },
     /// Which directories hold the term, and what a row's name has to start with
     /// for a match that straddles the last separator. See [`PathSet`].
     PathIn(std::sync::Arc<PathSet>),
@@ -162,6 +167,10 @@ pub(super) fn admits(cmp: Cmp, value: i64, span: i64, lo: i64, hi: i64) -> bool 
     }
 }
 
+/// The most extensions looked for one by one in a block's names: each is a pass
+/// over the block, and reading thirty-two extensions costs about five.
+const EXTENSIONS_SOUGHT: usize = 4;
+
 /// The column a query names.
 fn num_field(f: scour_core::NumField) -> Field {
     use scour_core::NumField as N;
@@ -235,9 +244,7 @@ pub(super) fn compile_match(
             folded: plain(p),
         },
         Match::NameGlob(p) => match p.strip_prefix('*') {
-            Some(suffix) if !suffix.contains(['*', '?']) => {
-                Test::NameEndsWith(suffix.as_bytes().into())
-            }
+            Some(suffix) if !suffix.contains(['*', '?']) => Test::NameEndsWith(Ending::new(suffix)),
             _ => Test::NameGlob(p.clone()),
         },
         // **A path is a directory and a name, and there are eight times fewer
@@ -245,9 +252,15 @@ pub(super) fn compile_match(
         // three million rows; the directory table plus a number per row, 120 ms.
         Match::PathContains(t) => Test::PathIn(PathSet::of(t, &plain(t), marked(t), seg)),
         // An extension is compared without its marks, whatever the query says.
-        Match::Ext(list) => Test::Ext {
-            list: list.iter().map(|e| plain(e)).collect(),
-        },
+        Match::Ext(list) => {
+            let list: Vec<String> = list.iter().map(|e| plain(e)).collect();
+            let few = list.len() <= EXTENSIONS_SOUGHT;
+            let ends = list.iter().filter(|_| few);
+            Test::Ext {
+                ends: ends.map(|e| Ending::new(&format!(".{e}"))).collect(),
+                list,
+            }
+        }
         Match::IsDir(want) => Test::Num {
             field: Field::IsDir,
             cmp: Cmp::Eq,
@@ -420,7 +433,7 @@ pub(super) fn evaluate(test: &Test, seg: &Segment<'_>, row: usize, name: &[u8]) 
             let k = seg.num(Field::Kind, row);
             (0..16).contains(&k) && mask & 1 << k != 0
         }
-        Test::Ext { list } => {
+        Test::Ext { list, .. } => {
             // A directory has no extension, so `ext:` never matches one. The
             // column read only happens for a name that already looked right.
             let ext = crate::extension_order::extension(name);
@@ -430,7 +443,7 @@ pub(super) fn evaluate(test: &Test, seg: &Segment<'_>, row: usize, name: &[u8]) 
                 && seg.num(Field::IsDir, row) == 0
         }
         Test::NameHas(n) => n.found_in(name),
-        Test::NameEndsWith(suffix) => name.ends_with(suffix),
+        Test::NameEndsWith(end) => name.ends_with(end.bytes()),
         Test::NameGlob(p) => match std::str::from_utf8(name) {
             Ok(name) => scour_query::glob_matches(p, name),
             Err(_) => false,

@@ -86,6 +86,26 @@ impl<'a> Segment<'a> {
         }
     }
 
+    /// The live rows of a block, a bit each, its first row lowest.
+    #[inline]
+    pub(crate) fn alive_in(&self, block: usize) -> u32 {
+        let held = match self.rows().saturating_sub(block * BLOCK) {
+            rows if rows >= BLOCK => u32::MAX,
+            rows => (1 << rows) - 1,
+        };
+        if self.alive.is_empty() {
+            // An absent bitmap means nothing has been deleted yet.
+            return held;
+        }
+        held & crate::matched::rows_in(self.alive, block)
+    }
+
+    /// The directories of a block, a bit each; past its last row, anything.
+    #[inline]
+    pub(crate) fn dirs_in(&self, block: usize) -> u32 {
+        self.cols.flags(Field::IsDir, block)
+    }
+
     pub fn is_alive(&self, row: usize) -> bool {
         match self.alive.get(row / 8) {
             Some(byte) => byte & (1 << (row % 8)) != 0,
@@ -101,11 +121,6 @@ impl<'a> Segment<'a> {
     /// One column of one row, for callers outside the walk — faceting, stats.
     pub fn num_of(&self, field: Field, row: usize) -> i64 {
         self.num(field, row)
-    }
-
-    /// A column for a pass over the rows in order.
-    pub(crate) fn reading(&self, field: Field) -> crate::columns::Reading<'a> {
-        crate::columns::Reading::new(self.cols, field)
     }
 
     /// Which directory a row lives in, as a number into [`Segment::dirs`].
