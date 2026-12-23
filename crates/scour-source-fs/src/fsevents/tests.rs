@@ -45,6 +45,16 @@ fn watch(source: &FsSource) -> (Box<dyn WatchHandle>, Arc<Collected>) {
     (handle, heard)
 }
 
+/// A watch without a thread of its own: the test takes each turn.
+fn by_hand(source: &FsSource) -> (Watching, Reader, Receiver<Heeded>, Arc<Collected>) {
+    let rules = Rules::from_options(&ScanOptions::default());
+    let rules: SharedRules = Arc::new(std::sync::RwLock::new(Arc::new(rules)));
+    let heard = Arc::new(Collected::default());
+    let sink: Arc<dyn ChangeSink> = Arc::new(Into(Arc::clone(&heard)));
+    let (watching, reader, events) = listen(source, &rules, &sink, None).expect("a stream");
+    (watching, reader, events, heard)
+}
+
 fn has(said: &[String], what: String) -> bool {
     said.contains(&what)
 }
@@ -90,7 +100,7 @@ fn what_changed_while_nobody_watched_is_heard() {
     until(&heard, |s| {
         has(s, format!("+{}", at("meanwhile")))
             && has(s, format!("-{}", at("goes")))
-            && has(s, format!("?{}", at("folder")))
+            && has(s, format!("+{}", at("folder")))
     });
     third.stop();
 
@@ -119,16 +129,49 @@ fn a_name_that_changed_case_is_one_name() {
     std::fs::rename(at("Rapor.txt"), at("rapor.txt")).expect("rename");
     std::fs::remove_dir_all(at("dir")).expect("remove");
     std::fs::create_dir(at("dir")).expect("mkdir");
+    let gone = |s: &String| s == &format!("-{}", at("dir")) || s == &format!("-{}", at("dir/old"));
     let said = until(&heard, |s| {
-        has(s, format!("+{}", at("rapor.txt"))) && has(s, format!("?{}", at("dir")))
+        has(s, format!("+{}", at("rapor.txt")))
+            && has(s, format!("+{}", at("dir")))
+            && s.iter().any(gone)
     });
     handle.stop();
     if std::fs::symlink_metadata(at("RAPOR.TXT")).is_ok() {
         assert!(!has(&said, format!("+{}", at("Rapor.txt"))), "{said:#?}");
         assert!(has(&said, format!("-{}", at("Rapor.txt"))), "{said:#?}");
     }
-    let gone = |s: &String| s == &format!("-{}", at("dir")) || s == &format!("-{}", at("dir/old"));
-    assert!(said.iter().any(gone), "{said:#?}");
+}
+
+/// What is made in a new folder is told of by itself, and the folder not walked
+/// for it. Of what a folder came with, moved here or cloned, nothing is said.
+#[test]
+fn only_a_folder_that_came_with_something_is_walked() {
+    let (tmp, away) = (
+        tempfile::tempdir().expect("t"),
+        tempfile::tempdir().expect("t"),
+    );
+    let root = tmp.path().canonicalize().expect("real");
+    let at = |n: &str| root.join(n).to_string_lossy().into_owned();
+    let from = away.path().join("full");
+    std::fs::create_dir(&from).expect("mkdir");
+    std::fs::write(from.join("in"), b"x").expect("write");
+    let (handle, heard) = watch(&FsSource::new(SourceId(6), "t", vec![root.clone()]));
+    std::thread::sleep(Duration::from_millis(300));
+    std::fs::create_dir(at("made")).expect("mkdir");
+    std::fs::write(at("made/in"), b"x").expect("write");
+    let text = |p: &Path| CString::new(p.as_os_str().as_bytes()).expect("a path");
+    let (one, other) = (text(&from), text(Path::new(&at("cloned"))));
+    // SAFETY: two paths ending in a nul. A disk that cannot clone says so.
+    let cloned = unsafe { libc::clonefile(one.as_ptr(), other.as_ptr(), 0) } == 0;
+    std::fs::rename(&from, at("moved")).expect("move");
+    let said = until(&heard, |s| {
+        has(s, format!("+{}", at("made/in")))
+            && has(s, format!("?{}", at("moved")))
+            && (!cloned || has(s, format!("?{}", at("cloned"))))
+    });
+    handle.stop();
+    assert!(has(&said, format!("+{}", at("made"))), "{said:#?}");
+    assert!(!has(&said, format!("?{}", at("made"))), "{said:#?}");
 }
 
 /// Where nothing ever happens a position is kept all the same, or a quiet disk
@@ -154,4 +197,68 @@ fn a_quiet_place_is_read_on_too() {
     let (second, _) = watch(&source());
     assert!(second.caught_up());
     second.stop();
+}
+
+/// The record joins what was said of a path in turn: a folder moved here, which
+/// was lost, comes under the number of the change after it, which was told.
+#[test]
+fn what_the_record_adds_to_a_change_that_was_told_is_heard() {
+    let tmp = tempfile::tempdir().expect("t");
+    let root = tmp.path().canonicalize().expect("real");
+    let (_watching, mut reader, _events, _) = by_hand(&FsSource::new(SourceId(7), "t", vec![root]));
+    let of = |id, flags| Heeded {
+        path: Vec::new(),
+        flags,
+        id,
+    };
+    let later = reader.read_to + 7;
+    assert!(reader.is_news(&of(later, CREATED)));
+    assert!(reader.is_news(&of(later, CREATED)), "nothing is lost");
+    assert!(!reader.is_news(&of(later, LOST_TRACK | NOT_PASSED_ON)));
+    assert!(reader.is_news(&of(later + 1, CREATED)));
+    assert!(!reader.is_news(&of(later + 1, CREATED)), "told already");
+    assert!(reader.is_news(&of(later + 1, CREATED | RENAMED)));
+}
+
+/// Bursts too fast to be told of are read from the record: every file is heard
+/// of, the root is not walked for it, and the watch goes on.
+#[test]
+fn a_burst_that_was_lost_is_read_from_the_record() {
+    let tmp = tempfile::tempdir().expect("t");
+    let root = tmp.path().canonicalize().expect("real");
+    let at = |n: &str| root.join(n).to_string_lossy().into_owned();
+    let source = FsSource::new(SourceId(5), "t", vec![root.clone()]);
+    // Nothing is taken while files are made.
+    let (watching, mut reader, events, heard) = by_hand(&source);
+    let mut files = std::collections::HashSet::new();
+    let mut readings = 0;
+    while readings < 3 {
+        assert!(files.len() < 100_000, "lost {readings} times only");
+        for i in files.len()..files.len() + 2_000 {
+            std::fs::write(at(&format!("f{i}")), b"").expect("write");
+            files.insert(at(&format!("f{i}")));
+        }
+        let end = Instant::now() + Duration::from_millis(300);
+        while Instant::now() < end {
+            let before = reader.reading.is_some();
+            assert!(reader.turn(&events));
+            readings += u32::from(!before && reader.reading.is_some());
+        }
+    }
+    files.insert(at("after"));
+    std::fs::write(at("after"), b"").expect("write");
+    let end = Instant::now() + Duration::from_secs(30);
+    while !files.is_empty() {
+        assert!(Instant::now() < end, "never heard of {}", files.len());
+        assert!(reader.turn(&events));
+        for change in heard.0.lock().expect("changes").drain(..) {
+            match change {
+                Change::Upsert(entry) => drop(files.remove(&entry.path)),
+                Change::Rescan { path } => panic!("{path} is walked"),
+                _ => {}
+            }
+        }
+    }
+    Box::new(watching).stop();
+    while reader.turn(&events) {}
 }
