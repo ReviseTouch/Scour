@@ -1,0 +1,167 @@
+#!/usr/bin/env python3
+"""What bursts of new files cost a service, and when it has found them all.
+
+    python3 scripts/burst-cost OLD/scourd NEW/scourd           # turn about, twice each
+    python3 scripts/burst-cost 'env NAME=VALUE scourd' --bursts 3 --files 15000 --folder 100 --gap 3
+
+Every run is a service of its own on a tree of its own: a temporary home, its
+own settings and socket, all removed afterwards. Release builds. Somebody waits
+for changes throughout, as an open window does; `--unseen` is without it.
+"""
+import argparse
+import ctypes
+import json
+import os
+from pathlib import Path
+import shlex
+import socket
+import subprocess
+import sys
+import tempfile
+import threading
+import time
+
+MAC = sys.platform == 'darwin'
+
+
+def spent(pid):
+    """The seconds of CPU so far, the megabytes that are its own, and their peak."""
+    if MAC:
+        usage, tick = (ctypes.c_uint64 * 64)(), (ctypes.c_uint32 * 2)()
+        ctypes.CDLL('/usr/lib/libproc.dylib').proc_pid_rusage(pid, 4, ctypes.byref(usage))
+        ctypes.CDLL('/usr/lib/libSystem.B.dylib').mach_timebase_info(ctypes.byref(tick))
+        return (usage[2] + usage[3]) * tick[0] / tick[1] / 1e9, usage[9] / 1e6, usage[30] / 1e6
+    fields = Path(f'/proc/{pid}/stat').read_text().rsplit(')', 1)[1].split()
+    status = dict(line.split(':', 1) for line in Path(f'/proc/{pid}/status').read_text().splitlines())
+    own, peak = (int(status[name].split()[0]) / 1024 for name in ('RssAnon', 'VmHWM'))
+    return (int(fields[11]) + int(fields[12])) / os.sysconf('SC_CLK_TCK'), own, peak
+
+
+def daemon():
+    """The seconds of CPU of the daemon that tells everybody of changes on a Mac."""
+    if not MAC:
+        return 0
+    pid = subprocess.run(['pgrep', '-x', 'fseventsd'], capture_output=True, text=True).stdout.split()[0]
+    text = subprocess.run(['ps', '-o', 'time=', '-p', pid], capture_output=True, text=True).stdout
+    return sum(float(part) * 60 ** i for i, part in enumerate(reversed(text.strip().split(':'))))
+
+
+def calm():
+    """Wait until that daemon has passed on what there is: files just removed keep it busy too."""
+    quiet, last, end = 0, daemon(), time.monotonic() + 60
+    while quiet < 3 and time.monotonic() < end:
+        time.sleep(.5)
+        now = daemon()
+        quiet, last = quiet + 1 if now - last <= .08 else 0, now
+
+
+def make(top, files, folder):
+    """`files` new files, `folder` in each folder, by four threads. How many rows that is."""
+    folders = -(-files // folder)
+
+    def some(first):
+        for d in range(first, folders, 4):
+            os.makedirs(f'{top}/d{d}')
+            for i in range(min(folder, files - d * folder)):
+                os.close(os.open(f'{top}/d{d}/f{d}-{i}', os.O_CREAT | os.O_WRONLY))
+
+    threads = [threading.Thread(target=some, args=(first,)) for first in range(4)]
+    [thread.start() for thread in threads]
+    [thread.join() for thread in threads]
+    return 1 + folders + files
+
+
+def call(address, op, **fields):
+    with socket.socket(socket.AF_UNIX) as connection:
+        connection.settimeout(60)
+        connection.connect(address)
+        connection.sendall((json.dumps({'id': 1, 'op': op, **fields}) + '\n').encode())
+        reply = json.loads(connection.makefile('rb').readline())
+        if 'error' in reply:
+            raise RuntimeError(reply['error'])
+        return reply['ok']
+
+
+def look(address, over):
+    """Wait for changes until `over`, as an open window does."""
+    seen = 0
+    while not over.is_set():
+        try:
+            seen = call(address, 'await', since=seen, timeout_ms=1_000)['revision']
+        except OSError:
+            time.sleep(.1)
+
+
+def rows_there(address, rows, seconds):
+    """How long until exactly `rows` rows are there and nothing is walked, or `None`."""
+    began, steady, at = time.monotonic(), 0, None
+    while time.monotonic() - began < seconds:
+        try:
+            status = call(address, 'status')
+            steady = steady + 1 if status['entries'] == rows and not status['scanning'] else 0
+        except OSError:
+            pass
+        if steady == 1:
+            at = time.monotonic() - began
+        if steady == 20:
+            return at
+        time.sleep(.05)
+
+
+def run(command, base, bursts, files, folder, gap, unseen):
+    calm()
+    with tempfile.TemporaryDirectory(prefix='scour-burst-') as home:
+        # Resolved, as rows have it, and short, as a socket's path has to be.
+        home = os.path.realpath(home)
+        root, address = f'{home}/tree', tempfile.mktemp(prefix='scour-', suffix='.sock', dir='/tmp')
+        rows = 1 + make(f'{root}/there', base, folder)
+        settings = (f'[index]\ndir = {json.dumps(home + "/state/index")}\n'
+                    f'[[source]]\nname = "t"\nroots = [{json.dumps(root)}]\n'
+                    f'[exclude]\nallow = [{json.dumps(root)}]\n')
+        Path(f'{home}/config.toml').write_text(settings)
+        env = {name: value for name, value in os.environ.items() if not name.startswith('XDG_')}
+        with open(f'{home}/log', 'w') as log:
+            service = subprocess.Popen(
+                [*shlex.split(command), '--config', f'{home}/config.toml', '--socket', address],
+                env={**env, 'HOME': home, 'SCOUR_NO_AUTOSTART': '1'}, stdout=log, stderr=log)
+        over = threading.Event()
+        try:
+            if rows_there(address, rows, 60) is None:
+                raise SystemExit(Path(f'{home}/log').read_text())
+            if not unseen:
+                threading.Thread(target=look, args=(address, over), daemon=True).start()
+            calm()
+            before, told, found = spent(service.pid)[0], daemon(), []
+            for burst in range(bursts):
+                rows += 1 + make(f'{root}/new{burst}', files, folder)
+                Path(f'{root}/new{burst}/last-of-{burst}').touch()
+                made = time.monotonic()
+                page = {'offset': 0, 'limit': 1, 'count_cap': 10}
+                while time.monotonic() - made < gap and not call(
+                        address, 'search', query=f'last-of-{burst}', sort='name', descending=False, page=page)['hits']:
+                    time.sleep(.02)
+                found.append(f'{time.monotonic() - made:.2f}')
+                time.sleep(max(0, gap - (time.monotonic() - made)))
+            whole = rows_there(address, rows, 60)
+            cpu, own, peak = spent(service.pid)
+            calm()
+            system = f' ({daemon() - told:.1f} of fseventsd)' if MAC else ''
+            print(f'{command}: {cpu - before:.2f} s of CPU{system}, the last file found after {" ".join(found)} s,',
+                  f'all {rows:,} rows {whole:.1f} s after the bursts,' if whole is not None else 'NOT every row is there,',
+                  f'{own:.0f} MB its own, {peak:.0f} at most', flush=True)
+        finally:
+            over.set()
+            service.terminate()
+            service.wait(20)
+            Path(address).unlink(missing_ok=True)
+
+
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+parser.add_argument('service', nargs='+')
+for name, usual in (('base', 100_000), ('bursts', 3), ('files', 15_000), ('folder', 100), ('gap', 3), ('rounds', 2)):
+    parser.add_argument(f'--{name}', type=int, default=usual)
+parser.add_argument('--unseen', action='store_true')
+asked = parser.parse_args()
+for _ in range(asked.rounds):
+    for one in asked.service:
+        run(one, asked.base, asked.bursts, asked.files, asked.folder, asked.gap, asked.unseen)

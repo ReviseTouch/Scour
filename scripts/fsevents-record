@@ -1,0 +1,175 @@
+#!/usr/bin/env python3
+"""What a listener is not told in a burst of new files, and what macOS's record gives back.
+
+    python3 scripts/fsevents-record                              # 30,000 files, a hundred in a folder
+    python3 scripts/fsevents-record --files 60000 --folder 60000 # all of them in one folder
+    python3 scripts/fsevents-record --held 5                     # a listener that is away for five seconds
+    python3 scripts/fsevents-record --during .25                 # and streams opened all through the burst
+
+One stream listens from now on. After the burst a second one reads the record,
+from the first loss on where there was one. All in a temporary folder, removed
+afterwards.
+"""
+import argparse
+import ctypes as C
+import os
+import shutil
+import tempfile
+import threading
+import time
+
+CF = C.CDLL('/System/Library/Frameworks/CoreFoundation.framework/CoreFoundation')
+CS = C.CDLL('/System/Library/Frameworks/CoreServices.framework/CoreServices')
+GCD = C.CDLL('/usr/lib/libSystem.B.dylib')
+NOW = 0xFFFF_FFFF_FFFF_FFFF
+NO_DEFER, FILE_EVENTS, UTF8 = 0x2, 0x10, 0x08000100
+LOST, HISTORY_DONE = 0x7, 0x10
+HEARD = C.CFUNCTYPE(None, C.c_void_p, C.c_void_p, C.c_size_t, C.POINTER(C.c_char_p),
+                    C.POINTER(C.c_uint32), C.POINTER(C.c_uint64))
+
+
+class Context(C.Structure):
+    _fields_ = [('version', C.c_long)] + [(name, C.c_void_p) for name in ('info', 'retain', 'release', 'say')]
+
+
+def declare(library, name, answer, *takes):
+    function = getattr(library, name)
+    function.restype, function.argtypes = answer, takes
+    return function
+
+
+string = declare(CF, 'CFStringCreateWithCString', C.c_void_p, C.c_void_p, C.c_char_p, C.c_uint32)
+array = declare(CF, 'CFArrayCreate', C.c_void_p, C.c_void_p, C.POINTER(C.c_void_p), C.c_long, C.c_void_p)
+create = declare(CS, 'FSEventStreamCreate', C.c_void_p, C.c_void_p, HEARD, C.POINTER(Context), C.c_void_p,
+                 C.c_uint64, C.c_double, C.c_uint32)
+on_queue = declare(CS, 'FSEventStreamSetDispatchQueue', None, C.c_void_p, C.c_void_p)
+start = declare(CS, 'FSEventStreamStart', C.c_bool, C.c_void_p)
+stop = declare(CS, 'FSEventStreamStop', None, C.c_void_p)
+invalidate = declare(CS, 'FSEventStreamInvalidate', None, C.c_void_p)
+latest = declare(CS, 'FSEventsGetCurrentEventId', C.c_uint64)
+queue = declare(GCD, 'dispatch_queue_create', C.c_void_p, C.c_char_p, C.c_void_p)
+
+
+class Stream:
+    """What is told of `root` from the change numbered `since` on, as (path, number)."""
+
+    def __init__(self, root, since, held=0):
+        self.told, self.losses, self.ended = [], [], None
+        self.first = self.before = latest()
+        self.began = self.word = time.monotonic()
+
+        def heard(_stream, _info, count, paths, flags, numbers):
+            nonlocal held
+            time.sleep(held)
+            held, self.word = 0, time.monotonic()
+            for path, flag, number in zip(paths[:count], flags[:count], numbers[:count]):
+                if flag & HISTORY_DONE:
+                    self.ended = self.word - self.began
+                elif flag & LOST:
+                    self.losses.append(number)
+                else:
+                    if not self.losses:
+                        self.before = max(self.before, number)
+                    self.told.append((path, number))
+
+        roots = (C.c_void_p * 1)(string(None, root.encode(), UTF8))
+        self.kept = HEARD(heard), Context()
+        self.stream = create(None, self.kept[0], C.byref(self.kept[1]), array(None, roots, 1, None),
+                             since, .1, NO_DEFER | FILE_EVENTS)
+        on_queue(self.stream, queue(b'heard', None))
+        if not start(self.stream):
+            raise SystemExit('the stream did not start')
+
+    def until_read(self):
+        while self.ended is None and time.monotonic() - self.began < 60:
+            time.sleep(.01)
+
+    def until_quiet(self):
+        while time.monotonic() - self.word < 1.5:
+            time.sleep(.05)
+
+    def close(self):
+        stop(self.stream)
+        invalidate(self.stream)
+
+    def furthest_back(self):
+        top = back = 0
+        for _, number in self.told:
+            top, back = max(top, number), max(back, top - number)
+        return back
+
+
+def make(root, files, folder, meanwhile):
+    """The files by four threads, and the names of all there is then."""
+    names = [f'{root}/d{d}/f{i}' for d in range(-(-files // folder)) for i in range(min(folder, files - d * folder))]
+
+    def some(first):
+        for name in names[first::4]:
+            os.makedirs(os.path.dirname(name), exist_ok=True)
+            os.close(os.open(name, os.O_CREAT | os.O_WRONLY))
+
+    threads = [threading.Thread(target=some, args=(first,)) for first in range(4)]
+    [thread.start() for thread in threads]
+    while any(thread.is_alive() for thread in threads):
+        meanwhile()
+    return {name.encode() for name in names} | {os.path.dirname(name).encode() for name in names}
+
+
+def opened_during(streams, numbers):
+    """What the streams opened in the burst missed of what was numbered before each."""
+    missed, nearest = 0, []
+    for upto, stream in streams:
+        stream.until_read()
+        told = {path for path, _ in stream.told}
+        missed += sum(number <= upto and path not in told for path, number in numbers)
+        nearest += [number - upto for number in stream.losses]
+        stream.close()
+    print(f'{len(streams)} streams opened during the burst: {missed:,} changes from before the opening not told of,',
+          f'losses from {min(nearest):,} numbers after it on' if nearest else 'no losses')
+
+
+parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+for name, usual in (('files', 30_000), ('folder', 100)):
+    parser.add_argument(f'--{name}', type=int, default=usual)
+for name in ('held', 'during'):
+    parser.add_argument(f'--{name}', type=float, default=0)
+asked = parser.parse_args()
+root = os.path.realpath(tempfile.mkdtemp(prefix='scour-record-'))
+try:
+    time.sleep(1)
+    live = Stream(root, NOW, asked.held)
+    time.sleep(.5)
+    streams = []
+
+    def meanwhile():
+        time.sleep(asked.during or .01)
+        if asked.during:
+            streams.append((latest(), Stream(root, live.first - 4_096)))
+
+    began = time.monotonic()
+    made = make(root, asked.files, asked.folder, meanwhile)
+    print(f'{len(made):,} files and folders made in {time.monotonic() - began:.1f} s')
+    time.sleep(asked.held)
+    live.word = time.monotonic()
+    live.until_quiet()
+    missed = made - {path for path, _ in live.told}
+    print(f'live: {len(missed):,} not told of, {len(live.losses)} notices of a loss,',
+          f'numbers up to {live.furthest_back():,} back')
+    since = live.before if live.losses else live.first
+    record = Stream(root, since - 4_096)
+    record.until_read()
+    numbers = set(record.told)
+    print(f'record: read in {record.ended or 60:.2f} s, {len(missed - {path for path, _ in record.told}):,} not told of,',
+          f'{len(record.losses)} notices of a loss, numbers up to {record.furthest_back():,} back')
+    after = [told for told in live.told if told[1] > since]
+    print(f'{sum(told in numbers for told in after):,} of the {len(after):,} told live since then',
+          'are in the record under the same number')
+    if streams:
+        whole = Stream(root, live.first - 4_096)
+        whole.until_read()
+        opened_during(streams, set(whole.told))
+        whole.close()
+    live.close()
+    record.close()
+finally:
+    shutil.rmtree(root)
