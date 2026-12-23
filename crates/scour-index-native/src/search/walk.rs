@@ -345,10 +345,6 @@ fn walk_segment(
      * twice whatever the trim left, so the amortised cost per row stays
      * constant. */
     let mut trim_at = need;
-    /* Is the sort key the whole answer, or only the start of one? Asked here so
-     * that the trim and the final selection cannot answer it differently. See
-     * [`key_is_exact`]. */
-    let exact = key_is_exact(want.sort);
     let done = Cell::new(false);
 
     /* **A number the rows are not stored in can still stop early**: every block
@@ -424,7 +420,7 @@ fn walk_segment(
         }
         // Rejected before it is kept, which for a path is before its
         // string is copied out of the buffer it was built in.
-        if out_of_page(&bar, &scratch, row as u32, want.descending, exact) {
+        if out_of_page(&bar, &scratch, row as u32, want.descending) {
             return;
         }
         keyed.push((scratch.clone(), row as u32));
@@ -433,7 +429,7 @@ fn walk_segment(
         // rows that are not equal — `narrow`'s job. One selection per `need`
         // pushes is amortised constant and leaves the boundary at `need - 1`.
         if keyed.len() >= trim_at {
-            narrow(&mut keyed, need, want.descending, exact);
+            narrow(&mut keyed, need, want.descending);
             trim_at = keyed.len().saturating_mul(2);
             if bounded {
                 if let (SortValue::Num(v), at) = &keyed[need - 1] {
@@ -693,7 +689,7 @@ fn walk_segment(
     } else {
         // The last of the trims the walk has been making all along, and the
         // only one on a buffer that never reached `trim_at`.
-        narrow(&mut keyed, need, want.descending, exact);
+        narrow(&mut keyed, need, want.descending);
         keyed
     };
 

@@ -562,15 +562,12 @@ impl NativeIndex {
         // rows have not been built yet: text keys resolve out of the arenas where
         // their sixteen bytes agree, and the last tie is the path, compared *as if
         // joined* with a directory decoded once for every row in it.
-        let exact = crate::search::key_is_exact(req.sort);
         let desc = req.descending;
         let mut dirs: HashMap<(u32, u32), String> = HashMap::new();
         let mut cmp = |a: &Candidate, b: &Candidate| {
             let mut o = a.key.cmp(&b.key);
-            // `exact` says the key is an abbreviation; the sort says what it
-            // abbreviates. A second inexact key added without a case here orders
-            // its whole tie group by file name.
-            if o.is_eq() && !exact {
+            // Alike as far as the key goes; the sort says what goes on.
+            if o.is_eq() && !a.key.is_whole() {
                 o = match req.sort {
                     scour_core::SortKey::Name => {
                         let folded = |c: &Candidate| {

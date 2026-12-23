@@ -12,11 +12,19 @@ use scour_core::{Hit, SortKey};
 #[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
 pub enum SortValue {
     Num(i64),
-    /// The first sixteen bytes, big-endian. Abbreviated for names and for the
-    /// rare extension whose Unicode fold grows past sixteen bytes; equality
-    /// means "might be equal" and the boundary group is compared in full.
+    /// The first sixteen bytes of a name or an extension, big-endian: all of one
+    /// or only its beginning, see [`SortValue::is_whole`].
     Head(u128),
+    /// A path, whole: sixteen bytes of one are mostly directory.
     Text(Vec<u8>),
+}
+
+impl SortValue {
+    /// Whether being equal to this is being the same, or only beginning alike.
+    /// Sixteen bytes that end in a nought are all of a name, which holds none.
+    pub(crate) fn is_whole(&self) -> bool {
+        !matches!(self, SortValue::Head(head) if head & 0xff != 0)
+    }
 }
 
 /// The first sixteen bytes, big-endian, so that comparing the numbers is
@@ -55,15 +63,6 @@ pub(crate) fn merge_key(seg: &Segment<'_>, row: usize, sort: SortKey) -> SortVal
         }
         _ => SortValue::Num(0),
     }
-}
-
-/// Is this key exact, or only the beginning of one? Names are abbreviated, and so
-/// are extensions — eligibility is twelve bytes of the spelling, which folding can
-/// expand past sixteen. **The path is not on this list**: the merge resolves an
-/// equal key by comparing folded names, so a path key would order its tie group by
-/// file name, and sixteen bytes of a path is mostly directory.
-pub(crate) fn key_is_exact(key: SortKey) -> bool {
-    !matches!(key, SortKey::Name | SortKey::Ext)
 }
 
 /// The directory paths this walk has already rebuilt, by directory number.
@@ -294,14 +293,14 @@ fn page_order(desc: bool) -> impl Fn(&(SortValue, u32), &(SortValue, u32)) -> st
 
 /// The rows that can still reach the page, given only their sort values.
 ///
-/// The whole tie group at the boundary comes too: the final order breaks ties on
-/// the path, so a row tied with the last may still displace it, and cutting at
-/// exactly `need` returns a page that is deterministic, plausible and wrong.
+/// Where the last of the page has only the beginning of its name for a key, all
+/// that begin alike come too: the rest of their names decides among them, and
+/// cutting at exactly `need` returns a page that is plausible and wrong.
 ///
 /// Also the trim, so it has to be idempotent — and is, because **the page's worst
 /// row only ever improves**. The group is kept by *value*, not by the row that
 /// breaks it: a row the boundary ties with today may be the boundary tomorrow.
-pub(super) fn narrow(keyed: &mut Vec<(SortValue, u32)>, need: usize, desc: bool, exact: bool) {
+pub(super) fn narrow(keyed: &mut Vec<(SortValue, u32)>, need: usize, desc: bool) {
     if need == 0 {
         keyed.clear();
         return;
@@ -315,13 +314,12 @@ pub(super) fn narrow(keyed: &mut Vec<(SortValue, u32)>, need: usize, desc: bool,
     // page's worst row at `need - 1` for `worst` and `bar` to read.
     let k = need - 1;
     keyed.select_nth_unstable_by(k, page_order(desc));
-    if exact {
+    if keyed[k].0.is_whole() {
         keyed.truncate(need);
         return;
     }
-    // An abbreviated key only says the first sixteen bytes agree, and there are
-    // few such rows. Gathered by swapping rather than into a second vector,
-    // because this runs inside the walk.
+    // Few names begin alike for sixteen bytes. Gathered by swapping rather than
+    // into a second vector, because this runs inside the walk.
     let boundary = keyed[k].0.clone();
     let mut end = need;
     for i in need..keyed.len() {
@@ -345,7 +343,6 @@ pub(super) fn out_of_page(
     key: &SortValue,
     row: u32,
     desc: bool,
-    exact: bool,
 ) -> bool {
     let Some((held, at)) = bar else {
         // No page yet, so nothing to be out of.
@@ -356,7 +353,7 @@ pub(super) fn out_of_page(
         std::cmp::Ordering::Greater => true,
         // Equal on the key: the row number is what `page_order` breaks it
         // with, and it may only be trusted when the key is the whole answer.
-        std::cmp::Ordering::Equal => exact && row > *at,
+        std::cmp::Ordering::Equal => held.is_whole() && row > *at,
     }
 }
 
