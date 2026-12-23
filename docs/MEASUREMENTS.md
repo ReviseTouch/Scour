@@ -2292,6 +2292,15 @@ filled and freed leave 412 MB in the footprint, with the setting 6, and neither
 `malloc_zone_pressure_relief` nor `MADV_FREE` changes the first. It is read when
 a program starts, so what starts the service sets it.
 
+A damaged segment is not made worse. A name whose bytes are damaged costs its
+own row: 200 flipped bits in the names of 31,021 rows cost 86 to 109 of them,
+the medians of three sets of copies, where the fold before lost 2,834 to 2,948
+and once 26,298.
+An id map is taken over only where its entries are in order and each row is in
+it once, or else the digests are made again. That found 40 of 74 maps with one
+bit flipped, 64 of 66 with eight and 67 of 67 with 200; what it misses is a path
+the next whole walk puts right.
+
 ```sh
 MallocLargeCache=0 /usr/bin/time -l target/release/examples/compact_cost <copy of an index> rebuild
 ```
@@ -2300,15 +2309,18 @@ MallocLargeCache=0 /usr/bin/time -l target/release/examples/compact_cost <copy o
 
 `File::sync_all` is `F_FULLFSYNC`, which empties the drive's cache with
 everybody's writes in it; a commit asked for it fourteen times. The order of
-the writes is all an index needs, which is a barrier. Forty files each, ms, on
-the machine as it was in use:
+the writes is all an index needs, which is a barrier. Forty files each, ms,
+three runs, one other project building:
 
 | | median | 90th | worst |
 |---|---:|---:|---:|
-| 4 KB, `F_FULLFSYNC` | 21.6 | 75.6 | 231 |
-| 4 KB, `F_BARRIERFSYNC` | **0.43** | | |
-| 1 MB, `F_FULLFSYNC` | 39.1 | 161 | 1,006 |
-| 1 MB, `F_BARRIERFSYNC` | **0.47** | | |
+| 4 KB, `F_FULLFSYNC` | 3.1–3.9 | 3.9–4.1 | 2,040 |
+| 4 KB, `F_BARRIERFSYNC` | **0.38–0.46** | 0.52–0.64 | 0.83 |
+| 1 MB, `F_FULLFSYNC` | 4.0–4.3 | 4.3–87 | 138 |
+| 1 MB, `F_BARRIERFSYNC` | **0.52–0.61** | 0.62–0.68 | 0.84 |
+
+With several builds writing at once the full one had medians of 21.6 and
+39.1 ms, the barrier of 0.43 and 0.47.
 
 ```sh
 python3 - <<'E'
@@ -2344,17 +2356,20 @@ A stream opened after the burst from before the loss gives all of it back:
 Opened in the middle of a burst, 27 such streams missed nothing numbered before
 their opening, and their own losses began 2,738 numbers after it or later. So
 one reading beside the stream that listens brings back a loss, and what is lost
-after it was opened is the next one's.
+after it was opened is the next one's. The record has no mount of another disk:
+of 9.3 million entries three were mounts, each of the disk itself, as `/`,
+though other volumes had come and gone. So its mounts are not acted on.
 
 What bursts cost the service, an open window waiting: three of them three
-seconds apart, two runs of each binary turn about.
+seconds apart, the binaries run turn about, the new one started as
+`scour-launch` starts it (without `MallocLargeCache=0` it keeps 53 MB).
 
 | | before | after |
 |---|---:|---:|
-| 3 × 15,000 files, 100 a folder: CPU | 1.42–1.43 s | **0.43–0.49 s** |
-| the last file of each found after | 0.62–0.66 s | 0.75–0.88 s |
-| memory of its own, at most | 56–57 MB | **36 MB** |
-| CPU of `fseventsd` | 1.8–1.9 s | 2.2–2.4 s |
+| 3 × 15,000 files, 100 a folder: CPU | 1.34–1.69 s | **0.42–0.53 s** |
+| the last file of each found after | 0.55–0.66 s | 0.75–0.97 s |
+| memory of its own, at most | 56–74 MB | **36 MB** |
+| CPU of `fseventsd` | 1.8–1.9 s | 2.0–2.4 s |
 | 3 × 10,000 files, 10 a folder: CPU | 0.97–1.42 s | **0.38–0.39 s** |
 | the last file of each found after | 0.59–0.64 s | 0.82–0.88 s |
 | memory of its own, at most | 46–64 MB | **25 MB** |
@@ -2377,8 +2392,8 @@ is listed twice, by the walker for its names and by Scour for what they are.
 ```sh
 python3 scripts/fsevents-record --held 5
 python3 scripts/fsevents-record --files 60000 --during .25
-python3 scripts/burst-cost OLD/scourd NEW/scourd
-python3 scripts/burst-cost OLD/scourd NEW/scourd --folder 10 --base 60000 --files 10000
+python3 scripts/burst-cost OLD/scourd 'env MallocLargeCache=0 NEW/scourd'
+python3 scripts/burst-cost OLD/scourd 'env MallocLargeCache=0 NEW/scourd' --folder 10 --base 60000 --files 10000
 ```
 
 ## Reproducing
