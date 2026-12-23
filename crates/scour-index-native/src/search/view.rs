@@ -38,36 +38,6 @@ pub struct Segment<'a> {
     pub paths: Option<&'a super::PathCache>,
 }
 
-/// Either persisted text order; both have the same grouped-row operations.
-/// The extension order is read a chunk at a time, and the chunk is kept.
-pub(super) enum GroupedPositions<'a> {
-    Name(NameOrder<'a>),
-    Extension(ExtensionOrder<'a>, crate::extension_order::Chunk),
-}
-
-impl GroupedPositions<'_> {
-    pub(super) fn rows(&self) -> usize {
-        match self {
-            GroupedPositions::Name(order) => order.rows(),
-            GroupedPositions::Extension(order, _) => order.rows(),
-        }
-    }
-
-    pub(super) fn at(&mut self, i: usize) -> Option<u32> {
-        match self {
-            GroupedPositions::Name(order) => order.at(i),
-            GroupedPositions::Extension(order, chunk) => chunk.at(order, i),
-        }
-    }
-
-    pub(super) fn group_at_or_before(&self, i: usize) -> Option<usize> {
-        match self {
-            GroupedPositions::Name(order) => order.group_at_or_before(i),
-            GroupedPositions::Extension(order, _) => order.group_at_or_before(i),
-        }
-    }
-}
-
 impl<'a> Segment<'a> {
     pub fn rows(&self) -> usize {
         self.cols.rows().min(self.names.rows())

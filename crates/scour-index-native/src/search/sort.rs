@@ -1,5 +1,5 @@
-//! Sort keys: a row's value for the column asked, and how a page is cut by
-//! them.
+//! Sort keys: what a row is compared by for the column asked, and the order a
+//! number's blocks are opened in.
 
 use super::*;
 use crate::columns::{BLOCK, Field};
@@ -37,164 +37,38 @@ fn head(bytes: &[u8]) -> u128 {
     u128::from_be_bytes(v)
 }
 
+/// What a row sorts by in the order of names or extensions, `folded` being its
+/// folded name.
+pub(super) fn name_key(seg: &Segment<'_>, row: usize, folded: &[u8], sort: SortKey) -> SortValue {
+    SortValue::Head(head(match sort {
+        SortKey::Ext => folded_extension(seg, row, folded),
+        _ => folded,
+    }))
+}
+
 /// What the merge compares a row by in a stored text order, built outside a
-/// walk: the same key [`sort_value_into`] makes for the same row.
+/// walk: the key a walk makes for the same row.
 pub(crate) fn merge_key(seg: &Segment<'_>, row: usize, sort: SortKey) -> SortValue {
     match sort {
-        SortKey::Name => SortValue::Head(head(seg.folded.get(row).unwrap_or_default().as_bytes())),
-        SortKey::Ext => {
+        SortKey::Name | SortKey::Ext => {
             let folded = seg.folded.get(row).unwrap_or_default();
-            SortValue::Head(head(folded_extension(seg, row, folded.as_bytes())))
+            name_key(seg, row, folded.as_bytes(), sort)
         }
         SortKey::Path => {
-            let dir = seg.dirs.get(seg.dir_id(row)).unwrap_or_default();
             let name = seg.names.get(row).unwrap_or_default();
-            let mut buf = Vec::with_capacity(dir.len() + 1 + name.len());
-            match dir.as_str() {
-                "" => {}
-                "/" => buf.push(b'/'),
-                d => {
-                    buf.extend_from_slice(d.as_bytes());
-                    buf.push(b'/');
-                }
-            }
-            buf.extend_from_slice(name.as_bytes());
-            SortValue::Text(buf)
+            SortValue::Text(seg.path(row, &name).into_bytes())
         }
         _ => SortValue::Num(0),
     }
 }
 
-/// The directory paths this walk has already rebuilt, by directory number.
-/// [`DirTable::get`] decodes forward from the nearest restart and allocates, the
-/// wrong trade for a table read once per row: 2,241,762 rows in 257,167
-/// directories is **every directory rebuilt 8.7 times over**.
-#[derive(Default)]
-pub(crate) struct DirPaths {
-    dirs: Vec<Option<Box<str>>>,
-    /// Where the last row's spelled name was found. See [`crate::spelling::Reader`].
-    names: crate::spelling::Reader,
-}
-
-/// A directory's path out of the cache, rebuilt the first time it is asked for.
-fn cached_dir<'a>(dirs: &'a mut Vec<Option<Box<str>>>, seg: &Segment<'_>, id: u32) -> &'a str {
-    if dirs.is_empty() {
-        dirs.resize_with(seg.dirs.len(), || None);
+/// The join [`Segment::path`] makes, into a buffer that has room.
+pub(super) fn join(path: &mut Vec<u8>, dir: &str, name: &str) {
+    path.extend_from_slice(dir.as_bytes());
+    if !matches!(dir, "" | "/") {
+        path.push(b'/');
     }
-    let at = id as usize;
-    if at >= dirs.len() {
-        // A number the table does not hold. `get` says the same thing by
-        // returning nothing, and a row with no directory is its own name.
-        return "";
-    }
-    if dirs[at].is_none() {
-        dirs[at] = Some(seg.dirs.get(id).unwrap_or_default().into_boxed_str());
-    }
-    dirs[at].as_deref().unwrap_or_default()
-}
-
-/// `name` is the row's folded name, as the walk yields it. For a caller holding
-/// one row; the walk uses [`sort_value_into`], which reuses the buffer a path key
-/// is built in.
-pub(super) fn sort_value(
-    seg: &Segment<'_>,
-    row: usize,
-    name: &[u8],
-    key: SortKey,
-    terms: &[Needle],
-    folders: &[(u32, i64)],
-    dirs: &mut DirPaths,
-) -> SortValue {
-    let mut out = SortValue::Num(0);
-    sort_value_into(&mut out, seg, row, name, key, terms, folders, dirs);
-    out
-}
-
-/// The same, written into a value the walk hands back on the next row. **Only the
-/// path key cares**: a fresh string per row is 2,234,583 allocations on an
-/// unfiltered query, of which two hundred are kept, so the buffer in `out` is
-/// refilled and [`out_of_page`] reads it in place.
-// One argument over the limit, and it is that buffer: gathering them into a
-// struct would put a lifetime on the walk's hottest call.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn sort_value_into(
-    out: &mut SortValue,
-    seg: &Segment<'_>,
-    row: usize,
-    name: &[u8],
-    key: SortKey,
-    terms: &[Needle],
-    folders: &[(u32, i64)],
-    dirs: &mut DirPaths,
-) {
-    if key == SortKey::Path {
-        // Take back whatever buffer the last row was built in. A row keyed by
-        // something else, or the first row of a walk, starts with none.
-        let mut buf = match std::mem::replace(out, SortValue::Num(0)) {
-            SortValue::Text(b) => b,
-            _ => Vec::new(),
-        };
-        buf.clear();
-        // The name as it is *spelled*, read forward: from its block's start was
-        // 320 ms of 665 on 2,234,580 rows. A capitalised one is rebuilt inside
-        // the reader, so the reader and the cache are borrowed apart.
-        let raw = dirs.names.at(&seg.names, row).as_bytes();
-        // The same join `Segment::path` makes, over a directory this walk may
-        // already have rebuilt. Written into the buffer rather than through
-        // `format!`, which allocates twice.
-        let dir = cached_dir(&mut dirs.dirs, seg, seg.dir_id(row));
-        match dir {
-            "" => buf.extend_from_slice(raw),
-            "/" => {
-                buf.push(b'/');
-                buf.extend_from_slice(raw);
-            }
-            d => {
-                buf.extend_from_slice(d.as_bytes());
-                buf.push(b'/');
-                buf.extend_from_slice(raw);
-            }
-        }
-        *out = SortValue::Text(buf);
-        return;
-    }
-    *out = match key {
-        // Already folded, which is what the terms are, plus the directory's
-        // recorded distance — one byte read.
-        SortKey::Relevance => {
-            SortValue::Num(relevance(name, terms, seg.dirs.steps(seg.dir_id(row))))
-        }
-        SortKey::Name => SortValue::Head(head(name)),
-        SortKey::Ext => SortValue::Head(head(folded_extension(seg, row, name))),
-        // Answered above, where the buffer it is built in can be reused.
-        SortKey::Path => unreachable!("the path key is written, not returned"),
-        // **A folder sorts by what is under it**, when that is known: its own
-        // `Size` is its entry table, four kilobytes, which put every folder behind
-        // every file larger than a block. Empty table or a file: the column.
-        SortKey::Size => SortValue::Num({
-            let own = seg.num(Field::Size, row);
-            // **The `IsDir` read first, and it is not a micro-optimisation.**
-            // Without it two million file rows each pay a failed binary search
-            // over a quarter of a million directories: 183 ms against 138.
-            if seg.num(Field::IsDir, row) == 0 || folders.is_empty() {
-                own
-            } else {
-                folders
-                    .binary_search_by_key(&(row as u32), |(r, _)| *r)
-                    .ok()
-                    .map(|i| folders[i].1)
-                    .unwrap_or(own)
-            }
-        }),
-        SortKey::Modified => SortValue::Num(seg.num(Field::Mtime, row)),
-        SortKey::Created => SortValue::Num(seg.num(Field::Ctime, row)),
-        SortKey::Accessed => SortValue::Num(seg.num(Field::Atime, row)),
-        SortKey::Kind => SortValue::Num(seg.num(Field::Kind, row)),
-        SortKey::Mode => SortValue::Num(seg.num(Field::Mode, row)),
-        SortKey::Uid => SortValue::Num(seg.num(Field::Uid, row)),
-        SortKey::Gid => SortValue::Num(seg.num(Field::Gid, row)),
-        SortKey::Disk => SortValue::Num(seg.num(Field::Disk, row)),
-    };
+    path.extend_from_slice(name.as_bytes());
 }
 
 /// The column a numeric order reads, when there is one: the keys whose value is a
@@ -218,25 +92,28 @@ pub(crate) fn sort_field(key: SortKey) -> Option<Field> {
 
 /// A sort value as the block order reads it: **smaller is better**, whichever
 /// direction was asked for. The complement rather than the negation, because
-/// `-i64::MIN` is not an `i64` — so [`out_of_reach`] needs no direction at all.
+/// `-i64::MIN` is not an `i64` — so what compares them needs no direction at all.
 pub(crate) fn zone_key(value: i64, desc: bool) -> i64 {
     if desc { !value } else { value }
 }
 
-/// The candidate blocks in the order a numeric sort wants them, best first — the
-/// stored maximum descending, the minimum ascending, decoding not one row. Ties
-/// break on the block number ascending, which is load-bearing: stopping is sound
-/// only if every unopened block holds rows *after* those already held.
+/// The blocks that may still reach the page, in the order a numeric sort wants
+/// them, best first — the stored maximum descending, the minimum ascending,
+/// decoding not one row. Ties break on the block number ascending, which is
+/// load-bearing: stopping is sound only if every unopened block holds rows
+/// *after* those already held.
 pub(super) fn zone_order(
     seg: &Segment<'_>,
     field: Field,
     desc: bool,
     blocks: &[u32],
     folders: &[(u32, i64)],
+    page: &Page,
 ) -> Vec<(i64, u32)> {
     let rollups = field == Field::Size && !folders.is_empty();
-    let mut at = 0usize;
-    let mut out: Vec<(i64, u32)> = Vec::with_capacity(blocks.len());
+    let from = blocks.first().map_or(0, |&block| block * BLOCK as u32);
+    let mut at = folders.partition_point(|&(row, _)| row < from);
+    let mut out: Vec<(i64, u32)> = Vec::new();
     for &block in blocks {
         // A block the header cannot describe is one nothing may be concluded
         // about, so it reaches everything and is opened first.
@@ -261,100 +138,16 @@ pub(super) fn zone_order(
                 j += 1;
             }
         }
-        out.push((zone_key(reach, desc), block));
+        let reach = zone_key(reach, desc);
+        if page.admits(reach, block) {
+            out.push((reach, block));
+        }
     }
     // The derived order on the pair is already the one wanted — reach first, block
     // number to break it — which is why the key is complemented rather than
     // compared through a closure that asks the direction per comparison.
     out.sort_unstable();
     out
-}
-
-/// Can any row of this block still reach the page? `worst` and `reach` are both
-/// in [`zone_key`] space, where smaller is better; [`zone_order`] sorts by reach
-/// and then by block, so one block out of reach means every later one is too.
-pub(super) fn out_of_reach(worst: Option<(i64, u32)>, reach: i64, block: u32) -> bool {
-    match worst {
-        // Not a page yet, so nothing to be out of reach of.
-        None => false,
-        Some((held, row)) => {
-            held < reach || (held == reach && (row as usize) < block as usize * BLOCK)
-        }
-    }
-}
-
-/// The order a page is chosen in: the sort value, then the row. The row is not a
-/// formality — rows are stored newest-first with the path breaking that, so
-/// ordering ties by row is ordering them the way the final sort will, and it makes
-/// the comparison total: keeping `kind`'s tie group cost 73 ms against four.
-fn page_order(desc: bool) -> impl Fn(&(SortValue, u32), &(SortValue, u32)) -> std::cmp::Ordering {
-    move |a, b| if desc { b.0.cmp(&a.0) } else { a.0.cmp(&b.0) }.then(a.1.cmp(&b.1))
-}
-
-/// The rows that can still reach the page, given only their sort values.
-///
-/// Where the last of the page has only the beginning of its name for a key, all
-/// that begin alike come too: the rest of their names decides among them, and
-/// cutting at exactly `need` returns a page that is plausible and wrong.
-///
-/// Also the trim, so it has to be idempotent — and is, because **the page's worst
-/// row only ever improves**. The group is kept by *value*, not by the row that
-/// breaks it: a row the boundary ties with today may be the boundary tomorrow.
-pub(super) fn narrow(keyed: &mut Vec<(SortValue, u32)>, need: usize, desc: bool) {
-    if need == 0 {
-        keyed.clear();
-        return;
-    }
-    // Fewer than a page: nothing to choose between, and no boundary to be had.
-    if keyed.len() < need {
-        return;
-    }
-    // Selection, not a sort: which forty win out of two hundred thousand does not
-    // require ordering the rest. Run even at exactly `need`, where it leaves the
-    // page's worst row at `need - 1` for `worst` and `bar` to read.
-    let k = need - 1;
-    keyed.select_nth_unstable_by(k, page_order(desc));
-    if keyed[k].0.is_whole() {
-        keyed.truncate(need);
-        return;
-    }
-    // Few names begin alike for sixteen bytes. Gathered by swapping rather than
-    // into a second vector, because this runs inside the walk.
-    let boundary = keyed[k].0.clone();
-    let mut end = need;
-    for i in need..keyed.len() {
-        if keyed[i].0 == boundary {
-            keyed.swap(end, i);
-            end += 1;
-        }
-    }
-    keyed.truncate(end);
-}
-
-/// Can this row still reach the page, given the worst row the page holds?
-///
-/// The text key's answer to [`out_of_reach`]: nothing here skips a block, since no
-/// stored number bounds a name. What it skips is the **keeping** — 32 bytes a
-/// candidate and, ordering by path, the string it owns, 2,234,583 times over.
-/// `bar` may be thousands of rows stale, which is safe in the one direction that
-/// matters: the page's worst only improves, so an old boundary rejects less.
-pub(super) fn out_of_page(
-    bar: &Option<(SortValue, u32)>,
-    key: &SortValue,
-    row: u32,
-    desc: bool,
-) -> bool {
-    let Some((held, at)) = bar else {
-        // No page yet, so nothing to be out of.
-        return false;
-    };
-    match if desc { held.cmp(key) } else { key.cmp(held) } {
-        std::cmp::Ordering::Less => false,
-        std::cmp::Ordering::Greater => true,
-        // Equal on the key: the row number is what `page_order` breaks it
-        // with, and it may only be trusted when the key is the whole answer.
-        std::cmp::Ordering::Equal => held.is_whole() && row > *at,
-    }
 }
 
 pub(crate) fn sort_hits(hits: &mut [Hit], key: SortKey, desc: bool, terms: &[&str]) {

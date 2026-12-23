@@ -20,6 +20,18 @@ pub(super) fn equal(bytes: &[u8; 64], byte: u8) -> u64 {
     mask
 }
 
+/// The places of a mask's bits, the lowest first.
+#[inline]
+pub(super) fn places(mut mask: u32) -> impl Iterator<Item = u32> {
+    std::iter::from_fn(move || {
+        let at = mask.trailing_zeros();
+        (mask != 0).then(|| {
+            mask &= mask - 1;
+            at
+        })
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::equal;

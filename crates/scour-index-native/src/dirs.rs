@@ -535,7 +535,7 @@ impl<'a> DirTable<'a> {
     /// walk the one block that can hold the answer through a reused buffer.
     /// Called twice per subtree and once per segment, so probing rows directly
     /// cost 75 µs of an 89 µs subtree lookup across 64 segments.
-    fn lower_bound(&self, prefix: &str) -> u32 {
+    pub(crate) fn lower_bound(&self, prefix: &str) -> u32 {
         if self.count == 0 {
             return 0;
         }

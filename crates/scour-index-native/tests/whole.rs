@@ -340,6 +340,15 @@ fn a_name_reading_query_in_a_stored_order_is_what_brute_force_gives() {
         "/home/u/ e",
         "regex:^[a-c]",
         "e size:>1k",
+        // No name to read, common and rare.
+        "kind:code",
+        "!kind:code",
+        "size:>1k",
+        "size:>50mb",
+        "is:dir",
+        "dm:30d",
+        "depth:=3",
+        "under:/home/u/Projeler",
     ];
     for q in queries {
         let all = brute_force(
@@ -406,6 +415,72 @@ fn a_name_reading_query_in_a_stored_order_is_what_brute_force_gives() {
         res.rows_visited,
         f.entries.len()
     );
+}
+
+/// A walk long enough to be shared among threads: its page and its count are
+/// what one thread would have found, whatever the order and however common the
+/// matches, with a page deep enough to end in the middle of the walk.
+#[test]
+fn a_walk_shared_among_threads_is_what_brute_force_gives() {
+    let f = Fixture::new(40_000, 80_000);
+    assert_eq!(f.index.stats().expect("stats").segments, 1);
+    // What the reference does not order by, segments too short to share do.
+    let short = Fixture::new(40_000, 16_000);
+    for q in [
+        "",
+        "e",
+        "rapor",
+        "*.p?f",
+        "ext:rs|js|pdf|png|toml",
+        "size:<1kb",
+        "len:>20",
+        "depth:=5",
+        "is:dir",
+    ] {
+        let query = parse_at(q, NOW);
+        let count = brute_force(&f.entries, &query, SortKey::Name, false, usize::MAX).len();
+        for sort in [
+            SortKey::Size,
+            SortKey::Kind,
+            SortKey::Created,
+            SortKey::Modified,
+            SortKey::Relevance,
+            SortKey::Ext,
+            SortKey::Path,
+        ] {
+            for desc in [false, true] {
+                let want = match sort {
+                    SortKey::Relevance => short.search(q, sort, desc, 1_240),
+                    _ => f.expected(q, sort, desc, 1_240),
+                };
+                for (offset, limit, cap) in [(0, 40, 100), (1_200, 40, 10_000_000)] {
+                    let page = Page {
+                        offset: offset as u32,
+                        limit: limit as u32,
+                        count_cap: cap,
+                    };
+                    let found = f
+                        .index
+                        .search(&SearchRequest {
+                            query: query.clone(),
+                            sort,
+                            descending: desc,
+                            page,
+                        })
+                        .expect("search");
+                    let got: Vec<&String> = found.hits.iter().map(|h| &h.path).collect();
+                    let want: Vec<&String> = want.iter().skip(offset).take(limit).collect();
+                    let at = format!("{q:?} by {sort:?} (desc={desc}) at {offset}");
+                    assert_eq!(got, want, "{at}");
+                    assert_eq!(
+                        found.total,
+                        count.min(cap as usize) as u64,
+                        "{at}: the total"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// Upserts, replacements and removals, made visible by publishes, commits and
