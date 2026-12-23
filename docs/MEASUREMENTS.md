@@ -2387,7 +2387,9 @@ costs the same, but everything new waits for the record, and the last file was
 found after 0.9–3.0 s. An event for a row that is as it was is 2.3% of 13,186
 in 100 s of builds, too few to look for. Folders described by `getattrlistbulk`
 as their files are gained a walk nothing; what is left in it is that each folder
-is listed twice, by the walker for its names and by Scour for what they are.
+is listed twice, by the walker for its names and by Scour for what they are. One
+listing would save 6 to 20% of the listing alone: 683–806 ms to 600–645 for
+170,653 entries on one thread, the cache warm. Not worth a second way to walk.
 
 ```sh
 python3 scripts/fsevents-record --held 5
