@@ -2388,8 +2388,13 @@ found after 0.9–3.0 s. An event for a row that is as it was is 2.3% of 13,186
 in 100 s of builds, too few to look for. Folders described by `getattrlistbulk`
 as their files are gained a walk nothing; what is left in it is that each folder
 is listed twice, by the walker for its names and by Scour for what they are. One
-listing would save 6 to 20% of the listing alone: 683–806 ms to 600–645 for
+listing would save 7 to 20% of the listing alone: 683–806 ms to 600–645 for
 170,653 entries on one thread, the cache warm. Not worth a second way to walk.
+
+macOS 27.3 can end a listing early where a name takes more than 765 bytes with
+its letters taken apart, a Korean one of 128 syllables or more: `readdir` gave
+6,036 of 8,445 names in 84 folders with such names, short ones among the lost.
+The walker does not notice; the folder's own count of entries would tell.
 
 ```sh
 python3 scripts/fsevents-record --held 5
