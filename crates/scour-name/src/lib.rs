@@ -149,10 +149,14 @@ impl SymlinkExists for PathBuf {
 mod tests {
     use super::*;
 
+    /// A folder of its own per call: a Mac's clock moves by the microsecond, and
+    /// two tests side by side took one name from it.
     fn sandbox() -> PathBuf {
+        static NEXT: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
         let at = std::env::temp_dir().join(format!(
-            "scour-name-test-{}-{}",
+            "scour-name-test-{}-{}-{}",
             std::process::id(),
+            NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)
                 .unwrap()
