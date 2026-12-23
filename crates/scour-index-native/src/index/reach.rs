@@ -5,7 +5,7 @@ use crate::columns::Field;
 use crate::rank::{LiveRank, first_at_or_below};
 use crate::search::Segment;
 use crate::segment::Live;
-use scour_core::{Entry, Hit, SearchResponse};
+use scour_core::{Hit, SearchResponse};
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -19,39 +19,6 @@ struct Candidate {
     seg: u32,
     row: u32,
 }
-
-/// One segment's position in a merge.
-struct Cursor {
-    entry: Entry,
-    seg: usize,
-    row: usize,
-}
-
-// Ordered so that a max-heap yields the *first* row of the merged order:
-// newest first, ties broken by path, which is the order `build` produces.
-impl Ord for Cursor {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.entry
-            .meta
-            .mtime
-            .cmp(&other.entry.meta.mtime)
-            .then_with(|| other.entry.path.cmp(&self.entry.path))
-    }
-}
-
-impl PartialOrd for Cursor {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl PartialEq for Cursor {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other) == std::cmp::Ordering::Equal
-    }
-}
-
-impl Eq for Cursor {}
 
 /// Below this offset a page is walked to: the walk is a few milliseconds near
 /// the top of a result, where the reach costs a rank table to be built.
@@ -392,39 +359,6 @@ fn first_of(
     };
     let ((a_dir, a_name), (b_dir, b_name)) = (parts(a), parts(b));
     joined_path(a_dir, &a_name).lt(joined_path(b_dir, &b_name))
-}
-
-/// Emit every live row of every segment, in the merged stored order. Each
-/// segment is already in it, so the heap holds one row a segment.
-pub(super) fn merge_rows(segs: &[&Live], views: &[Segment<'_>], emit: &mut dyn FnMut(&Entry)) {
-    use std::collections::BinaryHeap;
-
-    // Each segment is read in row order, so its names are read on from the
-    // last one rather than from their block's start.
-    let mut names: Vec<crate::spelling::Reader> = Vec::new();
-    names.resize_with(segs.len(), Default::default);
-    let mut next = |i: usize, from: usize| -> Option<(Entry, usize)> {
-        let row = (from..segs[i].rows()).find(|&r| segs[i].is_alive(r))?;
-        let name = names[i].read(&views[i].names, row)?;
-        Some((views[i].entry_named(row, name), row))
-    };
-
-    let mut heap: BinaryHeap<Cursor> = BinaryHeap::with_capacity(segs.len());
-    for i in 0..segs.len() {
-        if let Some((entry, row)) = next(i, 0) {
-            heap.push(Cursor { entry, seg: i, row });
-        }
-    }
-    while let Some(c) = heap.pop() {
-        emit(&c.entry);
-        if let Some((entry, row)) = next(c.seg, c.row + 1) {
-            heap.push(Cursor {
-                entry,
-                seg: c.seg,
-                row,
-            });
-        }
-    }
 }
 
 impl NativeIndex {

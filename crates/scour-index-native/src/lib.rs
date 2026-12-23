@@ -19,6 +19,7 @@ mod durable;
 mod extension_order;
 mod ids;
 mod index;
+mod keyed;
 mod lock;
 mod matched;
 mod name_order;

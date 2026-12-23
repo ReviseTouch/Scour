@@ -11,6 +11,7 @@ mod facets;
 mod flush;
 mod fold;
 mod matching;
+mod merge;
 mod meta;
 mod reach;
 mod tally;
@@ -22,7 +23,6 @@ use flush::*;
 #[cfg(test)]
 use fold::FoldGate;
 use meta::*;
-use reach::*;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

@@ -6,6 +6,7 @@
 //! order, so the rows climb in small steps and are stored as those: 4.4 MB for
 //! five million rows where a packed row number each is 15.2.
 
+use crate::names::Names;
 use crate::packed;
 
 /// Positions a chunk. A read decodes one chunk; a stream keeps it.
@@ -188,8 +189,15 @@ impl Chunk {
 /// `order` comes from the name-order build, so no second row list is allocated.
 pub(crate) fn build(rows: usize, spelled: &[u8], folded: &[u8], order: Vec<u32>) -> Vec<u8> {
     let eligible = eligible_rows(rows, spelled);
-    let (order, groups) =
-        crate::name_order::order_keyed(rows, folded, order, extension, Some(&eligible));
+    let names = Names::of(rows, folded);
+    // Eligibility is decided before the fold, the keys compared after it.
+    let key = |row: u32| {
+        if eligible[row as usize / 8] >> (row % 8) & 1 == 0 {
+            return &[][..];
+        }
+        extension(names.get(row))
+    };
+    let (order, groups) = crate::keyed::order(rows, order, key);
     encode(&order, &groups)
 }
 
