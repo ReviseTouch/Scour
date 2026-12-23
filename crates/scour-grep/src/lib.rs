@@ -2,8 +2,10 @@
 //! index is good at that — and this reads them: each disk on as many threads
 //! as it can bear, the disks side by side, and never more than was allowed.
 
+mod alone;
 mod budget;
 mod class;
+mod crew;
 mod database;
 mod excerpt;
 mod expr;

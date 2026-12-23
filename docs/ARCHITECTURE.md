@@ -130,7 +130,8 @@ correct on the day it is written.
   which the preview reads a document's text with too: one reader, so a new
   format is added once and both search and preview have it. It asks `surefoot` what each root stands on, as
   the walk does, and reads a spinning disk on one thread (a large set where each
-  file lies on the platter, by `FIEMAP`, on Linux; by path elsewhere), a solid one on half the cores up to sixteen, a network one on
+  file lies on the platter, by `FIEMAP`, on Linux; by path elsewhere), a solid one on half the cores up to sixteen (on a
+  Mac more join, up to sixteen, while those reading wait for the disk), a network one on
   eight, an unnamed one on four; a FUSE or ZFS volume on four at most. A disk that
   says it spins is asked again, on Linux, before a large read: flash behind a
   USB bridge says so too, and is read by two. Those answers, the order, and NTFS

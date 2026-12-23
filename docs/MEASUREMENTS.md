@@ -952,6 +952,84 @@ past its first batch a reading runs at idle disk priority and nice 10.
 SCOUR_GREP_READERS=N scan --cold zzqq < mixed.txt
 ```
 
+## Readers on a Mac, and what they wait for (2026-12-24)
+
+Mac mini, M6 (12 cores), 16 GB, APFS on the internal disk. 42,082 files of
+source and text, 485 MiB, a needle none of them holds; the old and the new
+build in alternation, medians. A search that comes after a pause is a cold
+one there: with other programs at work the Mac lets go of the files' pages
+and of the files themselves — its table of open files (`kern.maxvnodes`,
+249,657) is full — and 15 to 30 s later the first search reads from the disk
+again. So three states: *warm*; *pages cold*, each file's pages invalidated
+(`--cold`, `msync(MS_INVALIDATE)` on a Mac); *files cold*, the table filled
+with 511,000 other files by asking for their sizes.
+
+How many readers, in seconds, before the change (best of four):
+
+| readers | 2 | 4 | 6 | 8 | 12 | 16 | 24 |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| pages cold | 1.52 | 0.92 | 0.70 | 0.58 | 0.50 | 0.47 | 0.41 |
+
+Another 59,281 files, warm, by 1, 2, 4, 6, 8 and 12 readers: 0.94, 0.62,
+0.39, 0.32, 0.39, 0.38 s. Half the cores is right for what is cached, more
+only queue for the same locks in the kernel, and wrong for what is not. So a
+lane starts with six, and a reader that was off the CPU for over half of its
+last 32 files asks one more to join, up to sixteen (`crew.rs`).
+
+What each part is worth, in milliseconds, one left out at a time (four
+rounds, eight when warm):
+
+| | warm | pages cold | files cold |
+|---|---:|---:|---:|
+| all of it | 314 | 470 | 620 |
+| twelve at most, not sixteen | 316 | 508 | 715 |
+| twelve, and files taken one at a time, not sixteen | 332 | 519 | 855 |
+| twelve, and each file asked for by name before it is opened | 354 | 550 | 697 |
+| six, never more | 342 | 762 | 1,024 |
+
+- **Sixteen files at a time.** Neighbours in the list lie in one folder, and
+  two readers opening files in one folder wait for each other.
+- **Not asked for by name.** Every file was looked at (`lstat`) before it was
+  opened, so that opening one kept in iCloud would not download it; without
+  that look, nothing is won when files are cold, a tenth otherwise. A thread
+  can be told never to fetch (`IOPOL_TYPE_VFS_MATERIALIZE_DATALESS_FILES`),
+  and the open file then says where its data is. Not tried on a file that is
+  really in the cloud.
+- **Read times left alone** (`IOPOL_TYPE_VFS_ATIME_UPDATES`): no faster, but
+  what `read.rs` promises, and what Linux does by `O_NOATIME`.
+
+Through the service, `grep` over `kind:code`, old against new: warm 371 and
+351 ms (eight rounds), files cold 1,240 and 775 ms (five). The same files and
+lines for eight needles over three lists of 40,000 to 59,000 files.
+
+**Giving way was done to the whole process.** Past its first batch a reading
+called `setpriority(PRIO_PROCESS, 0, 10)`, which on Linux is the calling
+thread and on a Mac the process, and only root can undo it: after one long
+search the service stood at nice 10, its answers to every keystroke included,
+until it was started again. Now the reading thread alone takes the `UTILITY`
+class. What a neighbour feels — six threads of CPU work beside a warm search,
+then 16 KiB reads one after another beside one with files cold:
+
+| | cold search | the neighbour's CPU work | its reads |
+|---|---:|---:|---:|
+| no search | — | 33,697/s | 12,865/s, p99 139 µs |
+| old (nice 10, `IOPOL_THROTTLE`), six readers | 1.24 s | 27,227/s | 9,819/s, p99 198 µs |
+| new (`UTILITY`), up to sixteen | 0.63 s | 28,241/s | 7,881/s, p99 280 µs |
+
+The disk is asked for more at once and for half as long. `BACKGROUND`, tried
+with twelve readers, left the neighbour 9,116 reads/s against `UTILITY`'s
+8,134 and took twice as long.
+
+Tried and left out: `openat` in an open folder (slower), `F_NOCACHE` (2–7 %
+slower cold, 0.24 to 0.65 s warm), batches of 65,536 files instead of 2,048
+(no difference). Linux and Windows read as before: none of this was measured
+there.
+
+```sh
+scan --cold zzqqxx_absent_needle < files.txt
+SCOUR_GREP_READERS=N scan zzqqxx_absent_needle < files.txt
+```
+
 ## Documents' text, read in another process and kept (2026-11-24)
 
 An isolated service (own socket, own index) over 886 documents copied from
