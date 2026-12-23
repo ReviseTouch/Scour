@@ -16,9 +16,9 @@ use std::ffi::{CStr, CString, c_char, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, TrySendError, sync_channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use fsevent_sys::core_foundation as cf;
@@ -82,11 +82,8 @@ struct Heeded {
     id: FSEventStreamEventId,
 }
 
-/// What the system's thread is given: where to put what it hears.
-struct Ear {
-    queue: SyncSender<Heeded>,
-    closing: AtomicBool,
-}
+/// Where the system's thread puts what it hears.
+type Ear = SyncSender<Heeded>;
 
 extern "C" fn hear(
     _: FSEventStreamRef,
@@ -108,15 +105,10 @@ extern "C" fn hear(
                 *ids.add(i),
             )
         };
-        let mut heeded = Heeded { path, flags, id };
-        // Kept waiting rather than thrown away: what the system cannot hand
-        // over meanwhile it writes down, and says so.
-        while let Err(TrySendError::Full(back)) = ear.queue.try_send(heeded) {
-            if ear.closing.load(Ordering::Acquire) {
-                return;
-            }
-            heeded = back;
-            std::thread::sleep(Duration::from_millis(1));
+        // Waited with where there is no room: what the system cannot hand over
+        // meanwhile it writes down, and says so.
+        if ear.send(Heeded { path, flags, id }).is_err() {
+            return;
         }
     }
 }
@@ -135,15 +127,7 @@ struct Stream {
 unsafe impl Send for Stream {}
 
 impl Stream {
-    fn open(
-        roots: &[PathBuf],
-        since: FSEventStreamEventId,
-        queue: SyncSender<Heeded>,
-    ) -> Option<Stream> {
-        let ear = Ear {
-            queue,
-            closing: AtomicBool::new(false),
-        };
+    fn open(roots: &[PathBuf], since: FSEventStreamEventId, ear: Ear) -> Option<Stream> {
         let texts: Vec<CString> = roots
             .iter()
             .map(|r| CString::new(r.as_os_str().as_bytes()).ok())
@@ -198,11 +182,11 @@ impl Stream {
 }
 
 impl Drop for Stream {
+    /// Waits until what it was handing over is taken, or nobody is there to.
     fn drop(&mut self) {
         // SAFETY: made in `open` and dropped once. After the stream is invalid and
         // the queue has run dry, nothing holds the ear.
         unsafe {
-            (*self.ear).closing.store(true, Ordering::Release);
             FSEventStreamStop(self.stream);
             FSEventStreamInvalidate(self.stream);
             FSEventStreamRelease(self.stream);
@@ -240,6 +224,16 @@ fn record_of(roots: &[PathBuf]) -> Option<u64> {
     Some(half(a) ^ half(b))
 }
 
+/// Where a watch is to be read on from, if it is: the position kept, in the
+/// record it is one in, with a whole walk within the last day.
+fn read_on_from(kept: Option<&(PathBuf, u64)>, stamp: Option<&Path>) -> Option<u64> {
+    let (file, record) = kept?;
+    let (of, at) = read_kept(file)?;
+    let at = u64::try_from(at).ok()?;
+    let is_in_it = of == *record && (1..=again::latest()).contains(&at);
+    (is_in_it && !walk_due(stamp?)).then_some(at)
+}
+
 /// Watch `source` with one stream, or `None` for the ordinary watcher.
 pub(crate) fn try_start(
     source: &FsSource,
@@ -247,11 +241,11 @@ pub(crate) fn try_start(
     sink: &Arc<dyn ChangeSink>,
     heard: Option<&Arc<Heard>>,
 ) -> Option<Box<dyn WatchHandle>> {
-    let (watching, reader, events) = listen(source, rules, sink, heard)?;
-    std::thread::Builder::new()
+    let (mut watching, reader, events) = listen(source, rules, sink, heard)?;
+    let reading = std::thread::Builder::new()
         .name("scour-fsevents".into())
-        .spawn(move || reader.run(&events))
-        .ok()?;
+        .spawn(move || reader.run(&events));
+    watching.reader = Some(reading.ok()?);
     Some(Box::new(watching))
 }
 
@@ -269,16 +263,14 @@ fn listen(
         .map(|r| Some((r.canonicalize().ok()?, r.clone())))
         .collect::<Option<_>>()?;
     let real: Vec<PathBuf> = roots.iter().map(|(real, _)| real.clone()).collect();
+    let record = record_of(&real);
     let kept = source
         .journal_dir()
-        .map(|d| d.join(format!("fsevents-{}", source.source_id().0)));
+        .map(|d| d.join(format!("fsevents-{}", source.source_id().0)))
+        .zip(record);
     let stamp = source.walk_stamp();
-    let record = record_of(&real);
     let now = again::latest();
-    let saved = kept.as_deref().and_then(read_kept).filter(|(id, at)| {
-        Some(*id) == record && u64::try_from(*at).is_ok_and(|at| at > 0 && at <= now)
-    });
-    let trusted = saved.filter(|_| stamp.as_deref().is_some_and(|s| !walk_due(s)));
+    let trusted = read_on_from(kept.as_ref(), stamp.as_deref());
     if trusted.is_none() {
         // Until a walk ends, the next start owes one.
         stamp.as_deref().map(std::fs::remove_file);
@@ -303,12 +295,12 @@ fn listen(
         sink: Arc::clone(sink),
         readable: record.is_some(),
         // What happened while nobody listened is in the record as a loss is.
-        lost: trusted.map(|(_, at)| (at as u64, Instant::now())),
+        lost: trusted.map(|at| (at, Instant::now())),
         reading: None,
         told: HashSet::new(),
         said: false,
         stamp,
-        kept: kept.zip(record),
+        kept,
         read_to: now,
         // Where this one began is worth keeping even if nothing ever happens.
         moved: trusted.is_none(),
@@ -316,6 +308,7 @@ fn listen(
     };
     let watching = Watching {
         stream: Mutex::new(Some(stream)),
+        reader: None,
         rules: Arc::clone(rules),
         caught_up: trusted.is_some(),
         _heard: heard.cloned(),
@@ -356,6 +349,7 @@ struct Reader {
 impl Reader {
     fn run(mut self, events: &Receiver<Heeded>) {
         while self.turn(events) {}
+        self.leave();
     }
 
     /// What came, what is read besides, and how far that is. `false` once the
@@ -548,6 +542,7 @@ fn is_other_case(at: &Path) -> bool {
 
 struct Watching {
     stream: Mutex<Option<Stream>>,
+    reader: Option<JoinHandle<()>>,
     rules: SharedRules,
     caught_up: bool,
     /// Kept so the answer to a place's question reaches this watch.
@@ -582,6 +577,8 @@ impl WatchHandle for Watching {
     fn stop(self: Box<Self>) {
         let held = self.stream.lock().map(|mut s| s.take());
         drop(held);
+        // What was heard is all told of before the next watch takes over.
+        self.reader.map(JoinHandle::join);
     }
 }
 

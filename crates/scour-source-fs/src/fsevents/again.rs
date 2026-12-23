@@ -33,6 +33,7 @@ pub(super) fn latest() -> FSEventStreamEventId {
 
 /// The record from a loss up to where it was when the reading began.
 pub(super) struct Reading {
+    /// Dropped before the stream, which waits for what it hands over to be taken.
     events: Receiver<Heeded>,
     upto: FSEventStreamEventId,
     /// When it last said something.
@@ -57,6 +58,13 @@ impl Reader {
         }
         self.read_to = self.read_to.max(heeded.id);
         (self.lost.is_none() && self.reading.is_none()) || self.is_first(heeded)
+    }
+
+    /// Whether this, read from the record, is a change nobody told of. The record
+    /// has no mount but its own disk's, under `/`: nothing changed by that.
+    pub(super) fn is_missed(&mut self, heeded: &Heeded) -> bool {
+        let is_change = heeded.flags & (HISTORY_DONE | MOUNT) == 0;
+        is_change && !self.is_in_the_record(heeded.flags) && self.is_first(heeded)
     }
 
     /// Whether neither stream has said this before. The flags go with the number:
@@ -115,6 +123,15 @@ impl Reader {
         });
     }
 
+    /// At the end of a watch, what was lost and not read is the next one's: it reads
+    /// on from the position kept. Where it will not, the roots are to be walked.
+    pub(super) fn leave(&self) {
+        let is_owed = self.lost.is_some() || self.reading.is_some();
+        if is_owed && read_on_from(self.kept.as_ref(), self.stamp.as_deref()).is_none() {
+            self.walk_everything();
+        }
+    }
+
     /// Take what the reading has, leaving out what was told already.
     pub(super) fn read_on(&mut self) {
         let Some(mut reading) = self.reading.take() else {
@@ -133,10 +150,7 @@ impl Reader {
             return self.walk_everything();
         }
         let ended = heard.iter().any(|h| h.flags & HISTORY_DONE != 0);
-        heard.retain(|h| {
-            let is_change = h.flags & (HISTORY_DONE | MOUNT) == 0;
-            is_change && !self.is_in_the_record(h.flags) && self.is_first(h)
-        });
+        heard.retain(|h| self.is_missed(h));
         if ended {
             self.read_to = self.read_to.max(reading.upto);
             let from = self

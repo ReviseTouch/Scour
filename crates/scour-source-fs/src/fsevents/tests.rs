@@ -55,6 +55,12 @@ fn by_hand(source: &FsSource) -> (Watching, Reader, Receiver<Heeded>, Arc<Collec
     (watching, reader, events, heard)
 }
 
+/// A change without a path, as the stream says it.
+fn of(id: FSEventStreamEventId, flags: FSEventStreamEventFlags) -> Heeded {
+    let path = Vec::new();
+    Heeded { path, flags, id }
+}
+
 fn has(said: &[String], what: String) -> bool {
     said.contains(&what)
 }
@@ -206,11 +212,6 @@ fn what_the_record_adds_to_a_change_that_was_told_is_heard() {
     let tmp = tempfile::tempdir().expect("t");
     let root = tmp.path().canonicalize().expect("real");
     let (_watching, mut reader, _events, _) = by_hand(&FsSource::new(SourceId(7), "t", vec![root]));
-    let of = |id, flags| Heeded {
-        path: Vec::new(),
-        flags,
-        id,
-    };
     let later = reader.read_to + 7;
     assert!(reader.is_news(&of(later, CREATED)));
     assert!(reader.is_news(&of(later, CREATED)), "nothing is lost");
@@ -218,6 +219,9 @@ fn what_the_record_adds_to_a_change_that_was_told_is_heard() {
     assert!(reader.is_news(&of(later + 1, CREATED)));
     assert!(!reader.is_news(&of(later + 1, CREATED)), "told already");
     assert!(reader.is_news(&of(later + 1, CREATED | RENAMED)));
+    assert!(!reader.is_missed(&of(later + 1, CREATED)), "told already");
+    assert!(reader.is_missed(&of(later + 2, CREATED)));
+    assert!(!reader.is_missed(&of(later + 3, MOUNT)), "the disk itself");
 }
 
 /// Bursts too fast to be told of are read from the record: every file is heard
@@ -259,6 +263,70 @@ fn a_burst_that_was_lost_is_read_from_the_record() {
             }
         }
     }
-    Box::new(watching).stop();
+    // Beside the reader: it waits for what it was handing over to be taken.
+    let stopping = std::thread::spawn(|| Box::new(watching).stop());
     while reader.turn(&events) {}
+    stopping.join().expect("stopped");
+}
+
+/// What was lost and not read when a watch ends is read by the next one, from
+/// the position kept; where there is none the roots are walked.
+#[test]
+fn a_loss_is_not_forgotten_when_the_watch_ends() {
+    let (tmp, state) = (
+        tempfile::tempdir().expect("t"),
+        tempfile::tempdir().expect("t"),
+    );
+    let root = tmp.path().to_owned();
+    let source = FsSource::new(SourceId(8), "t", vec![root.clone()])
+        .with_journal_dir(Some(state.path().to_owned()));
+    let record = record_of(&[root.canonicalize().expect("real")]).expect("a record");
+    let ended = |is_kept: bool, is_lost: bool| {
+        let (watching, mut reader, events, heard) = by_hand(&source);
+        if is_kept {
+            let at = again::latest() as i64;
+            write_kept(&state.path().join("fsevents-8"), record, at);
+            source.walked(true);
+        }
+        if is_lost {
+            let later = reader.read_to + 1;
+            assert!(!reader.is_news(&of(later, NOT_PASSED_ON)));
+        }
+        drop(watching);
+        reader.run(&events);
+        until(&heard, |_| true)
+    };
+    let walked = vec![format!("?{}", root.to_string_lossy())];
+    assert_eq!(ended(false, true), walked);
+    assert_eq!(ended(false, false), Vec::<String>::new());
+    assert_eq!(ended(true, true), Vec::<String>::new());
+}
+
+/// Whoever stops a watch has heard all of it: the next one takes over from there.
+#[test]
+fn a_watch_is_stopped_once_it_has_told_what_it_heard() {
+    #[derive(Debug)]
+    struct Slow(Into);
+    impl ChangeSink for Slow {
+        fn emit(&self, change: Change) {
+            std::thread::sleep(Duration::from_millis(2));
+            self.0.emit(change);
+        }
+    }
+    let tmp = tempfile::tempdir().expect("t");
+    let heard = Arc::new(Collected::default());
+    let handle = FsSource::new(SourceId(9), "t", vec![tmp.path().to_owned()])
+        .watch(
+            &ScanOptions::default(),
+            Box::new(Slow(Into(Arc::clone(&heard)))),
+        )
+        .expect("watch");
+    for i in 0..2 * QUEUED {
+        std::fs::write(tmp.path().join(format!("f{i}")), b"").expect("write");
+    }
+    until(&heard, |said| !said.is_empty());
+    handle.stop();
+    let told = until(&heard, |_| true).len();
+    std::thread::sleep(Duration::from_millis(300));
+    assert_eq!(until(&heard, |_| true).len(), told);
 }
