@@ -18,14 +18,19 @@ fn an_added_folder_must_be_a_real_one() {
         Err("A folder's full path, from the root.")
     );
     assert_eq!(
-        super::folder_to_add("/no/such/folder/here", &[]),
+        super::folder_to_add(&format!("{path}/no/such/folder/here"), &[]),
         Err("There is no folder there.")
     );
     assert_eq!(
         super::folder_to_add("   ", &[]),
         Err("Type a folder's path first.")
     );
-    assert!(super::folder_to_add("~", &[]).is_ok_and(|p| p.starts_with('/')));
+    // The home folder wherever the system keeps it: on Windows no `HOME` says.
+    let home = std::env::home_dir().expect("an account has a home");
+    assert_eq!(
+        super::folder_to_add("~", &[]),
+        Ok(scour_core::path::from_path(&home))
+    );
 }
 
 /// The preview is bounded whatever the service sends, and the cut is checked

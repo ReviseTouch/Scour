@@ -88,8 +88,10 @@ pub fn forgiving(input: &str) -> Option<String> {
     changed.then(|| out.join(" "))
 }
 
-/// The home directory as the index spells paths: forward slashes, no trailing one.
-fn home() -> Option<String> {
+/// What `~` is, in a query and in a face: the home directory as the index
+/// spells paths, forward slashes and no trailing one. Asked of the system:
+/// Windows sets no `HOME`.
+pub fn home() -> Option<String> {
     let h = std::env::home_dir()?;
     let h = h.to_string_lossy().replace('\\', "/");
     let h = h.trim_end_matches('/');

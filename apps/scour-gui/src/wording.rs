@@ -373,8 +373,7 @@ pub(super) fn folder_to_add(typed: &str, have: &[String]) -> Result<String, &'st
     }
     let path = match typed.strip_prefix('~') {
         Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-            let home = std::env::var("HOME").unwrap_or_default();
-            format!("{home}{rest}")
+            format!("{}{rest}", crate::qwire::home())
         }
         _ => typed.to_owned(),
     };

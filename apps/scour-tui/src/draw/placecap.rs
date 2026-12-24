@@ -34,7 +34,7 @@ impl Folded {
 /// collapsed: not one with a member being edited (`lens::Caret`), nor one
 /// with an `under:` still empty. `room` is the field's width.
 pub fn folded(app: &App, room: usize) -> Vec<Folded> {
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::v2::home();
     let caret = Some(app.caret_at());
     let tiles = app.place_tiles();
     let within = lens::place_caps_at(&app.query, &home, &tiles, caret);

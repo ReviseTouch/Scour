@@ -151,7 +151,7 @@ fn copies_of(lines: &mut Vec<Line>, body: Rect, app: &App, theme: &Theme, mark: 
     let path_wide = (body.width as usize)
         .saturating_sub(3 + said_wide + 2)
         .max(8);
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::v2::home();
     for ((path, verdict), said) in c.others.iter().zip(&said) {
         // The name first, then the folder cut from its front: a path cut at
         // its end loses the name, and the name is what tells the lines apart.

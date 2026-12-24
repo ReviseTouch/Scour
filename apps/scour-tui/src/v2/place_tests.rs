@@ -23,7 +23,8 @@ fn disk(id: &str, label: &str, root: &str, kind: VolumeKind, state: DiskState) -
 }
 
 /// The owner's machine: the system disk indexed through `home` and `sistem`
-/// only, Depo set in config.toml and watched, and a stick waiting.
+/// only, Depo set in config.toml and watched, and a stick waiting. The home
+/// folder is this machine's own, and the system disk its drive too.
 pub(crate) fn machine() -> (App, Vec<(String, Vec<String>)>) {
     let mut depo = disk(
         "uuid:depo",
@@ -33,15 +34,19 @@ pub(crate) fn machine() -> (App, Vec<(String, Vec<String>)>) {
         DiskState::Configured,
     );
     depo.seen.live = true;
+    let mut cachy = disk(
+        "uuid:cachy",
+        "CACHY",
+        "/",
+        VolumeKind::System,
+        DiskState::Manual,
+    );
+    if let Some((drive, _)) = home().split_once(":/") {
+        cachy.volume.roots.push(format!("{drive}:/"));
+    }
     let app = App {
         disks: vec![
-            disk(
-                "uuid:cachy",
-                "CACHY",
-                "/",
-                VolumeKind::System,
-                DiskState::Manual,
-            ),
+            cachy,
             depo,
             disk(
                 "uuid:ab12",

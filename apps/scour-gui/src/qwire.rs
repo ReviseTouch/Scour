@@ -131,8 +131,9 @@ pub enum Lensing {
 /// Slots above this are the rescue's counts, not the lens's.
 const RESCUE: u32 = 1000;
 
+/// The home folder, empty when there is none.
 pub(crate) fn home() -> String {
-    std::env::var("HOME").unwrap_or_default()
+    scour_query::home().unwrap_or_default()
 }
 
 /// `under:` for a folder, as a person writes it: under home with `~`, quoted

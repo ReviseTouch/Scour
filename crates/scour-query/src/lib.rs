@@ -16,6 +16,6 @@ pub use describe::describe;
 pub use fields::{FIELDS, Field, SHORT_APP, SHORT_KINDS, Takes, short_app, short_ext, short_kind};
 pub use glob::glob_matches;
 pub use highlight::{complete, spans, spans_at, without, without_at};
-pub use parse::{forgiving, parse, parse_at, parse_in};
+pub use parse::{forgiving, home, parse, parse_at, parse_in};
 pub use syntax::SYNTAX;
 pub use time::now_secs;
