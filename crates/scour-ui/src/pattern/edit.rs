@@ -136,7 +136,6 @@ fn unquote(input: &str, a: &super::Alt) -> String {
 /// the next word is left out rather than glued on (`a!` is the word `a!` to
 /// the search). In a hole there is nothing for it to leave out, and it is not
 /// written; anywhere else it is typed. `None`: typed.
-
 pub fn bang(input: &str, caret: usize) -> Option<(String, usize)> {
     let p = pieces(input);
     if let Some((k, j)) = hole_at(&p, caret) {
