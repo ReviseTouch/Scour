@@ -227,7 +227,8 @@ pub const FIELDS: &[Field] = &[
         aliases: &["owner"],
         takes: Takes::Text,
         about: "owned by this user, by name or by number",
-        example: "user:root",
+        // A name is looked up on Unix alone; elsewhere it is no owner.
+        example: if cfg!(unix) { "user:root" } else { "user:1000" },
     },
     Field {
         name: "group",
@@ -237,8 +238,10 @@ pub const FIELDS: &[Field] = &[
         // Group 0 is `wheel` on a Mac, and there is no `root` there.
         example: if cfg!(target_os = "macos") {
             "group:wheel"
-        } else {
+        } else if cfg!(unix) {
             "group:root"
+        } else {
+            "group:1000"
         },
     },
     Field {
