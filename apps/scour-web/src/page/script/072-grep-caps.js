@@ -181,10 +181,11 @@
     return best;
   }
 
-  /* Backspace in an empty capsule, a space (it stays in its capsule), a
-     quote, Tab (out of the capsule, for a new one): the pattern's own
-     (`pattern::edit`). True when it was answered here. */
-  const GREP_KEYS = { Backspace: patternBackspace, " ": patternSpace, '"': patternQuote, Tab: patternLeave };
+  /* Backspace and Delete in an empty capsule or at a quote, a space (it
+     stays in its capsule), a quote, `!` after a capsule, Tab (out of the
+     capsule, for a new one): the pattern's own (`pattern::edit`). True when
+     it was answered here. */
+  const GREP_KEYS = { Backspace: patternBackspace, Delete: patternDelete, " ": patternSpace, '"': patternQuote, "!": patternBang, Tab: patternLeave };
   function grepPatternKey(e) {
     if (GREP.mode !== "text" || e.ctrlKey || e.altKey || e.metaKey || e.isComposing) return false;
     const answer = GREP_KEYS[e.key];

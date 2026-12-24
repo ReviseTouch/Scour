@@ -389,7 +389,7 @@ export struct PastLine {
 // word as it was written.
 component PastPiece inherits Rectangle {
     in property <QPiece> piece;
-    height: 28px;
+    height: 24px;
     border-radius: 8px;
     background: root.piece.cap ? Tones.ground(root.piece.tone) : transparent;
     HorizontalLayout {
@@ -419,7 +419,7 @@ export component PastRow inherits Rectangle {
     callback tapped(int);
     callback removed(int);
     property <bool> fired;
-    height: 44px;
+    height: 34px;
     background: touch.pressed ? Theme.hover : transparent;
     hold := Timer {
         interval: 450ms;
@@ -464,9 +464,9 @@ export component PastRow inherits Rectangle {
             clip: true;
             HorizontalLayout {
                 x: 0;
-                y: (parent.height - 28px) / 2;
+                y: (parent.height - 24px) / 2;
                 width: self.preferred-width;
-                height: 28px;
+                height: 24px;
                 spacing: 6px;
                 for p in root.pieces: PastPiece {
                     piece: p;

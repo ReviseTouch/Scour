@@ -14,12 +14,23 @@ mod system;
 pub use system::*;
 mod media;
 pub use media::*;
+mod pick;
+pub use pick::*;
+mod bells;
+pub use bells::*;
+mod calls;
+pub use calls::*;
+mod texts;
+pub use texts::*;
 
 /// Milliseconds a suggestion may take to arrive before it is not wanted.
 const PATIENCE: i32 = 3000;
 /// `Intent.FLAG_GRANT_READ_URI_PERMISSION`: the app a file is handed to may
 /// read it through the address, and only that.
 const GRANT_READ: i32 = 0x0000_0001;
+/// `Intent.FLAG_ACTIVITY_NEW_TASK`: what is started from the application
+/// rather than an activity goes in a task of its own (`start`).
+const NEW_TASK: i32 = 0x1000_0000;
 
 /// The app's own files folder, which nothing else can read.
 pub fn home() -> PathBuf {
@@ -176,12 +187,9 @@ pub fn charging() -> bool {
 /// keyboard only when the kind of field changes. Android hands the restart
 /// to the view's own thread.
 pub fn restart_input() {
-    let Some(activity) = ACTIVITY.get().map(|f| f()) else {
+    let Some(activity) = activity() else {
         return;
     };
-    if activity.is_null() {
-        return;
-    }
     let r = on_context(|env, ctx| {
         // SAFETY: the glue's global reference to the activity, alive while
         // it is; a `JObject` does not delete it.
@@ -220,13 +228,56 @@ pub fn restart_input() {
 }
 
 /// Where the activity is found: the glue's context is the application,
-/// which has no focused view. Set once by the app's door.
-static ACTIVITY: std::sync::OnceLock<Box<dyn Fn() -> *mut std::ffi::c_void + Send + Sync>> =
-    std::sync::OnceLock::new();
+/// which has no focused view. Set by the app's door each time an activity
+/// starts its thread: a process may outlive one, and the picker's may see a
+/// second begin before the first is gone.
+type Finder = Box<dyn Fn() -> *mut std::ffi::c_void + Send + Sync>;
+static ACTIVITY: std::sync::RwLock<Option<Finder>> = std::sync::RwLock::new(None);
 
 /// The app tells where its activity is (`AndroidApp::activity_as_ptr`).
 pub fn set_activity(f: impl Fn() -> *mut std::ffi::c_void + Send + Sync + 'static) {
-    let _ = ACTIVITY.set(Box::new(f));
+    *ACTIVITY.write().unwrap_or_else(|p| p.into_inner()) = Some(Box::new(f));
+}
+
+/// The window's new surface has its first frame: the activity lets the
+/// system take its start screen away now, not before (`Scour.java`).
+pub fn drawn() {
+    let Some(activity) = activity() else {
+        return;
+    };
+    let _ = on_context(|env, _| {
+        // SAFETY: the glue's global reference to the activity, alive while
+        // it is; a `JObject` does not delete it.
+        let activity = unsafe { JObject::from_raw(env, activity.cast()) };
+        env.call_method(&activity, jni_str!("drawn"), jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+}
+
+/// Java's garbage collected now, the bitmaps it alone frees with it.
+pub fn collect() {
+    let _ = on_context(|env, _| {
+        let runtime = env
+            .call_static_method(
+                jni_str!("java/lang/Runtime"),
+                jni_str!("getRuntime"),
+                jni_sig!("()Ljava/lang/Runtime;"),
+                &[],
+            )?
+            .l()?;
+        env.call_method(&runtime, jni_str!("gc"), jni_sig!("()V"), &[])?;
+        Ok(())
+    });
+}
+
+/// The activity, while there is one.
+fn activity() -> Option<*mut std::ffi::c_void> {
+    ACTIVITY
+        .read()
+        .unwrap_or_else(|p| p.into_inner())
+        .as_ref()
+        .map(|f| f())
+        .filter(|p| !p.is_null())
 }
 
 /// One GET, on the calling thread: suggestions alone use it.
@@ -440,6 +491,27 @@ pub fn volumes() -> Vec<Volume> {
     .unwrap_or_default()
 }
 
+/// What MediaStore has counted of the changes on the volume `root` is the
+/// top of: `MediaStore.getGeneration`, Android 11's. It moves when a file there
+/// is made, renamed or deleted — not when one is written in place — and it is
+/// kept across restarts, so a walk is needed when it has moved and not
+/// otherwise. `None` for a path that is no volume's top.
+pub fn media_generation(root: &Path) -> Option<u64> {
+    let volume = crate::media_volume(root)?;
+    on_context(|env, ctx| {
+        let name = env.new_string(&volume)?;
+        env.call_static_method(
+            jni_str!("android/provider/MediaStore"),
+            jni_str!("getGeneration"),
+            jni_sig!("(Landroid/content/Context;Ljava/lang/String;)J"),
+            &[JValue::Object(ctx), JValue::Object(&name)],
+        )?
+        .j()
+    })
+    .ok()
+    .and_then(|g| u64::try_from(g).ok())
+}
+
 /// Whether the person turned on All files access for the app.
 pub fn all_files() -> bool {
     on_context(|env, _| {
@@ -588,6 +660,106 @@ pub fn picture_of(path: &Path, media: crate::Media, edge: u32) -> Option<crate::
                 method,
                 jni_sig!("(Ljava/io/File;Landroid/util/Size;Landroid/os/CancellationSignal;)Landroid/graphics/Bitmap;"),
                 &[JValue::Object(&file), JValue::Object(&size), JValue::Object(&none)],
+            )?
+            .l()?;
+        pixels(env, &bitmap)
+    })
+    .ok()
+    .flatten()
+}
+
+/// A picture as the system's own lossy WebP, a few kilobytes: for keeping
+/// what was made, not for drawing.
+pub fn webp(picture: &crate::Picture) -> Option<Vec<u8>> {
+    let n = (picture.width as usize) * (picture.height as usize);
+    if n == 0 || picture.rgba.len() < n * 4 {
+        return None;
+    }
+    let argb: Vec<i32> = picture
+        .rgba
+        .chunks_exact(4)
+        .map(|p| {
+            (u32::from(p[3]) << 24 | u32::from(p[0]) << 16 | u32::from(p[1]) << 8 | u32::from(p[2]))
+                as i32
+        })
+        .collect();
+    on_context(|env, _| {
+        let ints = env.new_int_array(n)?;
+        ints.set_region(env, 0, &argb)?;
+        let config = env
+            .get_static_field(
+                jni_str!("android/graphics/Bitmap$Config"),
+                jni_str!("ARGB_8888"),
+                jni_sig!("Landroid/graphics/Bitmap$Config;"),
+            )?
+            .l()?;
+        let bitmap = env
+            .call_static_method(
+                jni_str!("android/graphics/Bitmap"),
+                jni_str!("createBitmap"),
+                jni_sig!("([IIILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;"),
+                &[
+                    JValue::Object(&ints),
+                    JValue::Int(picture.width as i32),
+                    JValue::Int(picture.height as i32),
+                    JValue::Object(&config),
+                ],
+            )?
+            .l()?;
+        let format = env
+            .get_static_field(
+                jni_str!("android/graphics/Bitmap$CompressFormat"),
+                jni_str!("WEBP_LOSSY"),
+                jni_sig!("Landroid/graphics/Bitmap$CompressFormat;"),
+            )?
+            .l()?;
+        let stream = env.new_object(
+            jni_str!("java/io/ByteArrayOutputStream"),
+            jni_sig!("()V"),
+            &[],
+        )?;
+        let done = env
+            .call_method(
+                &bitmap,
+                jni_str!("compress"),
+                jni_sig!("(Landroid/graphics/Bitmap$CompressFormat;ILjava/io/OutputStream;)Z"),
+                &[
+                    JValue::Object(&format),
+                    JValue::Int(80),
+                    JValue::Object(&stream),
+                ],
+            )?
+            .z()?;
+        env.call_method(&bitmap, jni_str!("recycle"), jni_sig!("()V"), &[])?;
+        if !done {
+            return Ok(None);
+        }
+        let array = env
+            .call_method(&stream, jni_str!("toByteArray"), jni_sig!("()[B"), &[])?
+            .l()?;
+        let array = env.cast_local::<jni::objects::JByteArray>(array)?;
+        let mut bytes = vec![0i8; array.len(env)?];
+        array.get_region(env, 0, &mut bytes)?;
+        Ok(Some(bytes.into_iter().map(|b| b as u8).collect()))
+    })
+    .ok()
+    .flatten()
+}
+
+/// A picture kept by [`webp`], read back.
+pub fn unwebp(bytes: &[u8]) -> Option<crate::Picture> {
+    on_context(|env, _| {
+        let array = env.byte_array_from_slice(bytes)?;
+        let bitmap = env
+            .call_static_method(
+                jni_str!("android/graphics/BitmapFactory"),
+                jni_str!("decodeByteArray"),
+                jni_sig!("([BII)Landroid/graphics/Bitmap;"),
+                &[
+                    JValue::Object(&array),
+                    JValue::Int(0),
+                    JValue::Int(bytes.len() as i32),
+                ],
             )?
             .l()?;
         pixels(env, &bitmap)
@@ -1115,7 +1287,17 @@ fn file_path(env: &mut Env, file: &JObject) -> Result<PathBuf> {
     Ok(PathBuf::from(text(env, &path)?))
 }
 
+/// Starts `intent` from the application, which `ndk_context` holds rather
+/// than the activity: so in a task of its own. Stock Android throws without
+/// `FLAG_ACTIVITY_NEW_TASK` (HyperOS lets it pass), and `on_context` clears
+/// the throw unseen — on a Redmi's AOSP the All files button did nothing.
 fn start(env: &mut Env, ctx: &JObject, intent: &JObject) -> Result<()> {
+    env.call_method(
+        intent,
+        jni_str!("addFlags"),
+        jni_sig!("(I)Landroid/content/Intent;"),
+        &[JValue::Int(NEW_TASK)],
+    )?;
     env.call_method(
         ctx,
         jni_str!("startActivity"),

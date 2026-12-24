@@ -7,8 +7,9 @@ use crate::{PastLine, Phone, field, found, model, past_pieces, with};
 use scour_proto::{Request, Response};
 use slint::ComponentHandle;
 
-/// How many the empty field offers: what is in sight above the keyboard.
-pub(crate) const SHOWN: usize = 5;
+/// How many the empty field offers: three, so the newest files stay in
+/// sight above them and the keyboard.
+pub(crate) const SHOWN: usize = 3;
 
 /// How long the first ask waits for a service that is still starting.
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);

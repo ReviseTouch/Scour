@@ -23,6 +23,87 @@ pub use pixels::{
     Planes, Stored, iso6709, orientation_of_turn, rgba_of_yuv, sample_for, taken_said,
 };
 
+/// MediaStore's name for the volume `root` is the top of: the phone's own
+/// storage, `/storage/emulated/<user>`, is `external_primary`; a card,
+/// `/storage/<id>`, its id in lower case. `None` for anything else.
+pub fn media_volume(root: &std::path::Path) -> Option<String> {
+    let parts: Vec<&str> = root
+        .to_str()?
+        .trim_end_matches('/')
+        .strip_prefix("/storage/")?
+        .split('/')
+        .collect();
+    match parts.as_slice() {
+        ["emulated", user] if !user.is_empty() && user.bytes().all(|b| b.is_ascii_digit()) => {
+            Some("external_primary".to_owned())
+        }
+        [id] if id.contains('-') && id.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') => {
+            Some(id.to_ascii_lowercase())
+        }
+        _ => None,
+    }
+}
+
+/// The notifications' counts as the listener writes them, `package\tcount`
+/// a line; a line that is not one is skipped, as is a count of none.
+pub fn bells_from(text: &str) -> std::collections::HashMap<String, u32> {
+    text.lines()
+        .filter_map(|line| {
+            let (package, count) = line.split_once('\t')?;
+            let count = count.trim().parse().ok().filter(|&n: &u32| n > 0)?;
+            Some((package.trim().to_owned(), count))
+        })
+        .collect()
+}
+
+#[cfg(test)]
+mod bells_tests {
+    #[test]
+    fn counts_are_read_by_package_and_what_is_not_one_is_skipped() {
+        let read = super::bells_from("com.whatsapp\t3\norg.telegram\t0\nbroken\nmail\tmany\n");
+        assert_eq!(read.len(), 1);
+        assert_eq!(read.get("com.whatsapp"), Some(&3));
+    }
+}
+
+#[cfg(test)]
+mod volume_tests {
+    use super::media_volume;
+    use std::path::Path;
+
+    #[test]
+    fn a_volume_is_named_as_mediastore_names_it() {
+        let name = |p: &str| media_volume(Path::new(p));
+        assert_eq!(
+            name("/storage/emulated/0").as_deref(),
+            Some("external_primary")
+        );
+        assert_eq!(
+            name("/storage/emulated/10/").as_deref(),
+            Some("external_primary")
+        );
+        assert_eq!(name("/storage/1A2B-3C4D").as_deref(), Some("1a2b-3c4d"));
+        // Under a volume, or beside one, is no volume's top.
+        assert_eq!(name("/storage/emulated/0/DCIM"), None);
+        assert_eq!(name("/storage/self"), None);
+        assert_eq!(name("/home/hasan"), None);
+    }
+}
+
+/// Another app asking for a file: a browser's upload, a mail's attachment.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Asked {
+    /// `ACTION_OPEN_DOCUMENT`: the asking app may keep the file.
+    pub document: bool,
+    /// The media types it takes, as it named them: `image/*`,
+    /// `application/pdf`; none, or `*/*`, for any.
+    pub types: Vec<String>,
+    /// More than one may be given.
+    pub many: bool,
+    /// The asking app's name, as the phone shows it; empty when not known.
+    pub from: String,
+}
+
 /// Where a player sends a film's frames, from the decoder's thread.
 pub type Frames = Box<dyn FnMut(Picture) + Send>;
 
@@ -112,6 +193,36 @@ pub struct Contact {
     /// default for the whole contact (`IS_SUPER_PRIMARY`), else for its part
     /// (`IS_PRIMARY`).
     pub primary: Option<usize>,
+}
+
+/// A call in the phone's call log, read only: what the missed calls still
+/// waiting are told from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Call {
+    /// As the log keeps it; empty when the caller gave none.
+    pub number: String,
+    /// The name the phone app kept with the call (`CACHED_NAME`), if any.
+    pub name: String,
+    /// When, in milliseconds since 1970.
+    pub at: i64,
+    /// `Calls.TYPE`: 1 answered, 2 made, 3 missed, 5 turned down, 6
+    /// blocked, 7 answered elsewhere.
+    pub kind: u32,
+    /// Not yet seen in the phone app (`Calls.NEW`).
+    pub new: bool,
+    /// The caller let their number be shown (`PRESENTATION_ALLOWED`).
+    pub shown: bool,
+}
+
+/// A message received and not yet read, as the phone keeps it: who sent it
+/// and when — never its words. What the messages waiting are told from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Text {
+    /// The sender's address: a number, or a name a sender gives itself
+    /// (a bank's, an operator's).
+    pub from: String,
+    /// When, in milliseconds since 1970.
+    pub at: i64,
 }
 
 /// What a number is, as the address book writes it: `Phone.TYPE` (1 home,

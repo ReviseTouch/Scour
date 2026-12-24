@@ -8,7 +8,7 @@
 //! stretch. `ThumbnailUtils` was the first way and is why photos came out
 //! soft: for a JPEG it hands back the 160-pixel picture EXIF carries.
 
-use super::{ACTIVITY, on_context, pdf_renderer, pixels, text};
+use super::{activity, on_context, pdf_renderer, pixels, text};
 use crate::{PageFind, Picture, Played, Stored, Taken};
 use jni::errors::Result;
 use jni::objects::{JByteBuffer, JObject, JObjectArray, JString};
@@ -558,30 +558,51 @@ fn items<'l>(env: &mut Env<'l>, list: &JObject) -> Result<Vec<JObject<'l>>> {
         .collect()
 }
 
-/// The activity turned on its side for a film, or as the phone is held.
+/// The activity on its side for a film on the whole screen; off, turned as
+/// the `turn=` setting says (`Scour.java`).
 pub fn set_landscape(on: bool) {
     // The glue's context is the application, which has no orientation.
-    let Some(activity) = ACTIVITY.get().map(|f| f()) else {
+    let Some(activity) = activity() else {
         return;
     };
-    if activity.is_null() {
-        return;
-    }
     let r = on_context(|env, _| {
         // SAFETY: the glue's global reference to the activity, alive while
         // it is; a `JObject` does not delete it.
         let activity = unsafe { JObject::from_raw(env, activity.cast()) };
-        // `SCREEN_ORIENTATION_SENSOR_LANDSCAPE`, `SCREEN_ORIENTATION_UNSPECIFIED`.
         env.call_method(
             &activity,
-            jni_str!("setRequestedOrientation"),
-            jni_sig!("(I)V"),
-            &[JValue::Int(if on { 6 } else { -1 })],
+            jni_str!("film"),
+            jni_sig!("(Z)V"),
+            &[JValue::Bool(on)],
         )?;
         Ok(())
     });
     if let Err(e) = r {
         eprintln!("scour: the screen was not turned: {e}");
+    }
+}
+
+/// When the window turns sideways: `screen`, on a large screen only;
+/// `never`; `always`. The activity reads it from the settings at its start;
+/// this is for a change.
+pub fn set_turning(how: &str) {
+    let Some(activity) = activity() else {
+        return;
+    };
+    let r = on_context(|env, _| {
+        // SAFETY: as in `set_landscape`.
+        let activity = unsafe { JObject::from_raw(env, activity.cast()) };
+        let how = env.new_string(how)?;
+        env.call_method(
+            &activity,
+            jni_str!("turning"),
+            jni_sig!("(Ljava/lang/String;)V"),
+            &[JValue::Object(&how)],
+        )?;
+        Ok(())
+    });
+    if let Err(e) = r {
+        eprintln!("scour: the turning was not set: {e}");
     }
 }
 

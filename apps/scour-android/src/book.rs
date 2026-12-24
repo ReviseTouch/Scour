@@ -66,6 +66,10 @@ pub(crate) enum Act {
     Mail(String),
     Open(i64, String),
     Copy(String),
+    /// The phone app's list of calls.
+    Calls,
+    /// The messaging app.
+    Texts,
 }
 
 impl Act {
@@ -77,6 +81,8 @@ impl Act {
             Act::Mail(_) => "a mail",
             Act::Open(..) => "the contacts app",
             Act::Copy(_) => "a copy",
+            Act::Calls => "the call log",
+            Act::Texts => "the messages",
         }
     }
 }
@@ -100,24 +106,32 @@ pub(crate) fn rows(s: &mut State) -> (Vec<PersonRow>, Vec<PersonRow>, bool, usiz
     }
     let (picked, total) = s.book.people.pick(&ask);
     s.book.total = total;
+    let now = crate::now();
     let words = match &ask {
         Ask::Above(w) | Ask::Only { words: w, .. } => w.clone(),
         Ask::No => Vec::new(),
     };
-    let rows: Vec<PersonRow> = picked
+    let mut rows: Vec<PersonRow> = picked
         .iter()
         .enumerate()
         .map(|(at, &i)| {
-            row(
-                &s.book.people,
-                &mut s.apps,
-                &s.words,
-                at,
-                &s.book.people.all[i],
-                &words,
-            )
+            let c = &s.book.people.all[i];
+            let mut r = row(&s.book.people, &mut s.apps, &s.words, at, c, &words);
+            // Someone who called and was not called back says so, whatever
+            // the words found; else one whose message waits.
+            if let Some(m) = crate::calls::of(&s.calls, c) {
+                r.detail = crate::calls::note(m, now, &s.words).into();
+                r.warn = true;
+            } else if let Some(u) = crate::texts::of(&s.texts, c) {
+                r.detail = crate::texts::note(u, now, &s.words).into();
+                r.warn = true;
+            }
+            r
         })
         .collect();
+    // The best lowest, under the thumb, as the files are; a row keeps its
+    // place in `shown` by its own `at`.
+    rows.reverse();
     s.book.shown = picked;
     if only {
         (Vec::new(), rows, true, total)
@@ -126,7 +140,7 @@ pub(crate) fn rows(s: &mut State) -> (Vec<PersonRow>, Vec<PersonRow>, bool, usiz
     }
 }
 
-fn row(
+pub(crate) fn row(
     people: &People,
     apps: &mut Apps,
     t: &Words,
@@ -139,6 +153,7 @@ fn row(
         name: c.name.as_str().into(),
         initials: people::initials(&c.name).into(),
         detail: people::detail(words, c).into(),
+        warn: false,
         badges: model(
             people
                 .accounts(c)
@@ -564,10 +579,17 @@ pub(crate) fn close_choice(w: &Phone) {
 
 /// A person's circle tapped: the card, the whole screen.
 pub(crate) fn open(w: &Phone, at: usize) {
+    if let Some(Some(i)) = with(|s| s.book.shown.get(at).copied()) {
+        open_person(w, i);
+    }
+}
+
+/// The card of the book's `i`th person.
+pub(crate) fn open_person(w: &Phone, i: usize) {
     let shown = with(|s| {
-        let Some(&i) = s.book.shown.get(at) else {
+        if i >= s.book.people.all.len() {
             return false;
-        };
+        }
         s.book.open = Some(i);
         card(w, s, i);
         true
@@ -738,6 +760,8 @@ pub(crate) fn run(act: &Act) {
         Act::Mail(e) => scour_device::send_to(&format!("mailto:{e}")),
         Act::Open(id, lookup) => scour_device::open_contact(*id, lookup),
         Act::Copy(text) => scour_device::copy(text),
+        Act::Calls => scour_device::open_calls(),
+        Act::Texts => scour_device::open_texts(),
     };
     if let Err(e) = r {
         // The kind alone: the number or the address is not the log's.
@@ -746,7 +770,7 @@ pub(crate) fn run(act: &Act) {
 }
 
 /// A number as an address takes it: digits and a leading `+`.
-fn dialled(n: &str) -> String {
+pub(crate) fn dialled(n: &str) -> String {
     let mut out = String::new();
     for c in n.chars() {
         if c.is_ascii_digit() || (c == '+' && out.is_empty()) {

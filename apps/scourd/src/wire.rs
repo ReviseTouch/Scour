@@ -115,6 +115,7 @@ pub fn engine(
             result_limit: config.ui.result_limit.max(scour_core::PAGE_ROWS),
             first_revision,
             on_death: Some(indexing_died),
+            lasting_file: Some(config.state_dir().join("walked-pulses")),
             ..EngineOptions::default()
         },
     );

@@ -5509,6 +5509,24 @@ msgstr "Yazdıkça tek bir uygulama kalır ve başka sonuç yoksa kendiliğinden
 msgid "Keyboard up at start"
 msgstr "Açılışta klavye açık"
 
+msgid "Turning sideways"
+msgstr "Yana çevirince"
+
+msgid "Large screens: a tablet or an opened foldable turns, a phone stays upright."
+msgstr "Büyük ekranda: tablet ya da açılmış katlanabilir yana döner, telefon dik kalır."
+
+msgid "Large screens"
+msgstr "Büyük ekranda"
+
+msgid "Notifications counted on icons"
+msgstr "Simgede bildirim sayısı"
+
+msgid "Only how many is read, never what a notification says."
+msgstr "Yalnız kaç tane olduğu okunur; bildirimin ne dediği okunmaz."
+
+msgid "Android has to allow it first: On opens that page."
+msgstr "Önce Android izin vermeli: Açık'a dokununca o sayfa açılır."
+
 msgid "What the strip shows, and the apps hidden or kept out of it; an app's own, from a long press on it."
 msgstr "Şeridin gösterdikleri, gizlenen ya da geçmişe katılmayan uygulamalar; bir uygulamanın kendi ayarları, üstüne uzun basınca."
 
@@ -5592,3 +5610,140 @@ msgstr "{m} dakika {s} saniyelik sayaç kur"
 
 msgid "Set a {h} hr {m} min {s} sec timer"
 msgstr "{h} saat {m} dakika {s} saniyelik sayaç kur"
+
+# The phone as another app's file picker (apps/scour-android/src/pick.rs).
+
+msgid "Choose a file"
+msgstr "Dosya seçin"
+
+msgid "Choose files"
+msgstr "Dosyaları seçin"
+
+msgid "Choose a file for {app}"
+msgstr "{app} için dosya seçin"
+
+msgid "Choose files for {app}"
+msgstr "{app} için dosyaları seçin"
+
+msgid "Choose"
+msgstr "Seç"
+
+msgid "1 file chosen"
+msgstr "1 dosya seçildi"
+
+msgid "{n} files chosen"
+msgstr "{n} dosya seçildi"
+
+msgid "Missed calls"
+msgstr "Cevapsız çağrılar"
+
+msgid "Missed"
+msgstr "Cevapsız"
+
+msgid "{n} times"
+msgstr "{n} kez"
+
+msgid "1 missed call"
+msgstr "1 cevapsız çağrı"
+
+msgid "{n} missed calls"
+msgstr "{n} cevapsız çağrı"
+
+msgid "See them in the phone app"
+msgstr "Telefon uygulamasında gör"
+
+msgid "Private number"
+msgstr "Gizli numara"
+
+msgid "Open the call log"
+msgstr "Arama kaydını aç"
+
+msgid "Who called"
+msgstr "Kim aradı"
+
+msgid "How many"
+msgstr "Kaç tane"
+
+msgid "Who called, how often and when, from the call log, until seen or called back. Read only; nothing leaves the phone."
+msgstr "Kim aradı, kaç kez ve ne zaman: arama kaydından, görülene ya da geri aranana kadar. Yalnız okunur; telefondan hiçbir şey çıkmaz."
+
+msgid "Not allowed yet. Tapping Who called asks."
+msgstr "Henüz izin verilmedi. Kim aradı'ya dokununca sorulur."
+
+msgid "Not allowed. Tapping Who called asks once more."
+msgstr "İzin verilmedi. Kim aradı'ya dokununca bir kez daha sorulur."
+
+msgid "Not allowed. The app's page in the phone's settings gives it: Permissions, Call logs."
+msgstr "İzin verilmedi. Telefon ayarlarında uygulamanın sayfasından verilir: İzinler, Arama kayıtları."
+
+msgid "How many, from the phone app's notification; who is not read."
+msgstr "Kaç tane olduğu, telefon uygulamasının bildiriminden; kimin aradığı okunmaz."
+
+msgid "Needs the notifications counted on icons, above."
+msgstr "Yukarıdaki simgede bildirim sayısı açık olmalı."
+
+msgid "Unread messages"
+msgstr "Okunmamış mesajlar"
+
+msgid "Unread message"
+msgstr "Okunmamış mesaj"
+
+msgid "{n} unread messages"
+msgstr "{n} okunmamış mesaj"
+
+msgid "1 unread message"
+msgstr "1 okunmamış mesaj"
+
+msgid "See them in the messaging app"
+msgstr "Mesajlar uygulamasında gör"
+
+msgid "Open the messages"
+msgstr "Mesajları aç"
+
+msgid "Who wrote"
+msgstr "Kim yazdı"
+
+msgid "Who wrote, how often and when, until read in the messaging app. Never the messages' words; nothing leaves the phone."
+msgstr "Kim yazdı, kaç mesaj ve ne zaman: mesajlar uygulamasında okunana kadar. Mesajların içeriği hiç okunmaz; telefondan hiçbir şey çıkmaz."
+
+msgid "Not allowed yet. Tapping Who wrote asks."
+msgstr "Henüz izin verilmedi. Kim yazdı'ya dokununca sorulur."
+
+msgid "Not allowed. Tapping Who wrote asks once more."
+msgstr "İzin verilmedi. Kim yazdı'ya dokununca bir kez daha sorulur."
+
+msgid "Not allowed. The app's page in the phone's settings gives it: Permissions, SMS."
+msgstr "İzin verilmedi. Telefon ayarlarında uygulamanın sayfasından verilir: İzinler, SMS."
+
+msgid "How many, from the messaging app's notification; who is not read."
+msgstr "Kaç tane olduğu, mesajlar uygulamasının bildiriminden; kimin yazdığı okunmaz."
+
+msgid "Notifications"
+msgstr "Bildirimler"
+
+msgid "Hotspot"
+msgstr "Erişim noktası"
+
+msgid "Data usage"
+msgstr "Veri kullanımı"
+
+msgid "Battery saver"
+msgstr "Pil tasarrufu"
+
+msgid "Do not disturb"
+msgstr "Rahatsız etmeyin"
+
+msgid "Accounts and sync"
+msgstr "Hesaplar ve eşitleme"
+
+msgid "Cast"
+msgstr "Ekran yansıtma"
+
+msgid "Night light"
+msgstr "Gece ışığı"
+
+msgid "Dark theme"
+msgstr "Karanlık tema"
+
+msgid "Wallpaper"
+msgstr "Duvar kağıdı"

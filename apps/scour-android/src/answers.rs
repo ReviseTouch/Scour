@@ -132,6 +132,66 @@ pub(crate) const PAGES: &[Page] = &[
         words: &["telefon hakkinda", "about phone", "about"],
     },
     Page {
+        action: "android.settings.NOTIFICATION_SETTINGS",
+        name: "Notifications",
+        words: &["bildirimler", "bildirim", "notifications"],
+    },
+    Page {
+        action: "android.settings.TETHER_SETTINGS",
+        name: "Hotspot",
+        words: &[
+            "erisim noktasi",
+            "hotspot",
+            "internet paylasimi",
+            "tethering",
+        ],
+    },
+    Page {
+        action: "android.settings.DATA_USAGE_SETTINGS",
+        name: "Data usage",
+        words: &["veri kullanimi", "kota", "data usage"],
+    },
+    Page {
+        action: "android.settings.BATTERY_SAVER_SETTINGS",
+        name: "Battery saver",
+        words: &["pil tasarrufu", "tasarruf", "battery saver"],
+    },
+    Page {
+        action: "android.settings.ZEN_MODE_PRIORITY_SETTINGS",
+        name: "Do not disturb",
+        words: &["rahatsiz etmeyin", "sessiz mod", "do not disturb", "dnd"],
+    },
+    Page {
+        action: "android.settings.INPUT_METHOD_SETTINGS",
+        name: "Keyboard",
+        words: &["klavye", "giris yontemi", "keyboard"],
+    },
+    Page {
+        action: "android.settings.SYNC_SETTINGS",
+        name: "Accounts and sync",
+        words: &["hesaplar", "senkronizasyon", "accounts", "sync"],
+    },
+    Page {
+        action: "android.settings.CAST_SETTINGS",
+        name: "Cast",
+        words: &["yansitma", "ekran yansitma", "cast"],
+    },
+    Page {
+        action: "android.settings.NIGHT_DISPLAY_SETTINGS",
+        name: "Night light",
+        words: &["gece isigi", "mavi isik", "night light"],
+    },
+    Page {
+        action: "android.settings.DARK_THEME_SETTINGS",
+        name: "Dark theme",
+        words: &["karanlik tema", "koyu tema", "dark theme", "dark mode"],
+    },
+    Page {
+        action: "android.intent.action.SET_WALLPAPER",
+        name: "Wallpaper",
+        words: &["duvar kagidi", "wallpaper"],
+    },
+    Page {
         action: "android.settings.SETTINGS",
         name: "Settings",
         words: &["ayarlar", "settings"],
@@ -200,10 +260,15 @@ pub(crate) fn asked(query: &str) -> Option<Asked> {
 const MOST_PAGES: usize = 3;
 
 /// The answers `text` gives: the name field's words, no filter among them.
-/// Settings pages first, the timer and the number nearest the thumb.
+/// Settings pages first, the best of them lowest; the timer and the number
+/// nearest the thumb.
 pub(crate) fn answers(text: &str) -> Vec<Answer> {
     let text = text.trim();
-    let mut out: Vec<Answer> = pages(text).into_iter().map(Answer::Settings).collect();
+    let mut out: Vec<Answer> = pages(text)
+        .into_iter()
+        .rev()
+        .map(Answer::Settings)
+        .collect();
     if let Some(n) = number(text) {
         out.push(Answer::Number(n));
     }
@@ -377,10 +442,13 @@ mod tests {
         let names = |t: &str| pages(t).iter().map(|p| p.name).collect::<Vec<_>>();
         assert_eq!(names("wifi"), ["Wi-Fi"]);
         assert_eq!(names("Bluet"), ["Bluetooth"]);
-        assert_eq!(names("pil"), ["Battery"]);
+        assert_eq!(names("pil"), ["Battery", "Battery saver"]);
+        assert_eq!(names("klavye"), ["Keyboard"]);
+        assert_eq!(names("erişim"), ["Hotspot"]);
+        assert_eq!(names("karanlık"), ["Dark theme"]);
         assert_eq!(names("geliştirici"), ["Developer options"]);
         assert_eq!(names("uçak"), ["Airplane mode"]);
-        assert_eq!(names("ses"), ["Sound"]);
+        assert_eq!(names("ses"), ["Sound", "Do not disturb"]);
         assert_eq!(names("dil"), ["Language"]);
         // Two letters only find a word written whole.
         assert_eq!(names("ag"), ["Network"]);

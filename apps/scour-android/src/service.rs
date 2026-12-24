@@ -4,13 +4,24 @@
 //! card put in since is indexed and one taken out is forgotten.
 
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+/// This process serves the index: a thread of its own runs the service.
+static SERVING: AtomicBool = AtomicBool::new(false);
 
 /// Writes the settings and starts the service on a thread of its own. On the
 /// desktop only when `SCOUR_PHONE_STORAGE` names a folder to stand in for the
 /// phone's storage: the window does not index a whole computer.
+///
+/// Not when the socket already answers: the launcher's process serves the
+/// picker's (docs/ANDROID.md §12), and the picker's the launcher's for as
+/// long as it lives — [`again`] takes over when it is gone.
 pub(crate) fn start() {
     #[cfg(not(target_os = "android"))]
     if std::env::var_os("SCOUR_PHONE_STORAGE").is_none() {
+        return;
+    }
+    if served() || SERVING.swap(true, Ordering::SeqCst) {
         return;
     }
     let home = scour_device::home();
@@ -20,14 +31,20 @@ pub(crate) fn start() {
         .and_then(|()| std::fs::write(&config, settings(&home, &volumes)))
     {
         eprintln!("scour: the service's settings could not be written: {e}");
+        SERVING.store(false, Ordering::SeqCst);
         return;
     }
     // PDF, legacy Office and e-mail are read by a program of their own, which
     // the APK carries as a library: the only kind Android lets an app run.
     #[cfg(target_os = "android")]
     scourd::name_extractor(scour_device::programs().join("libscour_extractor.so"));
+    // Nothing a phone allows watches its storage, and it was walked whole at
+    // each start and once a minute after: MediaStore's count of its changes
+    // says when to (docs/ANDROID.md §3).
+    #[cfg(target_os = "android")]
+    scourd::lasting_pulse(scour_device::media_generation);
     // Reading ahead costs the battery what a search inside would: on a phone
-    // only on its charger (docs/ANDROID.md §8).
+    // only on its charger (docs/ANDROID.md §3).
     #[cfg(target_os = "android")]
     scourd::read_ahead_only_when(scour_device::charging);
     let socket = crate::found::socket();
@@ -37,7 +54,34 @@ pub(crate) fn start() {
             if let Err(e) = scourd::serve_here(config, socket) {
                 eprintln!("scour: the service stopped: {e:#}");
             }
+            SERVING.store(false, Ordering::SeqCst);
         });
+}
+
+/// The service started here when no one answers on its socket: the process
+/// that served it, the picker's, has ended. Asked by the status tick.
+pub(crate) fn again() {
+    #[cfg(not(target_os = "android"))]
+    if std::env::var_os("SCOUR_PHONE_STORAGE").is_none() {
+        return;
+    }
+    if !SERVING.load(Ordering::SeqCst) && !served() {
+        eprintln!("scour: no service answers; starting it here");
+        start();
+    }
+}
+
+/// Someone listens on the service's socket. A file left by a process that
+/// ended refuses the connection.
+fn served() -> bool {
+    #[cfg(unix)]
+    {
+        std::os::unix::net::UnixStream::connect(crate::found::socket()).is_ok()
+    }
+    #[cfg(not(unix))]
+    {
+        false
+    }
 }
 
 /// The settings: the index beside the phone's other files, and one source a
@@ -61,7 +105,8 @@ fn settings(home: &Path, volumes: &[scour_device::Volume]) -> String {
                     .collect::<String>()
             )
         };
-        // Nothing watches a phone's storage yet: it is walked again each start.
+        // Nothing watches a phone's storage: it is walked when MediaStore's
+        // count of its changes moves, and at a start only if it moved since.
         out.push_str(&format!(
             "\n[[source]]\nname = \"{name}\"\nroots = [{}]\nwatch = false\n",
             quoted(&v.path)

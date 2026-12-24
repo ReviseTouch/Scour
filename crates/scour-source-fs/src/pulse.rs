@@ -156,7 +156,42 @@ mod linux {
     }
 }
 
-pub use linux::{Probe, nested, probe_for, read, subvolume};
+pub use linux::{nested, subvolume};
+
+/// Where a pulse comes from for one root, decided once.
+#[derive(Debug, Clone)]
+pub enum Probe {
+    /// The count [`lasting_from`] names: the system's own, kept across restarts.
+    Lasting,
+    /// Whatever this kernel can say.
+    Os(linux::Probe),
+}
+
+/// A count the system keeps of the changes under a volume's top, and keeps
+/// across restarts — Android's MediaStore generation, asked of the platform by
+/// the app, which this crate cannot reach. `None` for a root it does not keep.
+static LASTING: std::sync::OnceLock<fn(&std::path::Path) -> Option<u64>> =
+    std::sync::OnceLock::new();
+
+/// Names the lasting count, once, before any source is made: a root it
+/// answers for takes its pulse from it and no other.
+pub fn lasting_from(count: fn(&std::path::Path) -> Option<u64>) {
+    let _ = LASTING.set(count);
+}
+
+pub fn probe_for(root: &std::path::Path) -> Probe {
+    if LASTING.get().is_some_and(|count| count(root).is_some()) {
+        return Probe::Lasting;
+    }
+    Probe::Os(linux::probe_for(root))
+}
+
+pub fn read(root: &std::path::Path, probe: &Probe) -> Option<u64> {
+    match probe {
+        Probe::Lasting => LASTING.get().and_then(|count| count(root)),
+        Probe::Os(p) => linux::read(root, p),
+    }
+}
 
 /// The btrfs mount points strictly under `root` in a `mountinfo` table, in
 /// the table's order. By path component: `/srv2` is not under `/srv`.
@@ -230,5 +265,37 @@ mod tests {
         );
         let under_srv = nested_in(table, std::path::Path::new("/srv"));
         assert!(under_srv.is_empty(), "{under_srv:?}");
+    }
+
+    static COUNT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(7);
+
+    /// The count answers only for a folder named for it, as MediaStore only
+    /// for a volume's top.
+    fn count(root: &std::path::Path) -> Option<u64> {
+        (root.file_name()? == "scour-lasting-root")
+            .then(|| COUNT.load(std::sync::atomic::Ordering::Relaxed))
+    }
+
+    /// A root the lasting count answers for takes its pulse from it, says the
+    /// pulse lasts, and moves when the count does; a root it does not answer
+    /// for is read as before and does not last.
+    #[test]
+    fn a_root_the_lasting_count_answers_for_pulses_with_it() {
+        use scour_core::Source;
+        lasting_from(count);
+        let dir = tempfile::tempdir().unwrap();
+        let kept = dir.path().join("scour-lasting-root");
+        let other = dir.path().join("other");
+        std::fs::create_dir_all(&kept).unwrap();
+        std::fs::create_dir_all(&other).unwrap();
+
+        let source = crate::FsSource::new(scour_core::SourceId(1), "phone", vec![kept]);
+        assert!(source.pulse_lasts());
+        assert_eq!(source.pulse(), Some(7));
+        COUNT.store(9, std::sync::atomic::Ordering::Relaxed);
+        assert_eq!(source.pulse(), Some(9));
+
+        let plain = crate::FsSource::new(scour_core::SourceId(2), "other", vec![other]);
+        assert!(!plain.pulse_lasts());
     }
 }

@@ -5,7 +5,7 @@ use crate::text::Words;
 use crate::{AppCell, AppRow, Letter};
 use scour_apps::{App, Runs};
 use scour_ui::apps::{Ask, Named, STRIP, ask_from_a_letter, fold, order_with};
-use slint::{ModelRc, VecModel};
+use slint::{ModelRc, SharedString, VecModel};
 use std::cmp::Reverse;
 use std::collections::HashMap;
 use std::path::Path;
@@ -131,7 +131,13 @@ const LOOSE: u32 = 5;
 /// The applications as the system lists them, and the role words each
 /// answers to.
 pub(crate) fn listed() -> (Vec<App>, HashMap<String, Vec<&'static str>>) {
+    let started = std::time::Instant::now();
     let installed = scour_apps::installed();
+    eprintln!(
+        "scour: {} applications listed in {} ms",
+        installed.len(),
+        started.elapsed().as_millis()
+    );
     let answered: Vec<(&'static [&'static str], Vec<String>)> = ROLES
         .iter()
         .map(|r| (r.words, answering(r.action, r.data, r.category)))
@@ -236,6 +242,8 @@ pub(crate) struct Apps {
     pub since: HashMap<String, i64>,
     runs: Runs,
     icons: HashMap<String, Option<slint::Image>>,
+    /// The notifications waiting, by package, as the listener last counted.
+    pub bells: HashMap<String, u32>,
 }
 
 impl Apps {
@@ -247,6 +255,7 @@ impl Apps {
             since: HashMap::new(),
             runs: Runs::open(&home.join("runs")),
             icons: HashMap::new(),
+            bells: HashMap::new(),
         }
     }
 
@@ -433,6 +442,17 @@ impl Apps {
             iconed: icon.is_some(),
             icon: icon.unwrap_or_default(),
             all: false,
+            badge: self.badge(app),
+        }
+    }
+
+    /// The count on `app`'s icon: none, a number, past 99 `99+`.
+    pub fn badge(&self, app: &App) -> SharedString {
+        let package = app.id.split_once('/').map_or(app.id.as_str(), |(p, _)| p);
+        match self.bells.get(package) {
+            None | Some(0) => SharedString::default(),
+            Some(n) if *n > 99 => "99+".into(),
+            Some(n) => n.to_string().into(),
         }
     }
 
@@ -445,6 +465,7 @@ impl Apps {
             icon: Default::default(),
             iconed: false,
             all: true,
+            badge: Default::default(),
         }
     }
 
@@ -456,8 +477,16 @@ impl Apps {
         }
         self.icons
             .entry(path.to_owned())
-            .or_insert_with(|| slint::Image::load_from_path(Path::new(path)).ok())
+            .or_insert_with(|| decoded(Path::new(path)))
             .clone()
+    }
+
+    /// The icons of `shown` kept, every other let go of: the hundred and
+    /// fifty of a phone's whole list held 12 MiB after it was left, with
+    /// four on the screen (heapprofd, 7 December).
+    pub fn keep_icons_of(&mut self, shown: &[App]) {
+        self.icons
+            .retain(|path, _| shown.iter().any(|a| a.icon == *path));
     }
 
     /// The icon of the installed app `package` is: what an account it adds
@@ -658,6 +687,45 @@ fn plain(c: char) -> char {
     }
 }
 
+/// An icon's PNG read here rather than by `Image::load_from_path`, which
+/// keeps each picture it loads in Slint's own cache for the life of the
+/// process, and its texture with it. After the whole list was opened three
+/// times and left, the POCO held 12 MB less (PSS 106.7 against 118.8:
+/// malloc 6.5, GL 5); reading took as long, 26–41 ms for 152 icons either
+/// way, as Slint's cache, smaller than the list, kept none of them for the
+/// next opening (7 December).
+fn decoded(path: &Path) -> Option<slint::Image> {
+    use slint::{Rgb8Pixel, Rgba8Pixel, SharedPixelBuffer};
+    let file = std::io::BufReader::new(std::fs::File::open(path).ok()?);
+    let mut decoder = png::Decoder::new(file);
+    decoder.set_transformations(png::Transformations::ALPHA | png::Transformations::STRIP_16);
+    let mut reader = decoder.read_info().ok()?;
+    let mut buf = vec![0; reader.output_buffer_size()?];
+    let info = reader.next_frame(&mut buf).ok()?;
+    let (w, h) = (info.width, info.height);
+    let px = buf.get(..info.buffer_size())?;
+    let rgba: Vec<u8> = match info.color_type {
+        png::ColorType::Rgba => {
+            let b = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(px, w, h);
+            return Some(slint::Image::from_rgba8(b));
+        }
+        png::ColorType::Rgb => {
+            let b = SharedPixelBuffer::<Rgb8Pixel>::clone_from_slice(px, w, h);
+            return Some(slint::Image::from_rgb8(b));
+        }
+        png::ColorType::GrayscaleAlpha => px
+            .as_chunks::<2>()
+            .0
+            .iter()
+            .flat_map(|&[g, a]| [g, g, g, a])
+            .collect(),
+        png::ColorType::Grayscale => px.iter().flat_map(|&g| [g, g, g, 255]).collect(),
+        png::ColorType::Indexed => return None,
+    };
+    let b = SharedPixelBuffer::<Rgba8Pixel>::clone_from_slice(&rgba, w, h);
+    Some(slint::Image::from_rgba8(b))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -804,6 +872,7 @@ mod tests {
             icon: Default::default(),
             iconed: false,
             all: false,
+            badge: Default::default(),
         };
         let heads: Vec<String> = ["A", "A", "A", "A", "A", "B", "C", "C"]
             .iter()

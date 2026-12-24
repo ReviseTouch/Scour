@@ -60,10 +60,39 @@ pub(crate) struct Settings {
     pub open_alone: bool,
     /// The keyboard is up when Scour opens, the field ready to type in.
     pub keyboard: bool,
+    /// When the window turns sideways with the phone: `screen`, on a large
+    /// screen only (a tablet, a foldable opened), a phone kept upright;
+    /// `never`; `always`. `Scour.java` reads it itself, before the window.
+    pub turn: String,
+    /// The notifications waiting counted on each application's icon. On, but
+    /// nothing is counted until the person allows the listener in the
+    /// system's settings; `Scour.java` reads it itself.
+    pub badges: bool,
+    /// The missed calls on the empty query's screen (§10): `who`, from the
+    /// call log, a permission of its own the system asks on this choice;
+    /// `count`, from the phone app's notification, which the listener
+    /// above counts with no other; `off`.
+    pub missed: String,
+    /// As `contacts_refused` and `contacts_granted`, for the call log: a
+    /// grant seen after none chooses `who` (`calls::seen`).
+    pub calls_refused: bool,
+    pub calls_granted: bool,
+    /// The messages not yet read, likewise: `who` wrote, from the phone's
+    /// store of messages, their words never read; `count`, from the
+    /// messaging app's notification; `off`. The same answers as `missed`.
+    pub texts: String,
+    pub texts_refused: bool,
+    pub texts_granted: bool,
 }
+
+/// The missed calls' answers, as the setting offers them.
+pub(crate) const MISSED: [&str; 3] = ["who", "count", "off"];
 
 /// The history's modes, as the setting offers them.
 pub(crate) const APP_HISTORIES: [&str; 4] = ["both", "recent", "frequent", "frozen"];
+
+/// When the window turns, as the setting offers them.
+pub(crate) const TURNS: [&str; 3] = ["screen", "never", "always"];
 
 /// The orders the status line's word goes through, a tap each.
 pub(crate) const SORTS: [&str; 3] = ["modified", "name", "size"];
@@ -90,6 +119,14 @@ impl Default for Settings {
             app_history: APP_HISTORIES[0].to_owned(),
             open_alone: false,
             keyboard: true,
+            turn: TURNS[0].to_owned(),
+            badges: true,
+            missed: MISSED[1].to_owned(),
+            calls_refused: false,
+            calls_granted: false,
+            texts: MISSED[1].to_owned(),
+            texts_refused: false,
+            texts_granted: false,
         }
     }
 }
@@ -127,6 +164,14 @@ impl Settings {
                 }
                 "open-alone" => s.open_alone = value.trim() == "on",
                 "keyboard" => s.keyboard = value.trim() != "off",
+                "turn" if TURNS.contains(&value.trim()) => s.turn = value.trim().to_owned(),
+                "badges" => s.badges = value.trim() != "off",
+                "missed" if MISSED.contains(&value.trim()) => s.missed = value.trim().to_owned(),
+                "calls-refused" => s.calls_refused = value.trim() == "yes",
+                "calls-granted" => s.calls_granted = value.trim() == "yes",
+                "texts" if MISSED.contains(&value.trim()) => s.texts = value.trim().to_owned(),
+                "texts-refused" => s.texts_refused = value.trim() == "yes",
+                "texts-granted" => s.texts_granted = value.trim() == "yes",
                 _ => {}
             }
         }
@@ -144,7 +189,7 @@ impl Settings {
     /// As `save` writes them, a `key=value` a line.
     pub fn text(&self) -> String {
         format!(
-            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nreach={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nengine-url={}\n",
+            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nreach={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nturn={}\nbadges={}\nmissed={}\ncalls-refused={}\ncalls-granted={}\ntexts={}\ntexts-refused={}\ntexts-granted={}\nengine-url={}\n",
             self.engine,
             if self.suggest { "on" } else { "off" },
             if self.welcomed { "yes" } else { "no" },
@@ -160,6 +205,14 @@ impl Settings {
             self.app_history,
             if self.open_alone { "on" } else { "off" },
             if self.keyboard { "on" } else { "off" },
+            self.turn,
+            if self.badges { "on" } else { "off" },
+            self.missed,
+            if self.calls_refused { "yes" } else { "no" },
+            if self.calls_granted { "yes" } else { "no" },
+            self.texts,
+            if self.texts_refused { "yes" } else { "no" },
+            if self.texts_granted { "yes" } else { "no" },
             self.engine_url,
         )
     }

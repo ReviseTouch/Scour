@@ -5692,7 +5692,10 @@ dependencies = [
 name = "scour-android"
 version = "0.2.0-alpha.14"
 dependencies = [
+ "jni 0.22.4",
  "libc",
+ "ndk-context",
+ "png",
  "scour-apps",
  "scour-archive",
  "scour-client",
@@ -5706,6 +5709,7 @@ dependencies = [
  "scour-query",
  "scour-settings",
  "scour-tags",
+ "scour-thumbs",
  "scour-ui",
  "scour-websearch",
  "scourd",

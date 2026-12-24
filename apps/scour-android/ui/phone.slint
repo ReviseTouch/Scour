@@ -28,6 +28,8 @@ export struct AppCell {
     iconed: bool,
     // The tile that lists every application: drawn as four squares.
     all: bool,
+    // The notifications it has waiting, empty for none.
+    badge: string,
 }
 
 export struct AppRow {
@@ -45,7 +47,8 @@ export struct Letter {
 
 export struct Line {
     // 0 a sum, 1 the words to the web, 2 an address, 3 a suggestion, 4 a
-    // timer, 5 a number to dial, 6 a page of the settings.
+    // timer, 5 a number to dial, 6 a page of the settings, 7 the missed
+    // calls counted.
     kind: int,
     title: string,
     detail: string,
@@ -239,6 +242,32 @@ component Tile inherits Rectangle {
                     horizontal-alignment: center;
                     vertical-alignment: center;
                 }
+                // The notifications waiting, over the icon's corner, ringed
+                // in the ground so it stands off any icon.
+                if root.cell.badge != "": Rectangle {
+                    x: parent.width - self.width + 5px;
+                    y: -3px;
+                    height: 20px;
+                    width: max(20px, count.preferred-width + 10px);
+                    border-radius: 10px;
+                    background: Theme.ground;
+                    Rectangle {
+                        x: 2px;
+                        y: 2px;
+                        width: parent.width - 4px;
+                        height: parent.height - 4px;
+                        border-radius: self.height / 2;
+                        background: Theme.danger;
+                        count := Text {
+                            text: root.cell.badge;
+                            font-size: 10.5px;
+                            font-weight: 600;
+                            color: #ffffff;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                    }
+                }
             }
         }
         Text {
@@ -342,10 +371,13 @@ component LineRow inherits Rectangle {
                 alignment: center;
                 width: 32px;
                 Glyph {
+                    ink: root.line.kind == 7 || root.line.kind == 8 ? Theme.danger : Theme.ink-2;
                     commands: root.line.kind == 0 ? "M5 9h14M5 15h14"
                         : root.line.kind == 2 ? "M7 17L17 7M9 7h8v8"
                         : root.line.kind == 4 ? "M12 5.5a7.5 7.5 0 1 0 0 15a7.5 7.5 0 1 0 0-15M12 9v4l2.5 1.5M9.5 2.5h5"
                         : root.line.kind == 5 ? "M6.6 3.5h3l1.5 4-2 1.3a11 11 0 0 0 6 6l1.3-2 4 1.5v3a1.5 1.5 0 0 1-1.6 1.5A16.5 16.5 0 0 1 5 5.1 1.5 1.5 0 0 1 6.6 3.5z"
+                        : root.line.kind == 7 ? "M6.6 3.5h3l1.5 4-2 1.3a11 11 0 0 0 6 6l1.3-2 4 1.5v3a1.5 1.5 0 0 1-1.6 1.5A16.5 16.5 0 0 1 5 5.1 1.5 1.5 0 0 1 6.6 3.5zM15 3.5l5 5M20 3.5l-5 5"
+                        : root.line.kind == 8 ? "M4 5.5h16v10H9.5L5 19.5v-4H4zM8 9.5h8M8 12.5h5"
                         : root.line.kind == 6 ? "M4 7h9M17 7h3M15 5v4M4 17h3M11 17h9M9 15v4"
                         : "M10.5 4a6.5 6.5 0 1 0 0 13a6.5 6.5 0 1 0 0-13M15.5 15.5L20 20";
                 }
@@ -457,6 +489,13 @@ export component Phone inherits Window {
     in property <string> people-title;
     in property <bool> only-people;
     in property <[PersonRow]> people-all;
+    // Who called and was not called back, while nothing is typed, where the
+    // people stand; the newest lowest.
+    in property <[PersonRow]> missed;
+    in property <string> missed-title;
+    // Who wrote and is not read yet, likewise; the newest lowest.
+    in property <[PersonRow]> texts;
+    in property <string> texts-title;
     in property <[Line]> lines;
     // The query's answers — a sum, a timer, a number, an address, a
     // settings page — by the thumb; a tap's index follows `lines`'.
@@ -504,6 +543,10 @@ export component Phone inherits Window {
     in property <string> web-lead;
     in property <string> engine-label;
     in property <[Choice]> engines;
+    // The engine chosen, named on the closed card.
+    in property <string> engine-chosen;
+    // The engines listed under the card's head, after a tap on it.
+    property <bool> engines-open;
     in property <string> suggest-label;
     in property <string> suggest-note;
     in property <[Choice]> suggest;
@@ -532,6 +575,10 @@ export component Phone inherits Window {
     // The settings' rows for a row's tap, and the first screen again.
     in property <string> tap-label;
     in property <[Choice]> tap;
+    // When the window turns sideways with the phone.
+    in property <string> turn-label;
+    in property <string> turn-note;
+    in property <[Choice]> turn;
     in property <string> intro-label;
     in property <string> carry-label;
     in property <string> carry-note;
@@ -572,6 +619,18 @@ export component Phone inherits Window {
     in property <string> contacts-note;
     in property <bool> contacts-warn;
     in property <[Choice]> contacts;
+    // Scour as another app's file picker: the bar at the top, and with it
+    // the files and the menu buttons go, a picker being for picking.
+    in property <bool> picking;
+    in property <string> pick-title;
+    // The button that gives what is chosen, where more than one may be;
+    // empty where one tap gives one file.
+    in property <string> pick-give-label;
+    in property <bool> pick-ready;
+    // More than one may be chosen: each found file has a box to tick.
+    in property <bool> pick-many;
+    callback pick-cancel();
+    callback pick-give();
 
     // The field's text typed; a capsule tapped, its × pressed; Backspace
     // with the field empty.
@@ -603,6 +662,12 @@ export component Phone inherits Window {
     callback app-held(int);
     callback person(int);
     callback person-held(int);
+    callback missed-tapped(int);
+    callback missed-card(int);
+    callback missed-held(int);
+    callback texts-tapped(int);
+    callback texts-card(int);
+    callback texts-held(int);
     callback line(int);
     callback file(int);
     callback file-held(int);
@@ -625,6 +690,7 @@ export component Phone inherits Window {
     // The icon of a found file: its preview.
     callback file-peek(int);
     callback pick-tap(int);
+    callback pick-turn(int);
     callback pick-remember(int);
     callback pick-ahead(int);
     callback pick-launch(int, int);
@@ -720,6 +786,65 @@ export component Phone inherits Window {
                 height: root.top;
                 background: Theme.panel;
             }
+            // Another app asked for a file: who asked, × to give nothing, and
+            // where more than one may be given, the button that gives them.
+            if root.picking: Rectangle {
+                height: 52px;
+                background: Theme.panel;
+                Rectangle {
+                    y: parent.height - Theme.hair;
+                    height: Theme.hair;
+                    background: Theme.line-soft;
+                }
+                HorizontalLayout {
+                    padding-left: 4px;
+                    padding-right: 10px;
+                    spacing: 4px;
+                    IconButton {
+                        y: 4px;
+                        commands: "M6 6l12 12M18 6L6 18";
+                        clicked => {
+                            root.pick-cancel();
+                        }
+                    }
+                    Text {
+                        horizontal-stretch: 1;
+                        text: root.pick-title;
+                        font-size: 15px;
+                        font-weight: 600;
+                        color: Theme.ink;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                    if root.pick-give-label != "": VerticalLayout {
+                        alignment: center;
+                        Rectangle {
+                            width: give-text.preferred-width + 32px;
+                            height: 38px;
+                            border-radius: 8px;
+                            background: give.pressed && root.pick-ready ? Theme.hover : root.pick-ready ? Theme.panel-2 : transparent;
+                            border-width: root.pick-ready ? Theme.hair : 0;
+                            border-color: Theme.line;
+                            give := TouchArea {
+                                enabled: root.pick-ready;
+                                clicked => {
+                                    root.pick-give();
+                                }
+                            }
+                            give-text := Text {
+                                width: parent.width;
+                                height: parent.height;
+                                horizontal-alignment: center;
+                                vertical-alignment: center;
+                                text: root.pick-give-label;
+                                font-size: 14px;
+                                font-weight: 600;
+                                color: root.pick-ready ? Theme.ink : Theme.ink-3;
+                            }
+                        }
+                    }
+                }
+            }
             // The rows, anchored to what is below them.
             Rectangle {
                 vertical-stretch: 1;
@@ -765,6 +890,7 @@ export component Phone inherits Window {
                             file: f;
                             index: i;
                             peekable: true;
+                            checkable: root.pick-many;
                             tapped(n) => {
                                 root.file(n);
                             }
@@ -793,7 +919,7 @@ export component Phone inherits Window {
                         // the field is empty and being typed in.
                         if !root.query-on && input.has-focus && root.past.length > 0: VerticalLayout {
                             Rectangle {
-                                height: 36px;
+                                height: 28px;
                                 background: Theme.panel;
                                 HorizontalLayout {
                                     padding-left: 16px;
@@ -1002,7 +1128,7 @@ export component Phone inherits Window {
                             vertical-alignment: center;
                         }
                     }
-                    IconButton {
+                    if !root.picking: IconButton {
                         width: 40px;
                         height: 32px;
                         border-radius: 8px;
@@ -1011,7 +1137,7 @@ export component Phone inherits Window {
                             root.files();
                         }
                     }
-                    IconButton {
+                    if !root.picking: IconButton {
                         width: 40px;
                         height: 32px;
                         border-radius: 8px;
@@ -1019,6 +1145,74 @@ export component Phone inherits Window {
                         clicked => {
                             root.menu();
                         }
+                    }
+                }
+            }
+            // Who wrote, above who called.
+            if root.texts.length > 0 && !root.only-apps && !root.only-people: VerticalLayout {
+                Rectangle {
+                    height: 26px;
+                    background: Theme.panel;
+                    Rectangle {
+                        y: 0;
+                        height: Theme.hair;
+                        background: Theme.line;
+                    }
+                    Text {
+                        x: 16px;
+                        width: parent.width - 32px;
+                        height: parent.height;
+                        text: root.texts-title;
+                        font-size: 11.5px;
+                        font-weight: 600;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                    }
+                }
+                for p in root.texts: PersonItem {
+                    person: p;
+                    tapped(n) => {
+                        root.texts-tapped(n);
+                    }
+                    card(n) => {
+                        root.texts-card(n);
+                    }
+                    held(n) => {
+                        root.texts-held(n);
+                    }
+                }
+            }
+            // Who called, in the people's place while nothing is typed.
+            if root.missed.length > 0 && !root.only-apps && !root.only-people: VerticalLayout {
+                Rectangle {
+                    height: 26px;
+                    background: Theme.panel;
+                    Rectangle {
+                        y: 0;
+                        height: Theme.hair;
+                        background: Theme.line;
+                    }
+                    Text {
+                        x: 16px;
+                        width: parent.width - 32px;
+                        height: parent.height;
+                        text: root.missed-title;
+                        font-size: 11.5px;
+                        font-weight: 600;
+                        color: Theme.ink-3;
+                        vertical-alignment: center;
+                    }
+                }
+                for p in root.missed: PersonItem {
+                    person: p;
+                    tapped(n) => {
+                        root.missed-tapped(n);
+                    }
+                    card(n) => {
+                        root.missed-card(n);
+                    }
+                    held(n) => {
+                        root.missed-held(n);
                     }
                 }
             }
@@ -1541,14 +1735,50 @@ export component Phone inherits Window {
                         height: card.preferred-height;
                         card := VerticalLayout {
                             padding: 2px;
-                            VerticalLayout {
-                                padding: 12px;
-                                spacing: 8px;
-                                Text {
-                                    text: root.engine-label;
-                                    font-size: 15px;
-                                    color: Theme.ink;
+                            // The head: the setting and the engine chosen; a
+                            // tap lists the others under it, a pick closes it.
+                            Rectangle {
+                                height: 52px;
+                                border-radius: 7px;
+                                background: head.pressed ? Theme.hover : transparent;
+                                head := TouchArea {
+                                    clicked => {
+                                        root.engines-open = !root.engines-open;
+                                    }
                                 }
+                                HorizontalLayout {
+                                    padding-left: 12px;
+                                    padding-right: 10px;
+                                    spacing: 8px;
+                                    Text {
+                                        text: root.engine-label;
+                                        font-size: 15px;
+                                        color: Theme.ink;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 0;
+                                    }
+                                    Text {
+                                        text: root.engine-chosen;
+                                        font-size: 14px;
+                                        color: Theme.ink-2;
+                                        vertical-alignment: center;
+                                        horizontal-alignment: right;
+                                        horizontal-stretch: 1;
+                                        overflow: elide;
+                                    }
+                                    VerticalLayout {
+                                        alignment: center;
+                                        Glyph {
+                                            commands: root.engines-open ? "M6 15l6-6 6 6" : "M6 9l6 6 6-6";
+                                        }
+                                    }
+                                }
+                            }
+                            if root.engines-open: VerticalLayout {
+                                padding-left: 12px;
+                                padding-right: 12px;
+                                padding-bottom: 12px;
+                                spacing: 8px;
                                 for e[i] in root.engines: Rectangle {
                                     height: 44px;
                                     border-radius: 7px;
@@ -1557,6 +1787,7 @@ export component Phone inherits Window {
                                     background: e.on ? Theme.panel-2 : pick.pressed ? Theme.hover : transparent;
                                     pick := TouchArea {
                                         clicked => {
+                                            root.engines-open = false;
                                             root.pick-engine(i);
                                         }
                                     }
@@ -1622,6 +1853,37 @@ export component Phone inherits Window {
                                 choices: root.tap;
                                 picked(i) => {
                                     root.pick-tap(i);
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        height: 16px;
+                    }
+                    Rectangle {
+                        border-radius: 8px;
+                        border-width: Theme.hair;
+                        border-color: Theme.line;
+                        background: Theme.panel;
+                        height: turns.preferred-height;
+                        turns := VerticalLayout {
+                            padding: 14px;
+                            spacing: 8px;
+                            Text {
+                                text: root.turn-label;
+                                font-size: 15px;
+                                color: Theme.ink;
+                            }
+                            Text {
+                                text: root.turn-note;
+                                font-size: 12.5px;
+                                color: Theme.ink-3;
+                                wrap: word-wrap;
+                            }
+                            Segment {
+                                choices: root.turn;
+                                picked(i) => {
+                                    root.pick-turn(i);
                                 }
                             }
                         }

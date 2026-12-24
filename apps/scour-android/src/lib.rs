@@ -28,6 +28,7 @@ mod add;
 mod answers;
 mod apps;
 mod book;
+mod calls;
 mod capsules;
 mod carry;
 mod field;
@@ -38,12 +39,16 @@ mod own;
 mod past;
 mod peek;
 mod people;
+mod pick;
 mod reach;
 mod service;
 mod settings;
+#[cfg(target_os = "android")]
+mod shelf;
 #[cfg(not(target_os = "android"))]
 mod snap;
 mod text;
+mod texts;
 mod theme;
 mod thumbs;
 mod web;
@@ -89,6 +94,8 @@ const KEYBOARD: Duration = Duration::from_millis(60);
 const CHIPS: usize = 4;
 /// The service is asked how far the index is this often.
 const TICK: Duration = Duration::from_secs(2);
+/// How long the first tick asks again for a service still starting.
+const STARTING: Duration = Duration::from_secs(3);
 /// The empty query's files: the newest, none hidden.
 const HOME: &str = "file: !path:/.";
 /// What a found file's menu offers on a phone, out of the desktop's table:
@@ -200,6 +207,8 @@ struct State {
     status: Option<scour_core::Status>,
     /// All files may be read.
     access: bool,
+    /// The notifications' listener is allowed, as last asked.
+    belled: bool,
     /// The found file shown whole.
     peek: Option<peek::Peeked>,
     /// The status line's clock.
@@ -214,6 +223,12 @@ struct State {
     chips: Vec<String>,
     /// The address book, when it is searched.
     book: book::Book,
+    /// The missed calls, counted or read.
+    calls: calls::Calls,
+    /// The messages not yet read, counted or read.
+    texts: texts::Texts,
+    /// Another app's request for a file, while Scour is its picker.
+    pick: Option<pick::Picking>,
 }
 
 /// The reading of a `content:` query, as the status line says it.
@@ -270,7 +285,16 @@ pub fn run() -> Result<(), slint::PlatformError> {
     }
     service::start();
     let window = Phone::new()?;
-    setup(&window, true);
+    #[cfg(target_os = "android")]
+    first_frame(&window);
+    let asked = scour_device::asked();
+    let picking = asked.is_some();
+    setup(&window, true, asked);
+    // The picker's query is its own, not the empty one the status tick
+    // asks for: asked here, and again by the tick until the service answers.
+    if picking {
+        ask_files(&window);
+    }
     // Under the first screen the keyboard would cover its button; and it
     // stays down when the setting says so.
     if !window.get_welcome() && with(|s| s.settings.keyboard).unwrap_or(true) {
@@ -279,14 +303,72 @@ pub fn run() -> Result<(), slint::PlatformError> {
     window.run()
 }
 
+/// When Rust was first entered: the activity's glue calls `android_main`.
+#[cfg(target_os = "android")]
+static ENTERED: std::sync::OnceLock<std::time::Instant> = std::sync::OnceLock::new();
+
+/// A surface the system gave has had no frame yet: the activity keeps the
+/// start screen over it until told (`scour_device::drawn`, `Scour.java`).
+#[cfg(target_os = "android")]
+static OWED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(true);
+
+/// The activity told of each new surface's first frame; and when the very
+/// first was drawn, in the log: from the process's start, what a person
+/// waits from the tap with the system's own start counted, and from Rust's
+/// entry, what is Scour's.
+#[cfg(target_os = "android")]
+fn first_frame(window: &Phone) {
+    let mut drawn = false;
+    let set = window.window().set_rendering_notifier(move |state, _| {
+        if !matches!(state, slint::RenderingState::AfterRendering) {
+            return;
+        }
+        if OWED.swap(false, std::sync::atomic::Ordering::Relaxed) {
+            scour_device::drawn();
+        }
+        if drawn {
+            return;
+        }
+        drawn = true;
+        let entered = ENTERED.get().map_or(0, |t| t.elapsed().as_millis());
+        let started = since_start_ms().map_or("?".to_owned(), |ms| ms.to_string());
+        eprintln!(
+            "scour: the first frame drawn {started} ms after the process started, \
+             {entered} ms after Rust was entered"
+        );
+    });
+    if let Err(e) = set {
+        eprintln!("scour: the first frame will not be timed: {e}");
+    }
+}
+
+/// Milliseconds since this process was forked: its start, in the kernel's
+/// ticks of a hundredth of a second (`USER_HZ`), against the time since boot.
+#[cfg(target_os = "android")]
+fn since_start_ms() -> Option<u64> {
+    let stat = std::fs::read_to_string("/proc/self/stat").ok()?;
+    // After the name, which may hold spaces: the state is field 3, the
+    // start field 22.
+    let rest = &stat[stat.rfind(')')? + 2..];
+    let ticks: u64 = rest.split(' ').nth(19)?.parse().ok()?;
+    let uptime = std::fs::read_to_string("/proc/uptime").ok()?;
+    let up: f64 = uptime.split(' ').next()?.parse().ok()?;
+    Some(((up * 1000.0) as u64).saturating_sub(ticks * 10))
+}
+
 /// Everything but running: the palette, the words, the state, the wiring, and
 /// the applications read — on a thread of their own when `threaded`.
-fn setup(window: &Phone, threaded: bool) {
+fn setup(window: &Phone, threaded: bool, asked: Option<scour_device::Asked>) {
     theme::fill(window);
     let home = scour_device::home();
-    let contacts = scour_device::contacts_allowed();
+    // A picker reads no address book: it gives files.
+    let contacts = scour_device::contacts_allowed() && asked.is_none();
+    let logged = scour_device::calls_allowed() && asked.is_none();
+    let inbox = scour_device::texts_allowed() && asked.is_none();
     let mut settings = Settings::load(&home);
-    if book::seen(&mut settings, contacts) {
+    let book_seen = book::seen(&mut settings, contacts);
+    let calls_seen = calls::seen(&mut settings, logged);
+    if texts::seen(&mut settings, inbox) || calls_seen || book_seen {
         settings.save(&home);
     }
     let state = State {
@@ -322,6 +404,7 @@ fn setup(window: &Phone, threaded: bool) {
         thumbs: thumbs::Thumbs::default(),
         status: None,
         access: scour_device::all_files(),
+        belled: false,
         peek: None,
         ticking: None,
         held: None,
@@ -330,6 +413,9 @@ fn setup(window: &Phone, threaded: bool) {
         backed: None,
         chips: Vec::new(),
         book: book::Book::new(contacts),
+        calls: calls::Calls::new(logged),
+        texts: texts::Texts::new(inbox),
+        pick: None,
     };
     STATE.with(|s| *s.borrow_mut() = Some(state));
     if let Some(rows) = with(|s| s.rows_found.clone()) {
@@ -343,12 +429,22 @@ fn setup(window: &Phone, threaded: bool) {
     book::wire(window);
     reach::wire(window);
     book::fill(window);
-    if threaded {
-        book::load(window);
-    } else {
-        with(book::load_now);
+    // A picker has nothing of the launcher's: no applications, no people,
+    // no first screen over the files — the status line says when access is
+    // missing.
+    let picking = asked.is_some();
+    if !picking {
+        if threaded {
+            book::load(window);
+            calls::load(window);
+            texts::load(window);
+        } else {
+            with(book::load_now);
+            with(calls::load_now);
+            with(texts::load_now);
+        }
     }
-    if with(|s| !s.access || !s.settings.welcomed) == Some(true) {
+    if !picking && with(|s| !s.access || !s.settings.welcomed) == Some(true) {
         open_welcome(window);
     }
     if threaded {
@@ -362,7 +458,22 @@ fn setup(window: &Phone, threaded: bool) {
         with(|s| s.ticking = Some(timer));
         tick(window);
     }
-    if threaded {
+    if !picking {
+        if threaded {
+            let weak = window.as_weak();
+            scour_device::on_bells(move || {
+                let _ = weak.upgrade_in_event_loop(|w| ring(&w));
+            });
+        }
+        with(|s| {
+            s.apps.bells = scour_device::bells();
+            s.calls.counted = scour_device::missed_waiting();
+            s.texts.counted = scour_device::texts_waiting();
+        });
+    }
+    if picking {
+        // No applications to list.
+    } else if threaded {
         list(window);
     } else {
         let (installed, roles) = apps::listed();
@@ -374,13 +485,18 @@ fn setup(window: &Phone, threaded: bool) {
             s.listed = Some(Instant::now());
         });
     }
+    if let Some(asked) = asked {
+        pick::begin(window, asked);
+    }
     if let Ok(q) = std::env::var("SCOUR_PHONE_QUERY") {
         let (name, row) = field::split(&q);
         with(|s| s.query = field::merged(&field::tidy(&name), row.as_ref()).0);
     }
     if threaded {
         past::load(window);
-        kept::ahead(with(|s| s.settings.ahead).unwrap_or(true));
+        if !picking {
+            kept::ahead(with(|s| s.settings.ahead).unwrap_or(true));
+        }
         reach::tell(window);
     }
     draw_field(window);
@@ -391,10 +507,23 @@ fn setup(window: &Phone, threaded: bool) {
 #[cfg(target_os = "android")]
 #[unsafe(no_mangle)]
 fn android_main(app: slint::android::AndroidApp) {
+    let _ = ENTERED.set(std::time::Instant::now());
     to_logcat();
     let activity = app.clone();
     scour_device::set_activity(move || activity.activity_as_ptr());
-    if let Err(e) = slint::android::init(app) {
+    let out_of_sight = |event: &slint::android::android_activity::PollEvent<'_>| {
+        use slint::android::android_activity::{MainEvent, PollEvent};
+        match event {
+            PollEvent::Main(MainEvent::Stop | MainEvent::LowMemory) => {
+                let _ = slint::invoke_from_event_loop(let_go);
+            }
+            PollEvent::Main(MainEvent::InitWindow { .. }) => {
+                OWED.store(true, std::sync::atomic::Ordering::Relaxed);
+            }
+            _ => {}
+        }
+    };
+    if let Err(e) = slint::android::init_with_event_listener(app, out_of_sight) {
         eprintln!("scour: the window could not start: {e}");
         return;
     }
@@ -406,6 +535,22 @@ fn android_main(app: slint::android::AndroidApp) {
     if let Err(e) = run() {
         eprintln!("scour: {e}");
     }
+}
+
+/// Out of sight, or the system short of memory: what is kept only to be
+/// quick again is let go of — pictures, icons, documents' text read out of
+/// its blocks. What the screen holds stays.
+#[cfg(target_os = "android")]
+fn let_go() {
+    with(|s| {
+        s.thumbs.let_go();
+        s.apps.keep_icons_of(&[]);
+    });
+    std::thread::spawn(|| {
+        scourd::keep_texts();
+        scourd::let_go_of_texts();
+        scour_device::collect();
+    });
 }
 
 /// What Scour writes to stdout and stderr, a panic's message too, sent to
@@ -456,6 +601,11 @@ fn label(w: &Phone) {
         w.set_engine_label(t.get("Search engine").into());
         w.set_suggest_label(t.get("Suggestions while typing").into());
         w.set_tap_label(t.get("Tapping a found file").into());
+        w.set_turn_label(t.get("Turning sideways").into());
+        w.set_turn_note(
+            t.get("Large screens: a tablet or an opened foldable turns, a phone stays upright.")
+                .into(),
+        );
         w.set_launch_title(t.get("Applications").into());
         w.set_launch_lead(
             t.get("What the strip shows, and the apps hidden or kept out of it; an app's own, from a long press on it.")
@@ -511,6 +661,13 @@ fn settings_page(w: &Phone) {
                 .into(),
             on: own.is_some(),
         });
+        w.set_engine_chosen(
+            engines
+                .iter()
+                .find(|c| c.on)
+                .map(|c| c.label.clone())
+                .unwrap_or_default(),
+        );
         w.set_engines(model(engines));
         w.set_suggest(model(vec![
             Choice {
@@ -542,6 +699,16 @@ fn settings_page(w: &Phone) {
                 on: !s.settings.peek_on_tap,
             },
         ]));
+        w.set_turn(model(
+            settings::TURNS
+                .iter()
+                .zip(["Large screens", "Never", "Always"])
+                .map(|(id, label)| Choice {
+                    label: t.get(label).into(),
+                    on: s.settings.turn == *id,
+                })
+                .collect(),
+        ));
         w.set_remember(model(vec![
             Choice {
                 label: t.get("On").into(),
@@ -624,6 +791,44 @@ fn settings_page(w: &Phone) {
                 label: t.get("Keyboard up at start").into(),
                 note: SharedString::default(),
                 choices: model(on_off(s.settings.keyboard)),
+            },
+            Setting {
+                label: t.get("Notifications counted on icons").into(),
+                note: if s.belled {
+                    t.get("Only how many is read, never what a notification says.")
+                } else {
+                    t.get("Android has to allow it first: On opens that page.")
+                }
+                .into(),
+                choices: model(on_off(s.settings.badges && s.belled)),
+            },
+            Setting {
+                label: t.get("Missed calls").into(),
+                note: calls::said(s).into(),
+                choices: model(
+                    settings::MISSED
+                        .iter()
+                        .zip(["Who called", "How many", "Off"])
+                        .map(|(id, label)| Choice {
+                            label: t.get(label).into(),
+                            on: s.settings.missed == *id,
+                        })
+                        .collect(),
+                ),
+            },
+            Setting {
+                label: t.get("Unread messages").into(),
+                note: texts::said(s).into(),
+                choices: model(
+                    settings::MISSED
+                        .iter()
+                        .zip(["Who wrote", "How many", "Off"])
+                        .map(|(id, label)| Choice {
+                            label: t.get(label).into(),
+                            on: s.settings.texts == *id,
+                        })
+                        .collect(),
+                ),
             },
         ]));
         let named = |ids: &[String]| -> Vec<SharedString> {
@@ -980,6 +1185,10 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_file(move |i| {
         let Some(w) = weak.upgrade() else { return };
+        if pick::picking() {
+            pick::tapped(&w, i as usize);
+            return;
+        }
         past::remember(&w);
         let at = i as usize;
         let Some(Some((hit, peeks))) =
@@ -1005,7 +1214,25 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_file_held(move |i| {
         if let Some(w) = weak.upgrade() {
-            menu_sheet(&w, i as usize);
+            // A picker's long press looks before choosing: no menu of what
+            // else a file could have done to it.
+            if pick::picking() {
+                peek::open(&w, i as usize);
+            } else {
+                menu_sheet(&w, i as usize);
+            }
+        }
+    });
+    let weak = w.as_weak();
+    w.on_pick_cancel(move || {
+        if weak.upgrade().is_some() {
+            pick::cancel();
+        }
+    });
+    let weak = w.as_weak();
+    w.on_pick_give(move || {
+        if let Some(w) = weak.upgrade() {
+            pick::give(&w);
         }
     });
     let weak = w.as_weak();
@@ -1064,6 +1291,10 @@ fn wire(w: &Phone) {
         } else if w.get_page() != 0 {
             w.set_page(0);
             w.invoke_focus_query();
+        } else if pick::picking() {
+            // Back out of a picker gives nothing: the query is not cleared
+            // first, as the launcher's is.
+            pick::cancel();
         } else if with(|s| !s.query.is_empty()) == Some(true) {
             // The files found for it go too, as when the query is typed away.
             set_query(&w, String::new());
@@ -1134,6 +1365,19 @@ fn wire(w: &Phone) {
         settings_page(&w);
     });
     let weak = w.as_weak();
+    w.on_pick_turn(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        let Some(how) = settings::TURNS.get(usize::try_from(i).unwrap_or(0)) else {
+            return;
+        };
+        with(|s| {
+            s.settings.turn = (*how).to_owned();
+            s.settings.save(&s.home);
+        });
+        scour_device::set_turning(how);
+        settings_page(&w);
+    });
+    let weak = w.as_weak();
     w.on_pick_remember(move |i| {
         let Some(w) = weak.upgrade() else { return };
         with(|s| {
@@ -1156,6 +1400,16 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_pick_launch(move |row, i| {
         let Some(w) = weak.upgrade() else { return };
+        if row == 4 {
+            calls::chose(&w, usize::try_from(i).unwrap_or(0));
+            settings_page(&w);
+            return;
+        }
+        if row == 5 {
+            texts::chose(&w, usize::try_from(i).unwrap_or(0));
+            settings_page(&w);
+            return;
+        }
         with(|s| {
             let i = usize::try_from(i).unwrap_or(0);
             match row {
@@ -1165,10 +1419,18 @@ fn wire(w: &Phone) {
                     }
                 }
                 1 => s.settings.open_alone = i == 0,
-                _ => s.settings.keyboard = i == 0,
+                2 => s.settings.keyboard = i == 0,
+                _ => s.settings.badges = i == 0,
             }
             s.settings.save(&s.home);
+            // On, and not yet allowed: the system's page that allows it.
+            if row == 3 && i == 0 && !s.belled {
+                let _ = scour_device::ask_bells();
+            }
         });
+        if row == 3 {
+            scour_device::want_bells();
+        }
         settings_page(&w);
         show(&w);
     });
@@ -1273,6 +1535,32 @@ fn wire(w: &Phone) {
     w.on_person_held(move |at| {
         if let Some(w) = weak.upgrade() {
             book::held(&w, at as usize);
+        }
+    });
+    w.on_missed_tapped(|at| calls::tap(at as usize));
+    let weak = w.as_weak();
+    w.on_missed_card(move |at| {
+        if let Some(w) = weak.upgrade() {
+            calls::card(&w, at as usize);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_missed_held(move |at| {
+        if let Some(w) = weak.upgrade() {
+            calls::held(&w, at as usize);
+        }
+    });
+    w.on_texts_tapped(|at| texts::tap(at as usize));
+    let weak = w.as_weak();
+    w.on_texts_card(move |at| {
+        if let Some(w) = weak.upgrade() {
+            texts::card(&w, at as usize);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_texts_held(move |at| {
+        if let Some(w) = weak.upgrade() {
+            texts::held(&w, at as usize);
         }
     });
     let weak = w.as_weak();
@@ -1793,6 +2081,9 @@ fn wire_files(w: &Phone) {
 /// Reads the applications on a thread of its own: drawing a hundred icons the
 /// first time takes the phone a moment.
 fn list(w: &Phone) {
+    if pick::picking() {
+        return;
+    }
     with(|s| s.listed = Some(Instant::now()));
     let weak = w.as_weak();
     std::thread::spawn(move || {
@@ -1814,7 +2105,8 @@ fn show(w: &Phone) {
     let Some((only, cells, heads, lines, wanted, (above, everyone, people_only, named))) =
         with(|s| {
             let people = book::rows(s);
-            let (only, apps) = if people.2 {
+            let picking = s.pick.is_some();
+            let (only, apps) = if people.2 || picking {
                 (false, Vec::new())
             } else {
                 s.apps.pick(
@@ -1835,9 +2127,12 @@ fn show(w: &Phone) {
                 .enumerate()
                 .map(|(i, a)| s.apps.cell(i, a))
                 .collect();
+            if !only {
+                s.apps.keep_icons_of(&apps);
+            }
             // Every application a tap away from the empty query, the strip's
             // last place whether anything was started from here or not.
-            if !only && !people.2 && s.query.trim().is_empty() {
+            if !only && !people.2 && !picking && s.query.trim().is_empty() {
                 cells.push(Apps::all_cell(s.words.get("All apps")));
             }
             let suggested = if s.suggested.0 == s.query.trim() {
@@ -1846,7 +2141,7 @@ fn show(w: &Phone) {
                 Vec::new()
             };
             let found = apps.len() + usize::try_from(s.total).unwrap_or(usize::MAX) + people.3;
-            s.rows = if people.2 {
+            s.rows = if people.2 || picking {
                 Vec::new()
             } else {
                 web::rows(&s.query, found, &s.settings, &suggested, &s.words)
@@ -1857,6 +2152,12 @@ fn show(w: &Phone) {
             // settings page go nowhere.
             if book::quiet(s) {
                 s.rows.retain(|r| !r.does.outward());
+            }
+            if let Some(r) = texts::line(s) {
+                s.rows.push(r);
+            }
+            if let Some(r) = calls::line(s) {
+                s.rows.push(r);
             }
             // The web's rows with the files, the answers after them: the
             // two lists draw them in this order, a tap's index across both.
@@ -1871,6 +2172,7 @@ fn show(w: &Phone) {
                     .iter()
                     .map(|h| {
                         let mut row = found::row(h, &s.words, &volumes, now);
+                        row.chosen = pick::chosen(s, h);
                         if let Some(img) = s.thumbs.get(&h.path) {
                             row.thumb = img;
                             row.thumbed = true;
@@ -1901,6 +2203,16 @@ fn show(w: &Phone) {
         return;
     };
     let _ = named;
+    let missed = with(calls::rows).unwrap_or_default();
+    w.set_missed(model(missed));
+    if let Some(t) = with(|s| s.words.get("Missed calls")) {
+        w.set_missed_title(t.into());
+    }
+    let unread = with(texts::rows).unwrap_or_default();
+    w.set_texts(model(unread));
+    if let Some(t) = with(|s| s.words.get("Unread messages")) {
+        w.set_texts_title(t.into());
+    }
     let nobody = above.is_empty() && everyone.is_empty();
     w.set_people(model(above));
     w.set_people_all(model(everyone));
@@ -2220,14 +2532,72 @@ fn took_said(t: &Words, took: Duration) -> String {
 
 /// Every `TICK`: how far the index is, and whether access was given in the
 /// meantime — then the index is walked again, as it could not be before.
+/// The notifications' counts changed: read again, and the numbers on the
+/// icons in sight put right where they differ, nothing else drawn again.
+fn ring(w: &Phone) {
+    calls::rang(w);
+    texts::rang(w);
+    let Some(badges) = with(|s| {
+        s.apps.bells = scour_device::bells();
+        s.shown.iter().map(|a| s.apps.badge(a)).collect::<Vec<_>>()
+    }) else {
+        return;
+    };
+    let put = |cells: &ModelRc<AppCell>| {
+        for k in 0..cells.row_count() {
+            let Some(mut c) = cells.row_data(k) else {
+                continue;
+            };
+            let Some(b) = usize::try_from(c.at).ok().and_then(|at| badges.get(at)) else {
+                continue;
+            };
+            if !c.all && c.badge != *b {
+                c.badge = b.clone();
+                cells.set_row_data(k, c);
+            }
+        }
+    };
+    put(&w.get_strip());
+    let grid = w.get_grid();
+    for r in 0..grid.row_count() {
+        if let Some(row) = grid.row_data(r) {
+            put(&row.cells);
+        }
+    }
+}
+
 fn tick(w: &Phone) {
     let weak = w.as_weak();
+    // Never answered yet: the service is still starting. The first tick
+    // came before it listened, and the newest files waited for the next one,
+    // two seconds of an empty list (7 December); it is asked again soon.
+    static ONCE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+    let starting = with(|s| s.status.is_none()).unwrap_or(false)
+        && !ONCE.swap(true, std::sync::atomic::Ordering::Relaxed);
     std::thread::spawn(move || {
-        let status = found::status();
+        let mut status = found::status();
+        let since = Instant::now();
+        while status.is_none() && starting && since.elapsed() < STARTING {
+            std::thread::sleep(Duration::from_millis(50));
+            status = found::status();
+        }
+        if status.is_none() {
+            service::again();
+        }
         let access = scour_device::all_files();
         let readable = scour_device::contacts_allowed();
+        let logged = scour_device::calls_allowed();
+        let inbox = scour_device::texts_allowed();
+        let front = scour_device::in_front();
+        let belled = scour_device::bells_allowed();
         let _ = weak.upgrade_in_event_loop(move |w| {
             book::ticked(&w, readable);
+            calls::ticked(&w, logged, front);
+            texts::ticked(&w, inbox, front);
+            let turned = with(|s| std::mem::replace(&mut s.belled, belled) != belled);
+            if turned == Some(true) && w.get_page() == 1 {
+                settings_page(&w);
+            }
             let Some((given, moved)) = with(|s| {
                 let given = access && !s.access;
                 s.access = access;
@@ -2274,7 +2644,8 @@ fn tick(w: &Phone) {
             }
             // The newest files change as the index fills: asked again on
             // the empty query's screen, left alone under a typed one.
-            let empty = with(|s| s.query.trim().is_empty()) == Some(true);
+            // A query asked before the service answered is asked again.
+            let empty = with(|s| s.query.trim().is_empty() || !s.answered) == Some(true);
             if (given || moved) && empty && w.get_page() == 0 {
                 ask_files(&w);
             } else {
@@ -2385,6 +2756,9 @@ fn wire_peek(w: &Phone) {
 
 /// A found file's menu: the desktop's table, what a phone can do of it.
 fn menu_sheet(w: &Phone, at: usize) {
+    if pick::picking() {
+        return;
+    }
     let sheet = with(|s| {
         let hit = s.hits.get(at)?.clone();
         let name = Path::new(&hit.path)
@@ -2429,6 +2803,7 @@ fn menu_act(w: &Phone, at: usize, hit: &Hit, id: &str) {
             && scour_archive::format_of(&path).ok().flatten().is_some()
     };
     match id {
+        "pick" => pick::tapped(w, at),
         "open" if hit.is_dir || archive() => explorer(w, &path),
         "open" => {
             let _ = scour_device::open_file(&path);
@@ -2833,6 +3208,7 @@ fn carry_read(w: &Phone) {
                 s.suggested = (String::new(), Vec::new());
                 s.settings.save(&s.home);
                 s.apps.own.save(&s.home);
+                scour_device::set_turning(&s.settings.turn);
                 ("Read: the choices here are the file's.", true)
             }
         };
@@ -2911,6 +3287,8 @@ fn line(w: &Phone, i: usize) {
         Does::Open(url) => scour_device::open(&url),
         Does::Timer(seconds) => scour_device::set_timer(seconds),
         Does::Dial(number) => scour_device::dial(&number),
+        Does::Calls => scour_device::open_calls(),
+        Does::Texts => scour_device::open_texts(),
         // A page this phone does not have opens the settings' first.
         Does::Settings(action) => scour_device::open_settings(action)
             .or_else(|_| scour_device::open_settings("android.settings.SETTINGS")),

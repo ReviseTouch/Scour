@@ -72,7 +72,7 @@ One APK, one process, two halves joined by the socket they already speak:
 |---|---|
 | backend | `backend-android-activity-06` (android-activity 0.6), Slint's own; the window's pin, `=1.19.1`, has it |
 | entry | the crate is a `cdylib`; `#[unsafe(no_mangle)] fn android_main(app: slint::android::AndroidApp)` calls `slint::android::init(app)` |
-| activity | `android.app.NativeActivity` or a subclass; no Gradle needed for that |
+| activity | `android.app.NativeActivity` or a subclass; no Gradle needed for that. As built (7 December): `Scour.java`, a subclass that holds the report of a new surface's first redraw until the library has drawn on it (`scour_device::drawn`, at most 1.5 s). Without it the system took its start screen away while the surface was empty, and HyperOS's launcher icon, grown to the window, showed for ~260 ms. The manifest keeps `android.app.NativeActivity` as an alias, so home-screen shortcuts made before still open it; NativeActivity reads `android.app.lib_name` from the component it was started by, so the alias carries it too |
 | lowest Android | Slint's floor is API 26; **Scour's is 30 (Android 11), aimed at 37** — next part |
 | renderer | **Skia only**. The Android backend depends on `i-slint-renderer-skia` and creates `SkiaRenderer` itself; the software renderer the desktop chose is not offered there |
 | build | `cargo-apk`, `cargo-apk2`, xbuild (from git; the crates.io 0.2.0 is stale), or `cargo-ndk` inside a Gradle project — the last one, since the defaults need Java classes (§6). The Skia build wants clang on the host; Slint's prebuilt Skia needs NDK r30 or newer, else `FORCE_SKIA_BUILD=1`: with r28.2 the APK built and the activity died at `dlopen`, `_ZNSt6__ndk113__hash_memoryEPKvm` missing from that libc++. The library is linked against the floor (API 30). This machine has the SDK (platforms up to 37), NDK r27, r28.2 and r30, `cargo-ndk`, `adb`, an emulator and the Android Rust targets |
@@ -140,10 +140,83 @@ What the new versions ask of the app:
   up), a row. Slint fixed it after 1.19.1 (slint-ui/slint #14881);
   `scripts/android-apk` lays that change, `apps/scour-android/slint-touch-cancel.diff`,
   over the phone's build until a Slint that has it.
+- **The keyboard's first frame.** As the keyboard starts to open, Android
+  gives the decor's insets listener where the animation will end before the
+  animation's first frame. Slint 1.19.1 sent both on: the window was drawn
+  once with the keyboard's whole height, the content a keyboard's height up
+  for a frame, then from nothing as the keyboard rose (7 December).
+  `apps/scour-android/slint-ime-animation.diff`, laid over the Android
+  backend by the same script, sends the keyboard as the animation last drew
+  it while one runs. Measured after it, by screen recording, the content
+  moves one way only, opening and closing.
+- **Skia's GPU cache.** Slint 1.19.1 never sets its limit and nothing
+  purges it, so Skia keeps what no frame draws with up to its default,
+  256 MB, and on a phone that is RAM: a photo's preview is a texture the
+  screen's size, 12.6 MB on the POCO. `apps/scour-android/slint-gpu-cache.diff`
+  lets go of what no frame drew with for five seconds and keeps the rest to
+  24 MB: the cache goes from 18.1 back to 5.5 MB five seconds after a
+  preview closes (7 December). Tried and dropped the same day: a window
+  without a depth and stencil buffer (glutin asks 24 + 8 bits by default).
+  The screens drew the same, pixel for pixel, but the POCO's driver never
+  allocated the buffer Skia did not use, so nothing was saved.
+- **Java's garbage, collected by hand.** The system's thumbnail and decoders
+  leave bitmaps behind, a screen's size after a preview, ~10 MB after a
+  screen of new photo thumbnails; a Java heap of 4 MB would not collect for
+  a long while. The app asks for a collection when new thumbnails are made,
+  when a preview closes and when it goes to the background
+  (`scour_device::collect`): Java's bitmaps 17.6 MB -> 5.0 MB.
 - **Large screens (target 37).** On a screen 600 dp or wider the app can no
   longer refuse resizing, orientation or aspect ratio: tablets, foldables and
   landscape get the window too. The phone layout widened is enough for a
   first version.
+- **Turning sideways** (setting, §8 row 17). A phone stays upright: the
+  owner (7 December) wants no sideways phone, but a tablet or an opened
+  foldable may turn. `Scour.java` decides it: `smallestScreenWidthDp` of 600
+  and more is a large screen, read again when the configuration changes, so
+  a foldable opened turns and closed stands up. It reads `turn=` from
+  `phone.conf` itself, before the window, so the window never starts on its
+  side to be turned back; the settings page tells it a change
+  (`scour_device::set_turning`). A wide film on the whole screen turns it
+  whatever the setting (`set_landscape`, now the activity's `film`), and
+  back to the setting after.
+- **Notifications counted on icons** (setting, §8 row 18). The number of
+  notifications an application has waiting, on its icon, as launchers show
+  it (owner, 7 December). Android tells it only to a notification listener
+  the person allows in the system's settings: `Bell.java`, which counts and
+  reads no notification's words — a group's summary, what runs on (music,
+  navigation, a download) and what the application's channel keeps off its
+  icon are left out; `Notification.number` counts, else one. The channel's
+  own choice, not the ranking's `canShowBadge`, which also carries the
+  system's switch for its own launcher's dots: off on HyperOS, and with it
+  every notification was left out. A listener the system
+  keeps bound keeps its process alive, and the library's memory with it,
+  for as long as the phone is on; so it is bound only while the window
+  shows (`requestRebind` on start, `requestUnbind` on stop) and lets itself
+  go if the system binds it with no window there. `requestRebind` only
+  undoes `requestUnbind`: HyperOS refuses to bind a listener whose
+  application it may not start (`AutoStartManagerService: Reject service`,
+  at the phone's start, after a force stop or an update), and that one is
+  neither bound nor let go of, so the call did nothing and the numbers
+  never came back. If no listener is bound a second after the window
+  shows, the component is switched off and on, and the system binds it
+  again while the window is there. Each change reaches the
+  library through `Scour.rung`, a native method bound when the window
+  starts (`scour_device::on_bells`); the numbers in sight change in place.
+  The phone app's missed calls are counted apart, by the category the
+  system gives their notification (`missed_call`), whatever its channel
+  says of icons: a summary's number or its calls', the larger (§10). So
+  are the messages the messaging app the person chose says wait
+  (`Telephony.Sms.getDefaultSmsPackage`), its own notices — a progress, a
+  service, a promotion — left out.
+  The picker, a process of its own, lists no applications and counts none.
+- **Icons read by Scour, not by Slint.** `Image::load_from_path` keeps each
+  picture it loads in Slint's own cache for the life of the process, and
+  the texture drawn from it; after the whole list was left, 6.9 MB of icons
+  stayed there (heapprofd, 7 December). `apps.rs` reads the PNG itself with
+  the decoder Slint uses, so what the list lets go of is gone: 12 MB less
+  after the list was opened three times (PSS 106.7 against 118.8; malloc
+  6.5, GL 5), and no slower — 26–41 ms for the 152 icons either way, as
+  Slint's cache, smaller than the list, kept none for the next opening.
 - Android 17 also gates the local network behind `ACCESS_LOCAL_NETWORK` and
   turns on certificate transparency by default; Scour uses neither the LAN
   nor a private certificate (the update check is HTTPS to GitHub).
@@ -215,6 +288,15 @@ named, never weighed as zero — the rule `coverage` already keeps.
   and treated the same way: a hint, followed by the reconciliation pass every
   source already gets. Which non-media files MediaProvider records (folders
   holding `.nomedia`, files written by root, SD cards) is to be measured.
+  As built (7 December): the generation is the walk's pulse
+  (`scour_device::media_generation`, `Source::pulse_lasts`). Measured on a
+  POCO with `content call --method get_generation`: it survives a restart and
+  moves on a create (+1), a rename (+2) and a delete (+3), not on a write
+  appended to a file in place. A start whose generation reads what the last
+  kept walk began at does not walk (`walked-pulses` beside the index); after
+  that a moved generation walks, and the safety walk every half hour catches
+  the appends it does not count. Before, the storage was walked whole at
+  every start and once a minute, to find nothing new 59 times in 60.
 - **Not SAF.** The Storage Access Framework asks a content provider over
   binder for every folder, cannot be granted the root of internal storage or
   `Download` since Android 11, and is for "this one folder", not for an index.
@@ -253,7 +335,7 @@ through the host's JNI door (§1).
 |---|---|
 | `installed()` | `PackageManager.queryIntentActivities(Intent(MAIN).addCategory(LAUNCHER), 0)`, or `LauncherApps.getActivityList(null, user)` for each profile (work profile apps badged) |
 | `App.id` | `package/activity`, the component name: stable, and what `Runs` counts by |
-| `App.name` | `ResolveInfo.loadLabel(pm)`, in the phone's language |
+| `App.name` | `ResolveInfo.loadLabel(pm)`, in the phone's language. As built (7 December): kept in the cache's `app-names` with the APK it was read from (`ApplicationInfo.sourceDir`, new at every update) and the language and system build it was read in. A start reads again only what was installed or updated since: 155 applications in 27–53 ms, not 529, and no APK's resources opened. An updated application's icon is drawn again |
 | `App.generic` | `ApplicationInfo.getCategoryTitle(ctx, category)` (API 26): "Productivity", "Audio"… Many apps declare none: their side line is left blank by default, "Application" by setting (§8, 6). The desktop's `scour_ui::apps::about` keeps its rule; the blank is the phone face's |
 | `App.also` | the package name; the label in English where cheap |
 | `App.icon` | `loadIcon` / `getBadgedIcon` → `Drawable` drawn into a `Bitmap` → RGBA bytes → `slint::SharedPixelBuffer`. Not a path: `App.icon` gains a pixels arm, or the face asks by id |
@@ -341,7 +423,7 @@ against Android's libc was not tried.
 | `scour-config` | yes | wrong at run time: no home, so the index would go in `.` (§1) |
 | `scour-volumes`, `scour-places` | yes | answer nothing, or the desktop's folder names: Android needs `StorageManager` and `Environment.DIRECTORY_*` |
 | `scour-apps` | yes | wrong at run time: Android matches its `unix, not macos` arm and reads desktop entries that are not there — an empty list. Needs `android.rs` (§4) |
-| `scour-trash`, `scour-openers`, `scour-thumbs` | yes | freedesktop's trash, desktop entries, the XDG thumbnail cache: none exists there; MediaStore instead (§5) |
+| `scour-trash`, `scour-openers`, `scour-thumbs` | yes | freedesktop's trash, desktop entries, the XDG thumbnail cache: none exists there; MediaStore instead (§5). `scour_thumbs::kept` is the exception, as built 7 December: the rows' pictures are kept in the app's cache as WebPs (`scour_device::webp`), by path, size and change time, 48 MiB at most, those read least lately going first; one that could not be made is not tried again for a day. A start reads them back rather than making them again (27 of 27 on the test phone) |
 | `scour-preview` | yes | as it is; PDF pages through `PdfRenderer` |
 | `scour-update` | yes | runs `curl`, which Android does not have: off, or the store updates |
 | `scour-launch` | yes | unused: the service is a thread |
@@ -382,7 +464,11 @@ stored.
 | 12 | Kept current (Index) | while open and while charging | always, with a lasting notification (`specialUse`, §3) | 4A |
 | 15 | Search contacts (Contacts) | off: the address book is not read | on: people beside the files; Android asks first (§10) | — |
 | 16 | The order `app:` lists in (Applications) | by name, A to Z in the reader's alphabet | the newest installed first | — |
-| 17 | Whose files a search shows (first on the page) | the whole system | my files: without `Android/data`, `Android/obb`, thumbnails and caches | — |
+| 17 | Turning sideways (List) | on a large screen only (600 dp and wider: a tablet, a foldable opened); a phone stays upright | never; always | — |
+| 18 | Notifications counted on icons (Applications) | on, once Android allows the listener; nothing counted before | off: the listener is let go of | — |
+| 19 | Missed calls (Applications) | how many, from the phone app's notification, with the listener of 18 | who called, from the call log, a permission Android asks on that choice (§10); off | — |
+| 20 | Unread messages (Applications) | how many, from the messaging app's notification, with the listener of 18 | who wrote, from the phone's messages — sender and time, never the words — a permission Android asks on that choice (§10); off | — |
+| 21 | Whose files a search shows (first on the page) | the whole system | my files: without `Android/data`, `Android/obb`, thumbnails and caches | — |
 | — | Theme, language (Appearance) | the phone's | light, dark; Turkish, English | 4C |
 
 Decided, and not settings:
@@ -449,6 +535,11 @@ Chosen without asking, for the owner to change (5 December 2026):
     it, the files above them under "Files found", the status line its name
     and the files' count alone. A settings word only begun searches as any
     word, its pages offered at the bottom all the same.
+  - **The best lowest, everywhere** (owner, 8 December: "rehberde en iyi
+    eşleşme en alta gelsin, genel olarak aramada hep öyle olsun"): the
+    files, the people a query names and `contact:`'s list, the callers
+    waiting and the settings pages each put their best row nearest the
+    query, under the thumb, the rest above it.
   - The answers are a list of their own under the people (`answers`), the
     web's rows and suggestions staying with the files; a tap's index runs
     across both. A number written with dashes is dialled, not taken away.
@@ -549,17 +640,33 @@ Chosen without asking, for the owner to change (5 December 2026):
     controls are Slint's: play/pause, the bar dragged, where and how long,
     the sound off, the whole screen (turned on its side when the film is
     wider than tall). The first picture is a frame the system's reader
-    decodes at 1280 px, not the list's. A film that plays two and a half
+    decodes at 1280 px, not the list's: a second in, or at a tenth and then
+    a quarter of the film when that one is dark — fewer than eight in a
+    sample of one pixel in sixty-four lit past near black — as a feature
+    opens on black. It stands until the film is played or moved; the
+    player's own first frame, decoded at the start, was drawn over it and
+    a 4K feature showed a black box (7 December). A film that plays two and a half
     seconds without a frame says so, with the system's player a press away.
-    It pauses when the app is not the one in front.
+    It pauses when the app is not the one in front. The frame, the bar and
+    the lines stand in the middle of the body; a film taller than wide is
+    as tall as the bar and the lines leave (held to 62% of the body, it
+    stood at the top with a third of the screen empty under it).
   - **A sound** plays with the same player: its cover, its tags, the bar.
   - **Text** (and what the service reads as text: docx, md, srt, eml) opens
     on the first find, every line with one marked, the one stepped to edged.
+    A pinch makes the letters larger or smaller (0.8–3×, kept from file to
+    file), a double-tap 1.6× and back, the line under the fingers kept under
+    them.
   - **A PDF** is laid out whole (to 150 pages) from the pages' sizes; pages
     are drawn as they come near and let go when far. A pill says the page in
-    sight, a rail of small pages under it jumps to one and marks those with
-    a find. A double-tap opens a page alone to be zoomed, sharp at any zoom
-    (`PdfRenderer` with a matrix, the stretch in sight). A `content:`
+    sight, a rail of small pages under it jumps to one, follows the page in
+    sight and marks those with a find. A pinch (1–5×) or a double-tap (2.5×
+    where tapped, and back) zooms the pages where they are: pages, margins
+    and gaps grow alike, so the spot under the fingers stays under them, and
+    the list scrolls both ways. A quarter second after the view stops, the
+    stretch of each page in sight is drawn again at the screen's pixels
+    (`PdfRenderer` with a matrix) and laid over the page; back at the
+    screen's width those are let go. A `content:`
     search's words are found by the renderer itself
     (`PdfRenderer.Page.searchText`, Android 15): it opens on the first, each
     boxed on its page, the one stepped to edged — what the desktop's
@@ -572,10 +679,17 @@ Chosen without asking, for the owner to change (5 December 2026):
     size, dates).
   - **The bar at the bottom**: Open, Open with, Share, Show in folder,
     Delete, and `⋯` the whole menu (a folder: Open, Search here, Copy path,
-    Show in folder, Delete). A swipe sideways is the next or previous file
-    found; down, on a picture, a film or a sound, back to the list. Back
-    goes out one layer at a time: the whole screen, the facts, a zoomed
-    page, the preview.
+    Show in folder, Delete). On what stands still — a picture, a film, a
+    sound, facts that fit — a swipe sideways is the next or previous file
+    found, down back to the list. What scrolls — text, pages, a long list
+    of facts — takes no swipes: Slint's `SwipeGestureHandler` claims a move
+    whose sideways part is half its downward one, and it sits over the
+    scrolling, so a thumb's slant while reading, or the rail scrolled
+    sideways, opened another file. There the `‹ ›` at the top go from file
+    to file, and the rail is laid outside the swipe's reach. Anything long
+    has a bar at its right edge, always drawn: its thumb is its share of the
+    whole, and dragged it goes anywhere in the file at once. Back goes out
+    one layer at a time: the whole screen, the facts, the preview.
 - **A long press** opens the desktop's menu (`scour_ui::menu`), what a phone
   can do of it: Open, Open with…, Open its folder, Search this folder, Search
   the same kind, Copy the path, Copy the name, Send to…, Details, Rename…,
@@ -668,7 +782,7 @@ Chosen without asking, for the owner to change (5 December 2026):
   (`Settings::history`, `Change::remember`, at most 100). A query is
   remembered when a file it found is opened or previewed, or Enter is
   pressed, never as it is typed. With the field empty and focused, the
-  last five stand nearest the thumb, under the newest files, "Recent
+  last three, in rows 34 px tall, stand nearest the thumb, under the newest files, "Recent
   searches · Clear history" over them, each drawn as the field draws it:
   the words read inside as amber capsules, filters as capsules, plain
   words — a path among them — as they are; no raw `content:`. A quoted
@@ -887,6 +1001,61 @@ holds the rule, `the_web_is_reached_only_past_the_guard` that the app's one
 fetch stands behind it. Found on the emulator: the first rule, a person
 only when every word named them, sent `hava sule` to the engine.
 
+**Missed calls** (owner, 7 December: "how do we show missed calls; a good
+idea, fitted in well"). Who called stands where people do, while nothing
+is typed: a heading, "Missed calls", then at most three callers, the
+newest lowest, each as their row in the book when they are in it — badges,
+card and all — with "Missed · 2 times · 12 min ago" in red where the
+second place is; one not in the book by the name the phone app kept, else
+the number, else "Private number". A tap dials the number that called
+(the call is the person's to make); the circle opens their card, or for
+one not in the book what can be done; held, Call, Message, WhatsApp, Open
+the call log, Copy the number. Typed, a person who called carries the same
+red line in the people's block, whatever the words found.
+
+Two layers, setting 19:
+- **How many**, the default: no permission beyond the listener of §2,
+  which counts the phone app's notifications in the category
+  `missed_call` and reads none of their words. A line where the answers
+  stand, "4 missed calls · See them in the phone app", a tap opening its
+  list (`ACTION_VIEW` of `vnd.android.cursor.dir/calls`, else the
+  dialler). Gone with the notification: seen, called back, cleared.
+- **Who called**: the call log (`READ_CALL_LOG`), asked as contacts are —
+  the system's window on the choice, its second refusal sending to the
+  app's page, a grant seen choosing it (`calls::seen`), a settings file
+  never choosing it. The last week of calls is read (`scour_device::calls`,
+  `date>=?`, six columns) at start, when the listener's count moves, when
+  the window is back in front, and every 15 s while it is in front. A
+  missed call waits while the phone app has not marked it seen (`NEW`)
+  and no call was answered or made with that number since; a caller's are
+  one, by the number's last ten digits (`+90 532 …` is `0532 …`). The log
+  names how many calls and callers, never who. With callers shown the
+  count's line is not; with none read while the notification still
+  counts, it is.
+
+**Unread messages** (owner, 8 December: "arama bildirimi gibi sms
+bildirimi de alabilsek iyiydi"), the same two layers, setting 20, its block
+above the callers' under "Unread messages": a sender a row, "2 unread
+messages · 5 min ago" in red, the newest lowest. **How many** counts the
+notifications of the messaging app the person chose, a line opening it
+(`Intent.makeMainSelectorActivity` of `CATEGORY_APP_MESSAGING`). **Who
+wrote** reads the inbox (`READ_SMS`, `content://sms/inbox`, `read=0 AND
+date>=?`, the last week) for two columns, `address` and `date`: never a
+message's words, held by a test (`the_messages_words_are_never_read`). A
+sender is a number's last ten digits, or a name a sender gives itself (a
+bank's) as written; a tap opens the conversation with a number
+(`smsto:`), the messaging app for a name. Read in the messaging app, a
+message is no longer waiting. A person in the book whose message waits
+carries the note when typed, unless a missed call of theirs says more.
+Only the platform's messages: WhatsApp's and Telegram's are their own
+(owner, 7 December: "telefon ne destekliyorsa o olsun").
+
+Google Play gives `READ_CALL_LOG` and `READ_SMS` only to an app that is
+the phone's default dialler or messaging app: a Play build keeps the
+first layer of each. Read only, held by a
+test as the book is (`the_call_log_is_only_read`); the manifest asks to
+read it and not to write it.
+
 **Tried** on the emulator (Android 16) with five people in six accounts —
 two Google, WhatsApp, Telegram, the phone, SIM1 — two of them joined from
 two accounts: the switch and both refusals, `sukru`, `contact:`, the
@@ -927,3 +1096,115 @@ A sum, a timer or a number is not a question for the web: the row that would
 search for it is not drawn, so a number typed is not sent with the
 suggestions either.
 
+
+---
+
+## 12. Scour as another app's file picker
+
+An app that asks for a file — a browser's `<input type=file>`, a messenger's
+"attach" — can be answered by Scour: the capsules and the query language
+find it, a tap hands it back.
+
+**How it is reached.** Measured on the owner's phone (Android 16, HyperOS 3,
+Chrome 158), from a page with eight file inputs:
+
+| the input | what Chrome starts | where Scour is |
+|---|---|---|
+| no `accept`, `.pdf` with `multiple`, `.txt,.docx`, `audio/*`, `image/*,.pdf` | the system chooser | not in it. The chooser shows the camera or the recorder where they may and "Photos and videos", the photo picker's `GET_CONTENT`, and nothing else, though sixteen activities answer `GET_CONTENT */*` here; with neither it starts the photo picker without a sheet. For a type that is not a picture the photo picker passes the request on to Files (DocumentsUI), whose drawer, "Open from", lists every app that answers `GET_CONTENT`: Scour (dev) is there, by its name among X-plore, Drive, the gallery, iScanner |
+| `image/*`, `video/*`, `image/png` with `multiple` | the photo picker, by name, no chooser | behind its ⋮: "Browse…" opens Files with the same request, and its drawer lists Scour (tried with `image/*`) |
+| an app's own `GET_CONTENT`, no chooser | Files: system, priority 100 | in its drawer, as above |
+| `OPEN_DOCUMENT` | Files, by the same priority | not as an app: Files lists only roots — document providers — for it. Scour is one, `Shelf`, below |
+
+So a pick is the drawer's ≡, Scour, the file; for a picture or a film the
+photo picker's ⋮ and "Browse…" first. An app that lists files of its own
+and never asks Android is out of reach either way. The order of the drawer is
+the apps' names: X-plore calls its picker "Dosya seç", "choose file", and
+is first.
+
+**What answers.** `Pick`, a `NativeActivity` of its own in a process of its
+own (`android:process=":pick"`), with the launcher's library. Slint's event
+loop proxy is one per process and the latest window takes it: a picker
+beside a running launcher in one process would leave the launcher's window
+deaf to its answers. Its own process also ends with the pick
+(`Process.killProcess` once it finishes), which lets go of the index if the
+picker was the one serving it; the launcher, finding no service on the
+socket at its next tick, serves again. An older picker still open is
+finished when a new one starts. Its filters: `GET_CONTENT` and
+`OPEN_DOCUMENT` (`OPENABLE`, `*/*`), and `PICK` for pictures, video and
+sound and their `vnd.android.cursor.dir` types.
+
+**What is asked.** The action; `EXTRA_MIME_TYPES`, else the intent's type;
+`EXTRA_ALLOW_MULTIPLE`; who asked, by `getCallingPackage` — through Files'
+forward (`FLAG_ACTIVITY_FORWARD_RESULT`) still the browser — and its label.
+The types become a capsule before the cursor, which its × takes away: the
+type is a suggestion, and what is chosen is given whatever it is.
+
+| asked | capsule |
+|---|---|
+| `image/*`, `video/*`, `audio/*`, their cursor types | `kind:image`, `kind:video`, `kind:audio` |
+| a type: `application/pdf` | `ext:pdf` — a table of thirty-odd types (`pick.rs`), then Android's `MimeTypeMap` |
+| several: `image/*`, `application/pdf` | `kind:image\|ext:pdf` |
+| `*/*`, `application/octet-stream`, a type no table knows, `x/*` but the three | none |
+
+**What goes back.** `content://<package>.files/storage/emulated/0/…`, served
+by `Given`, a `ContentProvider` of ours: not exported, a grant for each
+address, read only, a regular file whose real path lies under `/storage/`
+and nothing else; a query answers its name, size, type and date. One file in
+`setData`, several in a `ClipData`; `FLAG_GRANT_READ_URI_PERMISSION`, and the
+persistable flag for `OPEN_DOCUMENT`. Never `file://`.
+
+**The face.** A bar over the list: × (cancel), "Choose files for Chrome",
+and where several may be chosen a "Choose" button, dim until one is. One
+file asked: a tap gives it. Several: every file row has a box at its end
+that a tap ticks, and the bar counts, "3 files chosen". A folder tapped is
+searched in. A long press previews, and the preview's action is "Choose".
+Back closes the keyboard first, then gives nothing (`RESULT_CANCELED`). No
+apps, no web rows, no address book, no welcome; the search is remembered only
+when something was typed besides the type's capsule.
+
+**Tried** on the phone, files of the test's own in `Download/`:
+
+| the input | what happened |
+|---|---|
+| `.txt,.docx` | the capsule "TXT, DOCX" already placed, 53 found in 2.4 ms; `scour-secici` typed, the one `.txt` tapped: uploaded, 47 bytes, `text/plain`, the same SHA-256 |
+| `.pdf`, `multiple` | "PDF" placed; three ticked, "Choose": three uploaded, 600 bytes each, `application/pdf`, the same SHA-256 |
+| `.pdf`, `multiple`, with the boxes | three empty boxes; two ticked, the bar "2 files chosen", "Choose": those two uploaded |
+| Back | the keyboard down, then Chrome with nothing chosen; the picker's process gone |
+| × | Chrome with nothing chosen, the process gone |
+
+**A place in Files: `Shelf`.** For the `OPEN_DOCUMENT` callers, who are
+shown no apps, Scour is also a document provider: a root in Files' drawer,
+"Scour", beside the phone's storage and Drive. Its top is the newest files,
+two hundred, nothing hidden, of the types asked where Files says them; a
+folder found opens as the disk lists it. Files' search box on that root is
+a Scour query — `ext:pdf size:>1mb`, `kind:image dm:7d` — and its chips
+are put into the same words: a type as the capsule above, a size
+`size:>N`, a date `dm:>YYYY-MM-DD`. Beneath each name, the folder it is
+in. A picture is its own thumbnail.
+
+- **Who may ask.** Only the system's chooser (`MANAGE_DOCUMENTS`); the app
+  that asked is given the files chosen, by Files. Read only, and only what
+  lies under `/storage/`, as `Given`.
+- **A document's id is its path**, as the phone's own storage root does; the
+  top's id, `scour`, is no path.
+- **The search is the library's**, a native method `Shelf.ask` crossing to
+  `shelf.rs`, then to the service's socket as every face asks it. The
+  provider runs in a process of its own (`:shelf`): there no activity's glue
+  tells the library the application, so the first call does
+  (`ndk_context`), once, and starts the service if no one serves it — the
+  launcher takes it back as it does from the picker. A search waits up to
+  eight seconds for a service just started; none answering is an empty
+  list.
+- **What Files draws, not Scour:** no capsules, no preview of ours, its own
+  sort over the rows given.
+
+**Tried**, files of the test's own:
+
+| where | what happened |
+|---|---|
+| the Redmi (Android 13, AOSP), `OPEN_DOCUMENT` for `application/pdf` from the shell | "Scour (dev)" with its icon on Files' first page, under "Browse files in other apps"; opened, its top empty — the storage not granted there, so the index held 39 folders and no file; its search, `Download`, found the folder, from the launcher's service in the other process |
+| the owner's phone (Android 16, HyperOS), the same | there too; opened, the newest files, the test's own first; `scour-secici ext:pdf` typed in Files' search: the three PDFs. Files does not say the types asked for to the top: it greys what does not match |
+| the same, Chrome's `.txt,.docx` input | Files, its drawer: "Scour (dev)" one row with two doors — the name opens the place, the arrow beside it the app, as Drive's do. The place, `scour-secici ext:txt`, the one file tapped: uploaded, 47 bytes, `text/plain`, the same SHA-256, Chrome reading it through `content://….shelf/document/…` |
+
+The top leaves out what is hidden (`!/.`): a `.nomedia` was among the
+newest.

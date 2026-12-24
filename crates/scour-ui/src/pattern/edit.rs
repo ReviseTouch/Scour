@@ -79,8 +79,9 @@ pub fn toggle_similar(input: &str, at: usize, alt: usize) -> String {
 
 /// Backspace in a hole takes the operator that opened it: an empty capsule
 /// goes whole, `!`, `~` and both quotes with it; an empty last alternative
-/// takes its `;`. Just inside a phrase's opening quote, both quotes go and
-/// its words stay. `None`: an ordinary backspace.
+/// takes its `;`. Just inside a phrase's opening quote, or just past its
+/// closing one, both quotes go and its words stay: a quote never goes alone.
+/// `None`: an ordinary backspace.
 pub fn backspace(input: &str, caret: usize) -> Option<(String, usize)> {
     let c: Vec<char> = input.chars().collect();
     let p = pieces(input);
@@ -94,13 +95,62 @@ pub fn backspace(input: &str, caret: usize) -> Option<(String, usize)> {
             .find(|&i| matches!(c[i], ';' | '|'))?;
         return Some((cut(input, sep, caret, ""), sep));
     }
+    let alts = || p.iter().flat_map(|p| p.alts.iter()).filter(|a| a.phrase);
+    if let Some(a) = alts().find(|a| a.start == caret && caret > 0 && c[caret - 1] == '"') {
+        return Some((unquote(input, a), caret - 1));
+    }
+    let a = alts().find(|a| a.end + 1 == caret && c[a.end] == '"')?;
+    Some((unquote(input, a), a.end - 1))
+}
+
+/// Delete takes a quote with its pair as Backspace does: before a phrase's
+/// opening quote or its closing one, both go and its words stay. `None`: an
+/// ordinary delete.
+pub fn delete(input: &str, caret: usize) -> Option<(String, usize)> {
+    let c: Vec<char> = input.chars().collect();
+    if c.get(caret) != Some(&'"') {
+        return None;
+    }
+    let p = pieces(input);
     let a = p
         .iter()
         .flat_map(|p| p.alts.iter())
-        .find(|a| a.phrase && a.start == caret && caret > 0 && c[caret - 1] == '"')?;
+        .find(|a| a.phrase && (a.start == caret + 1 || a.end == caret))?;
+    let at = if a.start == caret + 1 {
+        caret
+    } else {
+        caret - 1
+    };
+    Some((unquote(input, a), at))
+}
+
+/// The phrase `a` without its quotes, its words kept.
+fn unquote(input: &str, a: &super::Alt) -> String {
+    let c: Vec<char> = input.chars().collect();
     let close = usize::from(c.get(a.end) == Some(&'"'));
     let words: String = c[a.start..a.end].iter().collect();
-    Some((cut(input, caret - 1, a.end + close, &words), caret - 1))
+    cut(input, a.start - 1, a.end + close, &words)
+}
+
+/// `!` at the end of a capsule opens a new "without" capsule after it, so
+/// the next word is left out rather than glued on (`a!` is the word `a!` to
+/// the search). In a hole there is nothing for it to leave out, and it is not
+/// written; anywhere else it is typed. `None`: typed.
+
+pub fn bang(input: &str, caret: usize) -> Option<(String, usize)> {
+    let p = pieces(input);
+    if let Some((k, j)) = hole_at(&p, caret) {
+        return (!p[k].alts[j].phrase).then(|| (input.to_string(), caret));
+    }
+    let c: Vec<char> = input.chars().collect();
+    let free = c.get(caret).is_none_or(|x| x.is_whitespace());
+    let at_end = p.iter().any(|p| p.end == caret && !p.is_empty());
+    (free && at_end && !in_phrase(&c, caret)).then(|| (cut(input, caret, caret, " !"), caret + 2))
+}
+
+/// Inside a phrase: an odd number of quotes before `at`.
+fn in_phrase(c: &[char], at: usize) -> bool {
+    c[..at.min(c.len())].iter().filter(|&&x| x == '"').count() % 2 == 1
 }
 
 /// A space stays in its capsule: after a letter of a word, the word becomes
@@ -210,18 +260,35 @@ pub fn paste(input: &str, from: usize, to: usize, pasted: &str) -> (String, usiz
     (text, at)
 }
 
-/// A quote at a word's start writes both, the caret between them; at a
-/// phrase's closing quote it steps over it. `None`: typed as it is.
+/// A quote never stands alone. Where a word may begin it writes both, the
+/// caret between them; in or at the edge of a word it makes the word a
+/// phrase (past its closing quote when typed after it); before a phrase it
+/// steps into it; inside one it steps out past the closing quote, writing it
+/// if the phrase is still open. `None`: typed as it is.
 pub fn quote(input: &str, caret: usize) -> Option<(String, usize)> {
     let c: Vec<char> = input.chars().collect();
-    let inside = c[..caret.min(c.len())]
-        .iter()
-        .filter(|&&x| x == '"')
-        .count()
-        % 2
-        == 1;
-    if inside {
-        return (c.get(caret) == Some(&'"')).then(|| (input.to_string(), caret + 1));
+    let caret = caret.min(c.len());
+    let p = pieces(input);
+    let mut alts = p.iter().flat_map(|p| p.alts.iter());
+    if in_phrase(&c, caret) {
+        if c.get(caret) == Some(&'"') {
+            return Some((input.to_string(), caret + 1));
+        }
+        let a = alts.find(|a| a.phrase && a.start <= caret && caret <= a.end)?;
+        return Some(if c.get(a.end) == Some(&'"') {
+            (input.to_string(), a.end + 1)
+        } else {
+            (cut(input, a.end, a.end, "\""), a.end + 1)
+        });
+    }
+    if c.get(caret) == Some(&'"') {
+        return Some((input.to_string(), caret + 1));
+    }
+    if let Some(a) = alts.find(|a| !a.phrase && !a.is_hole() && a.start <= caret && caret <= a.end)
+    {
+        let words: String = c[a.start..a.end].iter().collect();
+        let at = if caret == a.end { a.end + 2 } else { caret + 1 };
+        return Some((cut(input, a.start, a.end, &format!("\"{words}\"")), at));
     }
     let start = caret == 0
         || c[caret - 1].is_whitespace()
@@ -251,8 +318,12 @@ mod tests {
         // Just inside a phrase: its quotes go, its words stay.
         assert_eq!(b("\"ab c\" x", 1), s("ab c x", 0));
         assert_eq!(b("\"ab", 1), s("ab", 0));
+        // Just past its closing quote: the same, a quote never goes alone.
+        assert_eq!(b("\"ab c\" x", 6), s("ab c x", 4));
+        assert_eq!(b("x;\"osmanlı\"", 11), s("x;osmanlı", 9));
         // Anywhere else: an ordinary backspace.
         assert_eq!(b("ara", 3), None);
+        assert_eq!(b("\"ab\"", 3), None);
         assert_eq!(b("!ara", 1), None);
         assert_eq!(b("a;b", 2), None);
         assert_eq!(b("", 0), None);
@@ -327,10 +398,46 @@ mod tests {
         assert_eq!(space("\"\"", 1), None);
         assert_eq!(quote("", 0), s("\"\"", 1));
         assert_eq!(quote("x !", 3), s("x !\"\"", 4));
-        assert_eq!(quote("x", 1), None);
         assert_eq!(quote("\"ab\"", 3), s("\"ab\"", 4));
-        assert_eq!(quote("\"ab", 3), None);
-        assert_eq!(quote("x y", 2), None);
+        // A quote in or at the edge of a word makes it a phrase.
+        assert_eq!(quote("x", 1), s("\"x\"", 3));
+        assert_eq!(quote("x y", 2), s("x \"y\"", 3));
+        assert_eq!(quote("osmanlı", 3), s("\"osmanlı\"", 4));
+        assert_eq!(quote("a;osm", 2), s("a;\"osm\"", 3));
+        assert_eq!(quote("!osm", 4), s("!\"osm\"", 6));
+        // Before a phrase: into it, not a second quote.
+        assert_eq!(quote("a;\"osm\"", 2), s("a;\"osm\"", 3));
+        // Inside one: out past its closing quote, written if missing.
+        assert_eq!(quote("\"ab\" x", 2), s("\"ab\" x", 4));
+        assert_eq!(quote("\"ab", 3), s("\"ab\"", 4));
+        assert_eq!(quote("\"ab", 1), s("\"ab\"", 4));
+    }
+
+    #[test]
+    fn a_bang_after_a_capsule_opens_a_without_capsule() {
+        let s = |t: &str, c: usize| Some((t.to_string(), c));
+        assert_eq!(bang("müteferrika", 11), s("müteferrika !", 13));
+        assert_eq!(bang("a;\"osm\"", 7), s("a;\"osm\" !", 9));
+        assert_eq!(bang("!a", 2), s("!a !", 4));
+        // In a hole: not written; elsewhere: typed.
+        assert_eq!(bang("!", 1), s("!", 1));
+        assert_eq!(bang("ara;", 4), s("ara;", 4));
+        assert_eq!(bang("", 0), None);
+        assert_eq!(bang("ara ", 4), None);
+        assert_eq!(bang("ara", 0), None);
+        assert_eq!(bang("ara", 2), None);
+        assert_eq!(bang("\"a b\"", 4), None);
+        assert_eq!(bang("\"\"", 1), None);
+    }
+
+    #[test]
+    fn delete_takes_a_quote_with_its_pair() {
+        let s = |t: &str, c: usize| Some((t.to_string(), c));
+        assert_eq!(delete("\"ab c\" x", 0), s("ab c x", 0));
+        assert_eq!(delete("\"ab c\" x", 5), s("ab c x", 4));
+        assert_eq!(delete("x;\"\"", 3), s("x;", 2));
+        assert_eq!(delete("ab", 0), None);
+        assert_eq!(delete("\"ab\"", 2), None);
     }
 
     #[test]

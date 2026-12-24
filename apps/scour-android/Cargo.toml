@@ -34,6 +34,7 @@ scour-proto     = { workspace = true }
 scour-query     = { workspace = true }
 scour-settings  = { workspace = true }
 scour-tags      = { workspace = true }
+scour-thumbs    = { workspace = true }
 scour-ui        = { workspace = true }
 scour-websearch = { workspace = true }
 # The service, run on threads of this process: one APK, one process.
@@ -41,11 +42,18 @@ scourd          = { path = "../scourd" }
 # The window's pin and the desktop's features, so a workspace build gives the
 # desktop window the same Slint it had.
 slint = { version = "=1.19.1", default-features = false, features = ["compat-1-2", "std"] }
+# An application's icon read here, not by Slint, which keeps what it loads
+# for the life of the process (`apps.rs`): the decoder Slint's own uses.
+png = "=0.18.1"
 
 # Slint's own Android backend, which draws with Skia and nothing else.
 [target.'cfg(target_os = "android")'.dependencies]
 slint = { version = "=1.19.1", default-features = false, features = ["backend-android-activity-06"] }
 libc  = { workspace = true }
+# The system's file chooser asks the library through a native method of its
+# own (`shelf.rs`), in a process no activity's glue has told the application.
+jni         = "0.22"
+ndk-context = "0.1"
 
 [target.'cfg(not(target_os = "android"))'.dependencies]
 slint = { version = "=1.19.1", default-features = false, features = ["backend-winit", "renderer-software"] }

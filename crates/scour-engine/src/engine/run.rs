@@ -71,6 +71,9 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
     );
     for (i, src) in shared.sources.iter().enumerate() {
         pulses.be_patient(i, src.patience());
+        if let Some(reading) = shared.lasting.seed(i) {
+            pulses.seed(i, reading);
+        }
     }
 
     loop {
@@ -605,6 +608,7 @@ fn written(shared: &Shared, walked: &mut Vec<usize>) {
     for i in walked.drain(..) {
         shared.sources[i].walked(true);
     }
+    shared.lasting.index_written();
 }
 
 /// What the loop had not come to when it was told to stop: the changes are taken

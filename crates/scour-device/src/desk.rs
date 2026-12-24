@@ -28,6 +28,21 @@ pub fn bin_home() -> PathBuf {
 }
 
 /// Where the app's own programs are: beside this one.
+/// No system count of a volume's changes off a phone.
+pub fn media_generation(_root: &Path) -> Option<u64> {
+    None
+}
+
+/// A desktop keeps its pictures in its own shared cache.
+pub fn webp(_picture: &crate::Picture) -> Option<Vec<u8>> {
+    None
+}
+
+/// A desktop keeps its pictures in its own shared cache.
+pub fn unwebp(_bytes: &[u8]) -> Option<crate::Picture> {
+    None
+}
+
 pub fn programs() -> PathBuf {
     std::env::current_exe()
         .ok()
@@ -93,6 +108,54 @@ pub fn pdf_finds(_path: &Path, _words: &[String], _most: u32) -> Vec<crate::Page
 
 /// A window on a desktop is not turned.
 pub fn set_landscape(_on: bool) {}
+
+/// Nor turns with the desk.
+pub fn set_turning(_how: &str) {}
+
+/// A desktop has no Java to collect.
+pub fn collect() {}
+
+/// The counts a desktop look shows: `bells.tsv` in the stand-in home, an
+/// application's id and its count a line. No file, not allowed.
+fn bells_file() -> PathBuf {
+    home().join("bells.tsv")
+}
+
+/// Nothing is told on a desktop: the file is read at each look.
+pub fn on_bells(_f: impl Fn() + Send + Sync + 'static) {}
+
+pub fn bells() -> std::collections::HashMap<String, u32> {
+    crate::bells_from(&std::fs::read_to_string(bells_file()).unwrap_or_default())
+}
+
+pub fn bells_allowed() -> bool {
+    bells_file().is_file()
+}
+
+pub fn want_bells() {}
+
+pub fn ask_bells() -> io::Result<()> {
+    eprintln!("scour-phone: asked to allow the notifications' counts");
+    Ok(())
+}
+
+/// The messages the messaging app's notifications count: `texted.txt` in
+/// the stand-in home, a number.
+pub fn texts_waiting() -> u32 {
+    std::fs::read_to_string(home().join("texted.txt"))
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0)
+}
+
+/// The missed calls the phone app's notifications count: `missed.txt` in
+/// the stand-in home, a number.
+pub fn missed_waiting() -> u32 {
+    std::fs::read_to_string(home().join("missed.txt"))
+        .ok()
+        .and_then(|t| t.trim().parse().ok())
+        .unwrap_or(0)
+}
 
 /// A desktop's window is always the one asked about.
 pub fn in_front() -> bool {
@@ -183,6 +246,42 @@ pub fn share(paths: &[PathBuf]) -> io::Result<()> {
 /// Nothing to tell: a desktop has no gallery to agree.
 pub fn scanned(_: &[PathBuf]) {}
 
+/// A desktop is never asked for a file by another app; `SCOUR_PHONE_PICK`
+/// stands in for one, to see the picker: its types, `;` between them, and
+/// ` many` after them when more than one may be given — `image/* many`.
+pub fn asked() -> Option<crate::Asked> {
+    let asked = std::env::var("SCOUR_PHONE_PICK").ok()?;
+    let (types, many) = match asked.strip_suffix(" many") {
+        Some(t) => (t, true),
+        None => (asked.as_str(), false),
+    };
+    Some(crate::Asked {
+        document: false,
+        types: types
+            .split(';')
+            .filter(|t| !t.is_empty())
+            .map(str::to_owned)
+            .collect(),
+        many,
+        from: "Chrome".into(),
+    })
+}
+
+/// What a phone would give, said instead.
+pub fn give(paths: &[PathBuf], _document: bool) -> io::Result<()> {
+    println!("scour-phone: given {paths:?}");
+    Ok(())
+}
+
+pub fn give_nothing() {
+    println!("scour-phone: given nothing");
+}
+
+/// No table of media types on a desktop: the picker's own suffices.
+pub fn extension_of(_mime: &str) -> Option<String> {
+    None
+}
+
 pub fn open(url: &str) -> io::Result<()> {
     Command::new("xdg-open")
         .arg(url)
@@ -200,6 +299,9 @@ pub fn web_search(_words: &str, fallback: &str) -> io::Result<()> {
 
 /// A desktop's keyboard has no word in progress to start over.
 pub fn restart_input() {}
+
+/// A desktop window has no start screen to keep.
+pub fn drawn() {}
 
 /// A desktop has no activity to tell of.
 pub fn set_activity(_: impl Fn() -> *mut std::ffi::c_void + Send + Sync + 'static) {}
@@ -289,6 +391,103 @@ pub fn contacts() -> io::Result<Vec<crate::Contact>> {
             }
         })
         .collect())
+}
+
+/// The call log a desktop look shows: `calls.tsv` in the stand-in home, a
+/// call a line — number, name, minutes ago, kind (3 missed), `1` when not
+/// yet seen. No file, no permission.
+fn call_log() -> PathBuf {
+    home().join("calls.tsv")
+}
+
+pub fn calls_allowed() -> bool {
+    call_log().is_file()
+}
+
+pub fn ask_calls() -> io::Result<()> {
+    eprintln!("scour-phone: asked to read the call log");
+    Ok(())
+}
+
+pub fn may_ask_calls_again() -> bool {
+    true
+}
+
+pub fn calls(since: i64) -> io::Result<Vec<crate::Call>> {
+    let text = std::fs::read_to_string(call_log())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    Ok(text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| {
+            let mut f = l.split('\t');
+            let number = f.next().unwrap_or("").trim().to_owned();
+            let name = f.next().unwrap_or("").trim().to_owned();
+            let ago: i64 = f.next().and_then(|m| m.trim().parse().ok()).unwrap_or(0);
+            crate::Call {
+                shown: !number.is_empty(),
+                number,
+                name,
+                at: now - ago * 60_000,
+                kind: f.next().and_then(|k| k.trim().parse().ok()).unwrap_or(3),
+                new: f.next().is_some_and(|n| n.trim() == "1"),
+            }
+        })
+        .filter(|c| c.at >= since)
+        .collect())
+}
+
+pub fn open_calls() -> io::Result<()> {
+    eprintln!("scour-phone: the call log");
+    Ok(())
+}
+
+/// The messages not yet read a desktop look shows: `texts.tsv` in the
+/// stand-in home, a message a line — sender, minutes ago. No file, no
+/// permission.
+fn inbox() -> PathBuf {
+    home().join("texts.tsv")
+}
+
+pub fn texts_allowed() -> bool {
+    inbox().is_file()
+}
+
+pub fn ask_texts() -> io::Result<()> {
+    eprintln!("scour-phone: asked to read the messages' senders");
+    Ok(())
+}
+
+pub fn may_ask_texts_again() -> bool {
+    true
+}
+
+pub fn unread_texts(since: i64) -> io::Result<Vec<crate::Text>> {
+    let text = std::fs::read_to_string(inbox())?;
+    let now = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .map_or(0, |d| i64::try_from(d.as_millis()).unwrap_or(i64::MAX));
+    Ok(text
+        .lines()
+        .filter(|l| !l.trim().is_empty() && !l.starts_with('#'))
+        .map(|l| {
+            let mut f = l.split('\t');
+            let from = f.next().unwrap_or("").trim().to_owned();
+            let ago: i64 = f.next().and_then(|m| m.trim().parse().ok()).unwrap_or(0);
+            crate::Text {
+                from,
+                at: now - ago * 60_000,
+            }
+        })
+        .filter(|t| t.at >= since)
+        .collect())
+}
+
+pub fn open_texts() -> io::Result<()> {
+    eprintln!("scour-phone: the messaging app");
+    Ok(())
 }
 
 pub fn authenticators() -> Vec<crate::Authenticator> {

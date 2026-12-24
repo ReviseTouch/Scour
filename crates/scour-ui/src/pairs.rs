@@ -1,7 +1,8 @@
 //! A quote or a parenthesis comes with its pair. Typed where a term may begin,
 //! it is written with its closer and the caret between them; over a selection
-//! it goes round it; typed at its own closer it steps over it; Backspace in an
-//! empty pair takes both. Byte offsets throughout.
+//! it goes round it; typed at its own closer, or a quote before an opening
+//! one, it steps over it; Backspace in an empty pair takes both, and a
+//! phrase's quote never goes alone. Byte offsets throughout.
 
 /// The marks that pair. `<` is not one: it is also `size:<1mb`.
 pub const PAIRS: [(char, char); 2] = [('"', '"'), ('(', ')')];
@@ -75,6 +76,10 @@ pub fn typed(query: &str, caret: usize, key: &str) -> Option<(String, usize)> {
     if closes && next == Some(ch) {
         return Some((query.to_owned(), c + 1));
     }
+    // Before a phrase's opening quote: into it, not a second quote.
+    if ch == '"' && !phrase && next == Some('"') {
+        return Some((query.to_owned(), c + 1));
+    }
     let close = closer_of(ch)?;
     (!phrase && begins(prev, ch) && ends(next))
         .then(|| (format!("{}{ch}{close}{}", &query[..c], &query[c..]), c + 1))
@@ -102,15 +107,23 @@ pub fn wrap(query: &str, anchor: usize, caret: usize, key: &str) -> Option<(Stri
 
 /// Backspace with no selection, right after an opener: an empty pair goes
 /// whole, and a phrase where a term begins loses its quotes and keeps its
-/// words. A parenthesis with something in it stays: it may be a letter of a
-/// name (`rapor (1).pdf`).
+/// words — so does one the caret stands just past. A parenthesis with
+/// something in it stays: it may be a letter of a name (`rapor (1).pdf`).
 pub fn backspace(query: &str, caret: usize) -> Option<(String, usize)> {
     let c = boundary(query, caret);
     let open = query[..c].chars().next_back()?;
     let at = c - open.len_utf8();
     let close = closer_of(open)?;
     if in_phrase(query, at) {
-        return None;
+        if open != '"' {
+            return None;
+        }
+        let from = query[..at].rfind('"')?;
+        if !term_starts(query[..from].chars().next_back()) {
+            return None;
+        }
+        let out = format!("{}{}{}", &query[..from], &query[from + 1..at], &query[c..]);
+        return Some((out, at - 1));
     }
     if query[c..].starts_with(close) {
         return Some((format!("{}{}", &query[..at], &query[c + 1..]), at));

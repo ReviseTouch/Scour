@@ -35,6 +35,10 @@ const PAGES_MOST: u32 = 150;
 /// Pages kept drawn either side of the one in sight; the rest give their
 /// memory back.
 const KEPT: usize = 4;
+/// How long the pages stay still before what is in sight is drawn sharper,
+/// and the widest such stretch, in pixels.
+const SETTLE: Duration = Duration::from_millis(250);
+const SHARP_MOST: f32 = 4096.0;
 /// Lines of text shown, and characters of one: a phone does not lay out a
 /// minified file's single line.
 const LINES: usize = 600;
@@ -85,11 +89,26 @@ enum Shown {
     Nothing,
 }
 
-/// A find stepped to: a line of text, or a page and how far down it.
+/// A find stepped to: a line of text, or a page and how far down and
+/// across it.
 #[derive(Debug, Clone, Copy, PartialEq)]
 struct Aim {
     at: usize,
     share: f32,
+    left: f32,
+}
+
+/// Where the pages were last scrolled, in the window's lengths.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct Seen {
+    left: f32,
+    top: f32,
+    width: f32,
+    height: f32,
+    /// A page's width at the zoom.
+    page: f32,
+    /// The margin and the gap between pages at the zoom.
+    gap: f32,
 }
 
 /// The file shown, and what of it is drawn and playing.
@@ -109,8 +128,9 @@ pub(crate) struct Peeked {
     shares: Vec<f32>,
     drawn: Vec<bool>,
     drawing: bool,
-    /// Where the pages were last scrolled: top, height, a page's width.
-    seen: (f32, f32, f32),
+    seen: Seen,
+    /// The pages with a sharper stretch over them.
+    sharpened: Vec<usize>,
     page_finds: Vec<PageFind>,
     finds: Vec<Aim>,
     find_at: usize,
@@ -118,12 +138,18 @@ pub(crate) struct Peeked {
     /// A film's size as it is seen, turned.
     film: Option<(u32, u32)>,
     started: Option<Instant>,
+    /// The still stands until the film is played or moved: the player's
+    /// first frame, at the start, is a feature's black, and drawn over the
+    /// still it hid it (7 December).
+    held: bool,
 }
 
 /// The file being shown: a later one drops what an earlier one still reads.
 static TURN: AtomicU64 = AtomicU64::new(0);
 /// The stretch last asked for at a zoom: a later one drops an earlier one.
 static LOOK: AtomicU64 = AtomicU64::new(0);
+/// The pages' last scroll: they are drawn sharper once it is a while old.
+static SETTLED: AtomicU64 = AtomicU64::new(0);
 
 thread_local! {
     /// Where the player is, four times a second, while one is open.
@@ -177,8 +203,22 @@ struct Lined {
     find: Option<(usize, usize)>,
 }
 
-fn acts_for(is_dir: bool) -> &'static [(&'static str, &'static str, &'static str); 5] {
-    if is_dir { &DIR_ACTS } else { &FILE_ACTS }
+/// A picker's preview has one button, the file chosen (or a folder searched
+/// in): what else could be done with it is not what was asked.
+const PICK_ACTS: [(&str, &str, &str); 1] = [("pick", "Choose", "M5 12.5l4.5 4.5L19 7.5")];
+const PICK_DIR_ACTS: [(&str, &str, &str); 1] = [(
+    "pick",
+    "Search here",
+    "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
+)];
+
+fn acts_for(is_dir: bool, picking: bool) -> &'static [(&'static str, &'static str, &'static str)] {
+    match (picking, is_dir) {
+        (true, false) => &PICK_ACTS,
+        (true, true) => &PICK_DIR_ACTS,
+        (false, true) => &DIR_ACTS,
+        (false, false) => &FILE_ACTS,
+    }
 }
 
 /// Shows the file at `at` among those found, and starts reading it.
@@ -200,7 +240,7 @@ pub(crate) fn open(w: &Phone, at: usize) {
             &s.words,
             &names,
         );
-        let acts = acts_for(hit.is_dir);
+        let acts = acts_for(hit.is_dir, s.pick.is_some());
         let p = w.global::<Peek>();
         p.set_acts(model(
             acts.iter()
@@ -222,6 +262,13 @@ pub(crate) fn open(w: &Phone, at: usize) {
         if let Some(small) = s.thumbs.get(&hit.path) {
             match hit.kind {
                 scour_core::Kind::Image => {
+                    // Its header alone, a few milliseconds: the small one
+                    // drawn at the photo's own shape, so nothing moves when
+                    // the sharp one takes its place.
+                    if let Some(stored) = scour_device::stored(Path::new(&hit.path)) {
+                        let (w, h) = stored.upright();
+                        p.set_picture_aspect(h as f32 / w.max(1) as f32);
+                    }
                     p.set_picture(small);
                     p.set_shape(1);
                 }
@@ -248,13 +295,15 @@ pub(crate) fn open(w: &Phone, at: usize) {
             shares: Vec::new(),
             drawn: Vec::new(),
             drawing: false,
-            seen: (0.0, 0.0, 0.0),
+            seen: Seen::default(),
+            sharpened: Vec::new(),
             page_finds: Vec::new(),
             finds: Vec::new(),
             find_at: 0,
             player: None,
             film: None,
             started: None,
+            held: false,
         });
         Some((hit, terms))
     }) else {
@@ -288,16 +337,14 @@ pub(crate) fn step(w: &Phone, by: isize) {
     open(w, at);
 }
 
-/// Back, one layer at a time: the whole screen, the facts, a page zoomed,
-/// then the preview itself.
+/// Back, one layer at a time: the whole screen, the facts, then the
+/// preview itself.
 pub(crate) fn back(w: &Phone) {
     let p = w.global::<Peek>();
     if p.get_full() {
         full_screen(w);
     } else if p.get_info() {
         p.set_info(false);
-    } else if p.get_page_zoom() >= 0 {
-        page_zoom_close(w);
     } else {
         close(w);
     }
@@ -315,6 +362,9 @@ pub(crate) fn close(w: &Phone) {
     p.set_lines(model(Vec::new()));
     w.set_page(0);
     w.invoke_focus_keys();
+    // What the system's decoders left of the preview, a screen's size, goes
+    // with Java's next collection; there is little else to start one.
+    std::thread::spawn(scour_device::collect);
 }
 
 /// The player stopped and let go, the screen upright again.
@@ -335,7 +385,7 @@ fn stop(w: &Phone) {
     p.set_playing(false);
     p.set_played(0.0);
     p.set_muted(false);
-    p.set_page_zoom(-1);
+    p.set_pages_zoom(1.0);
     p.set_zoom(1.0);
     p.set_sharp(Image::default());
     p.set_cannot_play("".into());
@@ -431,6 +481,7 @@ fn fill_head(
     p.set_made("".into());
     p.set_lines(model(Vec::new()));
     p.set_picture(Image::default());
+    p.set_picture_aspect(0.0);
     p.set_pages_said("".into());
     p.set_page_now(0);
     p.set_finds_said("".into());
@@ -507,11 +558,7 @@ fn read(hit: &Hit, terms: &[String], t: &Words, screen: (u32, u32)) -> Read {
         }
         "video" => {
             let played = scour_device::played(path);
-            let at = played
-                .as_ref()
-                .map_or(0, |p| if p.millis > 3000 { 1000 } else { 0 });
-            let still = scour_device::frame_at(path, at, FILM_EDGE)
-                .or_else(|| scour_device::picture_of(path, Media::Video, FILM_EDGE));
+            let still = film_still(path, played.as_ref().map_or(0, |p| p.millis));
             let info = scour_tags::read(path).ok();
             let size = played
                 .as_ref()
@@ -583,6 +630,41 @@ fn read(hit: &Hit, terms: &[String], t: &Words, screen: (u32, u32)) -> Read {
         }
         _ => Read::Nothing(t.get(scour_ui::preview::CANNOT)),
     }
+}
+
+/// The picture a film's preview stands on: a second in, or further in when
+/// that one is dark. A film opens on black, and a feature's frame a second
+/// in showed nothing in its black box (7 December). The system's thumbnail
+/// where no frame is read.
+fn film_still(path: &Path, millis: u64) -> Option<Picture> {
+    let at: &[u64] = if millis > 3000 {
+        &[1000, millis / 10, millis / 4]
+    } else {
+        &[0]
+    };
+    let mut first = None;
+    for &at in at {
+        let Some(frame) = scour_device::frame_at(path, at, FILM_EDGE) else {
+            continue;
+        };
+        if !dark(&frame) {
+            return Some(frame);
+        }
+        first.get_or_insert(frame);
+    }
+    first.or_else(|| scour_device::picture_of(path, Media::Video, FILM_EDGE))
+}
+
+/// Next to nothing is lit: of one pixel in sixty-four, fewer than eight are
+/// more than near black — a speck of noise is not a picture, a title on
+/// black is.
+fn dark(p: &Picture) -> bool {
+    p.rgba
+        .chunks_exact(4)
+        .step_by(64)
+        .filter(|px| px[0].max(px[1]).max(px[2]) >= 40)
+        .nth(7)
+        .is_none()
 }
 
 /// A photo decoded for the screen: every power-of-two pixel the screen
@@ -1112,6 +1194,7 @@ fn show(w: &Phone, read: Read, turn: u64) {
             if let Some((fw, fh)) = size {
                 p.set_film_share(fh as f32 / fw.max(1) as f32);
             }
+            let held = still.is_some();
             if let Some(still) = still {
                 p.set_picture(thumbs::image(&still));
             }
@@ -1123,6 +1206,7 @@ fn show(w: &Phone, read: Read, turn: u64) {
                 let peek = s.peek.as_mut()?;
                 peek.shown = Shown::Film;
                 peek.film = size;
+                peek.held = held;
                 Some(PathBuf::from(&peek.hit.path))
             })
             .flatten();
@@ -1152,7 +1236,11 @@ fn show(w: &Phone, read: Read, turn: u64) {
                 .iter()
                 .enumerate()
                 .filter(|(_, l)| l.find.is_some())
-                .map(|(i, _)| Aim { at: i, share: 0.0 })
+                .map(|(i, _)| Aim {
+                    at: i,
+                    share: 0.0,
+                    left: 0.0,
+                })
                 .collect();
             let rows: Vec<TextLine> = lines.into_iter().map(text_line).collect();
             p.set_lines(model(rows));
@@ -1185,6 +1273,7 @@ fn show(w: &Phone, read: Read, turn: u64) {
                     .map(|f| Aim {
                         at: f.page as usize,
                         share: f.boxes.first().map_or(0.0, |b| b[1]),
+                        left: f.boxes.first().map_or(0.0, |b| b[0]),
                     })
                     .collect();
                 peek.page_finds = finds;
@@ -1197,6 +1286,7 @@ fn show(w: &Phone, read: Read, turn: u64) {
                         picture: Image::default(),
                         share,
                         marks: ModelRc::new(VecModel::from(marks_on(peek, i))),
+                        ..PageShown::default()
                     })
                     .collect();
                 peek.pages.set_vec(rows);
@@ -1317,6 +1407,7 @@ fn aim(w: &Phone) {
         p.set_aim(a.at as i32);
         p.set_aim_top(false);
         p.set_aim_share((a.share - 0.04).max(0.0));
+        p.set_aim_left((a.left - 0.04).max(0.0));
         p.set_aim_turn(p.get_aim_turn() + 1);
     }
 }
@@ -1353,42 +1444,152 @@ pub(crate) fn go_page(w: &Phone, page: i32) {
     p.set_aim(page);
     p.set_aim_top(true);
     p.set_aim_share(0.0);
+    p.set_aim_left(0.0);
     p.set_aim_turn(p.get_aim_turn() + 1);
 }
 
-/// Page `i`'s top and height, and the page under a third of the way down:
-/// pages laid out `width` wide, 8 apart, 8 from the top.
-fn sight(shares: &[f32], top: f32, height: f32, width: f32) -> (usize, Vec<usize>) {
-    let mut y = 8.0;
+/// The page under a third of the way down, and those in sight or a screen
+/// either side of it: pages laid out a page wide, `gap` apart and from the
+/// top.
+fn sight(shares: &[f32], seen: &Seen) -> (usize, Vec<usize>) {
+    let mut y = seen.gap;
     let mut now = 0;
     let mut near = Vec::new();
-    let mark = top + height / 3.0;
+    let mark = seen.top + seen.height / 3.0;
     for (i, share) in shares.iter().enumerate() {
-        let h = width * share;
+        let h = seen.page * share;
         if y <= mark {
             now = i;
         }
-        // In sight, or a screen either side of it.
-        if y + h >= top - height && y <= top + 2.0 * height {
+        if y + h >= seen.top - seen.height && y <= seen.top + 2.0 * seen.height {
             near.push(i);
         }
-        y += h + 8.0;
+        y += h + seen.gap;
     }
     (now, near)
 }
 
-/// The pages were scrolled: the one in sight said, those near it drawn.
-pub(crate) fn scrolled(w: &Phone, top: f32, height: f32, width: f32) {
+/// The stretch of each page in sight, as shares of it — left, top, right,
+/// bottom — and how many pixels wide it is on a screen of `scale` pixels
+/// to a length.
+fn in_sight(shares: &[f32], seen: &Seen, scale: f32) -> Vec<(usize, [f32; 4], u32)> {
+    let mut out = Vec::new();
+    if seen.page <= 0.0 {
+        return out;
+    }
+    let l = ((seen.left - seen.gap) / seen.page).clamp(0.0, 1.0);
+    let r = ((seen.left + seen.width - seen.gap) / seen.page).clamp(0.0, 1.0);
+    if r <= l {
+        return out;
+    }
+    let mut y = seen.gap;
+    for (i, share) in shares.iter().enumerate() {
+        if y >= seen.top + seen.height {
+            break;
+        }
+        let h = seen.page * share;
+        if h > 0.0 && y + h > seen.top {
+            let t = ((seen.top - y) / h).clamp(0.0, 1.0);
+            let b = ((seen.top + seen.height - y) / h).clamp(0.0, 1.0);
+            if b > t {
+                let wide = ((r - l) * seen.page * scale).round().clamp(1.0, SHARP_MOST);
+                out.push((i, [l, t, r, b], wide as u32));
+            }
+        }
+        y += h + seen.gap;
+    }
+    out
+}
+
+/// The pages were scrolled or zoomed: the one in sight said, those near it
+/// drawn, and once the view has been still a moment the stretch in sight
+/// drawn again as sharp as the screen.
+pub(crate) fn scrolled(w: &Phone, seen: Seen) {
     let now = with(|s| {
         let peek = s.peek.as_mut()?;
-        peek.seen = (top, height, width);
-        Some(sight(&peek.shares, top, height, width).0)
+        peek.seen = seen;
+        Some(sight(&peek.shares, &seen).0)
     })
     .flatten();
     if let Some(now) = now {
         w.global::<Peek>().set_page_now(now as i32);
     }
     draw_near(w);
+    let settled = SETTLED.fetch_add(1, Ordering::SeqCst) + 1;
+    let weak = w.as_weak();
+    slint::Timer::single_shot(SETTLE, move || {
+        if SETTLED.load(Ordering::SeqCst) == settled
+            && let Some(w) = weak.upgrade()
+        {
+            sharpen(&w, settled);
+        }
+    });
+}
+
+/// The stretches of the pages in sight drawn again at the screen's own
+/// sharpness, when the zoom shows a page wider than it was drawn; those
+/// out of sight, or all of them back at the screen's width, let go.
+fn sharpen(w: &Phone, settled: u64) {
+    let scale = w.window().scale_factor();
+    let Some(Some((path, want))) = with(|s| {
+        let peek = s.peek.as_mut()?;
+        if peek.shown != Shown::Pages {
+            return None;
+        }
+        let blurred = peek.seen.page * scale > PAGE as f32 * 1.15;
+        let want = if blurred {
+            in_sight(&peek.shares, &peek.seen, scale)
+        } else {
+            Vec::new()
+        };
+        for i in std::mem::take(&mut peek.sharpened) {
+            if !want.iter().any(|&(j, ..)| j == i)
+                && let Some(mut row) = peek.pages.row_data(i)
+            {
+                row.sharp = Image::default();
+                peek.pages.set_row_data(i, row);
+            }
+        }
+        peek.sharpened = want.iter().map(|&(i, ..)| i).collect();
+        Some((PathBuf::from(&peek.hit.path), want))
+    }) else {
+        return;
+    };
+    if want.is_empty() {
+        return;
+    }
+    let turn = TURN.load(Ordering::SeqCst);
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let drawn: Vec<(usize, [f32; 4], Picture)> = want
+            .into_iter()
+            .filter_map(|(i, part, wide)| {
+                Some((
+                    i,
+                    part,
+                    scour_device::pdf_part(&path, i as u32, part, wide)?,
+                ))
+            })
+            .collect();
+        let _ = weak.upgrade_in_event_loop(move |_| {
+            if TURN.load(Ordering::SeqCst) != turn || SETTLED.load(Ordering::SeqCst) != settled {
+                return;
+            }
+            with(|s| {
+                let Some(peek) = s.peek.as_ref() else { return };
+                for (i, [l, t, r, b], pic) in &drawn {
+                    if let Some(mut row) = peek.pages.row_data(*i) {
+                        row.sharp = thumbs::image(pic);
+                        row.sl = *l;
+                        row.st = *t;
+                        row.sr = *r;
+                        row.sb = *b;
+                        peek.pages.set_row_data(*i, row);
+                    }
+                }
+            });
+        });
+    });
 }
 
 /// Draws the pages near the one in sight that are not drawn, two at a
@@ -1399,11 +1600,10 @@ fn draw_near(w: &Phone) {
         if peek.drawing || peek.shown != Shown::Pages {
             return None;
         }
-        let (top, height, width) = peek.seen;
-        if width <= 0.0 {
+        if peek.seen.page <= 0.0 {
             return None;
         }
-        let (now, near) = sight(&peek.shares, top, height, width);
+        let (now, near) = sight(&peek.shares, &peek.seen);
         // Far pages give their memory back.
         for i in 0..peek.drawn.len() {
             if peek.drawn[i]
@@ -1495,46 +1695,6 @@ fn draw_rail(w: &Phone, path: PathBuf, turn: u64) {
     });
 }
 
-/// A page opened over the others to be zoomed: drawn at once as the list
-/// has it, then at the screen's width.
-pub(crate) fn page_zoom_open(w: &Phone, page: i32) {
-    let Some(Some((path, width, drawn))) = with(|s| {
-        let peek = s.peek.as_ref()?;
-        let drawn = peek.pages.row_data(page as usize).map(|r| r.picture);
-        Some((PathBuf::from(&peek.hit.path), peek.screen.0, drawn))
-    }) else {
-        return;
-    };
-    let p = w.global::<Peek>();
-    p.set_zoom(1.0);
-    p.set_sharp(Image::default());
-    p.set_picture(drawn.unwrap_or_default());
-    p.set_page_zoom(page);
-    let turn = TURN.load(Ordering::SeqCst);
-    let weak = w.as_weak();
-    std::thread::spawn(move || {
-        let pic = scour_device::pdf_part(&path, page as u32, [0.0, 0.0, 1.0, 1.0], width);
-        let _ = weak.upgrade_in_event_loop(move |w| {
-            let p = w.global::<Peek>();
-            if TURN.load(Ordering::SeqCst) == turn
-                && p.get_page_zoom() == page
-                && let Some(pic) = pic
-            {
-                p.set_picture(thumbs::image(&pic));
-            }
-        });
-    });
-}
-
-pub(crate) fn page_zoom_close(w: &Phone) {
-    let p = w.global::<Peek>();
-    LOOK.fetch_add(1, Ordering::SeqCst);
-    p.set_page_zoom(-1);
-    p.set_zoom(1.0);
-    p.set_sharp(Image::default());
-    p.set_picture(Image::default());
-}
-
 /// A zoom or a drag settled on a stretch of the picture — shares, left,
 /// top, right, bottom: it is drawn again as sharp as the screen shows it.
 pub(crate) fn looked(w: &Phone, zoom: f32, part: [f32; 4]) {
@@ -1544,28 +1704,20 @@ pub(crate) fn looked(w: &Phone, zoom: f32, part: [f32; 4]) {
         p.set_sharp(Image::default());
         return;
     }
-    let page = p.get_page_zoom();
-    let Some(Some((path, stored, screen))) = with(|s| {
+    let Some(Some((path, Some(stored), screen))) = with(|s| {
         let peek = s.peek.as_ref()?;
         Some((PathBuf::from(&peek.hit.path), peek.stored, peek.screen))
     }) else {
         return;
     };
-    if page < 0 && stored.is_none() {
-        return;
-    }
     let turn = TURN.load(Ordering::SeqCst);
     let weak = w.as_weak();
     std::thread::spawn(move || {
-        let pic = match stored {
-            Some(st) if page < 0 => {
-                let rect = st.stored_rect(part);
-                let long = rect[2].max(rect[3]);
-                let sample = scour_device::sample_for(long, screen.0.max(screen.1));
-                scour_device::picture_part(&path, rect, sample).map(|p| p.oriented(st.orientation))
-            }
-            _ => scour_device::pdf_part(&path, page.max(0) as u32, part, screen.0),
-        };
+        let rect = stored.stored_rect(part);
+        let long = rect[2].max(rect[3]);
+        let sample = scour_device::sample_for(long, screen.0.max(screen.1));
+        let pic =
+            scour_device::picture_part(&path, rect, sample).map(|p| p.oriented(stored.orientation));
         let _ = weak.upgrade_in_event_loop(move |w| {
             if LOOK.load(Ordering::SeqCst) != look || TURN.load(Ordering::SeqCst) != turn {
                 return;
@@ -1602,8 +1754,10 @@ fn start_player(w: &Phone, path: PathBuf, film: bool, turn: u64) {
                     let slot = Arc::clone(&slot);
                     let _ = weak.upgrade_in_event_loop(move |w| {
                         let pic = slot.lock().ok().and_then(|mut s| s.take());
+                        let held = with(|s| s.peek.as_ref().is_some_and(|p| p.held));
                         if let Some(pic) = pic
                             && TURN.load(Ordering::SeqCst) == turn
+                            && held != Some(true)
                         {
                             w.global::<Peek>().set_picture(thumbs::image(&pic));
                         }
@@ -1723,6 +1877,7 @@ pub(crate) fn play(w: &Phone) {
                 player.seek(0);
             }
             player.play();
+            peek.held = false;
             peek.started.get_or_insert_with(Instant::now);
             Some(true)
         }
@@ -1734,7 +1889,9 @@ pub(crate) fn play(w: &Phone) {
 
 pub(crate) fn seek(w: &Phone, share: f32) {
     let to = with(|s| {
-        let player = s.peek.as_ref()?.player.as_ref()?;
+        let peek = s.peek.as_mut()?;
+        peek.held = false;
+        let player = peek.player.as_ref()?;
         let to = (player.length() as f32 * share.clamp(0.0, 1.0)) as u64;
         player.seek(to);
         Some(to)
@@ -1800,27 +1957,25 @@ pub(crate) fn wire(w: &Phone) {
         }
     });
     let weak = w.as_weak();
-    p.on_scrolled(move |top, height, width| {
+    p.on_scrolled(move |left, top, width, height, page, gap| {
         if let Some(w) = weak.upgrade() {
-            scrolled(&w, top, height, width);
+            scrolled(
+                &w,
+                Seen {
+                    left,
+                    top,
+                    width,
+                    height,
+                    page,
+                    gap,
+                },
+            );
         }
     });
     let weak = w.as_weak();
     p.on_go_page(move |i| {
         if let Some(w) = weak.upgrade() {
             go_page(&w, i);
-        }
-    });
-    let weak = w.as_weak();
-    p.on_page_zoom_open(move |i| {
-        if let Some(w) = weak.upgrade() {
-            page_zoom_open(&w, i);
-        }
-    });
-    let weak = w.as_weak();
-    p.on_page_zoom_close(move || {
-        if let Some(w) = weak.upgrade() {
-            page_zoom_close(&w);
         }
     });
     let weak = w.as_weak();
@@ -1874,6 +2029,28 @@ mod tests {
     }
 
     #[test]
+    fn a_black_frame_is_dark_and_a_title_on_black_is_not() {
+        let (w, h) = (320u32, 180u32);
+        let mut rgba = [16u8, 16, 16, 255].repeat((w * h) as usize);
+        // A speck of noise.
+        rgba[4 * 1024..4 * 1024 + 3].copy_from_slice(&[255, 255, 255]);
+        let mut p = Picture {
+            width: w,
+            height: h,
+            rgba,
+        };
+        assert!(dark(&p));
+        // A line of white letters across the middle, three rows high.
+        for y in 88..91 {
+            for x in 60..260 {
+                let i = 4 * (y * w + x) as usize;
+                p.rgba[i..i + 3].copy_from_slice(&[230, 230, 230]);
+            }
+        }
+        assert!(!dark(&p));
+    }
+
+    #[test]
     fn a_length_is_said_as_a_player_says_it() {
         assert_eq!(clock(Duration::from_secs(187)), "3:07");
         assert_eq!(clock(Duration::from_secs(3765)), "1:02:45");
@@ -1894,20 +2071,57 @@ mod tests {
         );
     }
 
+    fn at(left: f32, top: f32, page: f32, gap: f32) -> Seen {
+        Seen {
+            left,
+            top,
+            width: 116.0,
+            height: 120.0,
+            page,
+            gap,
+        }
+    }
+
     #[test]
     fn the_page_in_sight_is_the_one_a_third_of_the_way_down() {
         // Three pages, each 100 high at this width: tops at 8, 116, 224.
         let shares = [1.0, 1.0, 1.0];
-        let (now, near) = sight(&shares, 0.0, 120.0, 100.0);
+        let (now, near) = sight(&shares, &at(0.0, 0.0, 100.0, 8.0));
         assert_eq!(now, 0);
         assert_eq!(near, vec![0, 1, 2]);
-        let (now, _) = sight(&shares, 100.0, 120.0, 100.0);
+        let (now, _) = sight(&shares, &at(0.0, 100.0, 100.0, 8.0));
         assert_eq!(now, 1);
         // Far down a long document, the first pages are not near.
         let long = [1.0; 20];
-        let (now, near) = sight(&long, 1080.0, 120.0, 100.0);
+        let (now, near) = sight(&long, &at(0.0, 1080.0, 100.0, 8.0));
         assert_eq!(now, 10);
         assert!(!near.contains(&0) && near.contains(&10));
+    }
+
+    #[test]
+    fn a_zoomed_page_is_drawn_again_only_where_it_is_in_sight() {
+        // Twice as wide: pages 200 by 200, 16 from the edge and apart; the
+        // view 116 by 120 scrolled 66 across and 100 down sees the middle
+        // half of the first page's right part and nothing of the second.
+        let shares = [1.0, 1.0];
+        let seen = at(66.0, 100.0, 200.0, 16.0);
+        let parts = in_sight(&shares, &seen, 2.0);
+        assert_eq!(parts.len(), 1);
+        let (i, [l, t, r, b], wide) = parts[0];
+        assert_eq!(i, 0);
+        assert!(
+            (l - 0.25).abs() < 1e-6 && (r - 0.83).abs() < 1e-6,
+            "{l} {r}"
+        );
+        assert!((t - 0.42).abs() < 1e-6 && b == 1.0, "{t} {b}");
+        // 0.58 of a 200-wide page on a screen of two pixels to a length.
+        assert_eq!(wide, 232);
+        // Further down both pages are in sight, the second from its top.
+        let parts = in_sight(&shares, &at(66.0, 150.0, 200.0, 16.0), 2.0);
+        assert_eq!(parts.iter().map(|p| p.0).collect::<Vec<_>>(), vec![0, 1]);
+        assert_eq!(parts[1].1[1], 0.0);
+        // Scrolled past a page's right edge, nothing of it is.
+        assert!(in_sight(&shares, &at(300.0, 0.0, 200.0, 16.0), 2.0).is_empty());
     }
 
     #[test]

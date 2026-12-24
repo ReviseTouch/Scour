@@ -52,6 +52,19 @@ pub(crate) fn read(text: &str, here: &Settings) -> Option<(Settings, Own)> {
     s.contacts = here.contacts;
     s.contacts_refused = here.contacts_refused;
     s.contacts_granted = here.contacts_granted;
+    // Who called is read from the call log: a file chooses it for no phone
+    // that has not; less than that it may choose.
+    if s.missed == "who" && here.missed != "who" {
+        s.missed.clone_from(&here.missed);
+    }
+    s.calls_refused = here.calls_refused;
+    s.calls_granted = here.calls_granted;
+    // Likewise who wrote.
+    if s.texts == "who" && here.texts != "who" {
+        s.texts.clone_from(&here.texts);
+    }
+    s.texts_refused = here.texts_refused;
+    s.texts_granted = here.texts_granted;
     Some((s, Own::parse(&apps)))
 }
 
@@ -67,13 +80,19 @@ mod tests {
             app_history: "frequent".into(),
             open_alone: true,
             keyboard: false,
+            turn: "always".into(),
+            badges: false,
             sort: "size".into(),
             suggest: true,
             contacts: true,
             welcomed: true,
+            missed: "who".into(),
+            texts: "who".into(),
             ..Settings::default()
         };
         there.contacts_granted = true;
+        there.calls_granted = true;
+        there.texts_granted = true;
         let mut own = Own::default();
         Own::flip(&mut own.pinned, "a/.A");
         Own::flip(&mut own.hidden, "b/.B");
@@ -90,12 +109,24 @@ mod tests {
                 s.app_history.as_str(),
                 s.open_alone,
                 s.keyboard,
-                s.sort.as_str()
+                s.sort.as_str(),
+                s.turn.as_str(),
+                s.badges
             ),
-            ("frequent", true, false, "size")
+            ("frequent", true, false, "size", "always", false)
         );
         // Consents and what the system answered stay this phone's.
         assert!(!s.suggest && !s.contacts && !s.welcomed && !s.contacts_granted);
+        assert_eq!((s.missed.as_str(), s.calls_granted), ("count", false));
+        assert_eq!((s.texts.as_str(), s.texts_granted), ("count", false));
+        let off = Settings {
+            missed: "off".into(),
+            texts: "off".into(),
+            ..Settings::default()
+        };
+        let (s, _) = read(&written(&off, &Own::default()), &here).unwrap();
+        assert_eq!(s.missed, "off");
+        assert_eq!(s.texts, "off");
 
         // Anything else is not taken for one.
         assert!(read("engine=custom\nsuggest=on\n", &here).is_none());
