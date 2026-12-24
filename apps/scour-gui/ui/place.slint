@@ -7,6 +7,7 @@ import { PlaceLeft, PlaceCrumb, PlaceDir, DiskTile, StripSeg, PlaceHeld, PlaceWo
 import { DiskInk, WordButton, TileCard, DirLine } from "place-parts.slint";
 
 export component PlaceLens inherits Rectangle {
+    in property <bool> mac;
     in property <PlaceWords> words;
     in property <[DiskTile]> tiles;
     in property <[StripSeg]> strip;
@@ -35,7 +36,7 @@ export component PlaceLens inherits Rectangle {
 
     VerticalLayout {
         HorizontalLayout {
-            height: 28px;
+            height: root.mac ? 38px : 28px;
             padding-left: 12px;
             padding-right: 12px;
             Text {
@@ -230,7 +231,7 @@ export component PlaceLens inherits Rectangle {
                     }
                     HorizontalLayout {
                         padding-left: 8px;
-                        padding-right: 8px;
+                        padding-right: 12px;
                         spacing: 3px;
                         if root.up != "": Rectangle {
                             width: 20px;
@@ -335,7 +336,10 @@ export component PlaceLens inherits Rectangle {
                     }
                     HorizontalLayout {
                         padding-left: 10px;
-                        padding-right: 8px;
+                        padding-right: 12px;
+                        // The buttons' 20px in the middle, not hung from the top.
+                        padding-top: 4px;
+                        padding-bottom: 4px;
                         spacing: 5px;
                         VerticalLayout {
                             alignment: center;
