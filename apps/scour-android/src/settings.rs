@@ -20,12 +20,17 @@ pub(crate) struct Settings {
     /// A found row's tap shows its preview; off, it opens the file. The
     /// icon previews either way.
     pub peek_on_tap: bool,
+    /// Horizontal strip of sibling files along the bottom of the preview,
+    /// centered on the open file.
+    pub folder_strip: bool,
     /// The order found files come in: `modified`, newest first; `name`;
     /// `size`, biggest first.
     pub sort: String,
-    /// Searches are remembered, in the list every face shares, and the
-    /// empty field offers them again.
+    /// Searches are remembered, in the list every face shares.
     pub remember: bool,
+    /// Remembered searches open automatically when the empty field is focused;
+    /// off by default so the keyboard leaves room for files, opened by button.
+    pub past_auto: bool,
     /// Documents read before they are searched for, on the charger only:
     /// the service's `texts_ahead`, told at each start.
     pub ahead: bool,
@@ -76,8 +81,10 @@ impl Default for Settings {
             suggest: false,
             welcomed: false,
             peek_on_tap: true,
+            folder_strip: true,
             sort: SORTS[0].to_owned(),
             remember: true,
+            past_auto: false,
             ahead: true,
             contacts: false,
             contacts_refused: false,
@@ -108,8 +115,10 @@ impl Settings {
                 "suggest" => s.suggest = value.trim() == "on",
                 "welcomed" => s.welcomed = value.trim() == "yes",
                 "tap" => s.peek_on_tap = value.trim() != "open",
+                "folder-strip" => s.folder_strip = value.trim() != "off",
                 "sort" if SORTS.contains(&value.trim()) => s.sort = value.trim().to_owned(),
                 "history" => s.remember = value.trim() != "off",
+                "past-auto" => s.past_auto = value.trim() == "on",
                 "ahead" => s.ahead = value.trim() != "off",
                 "contacts" => s.contacts = value.trim() == "on",
                 "contacts-refused" => s.contacts_refused = value.trim() == "yes",
@@ -139,13 +148,15 @@ impl Settings {
     /// As `save` writes them, a `key=value` a line.
     pub fn text(&self) -> String {
         format!(
-            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nsort={}\nhistory={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nengine-url={}\n",
+            "engine={}\nsuggest={}\nwelcomed={}\ntap={}\nfolder-strip={}\nsort={}\nhistory={}\npast-auto={}\nahead={}\ncontacts={}\ncontacts-refused={}\ncontacts-granted={}\napp-sort={}\napp-history={}\nopen-alone={}\nkeyboard={}\nengine-url={}\n",
             self.engine,
             if self.suggest { "on" } else { "off" },
             if self.welcomed { "yes" } else { "no" },
             if self.peek_on_tap { "preview" } else { "open" },
+            if self.folder_strip { "on" } else { "off" },
             self.sort,
             if self.remember { "on" } else { "off" },
+            if self.past_auto { "on" } else { "off" },
             if self.ahead { "charging" } else { "off" },
             if self.contacts { "on" } else { "off" },
             if self.contacts_refused { "yes" } else { "no" },
@@ -238,5 +249,28 @@ mod tests {
         assert_eq!(Settings::load(&home), chosen);
         let _ = std::fs::remove_file(file(&home));
         let _ = std::fs::remove_dir(&home);
+    }
+
+    #[test]
+    fn folder_strip_is_on_until_turned_off_and_round_trips() {
+        assert!(Settings::parse("tap=preview\n").folder_strip);
+        let off = Settings {
+            folder_strip: false,
+            ..Settings::default()
+        };
+        assert!(!Settings::parse(&off.text()).folder_strip);
+        let on = Settings::default();
+        assert!(Settings::parse(&on.text()).folder_strip);
+    }
+
+    #[test]
+    fn recent_searches_record_by_default_without_opening_automatically() {
+        let parsed = Settings::parse("history=on\n");
+        assert!(parsed.remember && !parsed.past_auto);
+        let auto = Settings {
+            past_auto: true,
+            ..Settings::default()
+        };
+        assert!(Settings::parse(&auto.text()).past_auto);
     }
 }

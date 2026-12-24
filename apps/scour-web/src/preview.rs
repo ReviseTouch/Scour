@@ -153,6 +153,7 @@ pub(super) fn api_preview(stream: &mut TcpStream, client: &Pool, req: &http::Req
             client,
             Request::Flow {
                 path: entry.path.clone(),
+                archive: false,
             },
         ) {
             Ok(Response::Flow(flow)) => {

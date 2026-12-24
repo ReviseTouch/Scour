@@ -8,7 +8,7 @@ use super::{Choice, KINDS, Term, neg, replace};
 
 /// The kinds as tiles, in [`KINDS`] order, with the msgids that name them
 /// (`scour_core::Kind::msgid`).
-pub const KIND_LABELS: [(&str, &str); 13] = [
+pub const KIND_LABELS: [(&str, &str); 14] = [
     ("folder", "Folder"),
     ("code", "Code"),
     ("doc", "Document"),
@@ -16,6 +16,7 @@ pub const KIND_LABELS: [(&str, &str); 13] = [
     ("data", "Data"),
     ("config", "Configuration"),
     ("archive", "Archive"),
+    ("package", "Package"),
     ("exec", "Executable"),
     ("audio", "Audio"),
     ("video", "Video"),
@@ -30,6 +31,7 @@ const KIND_SPELLINGS: &[(&str, &[&str])] = &[
     ("code", &["source", "kod", "kaynak"]),
     ("image", &["img", "pic", "gorsel", "görsel", "resim"]),
     ("archive", &["arsiv", "arşiv", "zip"]),
+    ("package", &["pkg", "paket"]),
     ("doc", &["document", "belge"]),
     (
         "exec",

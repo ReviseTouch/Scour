@@ -115,6 +115,10 @@ pub struct Settings {
     /// Zero is the service's own, 1024.
     #[serde(default)]
     pub database_max_mb: u32,
+    /// Entries larger than this many megabytes inside a `.zip` archive show a
+    /// size warning in preview instead of being unpacked. Zero is the default, 16.
+    #[serde(default)]
+    pub zip_preview_max_mb: u32,
     /// Never ask GitHub whether a newer release is out. Asked once a day
     /// unless this is set: the one request Scour makes to the internet, and
     /// nothing is downloaded.
@@ -275,6 +279,14 @@ impl Settings {
             0 => 2,
             n => u64::from(n),
         })
+    }
+
+    /// Maximum uncompressed bytes unpacked to preview an entry inside a `.zip` archive.
+    pub fn zip_preview_max_bytes(&self) -> u64 {
+        match self.zip_preview_max_mb {
+            0 => 16 << 20,
+            n => u64::from(n) << 20,
+        }
     }
 
     /// Index this disk, or leave it out for good: the one way the two lists

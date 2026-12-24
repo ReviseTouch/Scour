@@ -15,43 +15,44 @@ const SERVICE_ONLY: &[&str] = &[
 ];
 
 /// Reached by the engine on the service's behalf; a face asks over the socket.
-const BEHIND_THE_ENGINE: &[&str] = &["scour-grep", "scour-dupes", "scour-export"];
-
-const FACES: &[&str] = &[
-    "scour",
-    "scour-gui",
-    "scour-tui",
-    "scour-web",
-    "scour-mcp",
-    "scour-android",
+const BEHIND_THE_ENGINE: &[&str] = &[
+    "scour-grep",
+    "scour-dupes",
+    "scour-export",
+    "scour-zipcache",
 ];
 
+const FACES: &[&str] = &["scour", "scour-gui", "scour-tui", "scour-web", "scour-mcp"];
+
 /// Crates that know nothing of Scour, so another program could take them.
-/// They may share four: `scour-extract`, which reads containers,
+/// They may share seven: `scour-extract`, which reads containers,
 /// `scour-flow`, the model of a document that flows (`serde` alone), which the
 /// extractor's reader fills, `scour-formats`, the table of what is done with a
-/// file by its extension, and `scour-tags`, what a sound or a video says of
-/// itself; the last two depend on nothing.
+/// file by its extension, `scour-tags`, what a sound or a video says of
+/// itself, `scour-mesh`, a 3D model's triangles, `scour-vector`, a
+/// metafile written as SVG, and `scour-xps`, a fixed page written as SVG;
+/// the last five depend on nothing of Scour's.
 const LEAVES: &[&str] = &[
     "scour-archive",
     "scour-chart",
     "scour-clip",
     "scour-drag",
     "scour-doctext",
-    "scour-device",
     "scour-dupes",
-    "scour-explorer",
     "scour-extract",
+    "scour-filetype",
     "scour-flow",
     "scour-formats",
     "scour-grep",
     "scour-hotkey",
     "scour-icon",
     "scour-launch",
+    "scour-mesh",
     "scour-name",
     "scour-openers",
     "scour-places",
     "scour-preview",
+    "scour-psd",
     "scour-sendto",
     "scour-settings",
     "scour-tags",
@@ -59,15 +60,20 @@ const LEAVES: &[&str] = &[
     "scour-thumbs",
     "scour-trash",
     "scour-update",
+    "scour-vector",
     "scour-volumes",
-    "scour-websearch",
+    "scour-xps",
 ];
 const LEAVES_MAY_USE: &[&str] = &[
-    "scour-archive",
     "scour-extract",
+    "scour-filetype",
     "scour-flow",
     "scour-formats",
+    "scour-mesh",
+    "scour-psd",
     "scour-tags",
+    "scour-vector",
+    "scour-xps",
 ];
 
 /// Every workspace crate and the `scour-*` crates it links outside tests and
@@ -119,8 +125,6 @@ fn every_crate_keeps_to_its_layer() {
                 Some("a face asks the service; it does not read files itself")
             } else if LEAVES.contains(&from.as_str()) && !LEAVES_MAY_USE.contains(&to.as_str()) {
                 Some("a leaf crate depends on nothing of Scour's")
-            } else if to == "scourd" && from != "scour-android" {
-                Some("the service runs in a face's process only on a phone")
             } else if from == "scour-core" {
                 Some("the contract depends on nothing")
             } else {

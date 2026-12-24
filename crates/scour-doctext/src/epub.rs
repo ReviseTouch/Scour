@@ -64,13 +64,13 @@ fn part(zip: &mut Zip<'_>, name: &str) -> Option<Vec<u8>> {
 }
 
 /// The folder a part is in, with its slash; empty at the top.
-fn folder(path: &str) -> String {
+pub(crate) fn folder(path: &str) -> String {
     path.rfind('/')
         .map_or_else(String::new, |i| path[..=i].to_owned())
 }
 
 /// `href` from the folder `base`: `..` climbed, `%20` read, `#here` dropped.
-fn join(base: &str, href: &str) -> String {
+pub(crate) fn join(base: &str, href: &str) -> String {
     let href = href.split('#').next().unwrap_or("");
     let href = unescape(href);
     let mut parts: Vec<&str> = if href.starts_with('/') {

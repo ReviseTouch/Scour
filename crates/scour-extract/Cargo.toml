@@ -23,6 +23,11 @@ scour-flow = { workspace = true }
 # its compressors beyond LZMA left out (`default-features = false`). Held
 # at a release three weeks old (2026-11-06), not the newest.
 sevenz-rust2 = { version = "=0.25.0", default-features = false }
+# A tar packed with xz or lzip (and a Debian package's members): the same
+# pure-Rust reader, its two stream formats on and its encoder off.
+lzma-rust2 = { version = "=0.25.0", default-features = false, features = ["std", "optimization", "xz", "lzip"] }
+# A tar packed with zstd: the reader the text cache already uses.
+structured-zstd = { workspace = true }
 flate2 = { workspace = true }
 memchr = { workspace = true }
 icu_normalizer = { workspace = true }

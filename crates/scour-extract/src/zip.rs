@@ -17,6 +17,8 @@ const TAIL: usize = 65_557;
 const LOCAL: [u8; 4] = [0x50, 0x4B, 0x03, 0x04];
 const CENTRAL: [u8; 4] = [0x50, 0x4B, 0x01, 0x02];
 const END: [u8; 4] = [0x50, 0x4B, 0x05, 0x06];
+const END64: [u8; 4] = [0x50, 0x4B, 0x06, 0x06];
+const LOC64: [u8; 4] = [0x50, 0x4B, 0x06, 0x07];
 
 /// One entry as a directory or a local header names it. `name` is a range in
 /// the buffer the entry was parsed from.
@@ -50,24 +52,49 @@ pub fn is_zip(head: &[u8]) -> bool {
     head.len() >= 4 && head[..4] == LOCAL
 }
 
-/// The directory's entry count, offset and size, from the file's tail. A
-/// ZIP64 directory (offset or size all ones) is refused.
+/// The directory's entry count, offset and size, from the file's tail.
 pub fn find_eocd(tail: &[u8]) -> Option<(usize, u64, usize)> {
+    find_eocd_at(tail).map(|(count, cd_off, cd_size, _)| (count, cd_off, cd_size))
+}
+
+fn find_eocd_at(tail: &[u8]) -> Option<(usize, u64, usize, usize)> {
     if tail.len() < 22 {
         return None;
     }
     for p in memrchr_iter(b'P', &tail[..=tail.len() - 22]) {
         if tail[p..p + 4] == END {
-            let count = u16::from_le_bytes([tail[p + 10], tail[p + 11]]) as usize;
-            let cd_size = u32::from_le_bytes(tail[p + 12..p + 16].try_into().ok()?) as usize;
-            let cd_off = u32::from_le_bytes(tail[p + 16..p + 20].try_into().ok()?) as u64;
-            if cd_off == 0xFFFF_FFFF || cd_size == 0xFFFF_FFFF {
+            let count16 = u16::from_le_bytes([tail[p + 10], tail[p + 11]]);
+            let size32 = u32::from_le_bytes(tail[p + 12..p + 16].try_into().ok()?);
+            let off32 = u32::from_le_bytes(tail[p + 16..p + 20].try_into().ok()?);
+            if off32 == u32::MAX || size32 == u32::MAX || count16 == u16::MAX {
+                if p >= 20 && tail[p - 20..p - 16] == LOC64 {
+                    return Some((usize::MAX, u64::MAX, usize::MAX, p - 20));
+                }
                 return None;
             }
-            return Some((count, cd_off, cd_size));
+            return Some((count16 as usize, u64::from(off32), size32 as usize, p));
         }
     }
     None
+}
+
+fn read_zip64_eocd(file: &mut File, file_len: u64, loc_abs: u64) -> Option<(usize, u64, usize, u64)> {
+    let mut loc = [0u8; 20];
+    if !read_at(file, loc_abs, &mut loc) || loc[..4] != LOC64 {
+        return None;
+    }
+    let eocd64_off = u64::from_le_bytes(loc[8..16].try_into().ok()?);
+    if eocd64_off + 56 > file_len {
+        return None;
+    }
+    let mut hdr = [0u8; 56];
+    if !read_at(file, eocd64_off, &mut hdr) || hdr[..4] != END64 {
+        return None;
+    }
+    let count = usize::try_from(u64::from_le_bytes(hdr[32..40].try_into().ok()?)).ok()?;
+    let cd_size = usize::try_from(u64::from_le_bytes(hdr[40..48].try_into().ok()?)).ok()?;
+    let cd_off = u64::from_le_bytes(hdr[48..56].try_into().ok()?);
+    Some((count, cd_off, cd_size, eocd64_off))
 }
 
 /// Each record of a central directory, at most `max_count`, its name range
@@ -254,11 +281,27 @@ pub fn load_central(
         return false;
     }
     *read_bytes += tail_len as u64;
-    let Some((count, cd_off, cd_size)) = find_eocd(cd_buf) else {
+    let Some((mut count, mut cd_off, mut cd_size, eocd_rel)) = find_eocd_at(cd_buf) else {
         return false;
     };
-    if cd_size > MAX_CD || cd_off + cd_size as u64 > file_len {
+    let mut dir_end_abs = tail_off + eocd_rel as u64;
+    if cd_off == u64::MAX {
+        let Some((c64, off64, sz64, e64_off)) = read_zip64_eocd(file, file_len, dir_end_abs) else {
+            return false;
+        };
+        (count, cd_off, cd_size, dir_end_abs) = (c64, off64, sz64, e64_off);
+    }
+    if count == 0 && cd_size == 0 {
+        return true;
+    }
+    if cd_size > MAX_CD || cd_size as u64 > dir_end_abs {
         return false;
+    }
+    // Preamble-wrapped ZIPs (`.crx`, self-extracting archives) store `cd_off`
+    // relative to the embedded ZIP start; `dir_end_abs - cd_size` is exact.
+    let fallback_off = dir_end_abs - cd_size as u64;
+    if cd_off + cd_size as u64 > file_len {
+        cd_off = fallback_off;
     }
     let mut any = false;
     let mut each = each;
@@ -268,16 +311,18 @@ pub fn load_central(
     };
     if cd_off >= tail_off {
         let rel = (cd_off - tail_off) as usize;
-        let Some(end) = rel.checked_add(cd_size) else {
-            return false;
-        };
-        if end <= cd_buf.len() {
+        if let Some(end) = rel.checked_add(cd_size)
+            && end <= cd_buf.len()
+            && cd_buf.get(rel..rel + 4) == Some(&CENTRAL)
+        {
             central(&cd_buf[rel..end], rel, count, &mut counted);
             return any;
         }
     }
     cd_buf.resize(cd_size, 0);
-    if !read_at(file, cd_off, cd_buf) {
+    if (!read_at(file, cd_off, cd_buf) || cd_buf.get(..4) != Some(&CENTRAL))
+        && (cd_off == fallback_off || !read_at(file, fallback_off, cd_buf))
+    {
         return false;
     }
     *read_bytes += cd_size as u64;
@@ -314,4 +359,45 @@ pub fn read_raw(
     }
     *read_bytes += e.comp_size;
     true
+}
+
+/// The first of `wanted` a ZIP file holds, inflated, at most `cap` bytes:
+/// a picture a container keeps of itself, by the names its program writes,
+/// in the order they are preferred. A name is matched whole, any case, with
+/// or without a leading `/`.
+pub fn member(path: &std::path::Path, wanted: &[&str], cap: usize) -> Option<Vec<u8>> {
+    let mut file = File::open(path).ok()?;
+    let len = file.metadata().ok()?.len();
+    let mut names = Vec::new();
+    let mut entries = Vec::new();
+    let mut read = 0u64;
+    if !load_central(&mut file, len, &mut names, &mut read, |e| entries.push(e)) {
+        return None;
+    }
+    let found = wanted.iter().find_map(|w| {
+        let w = w.trim_start_matches('/').as_bytes();
+        entries.iter().find(|e| {
+            let n = e.name_in(&names);
+            let n = n.strip_prefix(b"/").unwrap_or(n);
+            n.eq_ignore_ascii_case(w)
+        })
+    })?;
+    if found.encrypted() || found.uncomp_size > cap as u64 {
+        return None;
+    }
+    let mut raw = Vec::new();
+    if !read_raw(&mut file, len, found, &mut raw, &mut read) {
+        return None;
+    }
+    let mut out = Vec::new();
+    let mut inflate = flate2::Decompress::new(false);
+    crate::inflate_whole(
+        &mut inflate,
+        found.method,
+        &raw,
+        found.uncomp_size,
+        &mut out,
+        cap,
+    )
+    .then_some(out)
 }

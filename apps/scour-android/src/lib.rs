@@ -19,14 +19,16 @@ mod ui {
 }
 
 use ui::{
-    AccountLine, Act, AppCell, AppRow, Badge, Capsule, Card, CardAct, ChipRow, Choice, Disk,
-    Example, Explorer, Fact, FileRow, Letter, Line, Mark, PageShown, PastLine, Peek, PersonRow,
-    Phone, QPiece, RailPage, Scheme, Setting, SheetRow, TextLine, Theme, Way, Welcome,
+    AccountLine, Act, AppCell, AppRow, Badge, Capsule, Card, CardAct, ChipRow, Choice, DirSlot,
+    Disk, Example, Explorer, Fact, FileRow, FileSlot, Letter, Line, Mark, PageShown, PastLine,
+    Peek, PersonRow, Phone, QPiece, RailPage, Scheme, Setting, SheetRow, TextLine, Theme, Way,
+    Welcome,
 };
 
 mod add;
 mod answers;
 mod apps;
+mod archive_extract;
 mod book;
 mod capsules;
 mod carry;
@@ -34,9 +36,14 @@ mod field;
 mod files;
 mod found;
 mod kept;
+mod list;
 mod own;
 mod past;
 mod peek;
+mod peek_archive;
+mod peek_dir;
+mod peek_flow;
+mod peek_media;
 mod people;
 mod service;
 mod settings;
@@ -51,10 +58,9 @@ mod welcome;
 use apps::Apps;
 use scour_core::Hit;
 use settings::Settings;
-use slint::{ComponentHandle, Model, ModelRc, SharedString, VecModel};
+use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 use std::cell::RefCell;
 use std::path::{Path, PathBuf};
-use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 use text::Words;
@@ -140,6 +146,12 @@ enum Asking {
     Tags(String),
     /// The address of the person's own search engine.
     Engine,
+    /// Custom destination folder name under `base` for extracting `targets` from `archive`.
+    ExtractDir {
+        archive: PathBuf,
+        base: PathBuf,
+        targets: Vec<String>,
+    },
 }
 
 struct State {
@@ -163,8 +175,13 @@ struct State {
     /// card until the next.
     carried: Option<String>,
     rows: Vec<Row>,
-    /// The files found, in the order drawn: the newest last.
-    hits: Vec<Hit>,
+    /// Paged search hits (rank 0 newest/best) and the fixed slot model over them.
+    list: list::FileList,
+    query_gen: u64,
+    active_sent: String,
+    active_sort: String,
+    rewind: bool,
+    page_cost_us: u64,
     total: u64,
     capped: bool,
     took_us: u64,
@@ -188,9 +205,6 @@ struct State {
     picks: Vec<add::Pick>,
     /// The service's cache of documents' text, as last asked.
     kept: Option<kept::Kept>,
-    /// The files shown, kept as one model so a picture coming in changes a
-    /// row and not the list.
-    rows_found: Rc<VecModel<FileRow>>,
     thumbs: thumbs::Thumbs,
     /// The service's state, asked every `TICK`.
     status: Option<scour_core::Status>,
@@ -198,6 +212,8 @@ struct State {
     access: bool,
     /// The found file shown whole.
     peek: Option<peek::Peeked>,
+    /// Virtualized sibling strip for the open file's folder.
+    peek_dir: peek_dir::PeekDir,
     /// The status line's clock.
     ticking: Option<slint::Timer>,
     held: Option<usize>,
@@ -299,7 +315,12 @@ fn setup(window: &Phone, threaded: bool) {
         grew: false,
         carried: None,
         rows: Vec::new(),
-        hits: Vec::new(),
+        list: list::FileList::new(),
+        query_gen: 0,
+        active_sent: String::new(),
+        active_sort: String::new(),
+        rewind: false,
+        page_cost_us: 0,
         total: 0,
         capped: false,
         took_us: 0,
@@ -313,11 +334,11 @@ fn setup(window: &Phone, threaded: bool) {
         past: Vec::new(),
         picks: Vec::new(),
         kept: None,
-        rows_found: Rc::new(VecModel::default()),
         thumbs: thumbs::Thumbs::default(),
         status: None,
         access: scour_device::all_files(),
         peek: None,
+        peek_dir: peek_dir::PeekDir::new(),
         ticking: None,
         held: None,
         suggested: (String::new(), Vec::new()),
@@ -327,8 +348,13 @@ fn setup(window: &Phone, threaded: bool) {
         book: book::Book::new(contacts),
     };
     STATE.with(|s| *s.borrow_mut() = Some(state));
-    if let Some(rows) = with(|s| s.rows_found.clone()) {
-        window.set_found(ModelRc::from(rows));
+    if let Some(slots) = with(|s| s.list.slots()) {
+        window.set_slots(ModelRc::from(slots));
+    }
+    if let Some(dir_slots) = with(|s| s.peek_dir.slots()) {
+        window
+            .global::<Peek>()
+            .set_dir_slots(ModelRc::from(dir_slots));
     }
     label(window);
     wire(window);
@@ -373,8 +399,10 @@ fn setup(window: &Phone, threaded: bool) {
         with(|s| s.query = field::merged(&field::tidy(&name), row.as_ref()).0);
     }
     if threaded {
+        archive_extract::init_cleanup();
         past::load(window);
         kept::ahead(with(|s| s.settings.ahead).unwrap_or(true));
+        kept::sync_limits();
     }
     draw_field(window);
     show(window);
@@ -449,6 +477,11 @@ fn label(w: &Phone) {
         w.set_engine_label(t.get("Search engine").into());
         w.set_suggest_label(t.get("Suggestions while typing").into());
         w.set_tap_label(t.get("Tapping a found file").into());
+        w.set_folder_strip_label(t.get("Folder strip in preview").into());
+        w.set_folder_strip_note(
+            t.get("Shows the folder's other files along the bottom, with the open file centered.")
+                .into(),
+        );
         w.set_launch_title(t.get("Applications").into());
         w.set_launch_lead(
             t.get("What the strip shows, and the apps hidden or kept out of it; an app's own, from a long press on it.")
@@ -477,6 +510,11 @@ fn label(w: &Phone) {
         w.set_ahead_label(t.get("Read ahead").into());
         w.set_ahead_note(
             t.get("Documents are read before they are searched for, so the first search inside is as quick as the second: only while the phone charges and Scour is not in use.")
+                .into(),
+        );
+        w.set_zip_preview_label(t.get("Largest file previewed inside ZIP").into());
+        w.set_zip_preview_note(
+            t.get("Entries larger than this inside a .zip archive show a size warning instead of being unpacked for preview.")
                 .into(),
         );
     });
@@ -535,10 +573,25 @@ fn settings_page(w: &Phone) {
                 on: !s.settings.peek_on_tap,
             },
         ]));
-        w.set_remember(model(vec![
+        w.set_folder_strip(model(vec![
             Choice {
                 label: t.get("On").into(),
-                on: s.settings.remember,
+                on: s.settings.folder_strip,
+            },
+            Choice {
+                label: t.get("Off").into(),
+                on: !s.settings.folder_strip,
+            },
+        ]));
+        w.set_past_auto(s.settings.past_auto);
+        w.set_remember(model(vec![
+            Choice {
+                label: t.get("By button").into(),
+                on: s.settings.remember && !s.settings.past_auto,
+            },
+            Choice {
+                label: t.get("Automatic").into(),
+                on: s.settings.remember && s.settings.past_auto,
             },
             Choice {
                 label: t.get("Off").into(),
@@ -578,6 +631,19 @@ fn settings_page(w: &Phone) {
             ),
         };
         w.set_cache_note(note.into());
+        let zip_max = match s.kept.as_ref().map_or(0, |k| k.zip_preview_max_mb) {
+            0 => 16,
+            n => n,
+        };
+        w.set_zip_preview_sizes(model(
+            kept::ZIP_PREVIEW_SIZES
+                .iter()
+                .map(|&mb| Choice {
+                    label: scour_ui::format::size(u64::from(mb) << 20, mark).into(),
+                    on: mb == zip_max,
+                })
+                .collect(),
+        ));
         let on_off = |on: bool| {
             vec![
                 Choice {
@@ -758,6 +824,13 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_cleared(move || {
         let Some(w) = weak.upgrade() else { return };
+        close_sheet(&w);
+        with(|s| {
+            if s.settings.sort != settings::SORTS[0] {
+                s.settings.sort = settings::SORTS[0].to_owned();
+                s.settings.save(&s.home);
+            }
+        });
         set_query(&w, String::new());
         w.invoke_type_query();
     });
@@ -782,6 +855,7 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_past_taken(move |i| {
         let Some(w) = weak.upgrade() else { return };
+        w.set_past_open(false);
         // A space after it, so its last filter is a capsule and not being written.
         if let Some(Some(q)) = with(|s| s.past.get(i as usize).cloned()) {
             put_query(&w, format!("{} ", field::remembered(&q)), true);
@@ -973,10 +1047,10 @@ fn wire(w: &Phone) {
     let weak = w.as_weak();
     w.on_file(move |i| {
         let Some(w) = weak.upgrade() else { return };
+        let Ok(at) = usize::try_from(i) else { return };
         past::remember(&w);
-        let at = i as usize;
         let Some(Some((hit, peeks))) =
-            with(|s| Some((s.hits.get(at)?.clone(), s.settings.peek_on_tap)))
+            with(|s| Some((s.list.hit_at(at)?, s.settings.peek_on_tap)))
         else {
             return;
         };
@@ -990,15 +1064,25 @@ fn wire(w: &Phone) {
     });
     let weak = w.as_weak();
     w.on_file_peek(move |i| {
-        if let Some(w) = weak.upgrade() {
+        if let Some(w) = weak.upgrade()
+            && let Ok(at) = usize::try_from(i)
+        {
             past::remember(&w);
-            peek::open(&w, i as usize);
+            peek::open(&w, at);
         }
     });
     let weak = w.as_weak();
     w.on_file_held(move |i| {
+        if let Some(w) = weak.upgrade()
+            && let Ok(at) = usize::try_from(i)
+        {
+            menu_sheet(&w, at);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_list_moved(move |first, last| {
         if let Some(w) = weak.upgrade() {
-            menu_sheet(&w, i as usize);
+            on_list_moved(&w, first, last);
         }
     });
     let weak = w.as_weak();
@@ -1060,6 +1144,8 @@ fn wire(w: &Phone) {
         } else if with(|s| !s.query.is_empty()) == Some(true) {
             // The files found for it go too, as when the query is typed away.
             set_query(&w, String::new());
+        } else if w.get_past_open() {
+            w.set_past_open(false);
         } else {
             return false;
         }
@@ -1127,12 +1213,38 @@ fn wire(w: &Phone) {
         settings_page(&w);
     });
     let weak = w.as_weak();
+    w.on_pick_folder_strip(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| {
+            s.settings.folder_strip = i == 0;
+            s.settings.save(&s.home);
+        });
+        settings_page(&w);
+        peek_dir::sync(&w);
+    });
+    let weak = w.as_weak();
     w.on_pick_remember(move |i| {
         let Some(w) = weak.upgrade() else { return };
         with(|s| {
-            s.settings.remember = i == 0;
+            match i {
+                0 => {
+                    s.settings.remember = true;
+                    s.settings.past_auto = false;
+                }
+                1 => {
+                    s.settings.remember = true;
+                    s.settings.past_auto = true;
+                }
+                _ => {
+                    s.settings.remember = false;
+                    s.settings.past_auto = false;
+                }
+            }
             s.settings.save(&s.home);
         });
+        if i >= 2 {
+            w.set_past_open(false);
+        }
         settings_page(&w);
         past::draw(&w);
     });
@@ -1201,6 +1313,13 @@ fn wire(w: &Phone) {
         let Some(w) = weak.upgrade() else { return };
         if let Some(&mb) = kept::SIZES.get(i as usize) {
             kept::resize(&w, mb);
+        }
+    });
+    let weak = w.as_weak();
+    w.on_pick_zip_preview(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        if let Some(&mb) = kept::ZIP_PREVIEW_SIZES.get(i as usize) {
+            kept::set_zip_preview_max(&w, mb);
         }
     });
     let weak = w.as_weak();
@@ -1432,6 +1551,9 @@ fn set_query(w: &Phone, q: String) {
         book::close_choice(w);
     }
     let q = field::normal(&q);
+    if !q.is_empty() && w.get_past_open() {
+        w.set_past_open(false);
+    }
     let begun = with(|s| {
         let begun = s.query.trim().is_empty() && !q.trim().is_empty();
         s.grew = q.trim().chars().count() > s.query.trim().chars().count();
@@ -1751,6 +1873,24 @@ fn wire_files(w: &Phone) {
         render_files(&w);
     });
     let weak = w.as_weak();
+    ex.on_tab_close(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| files::tab_close(&mut s.files, i as usize));
+        render_files(&w);
+    });
+    let weak = w.as_weak();
+    ex.on_tab_reset(move || {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| files::tab_reset(&mut s.files));
+        render_files(&w);
+    });
+    let weak = w.as_weak();
+    ex.on_tab_new(move || {
+        let Some(w) = weak.upgrade() else { return };
+        with(|s| files::tab_new(&mut s.files));
+        render_files(&w);
+    });
+    let weak = w.as_weak();
     ex.on_tool(move |i| {
         let Some(w) = weak.upgrade() else { return };
         let next = with(|s| files::tool(&w, &mut s.files, i as usize, &s.words)).flatten();
@@ -1804,7 +1944,7 @@ fn list(w: &Phone) {
 
 fn show(w: &Phone) {
     let now = now();
-    let Some((only, cells, heads, lines, wanted, (above, everyone, people_only, named))) =
+    let Some((only, cells, heads, lines, file_rows, row_h, (above, everyone, people_only, named))) =
         with(|s| {
             let people = book::rows(s);
             let (only, apps) = if people.2 {
@@ -1857,26 +1997,11 @@ fn show(w: &Phone) {
             s.shown = apps;
             let volumes = scour_device::volumes();
             s.volumes.clone_from(&volumes);
-            let files: Vec<FileRow> = if only || people.2 {
-                Vec::new()
+            let file_rows = if only || people.2 { 0 } else { s.list.len() };
+            let row_h = if scour_ui::lens::reads(&s.query) {
+                58.0
             } else {
-                s.hits
-                    .iter()
-                    .map(|h| {
-                        let mut row = found::row(h, &s.words, &volumes, now);
-                        if let Some(img) = s.thumbs.get(&h.path) {
-                            row.thumb = img;
-                            row.thumbed = true;
-                        }
-                        row
-                    })
-                    .collect()
-            };
-            s.rows_found.set_vec(files);
-            let wanted = if only || people.2 {
-                Vec::new()
-            } else {
-                s.thumbs.wanted(&s.hits)
+                40.0
             };
             (
                 only,
@@ -1886,7 +2011,8 @@ fn show(w: &Phone) {
                     .iter()
                     .map(|r| (r.answers(), r.line.clone()))
                     .collect::<Vec<_>>(),
-                wanted,
+                file_rows,
+                row_h,
                 people,
             )
         })
@@ -1902,6 +2028,8 @@ fn show(w: &Phone) {
         w.set_people_title(t.into());
     }
     w.set_only_apps(only);
+    w.set_row_height(row_h);
+    w.set_file_rows(i32::try_from(file_rows).unwrap_or(i32::MAX));
     if only {
         // Letters for the name order; the install order's few sections
         // need no bar.
@@ -1924,13 +2052,32 @@ fn show(w: &Phone) {
     if !only && nobody {
         start_alone(w);
     }
+}
+
+fn build_kept(hits: Vec<Hit>, s: &State, now: i64) -> Vec<list::Kept> {
+    hits.into_iter()
+        .map(|hit| {
+            let mut row = found::row(&hit, &s.words, &s.volumes, now);
+            if let Some(img) = s.thumbs.get(&hit.path) {
+                row.thumb = img;
+                row.thumbed = true;
+            }
+            list::Kept { hit, row }
+        })
+        .collect()
+}
+
+pub(crate) fn request_thumbs(w: &Phone, wanted: Vec<(PathBuf, thumbs::From)>) {
+    if wanted.is_empty() {
+        return;
+    }
     let weak = w.as_weak();
     thumbs::ask(wanted, move |path, picture| {
         let _ = weak.upgrade_in_event_loop(move |w| put_thumb(&w, path, picture));
     });
 }
 
-/// A row's picture, made: kept, and put in every row of that file.
+/// A row's picture, made: kept, and put in every cached row of that file.
 fn put_thumb(_w: &Phone, path: PathBuf, picture: Option<scour_device::Picture>) {
     let path = path.to_string_lossy().into_owned();
     with(|s| {
@@ -1938,17 +2085,9 @@ fn put_thumb(_w: &Phone, path: PathBuf, picture: Option<scour_device::Picture>) 
             Some(p) => s.thumbs.put(path.clone(), thumbs::image(&p)),
             None => s.thumbs.failed(&path),
         }
-        let Some(img) = s.thumbs.get(&path) else {
-            return;
-        };
-        for (i, h) in s.hits.iter().enumerate() {
-            if h.path == path
-                && let Some(mut row) = s.rows_found.row_data(i)
-            {
-                row.thumb = img.clone();
-                row.thumbed = true;
-                s.rows_found.set_row_data(i, row);
-            }
+        if let Some(img) = s.thumbs.get(&path) {
+            s.list.put_thumb(&path, &img);
+            s.peek_dir.put_thumb(&path, &img);
         }
     });
 }
@@ -1958,7 +2097,7 @@ fn home(w: &Phone) {
     let Some((disks, heading)) = with(|s| {
         if !s.query.trim().is_empty() || !s.access {
             // Under an answer the files are a part of their own, named.
-            let under = !s.hits.is_empty() && answers::asked(&s.query).is_some();
+            let under = !s.list.is_empty() && answers::asked(&s.query).is_some();
             let heading = if under {
                 s.words.get("Files found")
             } else {
@@ -1990,7 +2129,7 @@ fn home(w: &Phone) {
                 })
             })
             .collect();
-        let heading = if s.hits.is_empty() {
+        let heading = if s.list.is_empty() {
             String::new()
         } else {
             t.get("Recently changed")
@@ -2038,7 +2177,7 @@ fn status_words(s: &State) -> (String, bool, String, String) {
         );
         // The order is offered only over files there to put in it; its
         // place in the line stays, empty, so nothing beside it moves.
-        let sort = if s.hits.is_empty() {
+        let sort = if s.list.is_empty() {
             String::new()
         } else {
             sort
@@ -2338,13 +2477,13 @@ fn wire_peek(w: &Phone) {
     let weak = w.as_weak();
     p.on_next(move || {
         if let Some(w) = weak.upgrade() {
-            peek::step(&w, -1);
+            peek::step(&w, 1);
         }
     });
     let weak = w.as_weak();
     p.on_prev(move || {
         if let Some(w) = weak.upgrade() {
-            peek::step(&w, 1);
+            peek::step(&w, -1);
         }
     });
     let weak = w.as_weak();
@@ -2361,8 +2500,8 @@ fn wire_peek(w: &Phone) {
     let weak = w.as_weak();
     p.on_menu(move || {
         let Some(w) = weak.upgrade() else { return };
-        if let Some(Some(at)) = with(|s| s.peek.as_ref().map(|p| p.at)) {
-            menu_sheet(&w, at);
+        if let Some(Some((at, hit))) = with(|s| s.peek.as_ref().map(|p| (p.at, p.hit.clone()))) {
+            menu_sheet_for_hit(&w, at, hit);
         }
     });
     peek::wire(w);
@@ -2370,12 +2509,20 @@ fn wire_peek(w: &Phone) {
 
 /// A found file's menu: the desktop's table, what a phone can do of it.
 fn menu_sheet(w: &Phone, at: usize) {
+    if let Some(hit) = with(|s| s.list.hit_at(at)).flatten() {
+        menu_sheet_for_hit(w, at, hit);
+    }
+}
+
+fn menu_sheet_for_hit(w: &Phone, at: usize, hit: Hit) {
     let sheet = with(|s| {
-        let hit = s.hits.get(at)?.clone();
-        let name = Path::new(&hit.path)
-            .file_name()
-            .map(|n| n.to_string_lossy().into_owned())
-            .unwrap_or_default();
+        let name = match scour_core::path::split_archive_member(&hit.path) {
+            Some((_, inner)) => inner.rsplit('/').next().unwrap_or(inner).to_owned(),
+            None => Path::new(&hit.path)
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+        };
         let items: Vec<(String, Sheet)> =
             scour_ui::menu::items_for(1, hit.is_dir, scour_ui::faces::Face::Window)
                 .filter(|i| MENU.contains(&i.id))
@@ -2388,16 +2535,50 @@ fn menu_sheet(w: &Phone, at: usize) {
     }
 }
 
+pub(crate) fn open_in_explorer(w: &Phone, at: &Path) {
+    with(|s| files::open_at(&mut s.files, at));
+    render_files(w);
+    w.set_page(2);
+    w.invoke_focus_keys();
+}
+
+pub(crate) fn ask_extract_dir(
+    w: &Phone,
+    archive: PathBuf,
+    base: PathBuf,
+    targets: Vec<String>,
+) {
+    let stem = archive_extract::archive_stem(&archive);
+    let asked = with(|s| {
+        let volumes = scour_device::volumes();
+        let note = found::short(&base.to_string_lossy(), &volumes, &s.words);
+        let title = s.words.get("Extract to…");
+        s.asking = Some(Asking::ExtractDir {
+            archive,
+            base,
+            targets,
+        });
+        (title, stem, note)
+    });
+    if let Some((title, text, note)) = asked {
+        w.set_ask_title(title.into());
+        w.set_ask_text(text.into());
+        w.set_ask_note(note.into());
+        w.set_asking(true);
+    }
+}
+
 /// What a found file's menu item, or one of the preview's buttons, does.
 fn menu_act(w: &Phone, at: usize, hit: &Hit, id: &str) {
-    let path = PathBuf::from(&hit.path);
-    let folder = path.parent().map(Path::to_path_buf).unwrap_or_default();
-    let explorer = |w: &Phone, at: &Path| {
-        with(|s| files::open_at(&mut s.files, at));
-        render_files(w);
-        w.set_page(2);
-        w.invoke_focus_keys();
+    let is_member = scour_core::path::split_archive_member(&hit.path).is_some();
+    let container = archive_extract::disk_container_path(&hit.path);
+    let path = if is_member {
+        PathBuf::from(&hit.path)
+    } else {
+        container.clone()
     };
+    let folder = container.parent().map(Path::to_path_buf).unwrap_or_default();
+    let explorer = |w: &Phone, at: &Path| open_in_explorer(w, at);
     // Into the query, where it can be seen and taken out, the preview left.
     let term = |w: &Phone, term: String| {
         if w.get_page() == 3 {
@@ -2414,17 +2595,33 @@ fn menu_act(w: &Phone, at: usize, hit: &Hit, id: &str) {
             && scour_archive::format_of(&path).ok().flatten().is_some()
     };
     match id {
-        "open" if hit.is_dir || archive() => explorer(w, &path),
+        "open" if !is_member && (hit.is_dir || archive()) => explorer(w, &path),
         "open" => {
-            let _ = scour_device::open_file(&path);
+            let hit_path = hit.path.clone();
+            std::thread::spawn(move || {
+                let target = archive_extract::staged_open_path(&hit_path);
+                let _ = scour_device::open_file(&target);
+            });
         }
         "open-with" => {
             let title = with(|s| s.words.get("Open with…")).unwrap_or_default();
-            let _ = scour_device::open_with(&path, &title);
+            let hit_path = hit.path.clone();
+            std::thread::spawn(move || {
+                let target = archive_extract::staged_open_path(&hit_path);
+                let _ = scour_device::open_with(&target, &title);
+            });
         }
-        "folder" => explorer(w, &folder),
+        "folder" => {
+            if let Some((arch, inner)) = scour_core::path::split_archive_member(&hit.path) {
+                let inner_dir = inner.rsplit_once('/').map_or("", |(d, _)| d);
+                let target = scour_core::path::join_archive_member(arch, inner_dir);
+                explorer(w, Path::new(&target));
+            } else {
+                explorer(w, &folder);
+            }
+        }
         "search-here" => {
-            let scope = if hit.is_dir { &path } else { &folder };
+            let scope = if !is_member && hit.is_dir { &path } else { &folder };
             term(
                 w,
                 scour_ui::lens::place(
@@ -2447,17 +2644,27 @@ fn menu_act(w: &Phone, at: usize, hit: &Hit, id: &str) {
             }
         }
         "send" => {
-            let _ = scour_device::share(std::slice::from_ref(&path));
+            let hit_path = hit.path.clone();
+            std::thread::spawn(move || {
+                let target = archive_extract::staged_open_path(&hit_path);
+                let _ = scour_device::share(std::slice::from_ref(&target));
+            });
         }
-        "details" => peek::open(w, at),
-        "rename" => {
-            with(|s| files::rename_at(&mut s.files, &path));
+        "details" => peek::open_hit(w, at, hit.clone(), false),
+        "rename" if !is_member => {
+            with(|s| {
+                s.peek_dir.invalidate();
+                files::rename_at(&mut s.files, &path);
+            });
             render_files(w);
             w.set_page(2);
             w.invoke_focus_keys();
         }
-        "trash" => {
-            with(|s| files::to_bin(&mut s.files, std::slice::from_ref(&path), &s.words));
+        "trash" if !is_member => {
+            with(|s| {
+                s.peek_dir.invalidate();
+                files::to_bin(&mut s.files, std::slice::from_ref(&path), &s.words);
+            });
             if w.get_page() == 3 {
                 peek::close(w);
             }
@@ -2471,7 +2678,10 @@ fn menu_act(w: &Phone, at: usize, hit: &Hit, id: &str) {
 /// newest; `content:` with no word yet, or a query for the applications
 /// alone, shows none at once.
 fn ask_files(w: &Phone) {
+    let scrolled_up = w.get_file_rows() > 0 && w.get_last_visual() + 2 < w.get_file_rows();
     let Some(asked) = with(|s| {
+        s.query_gen = s.query_gen.wrapping_add(1);
+        let qgen = s.query_gen;
         let q = s.query.trim().to_owned();
         if (q.is_empty() && !s.access)
             || capsules::waiting(&q)
@@ -2484,8 +2694,12 @@ fn ask_files(w: &Phone) {
             // A sum or a timer is all the answer: no file is asked for it.
             || answers::asked(&q).is_some_and(answers::Asked::alone)
         {
-            s.hits.clear();
+            s.list.clear();
+            s.active_sent.clear();
+            s.active_sort.clear();
+            s.rewind = false;
             s.total = 0;
+            s.capped = false;
             s.answered = true;
             s.pending = None;
             s.read = Read::default();
@@ -2496,11 +2710,21 @@ fn ask_files(w: &Phone) {
         } else {
             field::sendable(&q)
         };
-        Some((q, sent, s.settings.sort.clone()))
+        let sort = s.settings.sort.clone();
+        let same = s.active_sent == sent && s.active_sort == sort;
+        s.active_sent = sent.clone();
+        s.active_sort = sort.clone();
+        s.rewind = !same || !scrolled_up;
+        if !same {
+            s.list.reset_pages();
+        }
+        Some((qgen, q, sent, sort))
     }) else {
         return;
     };
-    let Some((typed, sent, sort)) = asked else {
+    let Some((qgen, typed, sent, sort)) = asked else {
+        w.set_file_rows(0);
+        w.set_slot_from(0);
         show(w);
         return;
     };
@@ -2551,35 +2775,76 @@ fn ask_files(w: &Phone) {
             status_line(&w);
         }
     });
-    ask_query(w, typed, sent, sort, Instant::now());
+    ask_query(w, qgen, typed, sent, sort, Instant::now());
+}
+
+fn visible_page(w: &Phone) -> usize {
+    let last = w.get_last_visual();
+    if last < 0 {
+        return 0;
+    }
+    with(|s| {
+        let len = s.list.len();
+        if len == 0 {
+            0
+        } else {
+            let rank = (len - 1).saturating_sub((last as usize).min(len - 1));
+            rank / list::SPAN
+        }
+    })
+    .unwrap_or(0)
 }
 
 /// Asks the service for `sent`, the files of what was `typed`, and shows
 /// them; while it reads files for a `content:` term, asks again for what it
 /// has found since — until `READING` after `begun`.
-fn ask_query(w: &Phone, typed: String, sent: String, sort: String, begun: Instant) {
+fn ask_query(w: &Phone, qgen: u64, typed: String, sent: String, sort: String, begun: Instant) {
+    let page = if with(|s| s.rewind) == Some(true) {
+        0
+    } else {
+        visible_page(w)
+    };
+    let offset = (page * list::SPAN) as u32;
     let weak = w.as_weak();
-    found::ask(sent.clone(), sort.clone(), move |answer| {
-        let found::Answer {
-            mut hits,
-            total,
-            capped,
-            took_us,
-            reading,
-            files_read,
-            stage,
-            answered,
-        } = answer;
-        hits.reverse();
-        let _ = weak.upgrade_in_event_loop(move |w| {
-            let mut finished = false;
-            let current = with(|s| {
-                let current = s.query.trim() == typed && s.settings.sort == sort;
-                if current {
-                    s.hits = hits;
+    found::ask_page(
+        sent.clone(),
+        sort.clone(),
+        offset,
+        found::PAGE_ROWS,
+        found::FIRST_CAP,
+        move |answer| {
+            let found::Answer {
+                hits,
+                total,
+                capped,
+                took_us,
+                reading,
+                files_read,
+                stage,
+                answered,
+            } = answer;
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                let now = now();
+                let mut finished = false;
+                let outcome = with(|s| {
+                    if s.query_gen != qgen {
+                        return None;
+                    }
+                    let rewinding = s.rewind;
+                    let got = hits.len();
+                    let kept = build_kept(hits, s, now);
+                    let len = list::length(
+                        total,
+                        page * list::SPAN,
+                        got,
+                        list::SPAN,
+                        s.list.served(),
+                    );
+                    s.list.put(page, kept, len);
                     s.total = total;
                     s.capped = capped;
                     s.took_us = took_us;
+                    s.page_cost_us = took_us;
                     s.answered = answered;
                     s.pending = None;
                     s.slow = false;
@@ -2592,34 +2857,199 @@ fn ask_query(w: &Phone, typed: String, sent: String, sort: String, begun: Instan
                             finished = true;
                         }
                     }
+                    Some((rewinding, !s.read.stopped))
+                })
+                .flatten();
+                if finished {
+                    kept::write();
                 }
-                (current, !s.read.stopped)
-            });
-            if finished {
-                kept::write();
-            }
-            let Some((true, asking)) = current else {
-                return;
-            };
-            show(&w);
-            if !asking {
-                return;
-            }
-            // The service is still reading files for a `content:` term:
-            // asked again, it has found more. A newer query drops this one,
-            // and so does Stop.
-            if reading && begun.elapsed() < READING {
-                let weak = w.as_weak();
-                slint::Timer::single_shot(AGAIN, move || {
-                    if let Some(w) = weak.upgrade()
-                        && with(|s| s.query.trim() == typed && !s.read.stopped) == Some(true)
-                    {
-                        ask_query(&w, typed, sent, sort, begun);
+                let Some((rewinding, asking)) = outcome else {
+                    return;
+                };
+                if rewinding {
+                    w.invoke_scroll_to_bottom();
+                    if let Some(from) = with(|s| s.list.place_bottom()) {
+                        w.set_slot_from(i32::try_from(from).unwrap_or(0));
                     }
-                });
+                }
+                show(&w);
+                if rewinding {
+                    w.invoke_scroll_to_bottom();
+                    with(|s| s.rewind = false);
+                }
+                on_list_moved(&w, w.get_first_visual(), w.get_last_visual());
+                if capped && !reading && rewinding {
+                    ask_exact_count(&w, qgen, sent.clone());
+                }
+                if !asking {
+                    return;
+                }
+                if reading && begun.elapsed() < READING {
+                    let weak = w.as_weak();
+                    slint::Timer::single_shot(AGAIN, move || {
+                        if let Some(w) = weak.upgrade()
+                            && with(|s| s.query_gen == qgen && !s.read.stopped) == Some(true)
+                        {
+                            ask_query(&w, qgen, typed, sent, sort, begun);
+                        }
+                    });
+                }
+            });
+        },
+    );
+}
+
+/// Resolves the exact total when the first page hit `FIRST_CAP`.
+fn ask_exact_count(w: &Phone, qgen: u64, sent: String) {
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let Some((total, capped)) = found::count(&sent, list::MAX_ROWS as u32) else {
+            return;
+        };
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            let applied = with(|s| {
+                if s.query_gen != qgen {
+                    return None;
+                }
+                s.total = total;
+                s.capped = capped;
+                let len = usize::try_from(total)
+                    .unwrap_or(list::MAX_ROWS)
+                    .min(list::MAX_ROWS)
+                    .max(s.list.held_to());
+                s.list.set_total(len);
+                Some(len)
+            })
+            .flatten();
+            let Some(len) = applied else { return };
+            if !w.get_only_apps() && !w.get_only_people() {
+                w.set_file_rows(i32::try_from(len).unwrap_or(i32::MAX));
             }
+            on_list_moved(&w, w.get_first_visual(), w.get_last_visual());
+            status_line(&w);
+            peek::refresh_total(&w);
         });
     });
+}
+
+/// Positions the slot pool around the visible stretch, asks for visible
+/// thumbnails, and fetches the next page when scrolling nears an unloaded range.
+fn on_list_moved(w: &Phone, first: i32, last: i32) {
+    if first < 0 || last < 0 {
+        if let Some(from) = with(|s| s.list.place(0, 0)) {
+            w.set_slot_from(i32::try_from(from).unwrap_or(0));
+        }
+        return;
+    }
+    let (first_vis, last_vis) = (first as usize, last as usize);
+    let step = with(|s| {
+        let from = s.list.place(first_vis, last_vis);
+        let wanted = if w.get_only_apps() || w.get_only_people() {
+            Vec::new()
+        } else {
+            s.list.wanted_thumbs(first_vis, last_vis, &mut s.thumbs)
+        };
+        let next = if s.rewind || s.active_sent.is_empty() {
+            None
+        } else {
+            let speculate = s.page_cost_us < list::CHEAP_US;
+            let p = s.list.next_page(first_vis, last_vis, speculate);
+            if let Some(page) = p {
+                s.list.asking(page);
+            }
+            p.map(|page| (s.query_gen, s.active_sent.clone(), s.active_sort.clone(), page))
+        };
+        (from, wanted, next)
+    });
+    let Some((from, wanted, next)) = step else {
+        return;
+    };
+    w.set_slot_from(i32::try_from(from).unwrap_or(0));
+    request_thumbs(w, wanted);
+    if let Some((qgen, sent, sort, page)) = next {
+        fetch_page(w, qgen, sent, sort, page, None);
+    }
+}
+
+fn fetch_page(
+    w: &Phone,
+    qgen: u64,
+    sent: String,
+    sort: String,
+    page: usize,
+    open_rank: Option<usize>,
+) {
+    let weak = w.as_weak();
+    let offset = (page * list::SPAN) as u32;
+    found::ask_page(
+        sent,
+        sort,
+        offset,
+        found::PAGE_ROWS,
+        found::FIRST_CAP,
+        move |answer| {
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                let now = now();
+                let updated = with(|s| {
+                    if s.query_gen != qgen {
+                        return None;
+                    }
+                    if !answer.answered {
+                        s.list.forget_asking();
+                        return None;
+                    }
+                    s.page_cost_us = answer.took_us;
+                    let got = answer.hits.len();
+                    let served = s.list.served();
+                    let kept = build_kept(answer.hits, s, now);
+                    let counted = s.total.max(answer.total);
+                    let len = list::length(counted, page * list::SPAN, got, list::SPAN, served);
+                    if got < list::SPAN && got < served {
+                        s.total = len as u64;
+                        s.capped = false;
+                    }
+                    s.list.put(page, kept, len);
+                    Some(len)
+                })
+                .flatten();
+                let Some(len) = updated else { return };
+                if !w.get_only_apps()
+                    && !w.get_only_people()
+                    && w.get_file_rows() != len as i32
+                {
+                    w.set_file_rows(i32::try_from(len).unwrap_or(i32::MAX));
+                    status_line(&w);
+                }
+                on_list_moved(&w, w.get_first_visual(), w.get_last_visual());
+                if let Some(rank) = open_rank
+                    && w.get_page() == 3
+                {
+                    peek::open(&w, rank);
+                } else {
+                    peek::refresh_total(&w);
+                }
+            });
+        },
+    );
+}
+
+/// Prefetches `rank`'s page if not cached, and opens it in `Peek` when `open_after` is true.
+pub(crate) fn ensure_rank_page(w: &Phone, rank: usize, open_after: bool) {
+    let job = with(|s| {
+        if rank >= s.list.len() || s.active_sent.is_empty() {
+            return None;
+        }
+        let page = rank / list::SPAN;
+        if s.list.holds_page(page) {
+            return None;
+        }
+        s.list.asking(page);
+        Some((s.query_gen, s.active_sent.clone(), s.active_sort.clone(), page))
+    })
+    .flatten();
+    if let Some((qgen, sent, sort, page)) = job {
+        fetch_page(w, qgen, sent, sort, page, open_after.then_some(rank));
+    }
 }
 
 /// Asks the engine for suggestions when they are on and the query is words
@@ -2682,7 +3112,7 @@ fn start_alone(w: &Phone) {
             && s.grew
             && s.pending.is_none()
             && s.shown.len() == 1
-            && s.hits.is_empty()
+            && s.list.is_empty()
             // The web's rows are offered to almost any word: they are no
             // answer of the phone's.
             && s.rows.iter().all(|r| r.does.outward())
@@ -2828,6 +3258,7 @@ fn carry_read(w: &Phone) {
         past::draw(w);
         show(w);
         ask_files(w);
+        peek_dir::sync(w);
     }
 }
 
@@ -2838,6 +3269,26 @@ fn own_answer(w: &Phone, answer: Option<String>) {
         return;
     };
     let engine = matches!(asking, Asking::Engine);
+    if let Asking::ExtractDir {
+        archive,
+        base,
+        targets,
+    } = asking
+    {
+        if let Some(text) = answer {
+            let trimmed = text.trim().trim_matches('/');
+            let into = if trimmed.is_empty() {
+                base
+            } else if trimmed.starts_with('/') {
+                PathBuf::from(trimmed)
+            } else {
+                base.join(trimmed)
+            };
+            let lang = with(|s| s.words.language()).unwrap_or_default();
+            archive_extract::start(w, archive, into, targets, lang);
+        }
+        return;
+    }
     if let Some(text) = answer {
         with(|s| {
             match asking {
@@ -2853,6 +3304,7 @@ fn own_answer(w: &Phone, answer: Option<String>) {
                         s.settings.save(&s.home);
                     }
                 }
+                Asking::ExtractDir { .. } => {}
             }
             s.apps.own.save(&s.home);
         });

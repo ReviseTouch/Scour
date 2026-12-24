@@ -1,9 +1,66 @@
 // A word processor's document as the preview draws it: white paper, its
 // paragraphs, tables and pictures flowing to the panel's width (`scour-flow`).
 
-import { FlowRow, FlowCell, GridCellView, GridRowView } from "types.slint";
 import { ListView } from "std-widgets.slint";
-import { PeekRail } from "widgets.slint";
+import { PeekRail } from "rail.slint";
+
+// A table's cell in a document that flows: its text and its share of the row.
+export struct FlowCell {
+    text: styled-text,
+    share: float,
+    shade: color,
+    shaded: bool,
+}
+
+// One cell of a spreadsheet's grid as the preview draws it: its text already
+// through its format, its width in pixels.
+export struct GridCellView {
+    text: string,
+    width: length,
+    // How far its words may run: past its edge over blank cells, as a title does.
+    reach: length,
+    // 0 left, 1 centre, 2 right.
+    align: int,
+    bold: bool,
+    italic: bool,
+    color: color,
+    colored: bool,
+    shade: color,
+    shaded: bool,
+}
+
+export struct GridRowView {
+    cells: [GridCellView],
+}
+
+// One line of a document that flows, as the preview draws it: a paragraph
+// (`kind` 0), a table's row (1), a picture (2) or a break (3). Sizes are in
+// ems of the body's text.
+export struct FlowRow {
+    kind: int,
+    text: styled-text,
+    size: float,
+    // 0 left, 1 centre, 2 right.
+    align: int,
+    indent: float,
+    before: float,
+    after: float,
+    mark: string,
+    shade: color,
+    shaded: bool,
+    cells: [FlowCell],
+    ruled: bool,
+    // A table's last row, which draws the table's bottom edge.
+    last: bool,
+    picture: image,
+    pic-w: float,
+    pic-h: float,
+    // On a slide's card (`kind` 4 is its top, 5 its foot): its colour, and the
+    // ink of words with none of their own.
+    carded: bool,
+    card: color,
+    ink: color,
+}
 
 // Paper is paper in a dark theme too: the document's own colours are for it.
 global Paper {
@@ -300,28 +357,35 @@ export component SheetView inherits Rectangle {
             height: 30px;
             background: #f6f8fa;
             clip: true;
-            HorizontalLayout {
-                padding-left: 8px;
-                padding-top: 6px;
-                spacing: 2px;
-                alignment: start;
-                for name[i] in root.sheets: Rectangle {
-                    width: label.preferred-width + 20px;
-                    border-radius: 4px;
-                    border-width: 1px;
-                    border-color: #d0d7de;
-                    background: i == root.current ? #ffffff : #eaeef2;
-                    label := Text {
-                        text: name;
-                        font-size: 12px;
-                        font-weight: i == root.current ? 600 : 400;
-                        color: i == root.current ? Paper.ink : #57606a;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.picked(i); }
+            Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-height: self.height;
+                content-width: max(self.width, tabs-row.preferred-width);
+                tabs-row := HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 6px;
+                    spacing: 2px;
+                    alignment: start;
+                    for name[i] in root.sheets: Rectangle {
+                        width: label.preferred-width + 20px;
+                        border-radius: 4px;
+                        border-width: 1px;
+                        border-color: #d0d7de;
+                        background: i == root.current ? #ffffff : #eaeef2;
+                        label := Text {
+                            text: name;
+                            font-size: 12px;
+                            font-weight: i == root.current ? 600 : 400;
+                            color: i == root.current ? Paper.ink : #57606a;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.picked(i); }
+                        }
                     }
                 }
             }

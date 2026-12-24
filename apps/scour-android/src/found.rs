@@ -7,15 +7,12 @@ use crate::text::Words;
 use scour_client::Pool;
 use scour_core::{Hit, Page, SortKey};
 use scour_proto::{Request, Response};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 
-/// Rows a query shows; more is a scroll the phone does not need for "where
-/// is that file".
-pub(crate) const ROWS: u32 = 40;
-
-/// The last query asked; an answer to an older one is dropped.
-static ASKED: AtomicU64 = AtomicU64::new(0);
+/// Rows asked per page, matching the service's page cap.
+pub(crate) const PAGE_ROWS: u32 = scour_page::SPAN as u32;
+/// Counting cap on the first interactive page; `Request::Count` follows when capped.
+pub(crate) const FIRST_CAP: u32 = 1_000;
 
 /// The service's socket, beside the phone's other files.
 pub(crate) fn socket() -> String {
@@ -59,16 +56,17 @@ pub(crate) fn order(sort: &str) -> (SortKey, bool) {
     }
 }
 
-/// Asks for `query`'s files on a thread; `done` gets the answer unless a
-/// newer query was asked meanwhile. A service that does not answer is no
-/// files.
-pub(crate) fn ask(query: String, sort: String, done: impl FnOnce(Answer) + Send + 'static) {
-    let asked = ASKED.fetch_add(1, Ordering::SeqCst) + 1;
+/// Asks for one page of `query`'s files on a worker thread.
+pub(crate) fn ask_page(
+    query: String,
+    sort: String,
+    offset: u32,
+    limit: u32,
+    count_cap: u32,
+    done: impl FnOnce(Answer) + Send + 'static,
+) {
     std::thread::spawn(move || {
-        let answer = search(query, &sort);
-        if ASKED.load(Ordering::SeqCst) == asked {
-            done(answer);
-        }
+        done(search(&query, &sort, offset, limit, count_cap));
     });
 }
 
@@ -92,17 +90,17 @@ pub(crate) fn readable(query: &str) -> String {
     }
 }
 
-/// The same question, answered on this thread.
-pub(crate) fn search(query: String, sort: &str) -> Answer {
+/// One page of `query`, answered on this thread.
+pub(crate) fn search(query: &str, sort: &str, offset: u32, limit: u32, count_cap: u32) -> Answer {
     let (sort, descending) = order(sort);
     let request = Request::Search {
-        query: readable(&query),
+        query: readable(query),
         sort,
         descending,
         page: Page {
-            offset: 0,
-            limit: ROWS,
-            count_cap: 1000,
+            offset,
+            limit,
+            count_cap,
         },
     };
     match pool().call(request) {
@@ -128,6 +126,17 @@ pub(crate) fn search(query: String, sort: &str) -> Answer {
             stage: None,
             answered: false,
         },
+    }
+}
+
+/// Exact count up to `cap` for a query whose first page hit `FIRST_CAP`.
+pub(crate) fn count(query: &str, cap: u32) -> Option<(u64, bool)> {
+    match pool().call(Request::Count {
+        query: readable(query),
+        cap,
+    }) {
+        Ok(Response::Count { total, capped, .. }) => Some((total, capped)),
+        _ => None,
     }
 }
 
@@ -213,21 +222,32 @@ pub(crate) fn ago(now: i64, t: i64, w: &Words) -> String {
 /// A hit as a row: its name, then its folder, size and when it changed.
 pub(crate) fn row(hit: &Hit, w: &Words, volumes: &[scour_device::Volume], now: i64) -> FileRow {
     let path = std::path::Path::new(&hit.path);
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| hit.path.clone());
-    let folder = short(
-        &path
-            .parent()
-            .map(|p| p.to_string_lossy().into_owned())
-            .unwrap_or_default(),
-        volumes,
-        w,
-    );
+    let name = match scour_core::path::split_archive_member(&hit.path) {
+        Some((_, inner)) => inner.rsplit('/').next().unwrap_or(inner).to_owned(),
+        None => path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_else(|| hit.path.clone()),
+    };
+    let zip_parts = scour_core::path::archive_location_parts(&hit.path);
+    let archive = zip_parts.map_or("", |(z, _)| z).to_owned();
+    let folder = match zip_parts {
+        Some((_, inner_dir)) => inner_dir.to_owned(),
+        None => short(
+            &path
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default(),
+            volumes,
+            w,
+        ),
+    };
     let mark = scour_ui::format::decimal_mark(if w.comma() { "tr" } else { "en" });
     let when = ago(now, hit.meta.mtime, w);
-    let mut parts = vec![folder];
+    let mut parts = Vec::new();
+    if !folder.is_empty() {
+        parts.push(folder);
+    }
     if !hit.is_dir {
         parts.push(scour_ui::format::size(
             u64::try_from(hit.meta.size).unwrap_or(0),
@@ -237,7 +257,16 @@ pub(crate) fn row(hit: &Hit, w: &Words, volumes: &[scour_device::Volume], now: i
     if !when.is_empty() {
         parts.push(when);
     }
-    let detail = parts.join(" · ");
+    let tail = parts.join(" · ");
+    let detail = if archive.is_empty() {
+        tail
+    } else if zip_parts.is_some_and(|(_, d)| !d.is_empty()) {
+        format!(" › {tail}")
+    } else if tail.is_empty() {
+        String::new()
+    } else {
+        format!(" · {tail}")
+    };
     let ext = path
         .extension()
         .map(|e| e.to_string_lossy().to_lowercase())
@@ -251,6 +280,7 @@ pub(crate) fn row(hit: &Hit, w: &Words, volumes: &[scour_device::Volume], now: i
         .unwrap_or_default();
     FileRow {
         name: name.as_str().into(),
+        archive: archive.into(),
         detail: detail.into(),
         dir: hit.is_dir,
         badge: scour_ui::format::badge_of(&name).into(),
@@ -262,6 +292,7 @@ pub(crate) fn row(hit: &Hit, w: &Words, volumes: &[scour_device::Volume], now: i
         mid: mid.into(),
         hit2: hit_2.into(),
         post: post.into(),
+        thumb: crate::list::blank_image(),
         ..FileRow::default()
     }
 }

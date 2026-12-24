@@ -305,63 +305,7 @@ export struct PeekPage {
     shot: image,
 }
 
-// A table's cell in a document that flows: its text and its share of the row.
-export struct FlowCell {
-    text: styled-text,
-    share: float,
-    shade: color,
-    shaded: bool,
-}
-
-// One cell of a spreadsheet's grid as the preview draws it: its text already
-// through its format, its width in pixels.
-export struct GridCellView {
-    text: string,
-    width: length,
-    // How far its words may run: past its edge over blank cells, as a title does.
-    reach: length,
-    // 0 left, 1 centre, 2 right.
-    align: int,
-    bold: bool,
-    italic: bool,
-    color: color,
-    colored: bool,
-    shade: color,
-    shaded: bool,
-}
-
-export struct GridRowView {
-    cells: [GridCellView],
-}
-
-// One line of a document that flows, as the preview draws it: a paragraph
-// (`kind` 0), a table's row (1), a picture (2) or a break (3). Sizes are in
-// ems of the body's text.
-export struct FlowRow {
-    kind: int,
-    text: styled-text,
-    size: float,
-    // 0 left, 1 centre, 2 right.
-    align: int,
-    indent: float,
-    before: float,
-    after: float,
-    mark: string,
-    shade: color,
-    shaded: bool,
-    cells: [FlowCell],
-    ruled: bool,
-    // A table's last row, which draws the table's bottom edge.
-    last: bool,
-    picture: image,
-    pic-w: float,
-    pic-h: float,
-    // On a slide's card (`kind` 4 is its top, 5 its foot): its colour, and the
-    // ink of words with none of their own.
-    carded: bool,
-    card: color,
-    ink: color,
-}
+export { FlowCell, GridCellView, GridRowView, FlowRow } from "flow.slint";
 
 // One bar of the time ribbon: how many files fall in it, and which of the six
 // age bands it is — the same band the rows' dates are painted with.

@@ -18,9 +18,11 @@ const SVG_CAP: u64 = 16 * 1024 * 1024;
 
 /// Whether `path` is named a TIFF.
 pub fn is_tiff(path: &Path) -> bool {
-    path.extension()
-        .and_then(|e| e.to_str())
-        .is_some_and(|e| e.eq_ignore_ascii_case("tif") || e.eq_ignore_ascii_case("tiff"))
+    path.extension().and_then(|e| e.to_str()).is_some_and(|e| {
+        e.eq_ignore_ascii_case("tif")
+            || e.eq_ignore_ascii_case("tiff")
+            || e.eq_ignore_ascii_case("geotiff")
+    })
 }
 
 /// Whether a TIFF holds more than one page: its first directory names a
@@ -125,9 +127,88 @@ pub fn tiff_page(path: &Path, page: u32, width_px: u32) -> Option<PageImage> {
     }
     let (w, h) = d.dimensions().ok()?;
     let color = d.colortype().ok()?;
-    let rgba = to_rgba(color, d.read_image().ok()?, w)?;
+    let rgba = to_rgba(color, d.read_image().ok()?, w, None)?;
     let img = image::RgbaImage::from_raw(w, h, rgba)?;
     Some(scaled(img, width_px))
+}
+
+/// A TIFF held in memory, its first picture decoded — a palette's too,
+/// which neither `image` nor `tiff` reads: its indices are read as a grey's
+/// and coloured by its map.
+pub(crate) fn tiff_bytes(bytes: &[u8]) -> Option<image::RgbaImage> {
+    let grey = palette_as_grey(bytes);
+    let mut d =
+        tiff::decoder::Decoder::new(std::io::Cursor::new(grey.as_deref().unwrap_or(bytes))).ok()?;
+    let (w, h) = d.dimensions().ok()?;
+    let (color, map) = match (grey.is_some(), d.colortype().ok()?) {
+        (true, tiff::ColorType::Gray(bits)) => (
+            tiff::ColorType::Palette(bits),
+            Some(d.get_tag_u16_vec(tiff::tags::Tag::ColorMap).ok()?),
+        ),
+        (true, _) => return None,
+        (false, color) => (color, None),
+    };
+    let rgba = to_rgba(color, d.read_image().ok()?, w, map.as_deref())?;
+    image::RgbaImage::from_raw(w, h, rgba)
+}
+
+/// The TIFF, its first directory's palette (photometric 3) told it is a
+/// grey (1); None when it is no palette's.
+fn palette_as_grey(bytes: &[u8]) -> Option<Vec<u8>> {
+    let le = match bytes.get(..4)? {
+        b"II*\0" => true,
+        b"MM\0*" => false,
+        _ => return None,
+    };
+    let u16_at = |at: usize| -> Option<u16> {
+        let b: [u8; 2] = bytes.get(at..at + 2)?.try_into().ok()?;
+        Some(if le {
+            u16::from_le_bytes(b)
+        } else {
+            u16::from_be_bytes(b)
+        })
+    };
+    let b: [u8; 4] = bytes.get(4..8)?.try_into().ok()?;
+    let ifd = usize::try_from(if le {
+        u32::from_le_bytes(b)
+    } else {
+        u32::from_be_bytes(b)
+    })
+    .ok()?;
+    let n = usize::from(u16_at(ifd)?);
+    for k in 0..n.min(1024) {
+        let at = ifd + 2 + k * 12;
+        if u16_at(at)? != 262 {
+            continue;
+        }
+        // One SHORT: its value is the entry's last four bytes' first two.
+        if u16_at(at + 2)? != 3 || u16_at(at + 8)? != 3 {
+            return None;
+        }
+        let mut out = bytes.to_vec();
+        let one = if le {
+            1u16.to_le_bytes()
+        } else {
+            1u16.to_be_bytes()
+        };
+        out[at + 8..at + 10].copy_from_slice(&one);
+        return Some(out);
+    }
+    None
+}
+
+/// A row's samples of `bits` each, a row padded to a byte, as numbers.
+fn unpacked(bytes: &[u8], width: u32, bits: u8) -> impl Iterator<Item = u16> + '_ {
+    let per = 8 / bits as usize;
+    let row = (width as usize).div_ceil(per);
+    let top = (1u16 << bits) - 1;
+    bytes.chunks(row).flat_map(move |r| {
+        (0..width as usize).map(move |x| {
+            let b = r.get(x / per).copied().unwrap_or(0);
+            let shift = 8 - bits as usize * (x % per + 1);
+            (b >> shift) as u16 & top
+        })
+    })
 }
 
 /// A decoded TIFF's samples as straight RGBA, for the colour types scans and
@@ -136,6 +217,7 @@ fn to_rgba(
     color: tiff::ColorType,
     data: tiff::decoder::DecodingResult,
     width: u32,
+    map: Option<&[u16]>,
 ) -> Option<Vec<u8>> {
     use tiff::ColorType as C;
     use tiff::decoder::DecodingResult as D;
@@ -150,21 +232,34 @@ fn to_rgba(
         // A bilevel scan, a row padded to a byte: `tiff` has already turned
         // WhiteIsZero round, so 1 is white.
         C::Gray(bits @ (1 | 2 | 4)) => {
-            let per = 8 / bits as usize;
-            let row = (width as usize).div_ceil(per);
             let top = (1u16 << bits) - 1;
-            bytes
-                .chunks(row)
-                .flat_map(|r| {
-                    (0..width as usize).map(move |x| {
-                        let b = r.get(x / per).copied().unwrap_or(0);
-                        let shift = 8 - bits as usize * (x % per + 1);
-                        let v = ((b >> shift) as u16 & top) * 255 / top;
-                        v as u8
-                    })
-                })
+            unpacked(&bytes, width, bits)
+                .map(|v| (v * 255 / top) as u8)
                 .flat_map(|g| [g, g, g, 255])
                 .collect()
+        }
+        // The map is every red, then every green, then every blue, in
+        // sixteen bits; an index past it is black.
+        C::Palette(bits @ (1 | 2 | 4 | 8)) => {
+            let map = map?;
+            let n = 1usize << bits;
+            if map.len() < 3 * n {
+                return None;
+            }
+            let colour = |i: u16| {
+                let i = usize::from(i);
+                [
+                    (map[i] >> 8) as u8,
+                    (map[n + i] >> 8) as u8,
+                    (map[2 * n + i] >> 8) as u8,
+                    255,
+                ]
+            };
+            if bits == 8 {
+                bytes.iter().flat_map(|&i| colour(u16::from(i))).collect()
+            } else {
+                unpacked(&bytes, width, bits).flat_map(colour).collect()
+            }
         }
         C::GrayA(8) | C::GrayA(16) => bytes
             .as_chunks::<2>()
@@ -233,14 +328,96 @@ pub fn svg_fitting(path: &Path, side: u32) -> Option<PageImage> {
     )
 }
 
+/// SVG this program wrote — a metafile's (`picture`) — drawn so its longer
+/// side is `side`, with the system's fonts for its text.
+pub fn svg_data_fitting(svg: &[u8], side: u32) -> Option<PageImage> {
+    let options = resvg::usvg::Options {
+        fontdb: FONTS.clone(),
+        font_resolver: resvg::usvg::FontResolver {
+            select_fallback: fallback(),
+            ..Default::default()
+        },
+        ..Default::default()
+    };
+    let tree = resvg::usvg::Tree::from_data(svg, &options).ok()?;
+    let size = tree.size();
+    draw_svg(
+        &tree,
+        side as f32 / size.width().max(size.height()).max(1.0),
+    )
+}
+
+/// Which face draws a character the chosen one lacks. Finding out reads
+/// every face on the system — a second for a line of Japanese where no face
+/// has it — so each answer is kept, and where no face drew one ideograph,
+/// none is looked for the rest.
+fn fallback() -> resvg::usvg::FallbackSelectionFn<'static> {
+    use resvg::usvg::fontdb::ID;
+    use std::collections::HashMap;
+    use std::sync::{LazyLock, Mutex};
+    static FOUND: LazyLock<Mutex<HashMap<u32, Option<ID>>>> = LazyLock::new(Default::default);
+    let find = resvg::usvg::FontResolver::default_fallback_selector();
+    Box::new(move |c, used, db| {
+        let code = c as u32;
+        // A face may lack one character and have the next; but a system
+        // with no face for one ideograph, or kana, or Hangul, has none for
+        // any.
+        let none = match code {
+            0x1100..=0x11FF | 0x3130..=0x318F | 0xAC00..=0xD7AF => 0x11_0001,
+            0x3040..=0x30FF | 0x31F0..=0x31FF | 0xFF65..=0xFF9F => 0x11_0002,
+            0x2E80..=0x9FFF | 0xF900..=0xFAFF | 0xFF00..=0xFFEF | 0x2_0000..=0x3_FFFF => 0x11_0003,
+            _ => code,
+        };
+        if let Ok(found) = FOUND.lock() {
+            if let Some(None) = found.get(&none) {
+                return None;
+            }
+            if let Some(&Some(id)) = found.get(&code)
+                && !used.contains(&id)
+            {
+                return Some(id);
+            }
+        }
+        let face = broad(c, used, db).or_else(|| find(c, used, db));
+        if let Ok(mut found) = FOUND.lock() {
+            found.insert(if face.is_some() { code } else { none }, face);
+        }
+        face
+    })
+}
+
+/// A face of many scripts, in the weight and style of the one that lacks
+/// `c`, before the first face on the disk that has it: resvg shapes the
+/// whole line again in the face found and keeps it only if every glyph is
+/// there, so a parenthesis in a line of Arabic, found in a face of Latin
+/// alone, is a box.
+fn broad(c: char, used: &[resvg::usvg::fontdb::ID], db: &resvg::usvg::fontdb::Database) -> Option<resvg::usvg::fontdb::ID> {
+    use resvg::usvg::fontdb::{Family, Query};
+    let base = db.face(*used.first()?)?;
+    ["DejaVu Sans", "Noto Sans"].into_iter().find_map(|family| {
+        let id = db.query(&Query {
+            families: &[Family::Name(family)],
+            weight: base.weight,
+            stretch: base.stretch,
+            style: base.style,
+        })?;
+        let has = db.with_face_data(id, |data, index| {
+            ttf_parser::Face::parse(data, index).is_ok_and(|f| f.glyph_index(c).is_some())
+        });
+        (!used.contains(&id) && has == Some(true)).then_some(id)
+    })
+}
+
+/// The system's fonts, loaded once, by the first SVG that writes text.
+static FONTS: std::sync::LazyLock<std::sync::Arc<resvg::usvg::fontdb::Database>> =
+    std::sync::LazyLock::new(|| {
+        let mut db = resvg::usvg::fontdb::Database::new();
+        db.load_system_fonts();
+        std::sync::Arc::new(db)
+    });
+
 fn svg_tree(path: &Path, fonts: bool) -> Option<resvg::usvg::Tree> {
     use resvg::usvg;
-    static FONTS: std::sync::LazyLock<std::sync::Arc<usvg::fontdb::Database>> =
-        std::sync::LazyLock::new(|| {
-            let mut db = usvg::fontdb::Database::new();
-            db.load_system_fonts();
-            std::sync::Arc::new(db)
-        });
     let meta = std::fs::metadata(path).ok()?;
     if !meta.is_file() || meta.len() == 0 || meta.len() > SVG_CAP {
         return None;

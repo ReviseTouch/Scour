@@ -13,6 +13,7 @@ pub use palette::*;
 pub use said::*;
 
 pub mod apps;
+pub mod archive;
 pub mod calendar;
 pub mod disks;
 pub mod faces;

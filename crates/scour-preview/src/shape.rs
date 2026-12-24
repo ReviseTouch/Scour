@@ -40,6 +40,10 @@ impl Shape {
     }
 }
 
+fn is_zero(v: &u64) -> bool {
+    *v == 0
+}
+
 /// What can be shown of one file: the decision, and the head of it for text. The
 /// bytes of everything else stay with the caller, which owns the transport.
 #[derive(Debug, Clone, PartialEq, Eq, Default, serde::Serialize, serde::Deserialize)]
@@ -67,6 +71,23 @@ pub struct Look {
     /// the reader.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub flow: bool,
+    /// What it holds opens as a folder: a zip by its bytes — a document, a
+    /// book, an application's package — or an archive the service lists.
+    /// Asked for with `Request::Flow` and `archive`. Set by the service.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub opens: bool,
+    /// It plays: `audio` or `video`, by its name as this build reads names —
+    /// an index may hold an older kind — or, where nothing else is shown of
+    /// it, by its first bytes: `.ts` is TypeScript more often than a
+    /// broadcast. Empty otherwise. Set by the service.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub media: String,
+    /// When `shape` is `"too_large"`, the byte limit that stopped unpacking.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub limit: u64,
+    /// Up to the first 96 bytes of the file, used by faces for magic-byte format verification.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub magic_head: Vec<u8>,
 }
 
 /// [`look_at`], and when it is text, the stretch around a place in it rather
@@ -100,6 +121,7 @@ pub fn look_at(path: &std::path::Path, is_dir: bool) -> Look {
         shape: what.to_owned(),
         kind: kind.to_owned(),
         len: len_of(path).unwrap_or(0),
+        magic_head: if is_dir { Vec::new() } else { read_magic_head(path) },
         ..Look::default()
     };
     if shape == Shape::Text
@@ -120,6 +142,15 @@ pub fn look_at(path: &std::path::Path, is_dir: bool) -> Look {
         look.cut = cut;
     }
     look
+}
+
+fn read_magic_head(path: &std::path::Path) -> Vec<u8> {
+    let Ok(file) = open_file(path) else {
+        return Vec::new();
+    };
+    let mut buf = Vec::with_capacity(96);
+    let _ = file.take(96).read_to_end(&mut buf);
+    buf
 }
 
 /// A format a browser draws, by extension and not by content: the browser

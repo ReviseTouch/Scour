@@ -860,8 +860,22 @@ fn spawn_lane(
                     (0, Request::Preview { path, at, line }, Lane::Peek)
                 }
                 Ask::PeekFacts { path } => (0, Request::Stat { path }, Lane::Peek),
-                Ask::Flow { path } => (0, Request::Flow { path }, Lane::Peek),
-                Ask::Warm { path } => (0, Request::Flow { path }, Lane::Warm),
+                Ask::Flow { path } => (
+                    0,
+                    Request::Flow {
+                        path,
+                        archive: false,
+                    },
+                    Lane::Peek,
+                ),
+                Ask::Warm { path } => (
+                    0,
+                    Request::Flow {
+                        path,
+                        archive: false,
+                    },
+                    Lane::Warm,
+                ),
                 Ask::PeekDir { request, .. } => (0, request, Lane::PeekDir),
                 Ask::Rules => (0, Request::Rules {}, Lane::Rules),
                 Ask::Volumes => (0, Request::Volumes {}, Lane::Volumes),

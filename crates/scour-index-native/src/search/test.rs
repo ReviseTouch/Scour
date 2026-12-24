@@ -329,6 +329,7 @@ pub(super) fn compile_match(
             None => Test::Never,
         },
         Match::ContentContains(_) => return Err(scour_core::Error::ContentNotIndexed),
+        Match::InZip { .. } => Test::Never,
     })
 }
 

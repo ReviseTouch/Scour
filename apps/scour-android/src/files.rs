@@ -66,6 +66,7 @@ pub(crate) enum Act {
     Reverse,
     NewTab,
     CloseTab,
+    ResetTab,
     Split,
     Weigh,
     ExtractHere,
@@ -187,9 +188,10 @@ fn model<T: Clone + 'static>(items: Vec<T>) -> ModelRc<T> {
 
 /// The colour a kind of file is drawn in, by its extension.
 pub(crate) fn tint(ext: &str, dir: bool) -> slint::Brush {
-    let token = if dir {
-        "folder"
-    } else if browsable(Path::new(&format!("x.{ext}"))) || matches!(ext, "apk" | "jar") {
+    let kind = scour_core::kind_of(dir, &format!("x.{ext}"), 0);
+    let token = if kind != scour_core::Kind::File {
+        kind.token()
+    } else if browsable(Path::new(&format!("x.{ext}"))) {
         "archive"
     } else {
         match scour_formats::of(ext)
@@ -635,6 +637,8 @@ pub(crate) fn menu(f: &Files, w: &Words) -> Vec<(String, Act)> {
             acts.push((w.get("New tab"), Act::NewTab));
             if desk.tabs().len() > 1 {
                 acts.push((w.get("Close tab"), Act::CloseTab));
+            } else {
+                acts.push((w.get("Reset tab"), Act::ResetTab));
             }
             acts.push((
                 w.get(if desk.other().is_some() {
@@ -828,6 +832,37 @@ pub(crate) fn tab(f: &mut Files, i: usize) {
     }
 }
 
+pub(crate) fn tab_new(f: &mut Files) {
+    let cache = f.cache.clone();
+    if let Some(desk) = f.desk.as_mut() {
+        let mut pane = Pane::new(desk.front().place().clone(), cache);
+        let _ = pane.refresh();
+        desk.open(pane);
+    }
+}
+
+pub(crate) fn tab_close(f: &mut Files, i: usize) {
+    if let Some(desk) = f.desk.as_mut()
+        && desk.tabs().len() > 1
+    {
+        desk.close(i);
+        let _ = desk.front_mut().refresh();
+    }
+}
+
+pub(crate) fn tab_reset(f: &mut Files) {
+    if let Some(desk) = f.desk.as_mut()
+        && desk.tabs().len() == 1
+    {
+        let pane = desk.front_mut();
+        pane.sort = Sort::Name;
+        pane.descending = false;
+        pane.show_hidden = false;
+        pane.clear_choice();
+        let _ = pane.refresh();
+    }
+}
+
 pub(crate) fn cancel_bar(f: &mut Files) {
     if let Some(pane) = f.front().filter(|p| !p.chosen().is_empty()) {
         pane.clear_choice();
@@ -883,7 +918,17 @@ pub(crate) fn tool(
         }
         Do::Share => {
             let paths = chosen_paths(f);
-            let _ = scour_device::share(&paths);
+            match scour_device::share(&paths) {
+                Ok(()) => f.front()?.clear_choice(),
+                Err(e) => {
+                    let why = if e.kind() == std::io::ErrorKind::NotFound {
+                        w.get("The phone has not seen this file yet; tap it again in a moment.")
+                    } else {
+                        e.to_string()
+                    };
+                    f.say(w.with("Could not open: {why}", &[("why", &why)]), false);
+                }
+            }
         }
         Do::Bin => {
             let paths = chosen_paths(f);
@@ -991,15 +1036,14 @@ pub(crate) fn act(
             let _ = pane.refresh();
         }
         Act::NewTab => {
-            let desk = f.desk.as_mut()?;
-            let mut pane = Pane::new(desk.front().place().clone(), f.cache.clone());
-            let _ = pane.refresh();
-            desk.open(pane);
+            tab_new(f);
         }
         Act::CloseTab => {
-            let desk = f.desk.as_mut()?;
-            desk.close(desk.front_index());
-            let _ = desk.front_mut().refresh();
+            let at = f.desk.as_ref()?.front_index();
+            tab_close(f, at);
+        }
+        Act::ResetTab => {
+            tab_reset(f);
         }
         Act::Split => split(f)?,
         Act::Weigh => weigh(win, f, front_dir(f)?, w),
@@ -1455,7 +1499,13 @@ pub(crate) fn rename_at(f: &mut Files, path: &Path) {
 
 /// `SCOUR_PHONE_FILES`: the page opened at a folder, for the snapshot.
 pub(crate) fn open_at(f: &mut Files, dir: &Path) {
-    let place = if dir.is_file() {
+    let raw = dir.to_string_lossy();
+    let place = if let Some((arch, inner)) = scour_core::path::split_archive_member(&raw) {
+        Place::Archive {
+            file: PathBuf::from(arch),
+            inner: inner.trim_end_matches('/').to_owned(),
+        }
+    } else if dir.is_file() {
         Place::Archive {
             file: dir.to_path_buf(),
             inner: String::new(),

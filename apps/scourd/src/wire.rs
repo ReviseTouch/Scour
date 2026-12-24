@@ -121,6 +121,9 @@ pub fn engine(
     if let Some(documents) = crate::documents::shared() {
         engine.read_documents_with(Arc::clone(documents) as Arc<dyn scour_grep::Texts>);
     }
+    let sdir = state_dir(config);
+    scour_extract::member::purge_legacy_member_dirs(&[&sdir.join("member-preview")]);
+    engine.cache_zips_in(sdir.join("zip-dirs.zst"));
     engine
 }
 

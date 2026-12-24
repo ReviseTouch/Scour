@@ -2084,6 +2084,9 @@ msgstr "Arama sekmeleri"
 msgid "Close tab"
 msgstr "Sekmeyi kapat"
 
+msgid "Reset tab"
+msgstr "Sekmeyi sıfırla"
+
 msgid "New tab (Alt+T)"
 msgstr "Yeni sekme (Alt+T)"
 
@@ -3243,6 +3246,9 @@ msgstr "silinmez"
 msgid "Open folder"
 msgstr "Klasörü aç"
 
+msgid "archives"
+msgstr "arşivler"
+
 msgid "Unsorted rows"
 msgstr "Sırasız kayıtlar"
 
@@ -3732,6 +3738,18 @@ msgstr "Mağaza uygulaması"
 
 msgid "could not start {name}: {why}"
 msgstr "{name} başlatılamadı: {why}"
+
+msgid "Open as a folder"
+msgstr "Klasör olarak aç"
+
+msgid "Back to the preview"
+msgstr "Önizlemeye dön"
+
+msgid "only the first {n} entries"
+msgstr "yalnız ilk {n} kayıt"
+
+msgid "Nothing could be read of it."
+msgstr "İçinden hiçbir şey okunamadı."
 
 # The phone's face (apps/scour-android).
 
@@ -4543,3 +4561,106 @@ msgstr "{m} dakika {s} saniyelik sayaç kur"
 
 msgid "Set a {h} hr {m} min {s} sec timer"
 msgstr "{h} saat {m} dakika {s} saniyelik sayaç kur"
+
+msgid "Package"
+msgstr "Paket"
+
+msgid "ZIP contents"
+msgstr "ZIP içi"
+
+msgid "also search inside real .zip archives"
+msgstr "gerçek .zip arşivlerinin içinde de ara"
+
+msgid "only entries inside real .zip archives"
+msgstr "yalnız gerçek .zip arşivlerinin içindeki girdiler"
+
+msgid "packages and disk images"
+msgstr "paketler ve disk kalıpları"
+
+msgid "Reading archive…"
+msgstr "Arşiv okunuyor…"
+
+msgid "Clear selection"
+msgstr "Seçimi temizle"
+
+msgid "Extract…"
+msgstr "Çıkart…"
+
+msgid "Extract selected…"
+msgstr "Seçilenleri çıkart…"
+
+msgid "Extract item"
+msgstr "Öğeyi çıkart"
+
+msgid "Extract to…"
+msgstr "Şuraya çıkart…"
+
+msgid "Archive's folder"
+msgstr "Arşivin klasörü"
+
+msgid "New folder {name}/"
+msgstr "Yeni klasör: {name}/"
+
+msgid "Custom folder…"
+msgstr "Özel klasör…"
+
+msgid "Extracting {done}/{total}…"
+msgstr "{done}/{total} çıkartılıyor…"
+
+msgid "Extracted {n} files"
+msgstr "{n} dosya çıkartıldı"
+
+msgid "Extraction stopped"
+msgstr "Çıkartma durduruldu"
+
+msgid "Extraction failed: {why}"
+msgstr "Çıkartma başarısız: {why}"
+
+msgid "Largest file previewed inside ZIP"
+msgstr "ZIP içinde önizlenen en büyük dosya"
+
+msgid "Entries larger than this inside a .zip archive show a size warning instead of being unpacked for preview."
+msgstr "Bir .zip arşivinin içinde bundan daha büyük olan öğeler önizleme için açılmak yerine boyut uyarısı gösterir."
+
+msgid "Too large to preview inside ZIP ({size} > {limit}). You can raise the limit in Settings or extract it."
+msgstr "ZIP içinde önizlemek için çok büyük ({size} > {limit}). Sınırı Ayarlar'dan yükseltebilir veya dosyayı çıkartabilirsiniz."
+
+msgid "Preview item"
+msgstr "Öğeyi önizle"
+
+msgid "Back to archive"
+msgstr "Arşive dön"
+
+msgid "Format"
+msgstr "Biçim"
+
+msgid "Description"
+msgstr "Açıklama"
+
+msgid "Developer"
+msgstr "Geliştirici"
+
+msgid "Media type"
+msgstr "Ortam türü"
+
+msgid "File signature"
+msgstr "Dosya imzası"
+
+msgid "Signature verified: {what}"
+msgstr "İmza doğrulandı: {what}"
+
+msgid "Header signature is {what} (does not match .{ext})"
+msgstr "Başlık imzası {what} (.{ext} uzantısıyla uyuşmuyor)"
+
+msgid "Container: {what}"
+msgstr "Kapsayıcı: {what}"
+
+msgid "Folder strip in preview"
+msgstr "Önizlemede klasör şeridi"
+
+msgid "Shows the folder's other files along the bottom, with the open file centered."
+msgstr "Açılan dosyanın bulunduğu klasörü altta yatay şerit olarak gösterir; açık dosya ortada vurgulanır."
+
+msgid "By button"
+msgstr "Düğmeyle"
+

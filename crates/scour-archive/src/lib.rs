@@ -20,4 +20,4 @@ pub use error::Error;
 pub use format::{Format, Packing, format_of};
 pub use making::make_zip;
 pub use member::Member;
-pub use open::{Unpacked, extract_all, extract_one, list};
+pub use open::{Progress, Unpacked, extract_all, extract_one, extract_selected, list};

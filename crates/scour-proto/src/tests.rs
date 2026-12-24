@@ -108,7 +108,13 @@ fn every_request_round_trips() {
         },
         Request::Facets {
             query: String::new(),
-            by: vec![FacetBy::Ext { top: 5 }],
+            by: vec![
+                FacetBy::Ext { top: 5 },
+                FacetBy::Age { edges: vec![1, 7] },
+                FacetBy::Size {
+                    edges: vec![102_399, 1 << 30],
+                },
+            ],
         },
         Request::Tree {
             path: "/a".into(),

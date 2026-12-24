@@ -7,8 +7,9 @@ use crate::{PastLine, Phone, field, found, model, past_pieces, with};
 use scour_proto::{Request, Response};
 use slint::ComponentHandle;
 
-/// How many the empty field offers: what is in sight above the keyboard.
-pub(crate) const SHOWN: usize = 5;
+/// How many automatic popup offers vs how many the history button opens.
+const SHOWN_AUTO: usize = 3;
+const SHOWN_BUTTON: usize = 6;
 
 /// How long the first ask waits for a service that is still starting.
 const PATIENCE: std::time::Duration = std::time::Duration::from_secs(10);
@@ -37,15 +38,20 @@ pub(crate) fn load(w: &Phone) {
     });
 }
 
-/// The rows the empty field offers; none while searches are not remembered.
+/// The rows the empty field or history button offers; none while off.
 pub(crate) fn draw(w: &Phone) {
     let Some(rows) = with(|s| {
         if !s.settings.remember {
             return Vec::new();
         }
+        let limit = if s.settings.past_auto {
+            SHOWN_AUTO
+        } else {
+            SHOWN_BUTTON
+        };
         s.past
             .iter()
-            .take(SHOWN)
+            .take(limit)
             .map(|q| PastLine {
                 pieces: model(past_pieces(q, &s.words, &s.volumes)),
             })
@@ -53,6 +59,9 @@ pub(crate) fn draw(w: &Phone) {
     }) else {
         return;
     };
+    if rows.is_empty() {
+        w.set_past_open(false);
+    }
     w.set_past(model(rows));
 }
 

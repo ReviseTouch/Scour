@@ -279,6 +279,8 @@ fn fill_unix_fallbacks(it: &mut Known) {
                 "image/bmp",
                 "image/tiff",
                 "image/avif",
+                "image/heic",
+                "image/heif",
                 "image/jxl",
             ],
             &[

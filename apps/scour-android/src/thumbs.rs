@@ -40,14 +40,54 @@ pub(crate) fn from(hit: &Hit) -> Option<From> {
         Kind::Video => Some(From::Media(Media::Video)),
         Kind::Audio => Some(From::Media(Media::Audio)),
         _ if ext == "pdf" => Some(From::Pdf),
+        _ if ext == "svg" || scour_preview::picture::draws(Path::new(&hit.path)) => {
+            Some(From::Media(Media::Image))
+        }
         _ => None,
     }
 }
 
-/// A picture made by `from`, `edge` pixels on its longer side.
+/// Pure-Rust picture decoder used immediately when Android's system decoder
+/// lacks a codec (JPEG XL, PSD, SVG/SVGZ, EXR, HDR, RAW, metafiles, etc.).
+pub(crate) fn fallback_picture(path: &Path, edge: u32) -> Option<Picture> {
+    let page = scour_preview::picture::draw(path, edge).or_else(|| {
+        let svg = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+        svg.then(|| scour_preview::pages::svg_fitting(path, edge))
+            .flatten()
+    })?;
+    Some(Picture {
+        width: page.width,
+        height: page.height,
+        rgba: page.rgba,
+    })
+}
+
+/// Pure-Rust first-frame video decoder used immediately when Android's
+/// `MediaMetadataRetriever` cannot read the container or codec.
+pub(crate) fn fallback_video_frame(path: &Path, edge: u32) -> Option<Picture> {
+    let f = scour_media::first_frame(path, edge)?;
+    Some(Picture {
+        width: f.width,
+        height: f.height,
+        rgba: f.rgba,
+    })
+}
+
+/// A picture made by `from`, `edge` pixels on its longer side: system decoder
+/// first, pure-Rust decoder immediately on failure.
 pub(crate) fn make(path: &Path, from: From, edge: u32) -> Option<Picture> {
     match from {
-        From::Media(m) => scour_device::picture_of(path, m, edge),
+        From::Media(Media::Image) => {
+            scour_device::picture_of(path, Media::Image, edge)
+                .or_else(|| fallback_picture(path, edge))
+        }
+        From::Media(Media::Video) => {
+            scour_device::picture_of(path, Media::Video, edge)
+                .or_else(|| fallback_video_frame(path, edge))
+        }
+        From::Media(Media::Audio) => scour_device::picture_of(path, Media::Audio, edge),
         // A page is taller than a row's square, and its head is what says
         // what it is: the top of it, as wide as it is.
         From::Pdf => scour_device::pdf_page(path, 0, edge).map(|mut p| {

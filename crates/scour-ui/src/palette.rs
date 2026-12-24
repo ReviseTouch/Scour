@@ -343,6 +343,7 @@ pub fn kind_colour(token: &str) -> Option<Rgba> {
         "video" | "media" => Rgba::hex(0xc48f9b),
         "audio" => Rgba::hex(0x8f9dc4),
         "archive" => Rgba::hex(0xc4a87f),
+        "package" => Rgba::hex(0xa892c4),
         "exec" => Rgba::hex(0xc49a7f),
         "data" => Rgba::hex(0x7fb3c4),
         "config" => Rgba::hex(0xa3a97f),

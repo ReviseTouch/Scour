@@ -92,6 +92,9 @@ const SPELLINGS: &[(&str, &[&str])] = &[
     ("fuzzy", &["fuzzy", "typo", "benzer"]),
     ("letters", &["letters", "harfler"]),
     ("app", &["app", "apps", "uygulama"]),
+    ("zip", &["zip", "arsivde", "arşivde"]),
+    ("inzip", &["inzip", "zipte", "ziponly"]),
+    ("withzip", &["withzip", "allzip", "arsivdahil", "arşivdahil"]),
 ];
 
 /// Folded as the service folds a field's name: case aside, and the dotted
@@ -265,8 +268,8 @@ fn neg(t: &Term) -> &'static str {
 /// The values `kind:` is offered with when nothing has been counted yet: the
 /// service's `KIND_VALUES`, in its order.
 pub const KINDS: &[&str] = &[
-    "folder", "code", "doc", "image", "data", "config", "archive", "exec", "audio", "video",
-    "font", "build", "file",
+    "folder", "code", "doc", "image", "data", "config", "archive", "package", "exec", "audio",
+    "video", "font", "build", "file",
 ];
 
 /// The bands a `dm:` lens offers, newest first.

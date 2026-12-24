@@ -18,7 +18,7 @@ pub use bin::{Bin, Binned};
 pub use bookmarks::{Bookmark, Bookmarks};
 pub use desk::Desk;
 pub use entry::{Entry, read_folder};
-pub use inside::browsable;
+pub use inside::{browsable, children as archive_children};
 pub use order::{Sort, natural, order};
 pub use pane::{Opened, Pane};
 pub use place::Place;

@@ -33,6 +33,7 @@ scour-grep        = { workspace = true }
 # one thing all four frontends talk to — four copies of RFC 4180 quoting is
 # four chances for a spreadsheet to open and be quietly wrong.
 scour-export      = { workspace = true }
+scour-zipcache    = { workspace = true }
 crossbeam-channel = { workspace = true }
 parking_lot       = { workspace = true }
 

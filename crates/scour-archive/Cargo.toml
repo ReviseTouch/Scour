@@ -21,7 +21,7 @@ tar          = { version = "0.4", default-features = false }
 flate2       = { workspace = true }
 bzip2        = "0.6"
 lzma-rust2   = { version = "=0.25.0", default-features = false, features = ["std", "xz"] }
-ruzstd       = "0.9"
+structured-zstd = { workspace = true }
 sevenz-rust2 = { version = "=0.25.0", default-features = false }
 # RAR is read by RARLAB's own C++ source, under its licence: free to read
 # with, not to write a RAR maker. Off unless a build asks.

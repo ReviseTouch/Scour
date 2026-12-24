@@ -92,6 +92,8 @@ struct Shared {
     watchers: AtomicU32,
     /// The reading behind a query with `content:` in it.
     contents: Arc<crate::content::Contents>,
+    /// Persistent Central Directory cache for opt-in `zip:` queries.
+    zips: Arc<scour_zipcache::ZipCache>,
     /// What a thread reading files does first. See [`Engine::read_files_as`].
     enter: RwLock<Option<scour_grep::Enter>>,
     /// Who reads PDF, legacy Office and e-mail. See [`Engine::read_documents_with`].
@@ -242,6 +244,7 @@ impl Engine {
             wake_owed: AtomicBool::new(false),
             watchers: AtomicU32::new(0),
             contents: Arc::default(),
+            zips: Arc::new(scour_zipcache::ZipCache::new()),
             enter: RwLock::new(None),
             texts: RwLock::new(None),
             largest_read: AtomicU64::new(crate::LARGEST_READ),
@@ -288,6 +291,7 @@ impl Engine {
     pub fn maintain(&self, level: Maintenance) -> Result<MaintReport> {
         // Flush is quick and its result is wanted; heavier levels go to the worker.
         if level == Maintenance::Flush {
+            self.shared.zips.flush();
             let report = self.shared.index.maintain(level)?;
             self.shared.touched_now();
             return Ok(report);
@@ -394,6 +398,7 @@ impl Engine {
         if let Some(h) = self.preparer.lock().take() {
             let _ = h.join();
         }
+        self.shared.zips.flush();
         let _ = self.shared.index.commit();
     }
 }

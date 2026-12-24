@@ -167,6 +167,142 @@ impl Visit for All<'_> {
     }
 }
 
+/// Live extraction progress handed to [`extract_selected`].
+#[derive(Debug, Clone, Copy)]
+pub struct Progress<'a> {
+    pub done_files: u64,
+    pub total_files: u64,
+    pub done_bytes: u64,
+    pub total_bytes: u64,
+    pub current: &'a str,
+}
+
+/// Extract either all entries (`selected` empty) or the files/subtrees named in
+/// `selected` into `into`, stripping each selected item's parent folder prefix
+/// so a chosen file or folder lands directly under `into`. Returning `false`
+/// from `progress` aborts with [`Error::Stopped`].
+pub fn extract_selected(
+    archive: &Path,
+    into: &Path,
+    selected: &[String],
+    progress: &mut dyn FnMut(Progress<'_>) -> bool,
+) -> Result<Unpacked, Error> {
+    let targets: Vec<Target> = selected
+        .iter()
+        .map(|s| crate::member::tidy(s))
+        .filter(|s| !s.is_empty())
+        .map(|path| {
+            let strip = match path.rsplit_once('/') {
+                Some((parent, _)) if !parent.is_empty() => format!("{parent}/"),
+                _ => String::new(),
+            };
+            Target {
+                dir_prefix: format!("{path}/"),
+                exact: path,
+                strip,
+            }
+        })
+        .collect();
+
+    let all_members = list(archive)?;
+    let (mut total_files, mut total_bytes) = (0u64, 0u64);
+    for m in &all_members {
+        if !m.dir && matches_targets(&m.path, &targets).is_some() {
+            total_files += 1;
+            total_bytes = total_bytes.saturating_add(m.size);
+        }
+    }
+
+    std::fs::create_dir_all(into)?;
+    let mut sel = Selected {
+        into: into.to_path_buf(),
+        targets,
+        progress,
+        total_files,
+        total_bytes,
+        done: Unpacked::default(),
+        stopped: false,
+    };
+    visit(archive, &mut sel)?;
+    if sel.stopped {
+        Err(Error::Stopped)
+    } else {
+        Ok(sel.done)
+    }
+}
+
+struct Target {
+    exact: String,
+    dir_prefix: String,
+    strip: String,
+}
+
+fn matches_targets<'a>(member_path: &'a str, targets: &[Target]) -> Option<&'a str> {
+    if targets.is_empty() {
+        return Some(member_path);
+    }
+    for t in targets {
+        if member_path == t.exact || member_path.starts_with(&t.dir_prefix) {
+            return Some(member_path.strip_prefix(&t.strip).unwrap_or(member_path));
+        }
+    }
+    None
+}
+
+struct Selected<'a> {
+    into: PathBuf,
+    targets: Vec<Target>,
+    progress: &'a mut dyn FnMut(Progress<'_>) -> bool,
+    total_files: u64,
+    total_bytes: u64,
+    done: Unpacked,
+    stopped: bool,
+}
+
+impl Visit for Selected<'_> {
+    fn wants(&mut self, member: &Member) -> Option<bool> {
+        let Some(_) = matches_targets(&member.path, &self.targets) else {
+            return Some(false);
+        };
+        if !(self.progress)(Progress {
+            done_files: self.done.files,
+            total_files: self.total_files,
+            done_bytes: self.done.bytes,
+            total_bytes: self.total_bytes,
+            current: &member.path,
+        }) {
+            self.stopped = true;
+            return None;
+        }
+        Some(true)
+    }
+
+    fn read(&mut self, member: &Member, content: &mut dyn Read) -> Result<(), Error> {
+        let Some(rel) = matches_targets(&member.path, &self.targets) else {
+            return Ok(());
+        };
+        let at = landing(&self.into, rel)?;
+        if member.dir {
+            std::fs::create_dir_all(&at)?;
+            self.done.dirs += 1;
+            return Ok(());
+        }
+        if let Some(parent) = at.parent() {
+            std::fs::create_dir_all(parent)?;
+        }
+        self.done.bytes += write_file(content, &free(&at), member.modified)?;
+        self.done.files += 1;
+        let _ = (self.progress)(Progress {
+            done_files: self.done.files,
+            total_files: self.total_files,
+            done_bytes: self.done.bytes,
+            total_bytes: self.total_bytes,
+            current: &member.path,
+        });
+        Ok(())
+    }
+}
+
 fn write_file(content: &mut dyn Read, to: &Path, modified: Option<i64>) -> Result<u64, Error> {
     let mut part = to.as_os_str().to_owned();
     part.push(".part");

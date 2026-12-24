@@ -26,8 +26,9 @@ pub struct PreparedDoc {
 
 /// Whether `path` can be previewed as a scrollable multi-page document: a
 /// PDF, a TIFF of several pages, a file a plugin makes pages of (`plugins`),
-/// an Office document where a converter is. Reads the plugins folder: for a
-/// face, never the service.
+/// an XPS (`xps`), a DjVu where DjVuLibre is (`djvu`), an Office document
+/// where a converter is. Reads the plugins folder: for a face, never the
+/// service.
 pub fn is_paged(path: &Path) -> bool {
     if crate::pages::is_tiff(path) {
         return crate::pages::tiff_is_paged(path);
@@ -40,17 +41,24 @@ pub fn is_paged(path: &Path) -> bool {
     {
         return true;
     }
+    if plugins.is_empty() && crate::xps::is_xps(path) {
+        return true;
+    }
+    if plugins.is_empty() && crate::djvu::is_djvu(path) {
+        return crate::djvu::can_draw();
+    }
     if is_pdf(path) || !plugins.is_empty() {
         return has_pdf_renderer();
     }
     crate::office::is_office(path) && crate::office::can_convert() && has_pdf_renderer()
 }
 
-/// What `path`'s pages are drawn from: itself (a PDF, a TIFF), a plugin's
-/// PDF or SVG pages, or the Office converter's PDF. May run a program for
-/// seconds: off the drawing thread, and for a face, never the service.
+/// What `path`'s pages are drawn from: itself (a PDF, a TIFF, a DjVu), a
+/// plugin's PDF or SVG pages, an XPS's pages written as SVG, or the Office
+/// converter's PDF. May run a program for seconds: off the drawing thread,
+/// and for a face, never the service.
 pub fn source_of(path: &Path) -> Option<PathBuf> {
-    if is_pdf(path) || crate::pages::is_tiff(path) {
+    if is_pdf(path) || crate::pages::is_tiff(path) || crate::djvu::is_djvu(path) {
         return std::fs::metadata(path)
             .ok()?
             .is_file()
@@ -58,6 +66,9 @@ pub fn source_of(path: &Path) -> Option<PathBuf> {
     }
     if !crate::plugins::for_path(path).is_empty() {
         return crate::plugins::made(path);
+    }
+    if crate::xps::is_xps(path) {
+        return crate::xps::pages(path);
     }
     if crate::office::is_office(path) {
         return crate::office::to_pdf(path);
@@ -72,6 +83,8 @@ pub fn prepare(path: &Path) -> Option<PreparedDoc> {
         crate::pages::svg_info(&source)?
     } else if crate::pages::is_tiff(&source) {
         crate::pages::tiff_info(&source)?
+    } else if crate::djvu::is_djvu(&source) {
+        crate::djvu::info(&source)?
     } else {
         inspect_pdf(&source)?
     };
@@ -86,6 +99,9 @@ pub fn render_page(source: &Path, page: u32, width_px: u32) -> Option<PageImage>
     }
     if crate::pages::is_tiff(source) {
         return crate::pages::tiff_page(source, page, width_px);
+    }
+    if crate::djvu::is_djvu(source) {
+        return crate::djvu::render_page(source, page, width_px);
     }
     let pdf = source;
     #[cfg(target_os = "macos")]
@@ -142,6 +158,24 @@ fn is_pdf(path: &Path) -> bool {
     path.extension()
         .and_then(|e| e.to_str())
         .is_some_and(|e| e.eq_ignore_ascii_case("pdf"))
+        || pdf_by_another_name(path)
+}
+
+/// A PDF under another name, drawn as its pages: Illustrator's document
+/// since version 9 is one, its own data kept inside it. An older one,
+/// PostScript, is not, and is drawn from the preview it keeps (`picture`).
+pub fn pdf_by_another_name(path: &Path) -> bool {
+    use std::io::Read;
+    let named = path
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| e.eq_ignore_ascii_case("ai") || e.eq_ignore_ascii_case("ait"));
+    let mut head = [0u8; 5];
+    named
+        && std::fs::File::open(path)
+            .and_then(|mut f| f.read_exact(&mut head))
+            .is_ok()
+        && &head == b"%PDF-"
 }
 
 fn inspect_via_pdfinfo(pdf: &Path) -> Option<DocInfo> {

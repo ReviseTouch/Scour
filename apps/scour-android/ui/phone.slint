@@ -14,7 +14,7 @@ import { QPiece, PieceCap, CapHead, Tones, InsideRow, PastRow, PastLine, SheetRo
 // manager's global.
 export { Theme, Scheme } from "../../scour-gui/ui/theme.slint";
 export { Explorer, FileRow, PlaceRow, TabChip, Tool } from "files.slint";
-export { Peek, Fact, TextLine } from "preview.slint";
+export { Peek, Fact, TextLine, ArchiveItem, DirSlot, FlowRow, FlowCell, GridCellView, GridRowView } from "preview.slint";
 export { Welcome, Example } from "welcome.slint";
 export { QPiece, SheetRow } from "query.slint";
 export { Card, PersonRow, Badge, Way, AccountLine, CardAct } from "people.slint";
@@ -82,10 +82,28 @@ export struct Disk {
     fill: float,
 }
 
+// One reusable visual slot in the virtualized bottom-up file list.
+export struct FileSlot {
+    rank: int,
+    visual: int,
+    file: FileRow,
+}
+
 component DiskItem inherits Rectangle {
     in property <Disk> disk;
+    callback tapped();
     height: 58px;
-    background: Theme.panel;
+    background: touch.pressed ? Theme.hover : Theme.panel;
+    touch := TouchArea {
+        clicked => {
+            root.tapped();
+        }
+    }
+    Rectangle {
+        y: 0;
+        height: Theme.hair;
+        background: Theme.line-soft;
+    }
     HorizontalLayout {
         padding-left: 16px;
         padding-right: 16px;
@@ -371,6 +389,29 @@ component LineRow inherits Rectangle {
     }
 }
 
+component JumpBottom inherits Rectangle {
+    callback clicked();
+    width: 44px;
+    height: 44px;
+    border-radius: 22px;
+    border-width: 1px;
+    border-color: Theme.line;
+    background: touch.pressed ? Theme.hover : Theme.panel-2;
+    Glyph {
+        x: (parent.width - self.width) / 2;
+        y: (parent.height - self.height) / 2;
+        width: 20px;
+        height: 20px;
+        ink: Theme.ink;
+        commands: "M12 4v11M7 10l5 5 5-5M6 19h12";
+    }
+    touch := TouchArea {
+        clicked => {
+            root.clicked();
+        }
+    }
+}
+
 component Segment inherits Rectangle {
     in property <[Choice]> choices;
     callback picked(int);
@@ -426,8 +467,13 @@ export component Phone inherits Window {
     // The query's answers — a sum, a timer, a number, an address, a
     // settings page — by the thumb; a tap's index follows `lines`'.
     in property <[Line]> answers;
-    // The files the query finds, the newest lowest.
-    in property <[FileRow]> found;
+    // The virtualized files the query finds: rank 0 lowest, older rows above.
+    in property <[FileSlot]> slots;
+    in property <int> file-rows;
+    in property <int> slot-from;
+    in property <length> row-height: 40px;
+    out property <int> first-visual: list-flick.first-visual;
+    out property <int> last-visual: list-flick.last-visual;
     in property <string> hint;
     // The query, laid out: the terms before the field, the filter being
     // written when there is one, and the field's own text.
@@ -449,10 +495,13 @@ export component Phone inherits Window {
     in property <[QPiece]> inside-pieces;
     in property <string> inside-hint;
     in property <int> inside-act;
-    // The searches remembered, offered while the field is empty and focused.
+    // The searches remembered: opened on demand by the clock button, or
+    // automatically when `past-auto` is enabled.
     in property <[PastLine]> past;
     in property <string> past-title;
     in property <string> past-clear;
+    in-out property <bool> past-open;
+    in property <bool> past-auto;
     // 0 the search, 1 the settings, 2 the files, 3 a found file's preview,
     // 4 a person's card.
     in property <int> page;
@@ -486,9 +535,13 @@ export component Phone inherits Window {
     in property <string> heading;
     // The first screen, over everything.
     in property <bool> welcome;
-    // The settings' rows for a row's tap, and the first screen again.
+    // The settings' rows for a row's tap, the preview's folder strip, and
+    // the first screen again.
     in property <string> tap-label;
     in property <[Choice]> tap;
+    in property <string> folder-strip-label;
+    in property <string> folder-strip-note;
+    in property <[Choice]> folder-strip;
     in property <string> intro-label;
     in property <string> carry-label;
     in property <string> carry-note;
@@ -506,6 +559,9 @@ export component Phone inherits Window {
     in property <string> ahead-label;
     in property <string> ahead-note;
     in property <[Choice]> ahead;
+    in property <string> zip-preview-label;
+    in property <string> zip-preview-note;
+    in property <[Choice]> zip-preview-sizes;
     // The launcher's own: the history, a single app started, the keyboard;
     // the apps hidden and those kept out of the history, a tap bringing
     // one back.
@@ -563,6 +619,7 @@ export component Phone inherits Window {
     callback line(int);
     callback file(int);
     callback file-held(int);
+    callback list-moved(int, int);
     callback act(int);
     callback close-sheet();
     callback menu();
@@ -580,6 +637,7 @@ export component Phone inherits Window {
     // The icon of a found file: its preview.
     callback file-peek(int);
     callback pick-tap(int);
+    callback pick-folder-strip(int);
     callback pick-remember(int);
     callback pick-ahead(int);
     callback pick-launch(int, int);
@@ -589,6 +647,7 @@ export component Phone inherits Window {
     callback ask-cancel();
     callback pick-contacts(int);
     callback pick-cache(int);
+    callback pick-zip-preview(int);
     callback cache-clear();
     callback intro();
     callback carry-write();
@@ -653,6 +712,14 @@ export component Phone inherits Window {
         keys.focus();
     }
 
+    // Pin the result list to its bottom so rank 0 sits above the query bar.
+    public function scroll-to-bottom() {
+        list-flick.adjusting = true;
+        list-flick.below = 0px;
+        list-flick.content-y = min(0px, list-flick.height - list-flick.content-height);
+        list-flick.adjusting = false;
+    }
+
     keys := FocusScope {
         // Back acts on its release, as Android's own does. With the keyboard
         // up it is the keyboard's: Android 16 hides it and sends the key down
@@ -682,28 +749,55 @@ export component Phone inherits Window {
                 clip: true;
                 // The files, then the web's rows nearest the strip; scrolled
                 // from the bottom, as the list grows upwards.
-                if !root.only-apps && !root.only-people: Flickable {
+                list-flick := Flickable {
+                    visible: !root.only-apps && !root.only-people;
+                    width: parent.width;
+                    height: parent.height;
                     content-width: self.width;
                     content-height: max(self.height, found.preferred-height);
+                    in-out property <length> below: 0px;
+                    in-out property <bool> adjusting: false;
+                    out property <int> first-visual: root.file-rows <= 0 ? 0
+                        : self.height <= 0px ? max(0, root.file-rows - 20)
+                        : clamp(floor(((0px - self.content-y) - file-box.y) / max(1px, root.row-height)), 0, root.file-rows - 1);
+                    out property <int> last-visual: root.file-rows <= 0 ? -1
+                        : self.height <= 0px ? root.file-rows - 1
+                        : clamp(ceil(((0px - self.content-y + self.height) - file-box.y) / max(1px, root.row-height)) - 1, 0, root.file-rows - 1);
                     // A list moved by the finger is being read: the
                     // keyboard goes, and gives it the screen.
                     flicked => {
                         keys.focus();
                     }
                     changed content-height => {
-                        self.content-y = min(0px, self.height - self.content-height);
+                        self.adjusting = true;
+                        self.content-y = clamp(
+                            self.height - self.content-height + self.below,
+                            min(0px, self.height - self.content-height),
+                            0px);
+                        self.below = max(0px, self.content-height - self.height + self.content-y);
+                        self.adjusting = false;
+                        root.list-moved(self.first-visual, self.last-visual);
                     }
-                    // The keyboard up, the list shorter: its bottom, the
-                    // searches remembered with it, stays in sight.
+                    // Keep whatever sits above the query bar or keyboard in place.
                     changed height => {
-                        self.content-y = min(0px, self.height - self.content-height);
+                        self.adjusting = true;
+                        self.content-y = clamp(
+                            self.height - self.content-height + self.below,
+                            min(0px, self.height - self.content-height),
+                            0px);
+                        self.below = max(0px, self.content-height - self.height + self.content-y);
+                        self.adjusting = false;
+                        root.list-moved(self.first-visual, self.last-visual);
+                    }
+                    changed content-y => {
+                        if !self.adjusting {
+                            self.below = max(0px, self.content-height - self.height + self.content-y);
+                            root.list-moved(self.first-visual, self.last-visual);
+                        }
                     }
                     found := VerticalLayout {
                         alignment: end;
                         height: max(parent.height, self.preferred-height);
-                        for d in root.disks: DiskItem {
-                            disk: d;
-                        }
                         if root.heading != "": Rectangle {
                             height: 36px;
                             background: Theme.panel;
@@ -716,18 +810,37 @@ export component Phone inherits Window {
                                 color: Theme.ink-2;
                             }
                         }
-                        for f[i] in root.found: FileItem {
-                            file: f;
-                            index: i;
-                            peekable: true;
-                            tapped(n) => {
-                                root.file(n);
-                            }
-                            held(n) => {
-                                root.file-held(n);
-                            }
-                            peeked(n) => {
-                                root.file-peek(n);
+                        file-box := Rectangle {
+                            height: root.file-rows * root.row-height;
+                            Rectangle {
+                                y: root.slot-from * root.row-height;
+                                width: parent.width;
+                                height: 0px;
+                                for s in root.slots: FileItem {
+                                    visible: s.visual >= 0 && s.rank >= 0;
+                                    x: 0px;
+                                    y: (s.visual - root.slot-from) * root.row-height;
+                                    width: parent.width;
+                                    height: root.row-height;
+                                    file: s.file;
+                                    index: s.rank;
+                                    peekable: s.rank >= 0;
+                                    tapped(n) => {
+                                        if n >= 0 {
+                                            root.file(n);
+                                        }
+                                    }
+                                    held(n) => {
+                                        if n >= 0 {
+                                            root.file-held(n);
+                                        }
+                                    }
+                                    peeked(n) => {
+                                        if n >= 0 {
+                                            root.file-peek(n);
+                                        }
+                                    }
+                                }
                             }
                         }
                         for l[i] in root.lines: LineRow {
@@ -737,9 +850,10 @@ export component Phone inherits Window {
                                 root.line(n);
                             }
                         }
-                        // The searches remembered, nearest the thumb, while
-                        // the field is empty and being typed in.
-                        if !root.query-on && input.has-focus && root.past.length > 0: VerticalLayout {
+                        // The searches remembered: closed by default so the
+                        // keyboard leaves the screen for files, opened by the
+                        // clock button (or automatically when `past-auto`).
+                        if !root.query-on && root.past.length > 0 && (root.past-open || (root.past-auto && input.has-focus)): VerticalLayout {
                             Rectangle {
                                 height: 36px;
                                 background: Theme.panel;
@@ -787,32 +901,59 @@ export component Phone inherits Window {
                                 }
                             }
                         }
+                        // Storage cards sit at the bottom on the empty query so
+                        // they are visible immediately before scrolling upwards.
+                        for d in root.disks: DiskItem {
+                            disk: d;
+                            tapped => {
+                                root.files();
+                            }
+                        }
                     }
                 }
-                if root.only-people: Flickable {
-                    content-width: self.width;
-                    content-height: max(self.height, everyone.preferred-height);
-                    flicked => {
-                        keys.focus();
+                if !root.only-apps && !root.only-people && list-flick.below > 200px: JumpBottom {
+                    x: parent.width - self.width - 14px;
+                    y: parent.height - self.height - 12px;
+                    clicked => {
+                        root.scroll-to-bottom();
+                        root.list-moved(list-flick.first-visual, list-flick.last-visual);
                     }
-                    changed content-height => {
-                        self.content-y = min(0px, self.height - self.content-height);
+                }
+                if root.only-people: Rectangle {
+                    people-flick := Flickable {
+                        width: parent.width;
+                        height: parent.height;
+                        content-width: self.width;
+                        content-height: max(self.height, everyone.preferred-height);
+                        flicked => {
+                            keys.focus();
+                        }
+                        changed content-height => {
+                            self.content-y = min(0px, self.height - self.content-height);
+                        }
+                        everyone := VerticalLayout {
+                            alignment: end;
+                            height: max(parent.height, self.preferred-height);
+                            for p in root.people-all: PersonItem {
+                                person: p;
+                                tapped(n) => {
+                                    root.choose-y = self.absolute-position.y;
+                                    root.person(n);
+                                }
+                                card(n) => {
+                                    root.person-card(n);
+                                }
+                                held(n) => {
+                                    root.person-held(n);
+                                }
+                            }
+                        }
                     }
-                    everyone := VerticalLayout {
-                        alignment: end;
-                        height: max(parent.height, self.preferred-height);
-                        for p in root.people-all: PersonItem {
-                            person: p;
-                            tapped(n) => {
-                                root.choose-y = self.absolute-position.y;
-                                root.person(n);
-                            }
-                            card(n) => {
-                                root.person-card(n);
-                            }
-                            held(n) => {
-                                root.person-held(n);
-                            }
+                    if (people-flick.content-height - people-flick.height + people-flick.content-y) > 200px: JumpBottom {
+                        x: parent.width - self.width - 14px;
+                        y: parent.height - self.height - 12px;
+                        clicked => {
+                            people-flick.content-y = min(0px, people-flick.height - people-flick.content-height);
                         }
                     }
                 }
@@ -880,6 +1021,13 @@ export component Phone inherits Window {
                         // bottom, under the thumb, as A's is.
                         jump(below) => {
                             shelf.content-y = max(shelf.height - shelf.content-height, min(0px, shelf.height - shelf.content-height + below));
+                        }
+                    }
+                    if (shelf.content-height - shelf.height + shelf.content-y) > 200px: JumpBottom {
+                        x: parent.width - root.bar - self.width - 14px;
+                        y: parent.height - self.height - 12px;
+                        clicked => {
+                            shelf.content-y = min(0px, shelf.height - shelf.content-height);
                         }
                     }
                 }
@@ -1065,6 +1213,7 @@ export component Phone inherits Window {
                             text: root.hint;
                             font-size: 17px;
                             color: Theme.ink-3;
+                            opacity: 0.55;
                             vertical-alignment: center;
                         }
                         // Sideways, the field last: what was written before
@@ -1207,17 +1356,10 @@ export component Phone inherits Window {
                             }
                         }
                     }
-                    // The whole query cleared, capsules and content row with
-                    // it; the keyboard stays. Its place is kept while there
-                    // is nothing to clear, so nothing beside it moves.
+                    // The whole query cleared when non-empty; on the empty
+                    // field, toggles recent searches when any are remembered.
                     Rectangle {
                         width: 48px;
-                        clear := TouchArea {
-                            enabled: root.query-on;
-                            clicked => {
-                                root.cleared();
-                            }
-                        }
                         if root.query-on: Rectangle {
                             width: 22px;
                             height: 22px;
@@ -1227,6 +1369,38 @@ export component Phone inherits Window {
                                 width: 10px;
                                 height: 10px;
                                 ink: Theme.panel;
+                            }
+                        }
+                        clear := TouchArea {
+                            enabled: root.query-on;
+                            clicked => {
+                                root.cleared();
+                            }
+                        }
+                        if !root.query-on && root.past.length > 0: Rectangle {
+                            width: 34px;
+                            height: 34px;
+                            border-radius: 9px;
+                            border-width: root.past-open ? 1.5px : 0px;
+                            border-color: root.past-open ? Theme.focus : transparent;
+                            background: root.past-open ? Theme.selection
+                                : past-btn.pressed ? Theme.hover : transparent;
+                            Glyph {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: 18px;
+                                height: 18px;
+                                ink: root.past-open ? Theme.focus : Theme.ink-2;
+                                commands: "M12 5a7 7 0 1 0 0 14a7 7 0 1 0 0-14M12 8.2v4l2.7 1.6";
+                            }
+                            past-btn := TouchArea {
+                                clicked => {
+                                    root.past-open = !root.past-open;
+                                    if root.past-open {
+                                        root.scroll-to-bottom();
+                                        root.list-moved(list-flick.first-visual, list-flick.last-visual);
+                                    }
+                                }
                             }
                         }
                     }
@@ -1510,17 +1684,48 @@ export component Phone inherits Window {
                         background: Theme.panel;
                         height: taps.preferred-height;
                         taps := VerticalLayout {
-                            padding: 14px;
-                            spacing: 8px;
-                            Text {
-                                text: root.tap-label;
-                                font-size: 15px;
-                                color: Theme.ink;
+                            padding: 2px;
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 8px;
+                                Text {
+                                    text: root.tap-label;
+                                    font-size: 15px;
+                                    color: Theme.ink;
+                                }
+                                Segment {
+                                    choices: root.tap;
+                                    picked(i) => {
+                                        root.pick-tap(i);
+                                    }
+                                }
                             }
-                            Segment {
-                                choices: root.tap;
-                                picked(i) => {
-                                    root.pick-tap(i);
+                            Rectangle {
+                                height: Theme.hair;
+                                background: Theme.line-soft;
+                            }
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 2px;
+                                Text {
+                                    text: root.folder-strip-label;
+                                    font-size: 15px;
+                                    color: Theme.ink;
+                                }
+                                Text {
+                                    text: root.folder-strip-note;
+                                    font-size: 12.5px;
+                                    color: Theme.ink-3;
+                                    wrap: word-wrap;
+                                }
+                                Rectangle {
+                                    height: 8px;
+                                }
+                                Segment {
+                                    choices: root.folder-strip;
+                                    picked(i) => {
+                                        root.pick-folder-strip(i);
+                                    }
                                 }
                             }
                         }
@@ -1741,6 +1946,34 @@ export component Phone inherits Window {
                                     choices: root.ahead;
                                     picked(i) => {
                                         root.pick-ahead(i);
+                                    }
+                                }
+                            }
+                            Rectangle {
+                                height: Theme.hair;
+                                background: Theme.line-soft;
+                            }
+                            VerticalLayout {
+                                padding: 12px;
+                                spacing: 2px;
+                                Text {
+                                    text: root.zip-preview-label;
+                                    font-size: 15px;
+                                    color: Theme.ink;
+                                }
+                                Text {
+                                    text: root.zip-preview-note;
+                                    font-size: 12.5px;
+                                    color: Theme.ink-3;
+                                    wrap: word-wrap;
+                                }
+                                Rectangle {
+                                    height: 8px;
+                                }
+                                Segment {
+                                    choices: root.zip-preview-sizes;
+                                    picked(i) => {
+                                        root.pick-zip-preview(i);
                                     }
                                 }
                             }

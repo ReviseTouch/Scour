@@ -130,7 +130,8 @@ fn expand(token: &str) -> Vec<String> {
         "pic" => Some("image"),
         "doc" => Some("doc"),
         "exe" => Some("exec"),
-        "zip" => Some("archive"),
+        "archive" => Some("archive"),
+        "pkg" => Some("package"),
         _ => None,
     };
     if let Some(k) = kind {
@@ -141,7 +142,10 @@ fn expand(token: &str) -> Vec<String> {
         // "empty" can only mean a file of no bytes.
         "empty" => return with(&["file:", "size:=0"]),
         // The program files this system starts; the faces add its own list.
-        "app" => return with(&[APP_FILES]),
+        "app" if value.is_empty() => return with(&[APP_FILES]),
+        "app" => return with(&[APP_FILES, value]),
+        "zip" | "inzip" if !value.is_empty() => return with(&["zip:", value]),
+        "withzip" if !value.is_empty() => return with(&["withzip:", value]),
         "startwith" if !value.is_empty() => return with(&[&format!("{value}*")]),
         "endwith" if !value.is_empty() => return with(&[&format!("*{value}")]),
         _ => {}
@@ -484,6 +488,8 @@ fn parse_alt(raw: &str, now: i64, home: Option<&str>) -> Option<(bool, Match)> {
             // Folded, because it is matched against a folded name: `[A-Z]`
             // would never fire.
             Some("regex") => (!folded.is_empty()).then(|| Match::Regex(folded.clone())),
+            Some("zip" | "inzip") => Some(Match::InZip { only: true }),
+            Some("withzip") => Some(Match::InZip { only: false }),
             _ => None,
         };
         // An unknown field or an unusable value becomes a search for the raw

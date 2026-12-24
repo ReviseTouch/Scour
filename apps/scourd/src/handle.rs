@@ -137,7 +137,10 @@ fn run(
                 took_us: began.elapsed().as_micros() as u64,
             }
         }
-        Request::Stat { path } => Response::Stat(engine.stat(&path)?),
+        Request::Stat { path } => Response::Stat(match crate::member_preview::stat(engine, &path) {
+            Some(res) => res?,
+            None => engine.stat(&path)?,
+        }),
         Request::Usage { path, top, query } => Response::Usage(engine.usage(&path, top, &query)?),
         Request::Coverage { path } => Response::Coverage(engine.coverage(&path)),
         Request::Duplicates {
@@ -223,12 +226,46 @@ fn run(
         // itself opens regular files only: a named pipe would hold this
         // thread for ever.
         Request::Preview { path, at, line } => {
-            let entry = engine.stat(&path)?;
-            // Read as the person asking, where this is not already them.
-            let Ok(_as) = crate::as_owner::for_a_read() else {
-                return Err(scour_core::Error::PermissionDenied { path });
-            };
-            let native = scour_core::path::to_path(&entry.path);
+            let zip_limit = kept
+                .settings
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .zip_preview_max_bytes();
+            let (entry, native, _scoped, _as) =
+                match crate::member_preview::scoped(engine, zip_limit, &path) {
+                    Some(res) => match res? {
+                        crate::member_preview::Outcome::Dir => {
+                            return Ok(Response::Preview(scour_preview::Look {
+                                shape: "folder".to_owned(),
+                                ..Default::default()
+                            }));
+                        }
+                        crate::member_preview::Outcome::TooLarge { size, limit } => {
+                            return Ok(Response::Preview(scour_preview::Look {
+                                shape: "too_large".to_owned(),
+                                len: size,
+                                limit,
+                                opens: true,
+                                ..Default::default()
+                            }));
+                        }
+                        crate::member_preview::Outcome::File(e, scoped) => {
+                            let Ok(guard) = crate::as_owner::for_a_read() else {
+                                return Err(scour_core::Error::PermissionDenied { path });
+                            };
+                            let p = scoped.path().to_path_buf();
+                            (e, p, Some(scoped), guard)
+                        }
+                    },
+                    None => {
+                        let e = engine.stat(&path)?;
+                        let Ok(guard) = crate::as_owner::for_a_read() else {
+                            return Err(scour_core::Error::PermissionDenied { path });
+                        };
+                        let p = scour_core::path::to_path(&e.path);
+                        (e, p, None, guard)
+                    }
+                };
             let mut look = scour_preview::look_near(&native, entry.is_dir, at, line);
             // A legacy Office document with no pages drawn: its words, from an
             // extractor, as a newer one's come from the in-process reader.
@@ -251,41 +288,78 @@ fn run(
             // pages are not made, and with an extractor to read it — an
             // archive is listed here, and needs none.
             let format = (!entry.is_dir)
-                .then(|| scour_formats::of_path(&native))
+                .then(|| scour_extract::format_of(&native))
                 .flatten()
                 .filter(|f| f.flows);
             // A name others use for binaries, `libc.so.6`, is drawn only
             // when its bytes are text.
-            look.flow = format.is_some_and(|f| {
-                !(f.converts && scour_preview::office::can_convert())
-                    && (!f.text_only || look.shape == "text")
-                    && (scour_extract::lists(&native) || crate::documents::shared().is_some())
-            });
+            look.opens = !entry.is_dir && scour_extract::opens(&native);
+            if !entry.is_dir {
+                look.media = plays(&native, &look).to_owned();
+            }
+            let folder_tree_only = look.opens
+                && format.is_some_and(|f| {
+                    matches!(f.like, "zip" | "7z" | "rar")
+                        || (f.like == "tar" && !is_pkg_tar(&entry.path))
+                });
+            look.flow = !folder_tree_only
+                && format.is_some_and(|f| {
+                    !(f.converts && scour_preview::office::can_convert())
+                        && (!f.text_only || look.shape == "text")
+                        && (scour_extract::lists(&native) || crate::documents::shared().is_some())
+                });
             Response::Preview(look)
         }
-        Request::Flow { path } => {
-            let entry = engine.stat(&path)?;
-            let Ok(_as) = crate::as_owner::for_a_read() else {
-                return Err(scour_core::Error::PermissionDenied { path });
-            };
+        Request::Flow { path, archive } => {
+            let zip_limit = kept
+                .settings
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .zip_preview_max_bytes();
+            let (entry, native, _scoped, _as) =
+                match crate::member_preview::scoped(engine, zip_limit, &path) {
+                    Some(res) => match res? {
+                        crate::member_preview::Outcome::Dir => {
+                            return Err(scour_core::Error::unsupported("folder has no flow"));
+                        }
+                        crate::member_preview::Outcome::TooLarge { .. } => {
+                            return Err(scour_core::Error::unsupported(
+                                "entry exceeds ZIP preview size limit",
+                            ));
+                        }
+                        crate::member_preview::Outcome::File(e, scoped) => {
+                            let Ok(guard) = crate::as_owner::for_a_read() else {
+                                return Err(scour_core::Error::PermissionDenied { path });
+                            };
+                            let p = scoped.path().to_path_buf();
+                            (e, p, Some(scoped), guard)
+                        }
+                    },
+                    None => {
+                        let e = engine.stat(&path)?;
+                        let Ok(guard) = crate::as_owner::for_a_read() else {
+                            return Err(scour_core::Error::PermissionDenied { path });
+                        };
+                        let p = scour_core::path::to_path(&e.path);
+                        (e, p, None, guard)
+                    }
+                };
             // An archive is listed here, by its directory or its headers: the
             // extractor would be handed the whole of it. A drawing is kept
             // (`drawn`): the arrows come back, and a window warms the rows
             // beside the one it shows. **A drawing that cannot be made is
             // refused, not failed** — `Io` reads to a window as the connection
             // gone, and an encrypted document took the service down with it.
-            let native = scour_core::path::to_path(&entry.path);
             let key = crate::drawn::Key {
                 path: entry.path.clone(),
                 size: entry.meta.size,
                 mtime: entry.meta.mtime,
+                archive,
             };
-            let made = if scour_extract::lists(&native) {
-                crate::drawn::drawn(key, || {
-                    std::fs::File::open(&native)
-                        .map_err(|e| e.to_string())
-                        .and_then(scour_extract::listing)
-                })
+            let made = if archive {
+                crate::drawn::drawn(key, || scour_extract::entries_of(&native))
+            } else if scour_extract::lists(&native) {
+                crate::drawn::drawn(key, || scour_extract::listing_of(&native))
             } else {
                 let Some(documents) = crate::documents::shared() else {
                     return Err(scour_core::Error::unsupported(
@@ -474,6 +548,28 @@ fn run(
 /// How much of a legacy Office document's words a preview shows: what
 /// `scour-preview` shows of a newer one's.
 const PREVIEW_WORDS: usize = 128 * 1024;
+
+/// Whether a file plays, and as what: see [`scour_preview::Look::media`].
+fn plays(native: &std::path::Path, look: &scour_preview::Look) -> &'static str {
+    use scour_core::types::Kind;
+    let name = native.file_name().and_then(|n| n.to_str()).unwrap_or_default();
+    match scour_core::types::kind_of(false, name, 0) {
+        Kind::Audio => "audio",
+        Kind::Video => "video",
+        _ if look.shape == "none" && look.head.is_empty() => match scour_tags::sniff(native) {
+            Some(scour_tags::Kind::Audio) => "audio",
+            Some(scour_tags::Kind::Video) => "video",
+            _ => "",
+        },
+        _ => "",
+    }
+}
+
+/// Arch `.pkg.tar.*` packages carry a `.PKGINFO` card before their file list.
+fn is_pkg_tar(path: &str) -> bool {
+    let lower = path.to_ascii_lowercase();
+    lower.contains(".pkg.tar.")
+}
 
 #[cfg(test)]
 mod tests {

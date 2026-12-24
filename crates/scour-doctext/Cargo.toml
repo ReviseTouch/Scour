@@ -41,3 +41,6 @@ ab_glyph     = "0.2.32"
 png          = "0.18.1"
 # The code pages a message's and an RTF document's bytes are read through.
 scour-extract = { workspace = true }
+# A 3D model's triangles, measured and drawn: Scour's own, reading what the
+# file holds and nothing of the disk.
+scour-mesh   = { workspace = true }

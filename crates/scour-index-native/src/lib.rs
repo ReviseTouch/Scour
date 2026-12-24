@@ -35,7 +35,7 @@ mod usage;
 pub(crate) mod varint;
 
 pub use build::{SegmentBytes, build, build_sorted};
-pub use columns::{ColumnBlocks, ColumnWriter, Field};
+pub use columns::{ColumnBlocks, ColumnWriter, Field, replace_column};
 pub use dirs::{DirScope, DirTable, DirWriter};
 pub use extension_order::ExtensionOrder;
 pub use ids::{IdMap, IdWriter, digest};

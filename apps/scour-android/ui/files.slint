@@ -8,6 +8,7 @@ import { Glyph, IconButton } from "parts.slint";
 
 export struct FileRow {
     name: string,
+    archive: string,
     detail: string,
     dir: bool,
     // The extension as the icon spells it: "PDF".
@@ -82,6 +83,9 @@ export global Explorer {
     callback other-open(int);
     callback swap();
     callback tab(int);
+    callback tab-close(int);
+    callback tab-reset();
+    callback tab-new();
     callback tool(int);
     callback cancel-bar();
     callback notice-tapped();
@@ -123,7 +127,7 @@ component Holdable inherits Rectangle {
     @children
 }
 
-component KindIcon inherits Rectangle {
+export component KindIcon inherits Rectangle {
     in property <bool> dir;
     in property <string> badge;
     in property <brush> tint;
@@ -285,11 +289,39 @@ export component FileItem inherits Holdable {
                 color: Theme.ink;
                 overflow: elide;
             }
-            Text {
+            if root.file.archive == "": Text {
                 text: root.file.detail;
                 font-size: 12px;
                 color: Theme.ink-3;
                 overflow: elide;
+            }
+            if root.file.archive != "": HorizontalLayout {
+                alignment: start;
+                spacing: 0px;
+                Rectangle {
+                    height: 16px;
+                    width: zip-badge.preferred-width + 8px;
+                    border-radius: 3px;
+                    background: Theme.q-bad.with-alpha(0.13);
+                    zip-badge := Text {
+                        x: 4px;
+                        height: parent.height;
+                        text: root.file.archive;
+                        font-size: 11.5px;
+                        font-weight: 600;
+                        color: Theme.q-bad;
+                        vertical-alignment: center;
+                    }
+                }
+                Text {
+                    horizontal-stretch: 1;
+                    min-width: 0px;
+                    text: root.file.detail;
+                    font-size: 12px;
+                    color: Theme.ink-3;
+                    vertical-alignment: center;
+                    overflow: elide;
+                }
             }
             if root.file.fill >= 0: Bar {
                 fill: root.file.fill;
@@ -433,7 +465,7 @@ export component FilesPage inherits Rectangle {
                 }
             }
         }
-        if Explorer.tabs.length > 1: Rectangle {
+        if Explorer.tabs.length >= 1: Rectangle {
             height: 44px;
             Rectangle {
                 y: parent.height - self.height;
@@ -442,29 +474,77 @@ export component FilesPage inherits Rectangle {
             }
             Flickable {
                 content-height: self.height;
-                content-width: chips.preferred-width;
+                content-width: max(self.width, chips.preferred-width);
                 chips := HorizontalLayout {
                     padding-left: 12px;
                     padding-right: 12px;
                     padding-top: 6px;
                     padding-bottom: 6px;
                     spacing: 8px;
+                    alignment: start;
                     for t[i] in Explorer.tabs: Rectangle {
-                        width: label.preferred-width + 24px;
+                        width: label.preferred-width + 44px;
                         border-radius: 8px;
                         border-width: Theme.hair;
                         border-color: t.front ? Theme.line : Theme.line-soft;
                         background: t.front ? Theme.panel-2 : Theme.panel;
                         TouchArea {
+                            x: 0;
+                            width: parent.width - 28px;
                             clicked => {
                                 Explorer.tab(i);
                             }
                         }
                         label := Text {
+                            x: 10px;
+                            width: parent.width - 38px;
+                            height: parent.height;
                             text: t.title;
                             font-size: 13.5px;
                             color: t.front ? Theme.ink : Theme.ink-2;
                             vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        Rectangle {
+                            x: parent.width - 28px;
+                            width: 28px;
+                            height: parent.height;
+                            tab-act := TouchArea {
+                                clicked => {
+                                    if Explorer.tabs.length > 1 {
+                                        Explorer.tab-close(i);
+                                    } else {
+                                        Explorer.tab-reset();
+                                    }
+                                }
+                            }
+                            Glyph {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                width: 14px;
+                                height: 14px;
+                                stroke-width: 1.8px;
+                                ink: tab-act.pressed ? Theme.ink : Theme.ink-3;
+                                commands: "M6 6l12 12M18 6L6 18";
+                            }
+                        }
+                    }
+                    Rectangle {
+                        width: 32px;
+                        border-radius: 8px;
+                        background: plus-tab.pressed ? Theme.hover : transparent;
+                        plus-tab := TouchArea {
+                            clicked => {
+                                Explorer.tab-new();
+                            }
+                        }
+                        Glyph {
+                            x: (parent.width - self.width) / 2;
+                            y: (parent.height - self.height) / 2;
+                            width: 16px;
+                            height: 16px;
+                            ink: Theme.ink-2;
+                            commands: "M12 5v14M5 12h14";
                         }
                     }
                 }
