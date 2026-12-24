@@ -44,19 +44,21 @@ pub(crate) struct Reader {
     buf: Vec<u8>,
     zip: ZipScratch,
     zip_on: bool,
-}
-
-impl Default for Reader {
-    fn default() -> Self {
-        Self {
-            buf: Vec::new(),
-            zip: ZipScratch::default(),
-            zip_on: std::env::var_os("SCOUR_NO_ZIP").is_none(),
-        }
-    }
+    /// The system fetches nothing for this thread: see `alone`.
+    alone: bool,
 }
 
 impl Reader {
+    /// For the thread that asks, which from here on leaves files alone.
+    pub(crate) fn of_this_thread() -> Reader {
+        Reader {
+            buf: Vec::new(),
+            zip: ZipScratch::default(),
+            zip_on: std::env::var_os("SCOUR_NO_ZIP").is_none(),
+            alone: crate::alone::leave_files_alone(),
+        }
+    }
+
     /// What `path` holds of the pattern, and how many bytes it took to say.
     pub(crate) fn search(
         &mut self,
@@ -65,7 +67,7 @@ impl Reader {
         opts: &Options,
         texts: Option<&dyn Texts>,
     ) -> (Outcome, u64) {
-        let (mut file, file_len) = match open(path, opts.max_size) {
+        let (mut file, file_len) = match open(path, opts.max_size, self.alone) {
             Ok(pair) => pair,
             Err(Refused::Skip(skip)) => return (Outcome::Skipped(skip), 0),
             Err(Refused::Io(kind)) => return (Outcome::Unreadable(kind), 0),
@@ -402,8 +404,11 @@ enum Refused {
 /// Open to read, without being held by what is not a file — a pipe opened
 /// plainly waits for a writer for ever — without following a link, whose
 /// target is a file of its own, and without touching its read time.
-fn open(path: &Path, max_size: u64) -> Result<(File, u64), Refused> {
-    if in_the_cloud_before(path) {
+///
+/// `alone`: the system fetches nothing for this thread, so a file in the cloud
+/// is told once it is open, and no other pays for being asked by its name.
+fn open(path: &Path, max_size: u64, alone: bool) -> Result<(File, u64), Refused> {
+    if !alone && in_the_cloud_before(path) {
         return Err(Refused::Skip(Skip::Offline));
     }
     let file = open_quietly(path).map_err(refused)?;
@@ -424,13 +429,18 @@ fn open(path: &Path, max_size: u64) -> Result<(File, u64), Refused> {
 /// Open a regular local file without blocking, following links, touching read
 /// times, or recalling offline cloud placeholders.
 pub fn open_local_file(path: &Path, max_size: u64) -> Option<(File, u64)> {
-    open(path, max_size).ok()
+    open(path, max_size, false).ok()
 }
 
 fn refused(e: std::io::Error) -> Refused {
     #[cfg(unix)]
     if e.raw_os_error() == Some(libc::ELOOP) {
         return Refused::Skip(Skip::NotAFile);
+    }
+    // What is in the cloud, asked for by a thread nothing is fetched for.
+    #[cfg(target_os = "macos")]
+    if e.raw_os_error() == Some(libc::EDEADLK) {
+        return Refused::Skip(Skip::Offline);
     }
     // ERROR_SHARING_VIOLATION and ERROR_LOCK_VIOLATION.
     #[cfg(windows)]
@@ -471,7 +481,7 @@ pub(crate) fn open_quietly(path: &Path) -> std::io::Result<File> {
 /// OneDrive's and other cloud providers' placeholders: offline, or recalled on
 /// open or on the first read.
 #[cfg(windows)]
-fn in_the_cloud(meta: &std::fs::Metadata) -> bool {
+pub(crate) fn in_the_cloud(meta: &std::fs::Metadata) -> bool {
     use std::os::windows::fs::MetadataExt as _;
     recalled(meta.file_attributes())
 }
@@ -485,18 +495,23 @@ fn recalled(attributes: u32) -> bool {
     attributes & (OFFLINE | RECALL_ON_OPEN | RECALL_ON_DATA_ACCESS) != 0
 }
 
-#[cfg(not(windows))]
-fn in_the_cloud(_meta: &std::fs::Metadata) -> bool {
+/// iCloud's evicted files are `SF_DATALESS`, and reading one downloads it.
+#[cfg(target_os = "macos")]
+pub(crate) fn in_the_cloud(meta: &std::fs::Metadata) -> bool {
+    use std::os::macos::fs::MetadataExt as _;
+    const SF_DATALESS: u32 = 0x4000_0000;
+    meta.st_flags() & SF_DATALESS != 0
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+pub(crate) fn in_the_cloud(_meta: &std::fs::Metadata) -> bool {
     false
 }
 
-/// iCloud's evicted files are `SF_DATALESS`, and reading one downloads it;
-/// asked before opening, of the name.
+/// The same asked of the name, before opening.
 #[cfg(target_os = "macos")]
 fn in_the_cloud_before(path: &Path) -> bool {
-    use std::os::macos::fs::MetadataExt as _;
-    const SF_DATALESS: u32 = 0x4000_0000;
-    std::fs::symlink_metadata(path).is_ok_and(|m| m.st_flags() & SF_DATALESS != 0)
+    std::fs::symlink_metadata(path).is_ok_and(|m| in_the_cloud(&m))
 }
 
 #[cfg(not(target_os = "macos"))]

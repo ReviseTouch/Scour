@@ -181,16 +181,14 @@ fn peak_rss_kib() -> i64 {
 }
 
 /// How many files still had pages in the cache after being asked to drop them.
-#[cfg(target_os = "linux")]
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn drop_cached(files: &[File]) -> usize {
-    use std::os::fd::AsRawFd as _;
     let mut kept = 0;
     for file in files {
         let Ok(f) = std::fs::File::open(&file.path) else {
             continue;
         };
-        let fd = f.as_raw_fd();
-        unsafe { libc::posix_fadvise(fd, 0, 0, libc::POSIX_FADV_DONTNEED) };
+        drop_pages(&f);
         if resident(&f) {
             kept += 1;
         }
@@ -198,15 +196,46 @@ fn drop_cached(files: &[File]) -> usize {
     kept
 }
 
-/// Whether any page of the file is in memory: `mincore` over a mapping of it.
 #[cfg(target_os = "linux")]
+fn drop_pages(f: &std::fs::File) {
+    use std::os::fd::AsRawFd as _;
+    unsafe { libc::posix_fadvise(f.as_raw_fd(), 0, 0, libc::POSIX_FADV_DONTNEED) };
+}
+
+/// A Mac has no `posix_fadvise`: a mapping's pages are invalidated instead.
+#[cfg(target_os = "macos")]
+fn drop_pages(f: &std::fs::File) {
+    use std::os::fd::AsRawFd as _;
+    let len = f.metadata().map_or(0, |m| m.len()) as usize;
+    if len == 0 {
+        return;
+    }
+    unsafe {
+        let map = libc::mmap(
+            std::ptr::null_mut(),
+            len,
+            libc::PROT_READ,
+            libc::MAP_SHARED,
+            f.as_raw_fd(),
+            0,
+        );
+        if map != libc::MAP_FAILED {
+            libc::msync(map, len, libc::MS_INVALIDATE);
+            libc::munmap(map, len);
+        }
+    }
+}
+
+/// Whether any page of the file is in memory: `mincore` over a mapping of it.
+#[cfg(any(target_os = "linux", target_os = "macos"))]
 fn resident(f: &std::fs::File) -> bool {
     use std::os::fd::AsRawFd as _;
     let len = f.metadata().map_or(0, |m| m.len()) as usize;
     if len == 0 {
         return false;
     }
-    let page = 4096usize;
+    // SAFETY: asks for a constant of the system.
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as usize;
     let len = len.min(64 << 20);
     unsafe {
         let map = libc::mmap(
@@ -221,15 +250,15 @@ fn resident(f: &std::fs::File) -> bool {
             return false;
         }
         let mut vec = vec![0u8; len.div_ceil(page)];
-        let ok = libc::mincore(map, len, vec.as_mut_ptr()) == 0;
+        let ok = libc::mincore(map, len, vec.as_mut_ptr().cast()) == 0;
         libc::munmap(map, len);
         ok && vec.iter().any(|b| b & 1 == 1)
     }
 }
 
-#[cfg(not(target_os = "linux"))]
+#[cfg(not(any(target_os = "linux", target_os = "macos")))]
 fn drop_cached(_files: &[File]) -> usize {
-    eprintln!("--cold: only on Linux");
+    eprintln!("--cold: only on Linux and macOS");
     0
 }
 

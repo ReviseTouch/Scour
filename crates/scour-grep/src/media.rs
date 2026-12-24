@@ -34,9 +34,12 @@ pub(crate) fn tagged(
             None => {}
         }
     }
-    let opened = crate::read::open_quietly(path).and_then(|f| Ok((f.metadata()?.len(), f)));
+    let opened = crate::read::open_quietly(path).and_then(|f| Ok((f.metadata()?, f)));
     let (len, file) = match opened {
-        Ok(pair) => pair,
+        Ok((meta, _)) if crate::read::in_the_cloud(&meta) => {
+            return Outcome::Skipped(Skip::Offline);
+        }
+        Ok((meta, file)) => (meta.len(), file),
         Err(e) => return Outcome::Unreadable(e.kind()),
     };
     // What is read here is let go of after, as any file a search reads.

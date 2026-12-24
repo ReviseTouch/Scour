@@ -10,6 +10,7 @@ use surefoot::Medium;
 
 use crate::budget::Budget;
 use crate::class::Class;
+use crate::crew::{Crew, Watch};
 use crate::excerpt::Hit;
 use crate::ground::{Ground, forced};
 use crate::order::arrange;
@@ -23,6 +24,11 @@ use surefoot::settle::{FLASH_READERS, spins};
 /// Below this, a disk that says it spins is taken at its word: a few
 /// files are read in moments either way.
 const SETTLE_FROM: usize = 64;
+
+/// Files one reader takes at a time. Neighbours in a list lie in one folder,
+/// and on a Mac two readers in one folder wait for each other there; elsewhere
+/// not measured.
+const TAKEN: usize = if cfg!(target_os = "macos") { 16 } else { 1 };
 
 /// A file to read. What the caller knows saves opening it: a size says it
 /// is empty or over the limit, a class that it is a picture or a video.
@@ -223,18 +229,24 @@ impl Scanner {
         {
             return done;
         }
-        let (medium, readers) = self.settled(lane, files, &list);
+        let (medium, readers, most) = self.settled(lane, files, &list);
         arrange(crate::order::of(medium, files, &list), files, &mut list);
-        let units = self.units(files, list);
-        let next = AtomicUsize::new(0);
-        let readers = readers.min(units.len());
-        if readers <= 1 {
-            return self.work(files, &units, &next, budget);
-        }
+        // A short list is shared out finely, so every reader has some of it.
+        let units = self.units(files, list, |n| (n / (most * 8)).clamp(1, TAKEN));
+        let (readers, most) = (readers.min(units.len()), most.min(units.len()));
+        let shared = Shared {
+            files,
+            units,
+            next: AtomicUsize::new(0),
+            budget,
+            crew: Crew::new(readers, most),
+        };
+        // One reader too has a thread of its own: what it takes on for the
+        // reading — a lower priority, files left alone — ends with it.
         std::thread::scope(|scope| {
-            let (units, next) = (&units, &next);
+            let shared = &shared;
             let workers: Vec<_> = (0..readers)
-                .map(|_| scope.spawn(move || self.work(files, units, next, budget)))
+                .map(|_| scope.spawn(move || self.work(scope, shared)))
                 .collect();
             workers
                 .into_iter()
@@ -286,7 +298,7 @@ impl Scanner {
         if matches!(identity, Some(Err(()))) || !plan.allow() {
             return None;
         }
-        let mut reader = Reader::default();
+        let mut reader = Reader::of_this_thread();
         let mut answered: Vec<(usize, Outcome)> = Vec::new();
         plan.read(&mut |i, bytes| {
             if budget.exhausted() {
@@ -398,29 +410,37 @@ impl Scanner {
             && handed_over(&extension_of(&file.path))
     }
 
-    /// A lane's medium and readers, a disk that says it spins asked again
-    /// when there is enough to read for it to matter: flash behind a USB
-    /// bridge reads as solid, two at a time, in the order given.
-    fn settled(&self, lane: usize, files: &[File], list: &[usize]) -> (Medium, usize) {
+    /// A lane's medium, its readers and the most there may be, a disk that
+    /// says it spins asked again when there is enough to read for it to
+    /// matter: flash behind a USB bridge reads as solid, two at a time, in the
+    /// order given.
+    fn settled(&self, lane: usize, files: &[File], list: &[usize]) -> (Medium, usize, usize) {
         let medium = self.ground.medium(lane);
         let readers = self.ground.readers(lane, self.cores);
+        let as_it_says = (
+            medium,
+            readers,
+            self.ground.readers_waiting(lane, self.cores),
+        );
         if medium != Medium::Spinning || list.len() < SETTLE_FROM {
-            return (medium, readers);
+            return as_it_says;
         }
         let Some(root) = self.ground.root_of(lane) else {
-            return (medium, readers);
+            return as_it_says;
         };
         if spins(root, list.iter().map(|&i| files[i].path.as_path())) {
-            return (medium, readers);
+            return as_it_says;
         }
-        (Medium::Solid, forced().unwrap_or(FLASH_READERS))
+        let readers = forced().unwrap_or(FLASH_READERS);
+        (Medium::Solid, readers, readers)
     }
 
     /// A lane's files as its readers take them. A kept text's place is set
     /// by when its document was first read, so in another order — another
     /// sort, another search's files — each text costs its group again: by
     /// path, 23,280 kept texts took 3.9 s, against 0.05 s by place (28 Nov).
-    fn units(&self, files: &[File], list: Vec<usize>) -> Units {
+    /// `taken`: of so many other files, how many a reader takes at a time.
+    fn units(&self, files: &[File], list: Vec<usize>, taken: impl Fn(usize) -> usize) -> Units {
         let texts = self
             .texts
             .as_deref()
@@ -455,26 +475,32 @@ impl Scanner {
         if !kept.is_empty() {
             units.ends.push((units.order.len(), true));
         }
-        for i in rest {
-            units.order.push(i);
+        for few in rest.chunks(taken(rest.len())) {
+            units.order.extend_from_slice(few);
             units.ends.push((units.order.len(), false));
         }
         units
     }
 
-    fn work(
-        &self,
-        files: &[File],
-        units: &Units,
-        next: &AtomicUsize,
-        budget: &Budget,
+    /// What one reader found, and those who joined it while it waited.
+    fn work<'s>(
+        &'s self,
+        scope: &'s std::thread::Scope<'s, '_>,
+        shared: &'s Shared<'_>,
     ) -> Vec<(usize, Outcome)> {
+        let Shared {
+            files,
+            units,
+            next,
+            budget,
+            crew,
+        } = shared;
         if self.options.quiet {
             crate::quiet::give_way();
         }
         let identity = self.enter.as_ref().map(|enter| enter());
-        let mut reader = Reader::default();
-        let mut done = Vec::new();
+        let mut reader = Reader::of_this_thread();
+        let (mut done, mut watch, mut joined) = (Vec::new(), Watch::new(), Vec::new());
         while let Some(unit) = units.get(next.fetch_add(1, Ordering::Relaxed)) {
             if matches!(identity, Some(Err(()))) {
                 let denied = Outcome::Unreadable(ErrorKind::PermissionDenied);
@@ -491,6 +517,12 @@ impl Scanner {
                     done.push((i, outcome));
                 }
             }
+            if watch.asks_for_one(unit.files.len(), crew) {
+                joined.push(scope.spawn(move || self.work(scope, shared)));
+            }
+        }
+        for other in joined {
+            done.extend(other.join().unwrap_or_default());
         }
         done
     }
@@ -599,10 +631,20 @@ pub(crate) fn outcome_of(text: DocText, pattern: &Pattern, options: &Options) ->
     }
 }
 
+/// What the readers of one lane share.
+struct Shared<'a> {
+    files: &'a [File],
+    units: Units,
+    /// The next unit nobody has taken.
+    next: AtomicUsize,
+    budget: &'a Budget,
+    crew: Crew,
+}
+
 /// What a lane's readers take, one at a time: the documents whose texts are
-/// kept in one group, in the order they lie there; then every other file
-/// alone, in the lane's order. Each reader holding a group of its own, the
-/// groups are opened side by side and none twice.
+/// kept in one group, in the order they lie there; then the other files, a
+/// few together, in the lane's order. Each reader holding a group of its own,
+/// the groups are opened side by side and none twice.
 struct Units {
     order: Vec<usize>,
     /// Where each ends in `order`, and whether it is a group of kept texts.
