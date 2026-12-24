@@ -5,6 +5,8 @@
 //! That bit is what makes descending order correct: reversing the row list
 //! would reverse the newest-first tie order too, and that stays in both.
 
+use crate::names::Names;
+
 /// The rows of one segment in ascending folded-name order: a count, one packed
 /// row number per row, then one bit per position starting an equal-name group.
 #[derive(Debug, Clone, Copy)]
@@ -100,7 +102,8 @@ fn build(rows: usize, names: &[u8], order: Vec<u32>) -> Vec<u8> {
 /// Build the name order and hand its row-list allocation back, so the extension
 /// order reuses those bytes rather than adding four per row to peak memory.
 pub(crate) fn build_reusing(rows: usize, names: &[u8], order: Vec<u32>) -> (Vec<u8>, Vec<u32>) {
-    let (order, groups) = order_keyed(rows, names, order, |name| name, None);
+    let names = Names::of(rows, names);
+    let (order, groups) = crate::keyed::order(rows, order, |row| names.get(row));
     let width = crate::packed::width_for(rows);
     let packed = crate::packed::len(rows, width).unwrap_or(0);
     let mut out = Vec::with_capacity(4 + packed + groups.len());
@@ -108,65 +111,6 @@ pub(crate) fn build_reusing(rows: usize, names: &[u8], order: Vec<u32>) -> (Vec<
     crate::packed::pack(order.iter().map(|&row| u64::from(row)), width, &mut out);
     out.extend_from_slice(&groups);
     (out, order)
-}
-
-/// The rows ordered by one derived key per name, and a bit per position that
-/// starts a group of equal keys. A clear bit in `eligible` gives that row an
-/// empty key — eligibility decided pre-fold, keys compared post-fold, without
-/// a second offset table.
-pub(crate) fn order_keyed(
-    rows: usize,
-    names: &[u8],
-    mut order: Vec<u32>,
-    key: for<'b> fn(&'b [u8]) -> &'b [u8],
-    eligible: Option<&[u8]>,
-) -> (Vec<u32>, Vec<u8>) {
-    let name_at = name_offsets(rows, names);
-    let name = |row: u32| -> &[u8] {
-        let (a, b) = (
-            name_at[row as usize] as usize,
-            name_at[row as usize + 1] as usize,
-        );
-        names.get(a..b.saturating_sub(1)).unwrap_or_default()
-    };
-    let value = |row: u32| {
-        let allowed = eligible.is_none_or(|bits| {
-            bits.get(row as usize / 8)
-                .is_some_and(|byte| byte & (1u8 << (row as usize % 8)) != 0)
-        });
-        if allowed { key(name(row)) } else { b"" }
-    };
-
-    order.clear();
-    order.extend(0..rows as u32);
-    order.sort_unstable_by(|&a, &b| value(a).cmp(value(b)).then(a.cmp(&b)));
-
-    let mut groups = vec![0u8; rows.div_ceil(8)];
-    for i in 0..rows {
-        if (i == 0 || value(order[i - 1]) != value(order[i]))
-            && let Some(byte) = groups.get_mut(i / 8)
-        {
-            *byte |= 1 << (i % 8);
-        }
-    }
-
-    (order, groups)
-}
-
-/// Where each NUL-terminated name begins, with one final end position.
-fn name_offsets(rows: usize, names: &[u8]) -> Vec<u32> {
-    let mut at = Vec::with_capacity(rows + 1);
-    let mut cursor = 0usize;
-    for _ in 0..rows {
-        at.push(cursor as u32);
-        match memchr::memchr(0, names.get(cursor..).unwrap_or_default()) {
-            Some(n) => cursor += n + 1,
-            None => break,
-        }
-    }
-    at.resize(rows, cursor as u32);
-    at.push(cursor as u32);
-    at
 }
 
 #[cfg(test)]

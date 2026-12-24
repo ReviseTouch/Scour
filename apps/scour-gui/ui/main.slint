@@ -110,8 +110,13 @@ export component MainWindow inherits Window {
     // The line under the field that searches inside the files, when open: the
     // second line of the same box.
     out property <length> q-inside: root.grep-open ? (root.mac ? 42px : 36px) : 0px;
-    // Keep the sidebar rim below both the native buttons and the tab controls.
-    private property <length> sidebar-top: 54px;
+    /// The least a button's circle leaves of its group's track, on every side.
+    private property <length> group-pad: (root.bar - root.bar-in) / 2;
+    pure function group-w(n: int) -> length {
+        return n * root.bar-in + (n - 1) * 4px + 2 * root.group-pad;
+    }
+    // A gutter under the native buttons' line, which is 32 px.
+    private property <length> sidebar-top: 32px + Theme.gutter;
     /// One character of the query's face, for Rust to place things with.
     out property <length> q-advance: ruler.preferred-width / 40;
     /// The column under a point of a shown line; `round` for the gap nearest.
@@ -404,7 +409,7 @@ export component MainWindow inherits Window {
     out property <length> tile-h: root.view-mode == "large" ? 172px : 104px;
     out property <length> pic: root.view-mode == "large" ? 110px : 52px;
     out property <int> per-line: max(1, Math.floor(
-        (root.width - root.chrome) / root.tile-w));
+        (root.width - root.chrome - root.peek-w) / root.tile-w));
     /// The tiles, a line at a time. A model of models: a `for` over a count
     /// builds every element at once, and a `ListView` stops being lazy.
     in property <[[Row]]> lines;
@@ -641,13 +646,23 @@ export component MainWindow inherits Window {
     in property <int> window-offset;
 
     // Everything between the window edge and the list — the sidebar and its
-    // divider, 12px list padding, 14px of scrollbar
-    // gutter. The columns are sized from this, not from the list: that is a loop.
-    property <length> chrome: root.rail-w + 1px + 24px + 14px;
+    // divider, the rows' padding, the scrollbar's lane. The columns are sized
+    // from this, not from the list: that is a loop.
+    property <length> chrome: root.rail-w + 1px + root.row-lead + root.row-tail + root.sb-lane;
+    /// A row's edge to its first column, and its last column to the row's end.
+    /// On a Mac the wash stands a gutter in from the sheet's edge and the
+    /// words a gutter in from that; the scrollbar's lane is the gutter after.
+    out property <length> row-lead: root.mac ? Theme.pad : 12px;
+    property <length> row-tail: root.mac ? Theme.gutter : 12px;
+    property <length> wash-x: root.mac ? Theme.gutter : 0px;
+    property <length> sb-lane: root.mac ? Theme.gutter : 14px;
+    /// The kind's icon and the gap after it. A Mac draws no extension there,
+    /// so the icon starts where its heading does.
+    property <length> icon-room: root.mac ? 26px : 42px;
     /// The sidebar's width, which the header's mark matches so the field
     /// starts where the list does.
     // Put away, the rail leaves nothing: Settings → List brings it back.
-    out property <length> rail-w: root.rail-shown ? (root.mac ? clamp(root.width * 0.16, 180px, 236px) : 180px) : 0px;
+    out property <length> rail-w: root.rail-shown ? (root.mac ? clamp(root.width * 0.16 + 8px, 192px, 244px) : 180px) : 0px;
     /// The rail and the time ribbon, each put away or brought back by a person;
     /// kept in the shared settings.
     in-out property <bool> rail-shown: false;
@@ -713,7 +728,10 @@ export component MainWindow inherits Window {
     out property <length> preview-room: root.mac
         ? max(root.peek-min, root.width - root.rail-w - 420px) : root.peek-max;
     out property <length> preview-width: min(root.peek-width, root.preview-room);
-    out property <length> preview-margin: root.mac ? 8px : 0px;
+    out property <length> preview-margin: root.mac ? Theme.gutter : 0px;
+    /// A Mac's preview: its edge to its words, both sides, for the name, the
+    /// path, what is shown and the facts alike. Rust folds the path by it.
+    out property <length> peek-pad: !root.peek-full && root.preview-width < 320px ? 14px : Theme.pad;
     property <length> peek-w: root.peeking ? root.preview-width : 0px;
 
     /// What there is for the columns to divide up.
@@ -919,7 +937,7 @@ export component MainWindow inherits Window {
     changed pool => { root.moved(); }
     /// How wide a row is, from the columns: as a `ListView` read it off the rows.
     property <length> row-w: root.cw.length == 0 ? 0px
-        : root.cx[root.cw.length - 1] + root.cw[root.cw.length - 1] + 12px;
+        : root.cx[root.cw.length - 1] + root.cw[root.cw.length - 1] + root.row-tail;
     out property <int> first-row: root.grid
         ? root.view-line * root.per-line
         : root.view-line;
@@ -1524,8 +1542,10 @@ export component MainWindow inherits Window {
     /// False past `scour_ui::OPEN_FOLDERS_MOST` folders.
     in property <bool> pick-folders-ok: true;
     property <bool> sel-shown: root.picked > 0 && root.tab != "report" && root.panel == "";
-    /// The strip's top edge: 28px tall, on the 28px status bar.
-    property <length> sel-top: root.height - 56px + Theme.hair;
+    property <bool> key-shown: root.key-nudge || root.key-nudge-error != "";
+    /// The strip's top edge: 28px tall, on the 28px status bar — on a Mac over
+    /// the key's offer, whose buttons it would cut in two.
+    property <length> sel-top: root.height - 56px + Theme.hair - (root.mac && root.key-shown ? 38px : 0px);
     /// How much of the list's foot the strip covers, and 4px: what the keys
     /// keep a row out of and the list is longer by. None where something
     /// stands between the list and the status bar (the key's offer), which
@@ -1708,10 +1728,10 @@ export component MainWindow inherits Window {
         }
 
         if root.sidebar-width > 0px: Rectangle {
-            x: 8px;
+            x: Theme.gutter;
             y: root.sidebar-top;
-            width: root.sidebar-width - 12px;
-            height: max(0px, parent.height - self.y - 36px - (root.ribbon-shown ? 76px : 0px));
+            width: root.sidebar-width - 2 * self.x;
+            height: max(0px, parent.height - self.y - 28px - Theme.gutter - (root.ribbon-shown ? 76px : 0px));
             border-radius: Theme.island-radius;
             background: Theme.sidebar;
             border-width: Theme.hair;
@@ -1753,7 +1773,7 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 // Leave the native close, minimise and zoom controls uncovered.
                 padding-left: root.unified-title ? root.title-inset : 12px;
-                padding-right: root.mac ? 12px : 6px;
+                padding-right: root.mac ? Theme.gutter : 6px;
                 spacing: 2px;
                 // The mark at the start of the strip: the desktop's icon and
                 // the name. The query line below is left to the query.
@@ -1833,7 +1853,7 @@ export component MainWindow inherits Window {
                     horizontal-stretch: 0;
                     padding-left: 10px;
                     padding-right: 0px;
-                    spacing: 8px;
+                    spacing: root.mac ? Theme.gutter : 8px;
                     VerticalLayout {
                         alignment: center;
                         Choice {
@@ -1861,7 +1881,7 @@ export component MainWindow inherits Window {
                     }
                     Rectangle {
                         width: !root.mac ? (root.tab == "report" ? 24px : 102px)
-                            : root.unified-search && root.tabs-on ? 3 * root.bar-in + 22px : 2 * root.bar-in + 16px;
+                            : root.group-w(root.unified-search && root.tabs-on ? 3 : 2);
                         // A track with an edge, as every group: no shadow, which
                         // the software renderer may not draw.
                         if root.mac: Rectangle {
@@ -1873,9 +1893,9 @@ export component MainWindow inherits Window {
                             border-width: Theme.hair;
                         }
                         HorizontalLayout {
-                        padding-left: root.mac ? 5px : 0px;
-                        padding-right: root.mac ? 5px : 0px;
-                        spacing: root.mac ? 6px : 8px;
+                        padding-left: root.mac ? root.group-pad : 0px;
+                        padding-right: root.mac ? root.group-pad : 0px;
+                        spacing: root.mac ? 4px : 8px;
                     if root.unified-search && root.tabs-on: VerticalLayout {
                         alignment: center;
                         Tool {
@@ -1982,7 +2002,7 @@ export component MainWindow inherits Window {
                     }
                     // The two pane switches stay put even as the search field grows.
                     if root.mac: Rectangle {
-                        width: 2 * root.bar-in + 16px;
+                        width: root.group-w(2);
                         Rectangle {
                             y: (parent.height - self.height) / 2;
                             height: root.bar;
@@ -1991,8 +2011,8 @@ export component MainWindow inherits Window {
                             border-color: Theme.rim;
                             border-width: Theme.hair;
                             for side in [0, 1]: Tool {
-                                x: 5px + side * (root.bar-in + 6px);
-                                y: (root.bar - root.bar-in) / 2;
+                                x: root.group-pad + side * (root.bar-in + 4px);
+                                y: root.group-pad;
                                 width: root.bar-in;
                                 height: root.bar-in;
                                 glass: true;
@@ -2061,9 +2081,10 @@ export component MainWindow inherits Window {
             HorizontalLayout {
                 // The box's own height, so the line under it moves nothing.
                 height: root.field-height + 20px + (root.q-shown - 1) * root.q-pitch + root.q-inside;
-                padding-left: root.unified-search
-                    ? max(root.sidebar-width, root.title-inset) + 10px : root.sidebar-width + 12px;
-                padding-right: root.unified-search ? main-tools.width + 16px : 12px;
+                padding-left: root.unified-search ? max(root.sidebar-width + Theme.gutter, root.title-inset)
+                    : root.mac ? Theme.gutter : 12px;
+                padding-right: root.unified-search ? main-tools.width + Theme.gutter
+                    : root.mac ? Theme.gutter : 12px;
                 padding-top: 10px;
                 padding-bottom: 10px;
                 spacing: 10px;
@@ -3094,7 +3115,7 @@ export component MainWindow inherits Window {
                         vertical-alignment: center;
                     }
                     scope-chip := ScopeChip {
-                        x: root.mac ? field.width - field.tools + 4px : 6px;
+                        x: root.mac ? field.width - field.tools + 32px : 6px;
                         mac: root.mac;
                         y: field.top + (root.q-pitch - self.height) / 2;
                         dots: root.where-dots;
@@ -3234,8 +3255,20 @@ export component MainWindow inherits Window {
                     // At the first line's end: the whole query taken away, and
                     // what was searched before. The clock stays put; the ×
                     // comes beside it with the first letter.
-                    // A Mac: the filters and what the files hold, the clock, and
-                    // the × last, in a place of its own whether it shows or not.
+                    // A Mac: the filters, what the files hold and the clock at the
+                    // field's end, and the × before the scope, at the text's: its
+                    // place, kept whether it shows or not, was a hole at the end.
+                    if root.mac && root.query != "": Tool {
+                        x: field.width - field.tools + 2px;
+                        y: field.top + (root.q-pitch - 28px) / 2;
+                        glass: true;
+                        icon: @image-url("icons/tools/close.svg");
+                        has-icon: true;
+                        clicked => {
+                            root.query-cleared();
+                            input.focus();
+                        }
+                    }
                     if root.mac: HorizontalLayout {
                         x: field.width - self.width - 10px;
                         y: field.top + (root.q-pitch - 28px) / 2;
@@ -3278,18 +3311,6 @@ export component MainWindow inherits Window {
                             clicked => {
                                 input.focus();
                                 root.past-toggled();
-                            }
-                        }
-                        Rectangle {
-                            width: 28px;
-                            if root.query != "": Tool {
-                                glass: true;
-                                icon: @image-url("icons/tools/close.svg");
-                                has-icon: true;
-                                clicked => {
-                                    root.query-cleared();
-                                    input.focus();
-                                }
                             }
                         }
                     }
@@ -3786,6 +3807,9 @@ export component MainWindow inherits Window {
                     }
                     HorizontalLayout {
                         spacing: 0px;
+                        // 24 px of controls, a gutter from the field over them and
+                        // a gutter from the headings: centred, it was 15 and 5.
+                        padding-bottom: root.mac ? Theme.gutter : 0px;
                         if !root.mac: VerticalLayout {
                             alignment: center;
                             padding-left: 8px;
@@ -3804,8 +3828,8 @@ export component MainWindow inherits Window {
                         }
                         HorizontalLayout {
                             horizontal-stretch: 1;
-                            padding-left: root.mac ? root.sidebar-width + 12px : 8px;
-                            padding-right: 12px;
+                            padding-left: root.mac ? root.sidebar-width + Theme.gutter : 8px;
+                            padding-right: root.mac ? Theme.gutter : 12px;
                             spacing: 8px;
                         if !root.apps-alone: VerticalLayout {
                             horizontal-stretch: 0;
@@ -3869,8 +3893,8 @@ export component MainWindow inherits Window {
                             chip-row := HorizontalLayout {
                                 spacing: 6px;
                                 alignment: start;
-                                padding-top: 6px;
-                                padding-bottom: 6px;
+                                padding-top: root.mac ? 1px : 6px;
+                                padding-bottom: root.mac ? 1px : 6px;
                                 // Every chip is one click: the term goes in, with Alt it
                                 // goes in excluded. Where a kind of chip begins, its picture.
                                 for c[ci] in root.quick-chips: Rectangle {
@@ -4066,7 +4090,7 @@ export component MainWindow inherits Window {
                         // What the files' line is reading, or read and found.
                         if root.mac && root.grep-open: HorizontalLayout {
                             horizontal-stretch: 0;
-                            padding-right: 14px;
+                            padding-right: Theme.gutter;
                             spacing: 10px;
                             Text {
                                 text: root.grep-active && !root.grep-reading ? root.grep-summary : root.grep-meter;
@@ -4213,10 +4237,10 @@ export component MainWindow inherits Window {
                 background: root.mac ? transparent : Theme.ground;
 
                 if root.mac && root.rail-shown && root.sidebar-width == 0px: Rectangle {
-                    x: 8px;
-                    y: 8px;
-                    width: parent.width - 12px;
-                    height: max(0px, parent.height - 16px);
+                    x: Theme.gutter;
+                    y: Theme.gutter;
+                    width: parent.width - 2 * self.x;
+                    height: max(0px, parent.height - 2 * self.y);
                     border-radius: Theme.island-radius;
                     background: Theme.sidebar;
                     border-color: Theme.rim;
@@ -4262,13 +4286,16 @@ export component MainWindow inherits Window {
                     height: parent.height - self.y;
                     width: parent.width - 1px;
                 VerticalLayout {
-                    padding-bottom: root.mac ? 14px : 0px;
+                    // On a Mac what is in the island keeps a gutter from its
+                    // edge on every side. This box is the rail's, less the
+                    // pixel of its divider; wide, it starts at the island's top.
+                    padding-bottom: root.mac ? 2 * Theme.gutter : 0px;
                     spacing: 0px;
 
                     HorizontalLayout {
-                        padding-top: root.mac ? 16px : 10px;
-                        padding-left: root.mac ? 15px : 10px;
-                        padding-right: root.mac ? 15px : 6px;
+                        padding-top: !root.mac || root.sidebar-width > 0px ? 10px : 2 * Theme.gutter;
+                        padding-left: root.mac ? 2 * Theme.gutter : 10px;
+                        padding-right: root.mac ? 2 * Theme.gutter - 1px : 6px;
                         padding-bottom: 2px;
                         spacing: 2px;
                         Choice {
@@ -4307,110 +4334,114 @@ export component MainWindow inherits Window {
                 // Capped to nothing with the tree in front, not put behind an
                 // `if`: `railview` inside a conditional is out of `scroll-rail`'s
                 // reach.
-                railview := ScrollView {
-                    min-height: 0px;
-                    max-height: root.rail-view == "folders" ? 0px : 100000px;
-                    visible: root.rail-view != "folders";
-                    // Told how tall it is, or there is no overflow to scroll.
-                    content-height: rail.preferred-height;
+                HorizontalLayout {
+                    // Its bar stands in the island's margin, not outside it.
+                    padding-right: root.mac ? Theme.gutter - 1px : 0px;
+                    railview := ScrollView {
+                        min-height: 0px;
+                        max-height: root.rail-view == "folders" ? 0px : 100000px;
+                        visible: root.rail-view != "folders";
+                        // Told how tall it is, or there is no overflow to scroll.
+                        content-height: rail.preferred-height;
 
-                    rail := VerticalLayout {
-                    height: self.preferred-height;
-                    padding-top: 8px;
-                    padding-bottom: 12px;
-                    padding-left: root.mac ? 12px : 0px;
-                    padding-right: root.mac ? 12px : 0px;
-                    spacing: 1px;
-                    alignment: start;
+                        rail := VerticalLayout {
+                        height: self.preferred-height;
+                        padding-top: root.mac ? 14px : 8px;
+                        padding-bottom: root.mac ? 0px : 12px;
+                        padding-left: root.mac ? 2 * Theme.gutter : 0px;
+                        padding-right: root.mac ? Theme.gutter : 0px;
+                        spacing: 1px;
+                        alignment: start;
 
-                    // Where, not what: the scopes are this desktop's own folders,
-                    // answered by the service, which runs where the files are.
+                        // Where, not what: the scopes are this desktop's own folders,
+                        // answered by the service, which runs where the files are.
 
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 8px;
-                        Text {
-                            text: root.scope-heading;
-                            color: Theme.ink-3;
-                            font-size: 12px;
-                            font-weight: root.mac ? 600 : 500;
-                            overflow: elide;
-                            height: 18px;
-                            horizontal-stretch: 1;
+                        HorizontalLayout {
+                            padding-left: root.mac ? Theme.gutter : 12px;
+                            padding-right: 8px;
+                            Text {
+                                text: root.scope-heading;
+                                color: Theme.ink-3;
+                                font-size: 12px;
+                                font-weight: root.mac ? 600 : 500;
+                                overflow: elide;
+                                height: 18px;
+                                horizontal-stretch: 1;
+                            }
                         }
-                    }
 
-                    Rectangle { height: 8px; }
+                        Rectangle { height: root.mac ? 4px : 8px; }
 
-                    for sc[i] in root.scopes: FacetRow {
-                        mac: root.mac;
-                        icon: sc.icon;
-                        label: sc.label;
-                        count: sc.count;
-                        share: sc.share;
-                        on: root.term-on(root.query, sc.token);
-                        clicked => { root.facet-clicked(sc.token); }
-                    }
-
-                    Rectangle { height: 14px; }
-
-                    // Indented by a layout, not by an `x`: moving the text
-                    // right inside a box that stays put clips the first glyph.
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        Text {
-                            text: root.scope-label;
-                            color: Theme.ink-3;
-                            font-size: 12px;
-                            font-weight: root.mac ? 600 : 500;
-                            overflow: elide;
-                            height: 18px;
+                        for sc[i] in root.scopes: FacetRow {
+                            mac: root.mac;
+                            icon: sc.icon;
+                            label: sc.label;
+                            count: sc.count;
+                            share: sc.share;
+                            on: root.term-on(root.query, sc.token);
+                            clicked => { root.facet-clicked(sc.token); }
                         }
-                    }
 
-                    Rectangle { height: 8px; }
+                        Rectangle { height: root.mac ? 16px : 14px; }
 
-                    for f[i] in root.facets: FacetRow {
-                        mac: root.mac;
-                        icon: f.icon;
-                        label: f.label;
-                        count: f.count;
-                        share: f.share;
-                        on: root.term-on(root.query, f.token);
-                        clicked => { root.facet-clicked(f.token); }
-                    }
-
-                    // Three bands rather than a histogram: a size filter answers
-                    // "what is taking the room" and "what is empty".
-                    Rectangle { height: 12px; }
-
-                    HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
-                        Text {
-                            text: root.size-heading;
-                            color: Theme.ink-3;
-                            font-size: 12px;
-                            font-weight: root.mac ? 600 : 500;
-                            overflow: elide;
-                            height: 18px;
+                        // Indented by a layout, not by an `x`: moving the text
+                        // right inside a box that stays put clips the first glyph.
+                        HorizontalLayout {
+                            padding-left: root.mac ? Theme.gutter : 12px;
+                            padding-right: root.mac ? Theme.gutter : 12px;
+                            Text {
+                                text: root.scope-label;
+                                color: Theme.ink-3;
+                                font-size: 12px;
+                                font-weight: root.mac ? 600 : 500;
+                                overflow: elide;
+                                height: 18px;
+                            }
                         }
-                    }
 
-                    Rectangle { height: 8px; }
+                        Rectangle { height: root.mac ? 4px : 8px; }
 
-                    for sz[i] in root.sizes: FacetRow {
-                        mac: root.mac;
-                        icon: "size";
-                        label: sz.label;
-                        count: sz.count;
-                        share: sz.share;
-                        on: root.term-on(root.query, sz.token);
-                        clicked => { root.facet-clicked(sz.token); }
-                    }
-                    }
+                        for f[i] in root.facets: FacetRow {
+                            mac: root.mac;
+                            icon: f.icon;
+                            label: f.label;
+                            count: f.count;
+                            share: f.share;
+                            on: root.term-on(root.query, f.token);
+                            clicked => { root.facet-clicked(f.token); }
+                        }
 
+                        // Three bands rather than a histogram: a size filter answers
+                        // "what is taking the room" and "what is empty".
+                        Rectangle { height: root.mac ? 16px : 12px; }
+
+                        HorizontalLayout {
+                            padding-left: root.mac ? Theme.gutter : 12px;
+                            padding-right: root.mac ? Theme.gutter : 12px;
+                            Text {
+                                text: root.size-heading;
+                                color: Theme.ink-3;
+                                font-size: 12px;
+                                font-weight: root.mac ? 600 : 500;
+                                overflow: elide;
+                                height: 18px;
+                            }
+                        }
+
+                        Rectangle { height: root.mac ? 4px : 8px; }
+
+                        for sz[i] in root.sizes: FacetRow {
+                            mac: root.mac;
+                            icon: "size";
+                            label: sz.label;
+                            count: sz.count;
+                            share: sz.share;
+                            on: root.term-on(root.query, sz.token);
+                            clicked => { root.facet-clicked(sz.token); }
+                        }
+                        }
+
+                    }
                 }
 
                 // The folder tree. A press on a line takes the keyboard, so
@@ -4426,10 +4457,14 @@ export component MainWindow inherits Window {
                         }
                         return reject;
                     }
+                    // On a Mac inside the island, a gutter from its edges.
                     treeview := ListView {
-                        width: parent.width;
-                        height: parent.height;
+                        x: root.mac ? 2 * Theme.gutter : 0px;
+                        y: root.mac ? Theme.gutter : 0px;
+                        width: parent.width - (root.mac ? 4 * Theme.gutter - 1px : 0px);
+                        height: parent.height - self.y;
                         for l in root.tree-lines: TreeRow {
+                            border-radius: root.mac ? 6px : 0px;
                             line: l;
                             toggled => { root.tree-toggled(l.key); }
                             pressed(how) => {
@@ -4439,9 +4474,9 @@ export component MainWindow inherits Window {
                         }
                     }
                     if root.tree-lines.length == 0: Text {
-                        x: 14px;
-                        y: 10px;
-                        width: parent.width - 28px;
+                        x: root.mac ? Theme.gutter + Theme.pad : 14px;
+                        y: root.mac ? 14px : 10px;
+                        width: parent.width - 2 * self.x;
                         text: root.tree-none;
                         color: Theme.ink-3;
                         font-size: 12px;
@@ -4462,12 +4497,14 @@ export component MainWindow inherits Window {
                 // The applications the query names: a few rows of their own
                 // above the files, the first one Enter's when it is typed.
                 // Under `app:` they are all there is, and take the room.
-                if (root.apps.length > 0 || root.apps-alone) && !root.grep-active: Rectangle {
+                if (root.apps.length > 0 || root.apps-alone) && !root.grep-active: apps-box := Rectangle {
                     property <length> rows-h: min(root.apps.length, 8) * Theme.row-height + 1px;
                     min-height: root.apps-alone ? 0px : self.rows-h;
                     max-height: root.apps-alone ? 100000px : self.rows-h;
                     vertical-stretch: root.apps-alone ? 1 : 0;
-                    background: Theme.ground;
+                    // A Mac's list is one sheet, the lane beside it with it.
+                    property <brush> sheet: root.mac ? Theme.panel : Theme.ground;
+                    background: self.sheet;
                     if root.apps-alone && root.apps.length == 0: Text {
                         y: 48px;
                         width: parent.width;
@@ -4478,7 +4515,10 @@ export component MainWindow inherits Window {
                         horizontal-alignment: center;
                     }
                     apps-flick := Flickable {
-                        height: parent.height - 1px;
+                        // Alone they have no headings over them: a Mac's start
+                        // level with the preview beside them.
+                        y: root.mac && root.apps-alone ? Theme.gutter : 0px;
+                        height: parent.height - 1px - self.y;
                         content-width: self.width;
                         content-height: root.apps.length * Theme.row-height;
                         // The marked one stays in sight, with the one after
@@ -4501,8 +4541,13 @@ export component MainWindow inherits Window {
                             property <length> split: max(280px, self.width * 0.42);
                             y: i * Theme.row-height;
                             height: Theme.row-height;
-                            background: i == root.app-sel ? Theme.selection
-                                : app-touch.has-hover ? Theme.hover : transparent;
+                            Rectangle {
+                                x: root.wash-x;
+                                width: parent.width - self.x;
+                                border-radius: root.mac ? 6px : 0px;
+                                background: i == root.app-sel ? Theme.selection
+                                    : app-touch.has-hover ? Theme.hover : transparent;
+                            }
                             app-touch := TouchArea {
                                 clicked => {
                                     root.selected = -1;
@@ -4516,12 +4561,12 @@ export component MainWindow inherits Window {
                                 }
                             }
                             HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 12px;
+                                padding-left: root.row-lead;
+                                padding-right: root.row-tail;
                                 spacing: 16px;
                                 HorizontalLayout {
-                                spacing: 10px;
-                                width: app-row.split - 12px - 16px;
+                                spacing: root.mac ? 6px : 10px;
+                                width: app-row.split - root.row-lead - 16px;
                                 VerticalLayout {
                                     alignment: center;
                                     Rectangle {
@@ -4580,16 +4625,16 @@ export component MainWindow inherits Window {
                     // edge fades, as the page's does. Without it the block
                     // read as all there was.
                     Rectangle {
-                        y: 0px;
+                        y: apps-flick.y;
                         height: 18px;
                         visible: apps-flick.content-y < 0px;
-                        background: @linear-gradient(180deg, Theme.ground 0%, Theme.ground.with-alpha(0) 100%);
+                        background: @linear-gradient(180deg, apps-box.sheet 0%, apps-box.sheet.with-alpha(0) 100%);
                     }
                     Rectangle {
-                        y: apps-flick.height - 18px;
+                        y: apps-flick.y + apps-flick.height - 18px;
                         height: 18px;
                         visible: apps-flick.height - apps-flick.content-y < apps-flick.content-height - 1px;
-                        background: @linear-gradient(180deg, Theme.ground.with-alpha(0) 0%, Theme.ground 100%);
+                        background: @linear-gradient(180deg, apps-box.sheet.with-alpha(0) 0%, apps-box.sheet 100%);
                     }
                     // And where in them the eight are, as the page's scroll
                     // bar says: the list's own thumb, in the rows' margin.
@@ -4598,7 +4643,7 @@ export component MainWindow inherits Window {
                         width: 6px;
                         border-radius: 3px;
                         height: apps-flick.height * apps-flick.height / max(1px, apps-flick.content-height);
-                        y: (0px - apps-flick.content-y) * apps-flick.height / max(1px, apps-flick.content-height);
+                        y: apps-flick.y + (0px - apps-flick.content-y) * apps-flick.height / max(1px, apps-flick.content-height);
                         background: Theme.line;
                         visible: apps-flick.content-height > apps-flick.height + 1px;
                     }
@@ -4614,6 +4659,9 @@ export component MainWindow inherits Window {
                 Rectangle {
                     // Shorter than a row and quieter: a ruler, not a row.
                     height: root.apps-alone ? 0px : 28px;
+                    // The columns are whole pixels, so they end one or two
+                    // short of the list; it is not held to that.
+                    max-width: 100000px;
                     visible: !root.apps-alone;
                     background: Theme.panel;
 
@@ -4624,12 +4672,14 @@ export component MainWindow inherits Window {
                     }
 
                     HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
+                        padding-left: root.row-lead;
+                        padding-right: root.row-tail;
                         spacing: 8px;
 
                         for h[i] in root.heads: Head {
                             mac: root.mac;
+                            // Over the numbers, which leave the `×N` its slot.
+                            tail: root.mac && root.twins-shown && i == root.size-col ? root.twins-slot : 0px;
                             which: h.id;
                             text: h.label;
                             sort: h.sort;
@@ -4714,8 +4764,8 @@ export component MainWindow inherits Window {
                             // event that happened to the list. The arrival wash is
                             // a separate layer with its own clock, below.
                             Rectangle {
-                                x: root.mac ? 4px : 0px;
-                                width: parent.width - 2 * self.x;
+                                x: root.wash-x;
+                                width: parent.width - self.x;
                                 border-radius: root.mac ? 6px : 0px;
                                 background: slot-box.highlighted ? Theme.finder-selection
                                     : (here.picked || i == root.selected) ? (root.mac ? Theme.ink.with-alpha(0.14) : Theme.selection)
@@ -4754,9 +4804,6 @@ export component MainWindow inherits Window {
                             // Shown, not built: a slot is never rebuilt, see `pool`.
                             Rectangle {
                                 visible: i == root.selected && !here.picked && !root.mac;
-                                x: root.mac ? 4px : 0px;
-                                width: parent.width - 2 * self.x;
-                                border-radius: root.mac ? 6px : 0px;
                                 background: transparent;
                                 border-width: Theme.hair;
                                 border-color: Theme.line;
@@ -4816,9 +4863,9 @@ export component MainWindow inherits Window {
                             // Shown, not built, so a slot is never rebuilt.
                             Rectangle {
                                 visible: root.tall && here.found.length > 0;
-                                x: 12px + (root.iconed ? 42px : 0px);
+                                x: root.row-lead + (root.iconed ? root.icon-room : 0px);
                                 y: root.base-row - 4px;
-                                width: max(0px, parent.width - self.x - 12px);
+                                width: max(0px, parent.width - self.x - root.row-tail);
                                 height: Theme.row-height - root.base-row;
                                 Text {
                                     x: 0px;
@@ -4851,8 +4898,8 @@ export component MainWindow inherits Window {
                             HorizontalLayout {
                                 y: 0px;
                                 height: root.tall ? root.base-row : Theme.row-height;
-                                padding-left: 12px;
-                                padding-right: 12px;
+                                padding-left: root.row-lead;
+                                padding-right: root.row-tail;
                                 spacing: 8px;
 
                                 // The kind's icon, spelled out one kind at a time:
@@ -4861,11 +4908,11 @@ export component MainWindow inherits Window {
                                 // width, which would still take the row's spacing.
                                 if root.iconed: VerticalLayout {
                                     alignment: center;
-                                    width: 34px;
+                                    width: root.icon-room - 8px;
                                     if root.system-icons && here.has-sys-icon: Rectangle {
                                         height: 18px;
                                         Image {
-                                            x: 9px;
+                                            x: root.mac ? 1px : 9px;
                                             y: 1px;
                                             width: 16px;
                                             height: 16px;
@@ -4882,6 +4929,7 @@ export component MainWindow inherits Window {
                                         }
                                     }
                                     if !(root.system-icons && here.has-sys-icon): FileBadge {
+                                        mac: root.mac;
                                         ktoken: here.ktoken;
                                         tint: slot-box.highlighted ? #ffffff : here.tint;
                                         ext: root.mac ? "" : here.ext;
@@ -4898,7 +4946,7 @@ export component MainWindow inherits Window {
                                     property <Cell> c: here.cells[ci];
                                     // As wide as its heading, icon included: taking
                                     // the icon off twice shifts every later column.
-                                    width: max(0px, root.cw[ci] - (ci == 0 && root.iconed ? 42px : 0px));
+                                    width: max(0px, root.cw[ci] - (ci == 0 && root.iconed ? root.icon-room : 0px));
 
                                     if h.id == "name": Marked {
                                         pre: c.pre;
@@ -5094,8 +5142,8 @@ export component MainWindow inherits Window {
                         height: root.tile-h;
 
                         HorizontalLayout {
-                            padding-left: 12px;
-                            padding-right: 12px;
+                            padding-left: root.mac ? root.wash-x : 12px;
+                            padding-right: root.mac ? 0px : 12px;
                             alignment: start;
 
                             for cell[c] in root.lines[i]: Rectangle {
@@ -5304,9 +5352,9 @@ export component MainWindow inherits Window {
                                 : self.picked ? Theme.selection
                                 : ghit.has-hover ? Theme.hover : gitem.header ? Theme.ground : transparent;
                             if root.mac: Rectangle {
-                                x: 4px;
+                                x: root.wash-x;
                                 y: gitem.header ? 2px : 0px;
-                                width: parent.width - 8px;
+                                width: parent.width - self.x;
                                 height: parent.height - (gitem.header ? 2px : 0px);
                                 border-radius: gitem.header ? 6px : 0px;
                                 background: gslot.accent ? Theme.finder-selection
@@ -5319,13 +5367,14 @@ export component MainWindow inherits Window {
                                 background: Theme.line-soft;
                             }
                             if gitem.header: HorizontalLayout {
-                                padding-left: 12px;
-                                padding-right: 12px;
+                                padding-left: root.row-lead;
+                                padding-right: root.row-tail;
                                 spacing: 8px;
                                 if root.iconed: VerticalLayout {
                                     alignment: center;
-                                    width: 34px;
+                                    width: root.icon-room - 8px;
                                     FileBadge {
+                                        mac: root.mac;
                                         ktoken: gitem.ktoken;
                                         tint: gslot.accent ? #ffffff : gitem.tint;
                                         ext: root.mac ? "" : gitem.ext;
@@ -5333,7 +5382,7 @@ export component MainWindow inherits Window {
                                 }
                                 for h[ci] in root.heads: HorizontalLayout {
                                     property <Cell> gc: ci < gitem.cells.length ? gitem.cells[ci] : { text: "" };
-                                    width: max(0px, root.cw[ci] - (ci == 0 && root.iconed ? 42px : 0px));
+                                    width: max(0px, root.cw[ci] - (ci == 0 && root.iconed ? root.icon-room : 0px));
                                     if h.id == "name": Text {
                                         width: parent.width;
                                         text: gc.pre + gc.hit + gc.mid + gc.hit2 + gc.mid2 + gc.hit3 + gc.post + "  (" + gitem.count + ")";
@@ -5347,7 +5396,8 @@ export component MainWindow inherits Window {
                                         overflow: elide;
                                     }
                                     if h.id != "name": Text {
-                                        width: parent.width;
+                                        width: parent.width
+                                            - (root.mac && root.twins-shown && ci == root.size-col ? root.twins-slot : 0px);
                                         text: gc.text;
                                         color: gslot.accent ? #ffffff : h.id == "path" ? Theme.ink-3 : Theme.ink-2;
                                         font-family: gc.mono && !root.mac ? Fonts.mono : "";
@@ -5360,7 +5410,7 @@ export component MainWindow inherits Window {
                             }
                             if !gitem.header: HorizontalLayout {
                                 padding-left: 18px;
-                                padding-right: 14px;
+                                padding-right: root.mac ? root.row-tail : 14px;
                                 spacing: 10px;
                                 Text {
                                     width: 44px;
@@ -5395,19 +5445,21 @@ export component MainWindow inherits Window {
 
                 // The first-run offer, under the list: bind a key once, and no
                 // face asks again. It stays while an error has to be read.
-                if root.key-nudge || root.key-nudge-error != "": Rectangle {
+                if root.key-shown: Rectangle {
                     height: 38px;
                     background: Theme.panel;
 
                     Rectangle {
+                        x: root.wash-x;
+                        width: parent.width - self.x;
                         y: 0;
                         height: 1px;
                         background: Theme.line;
                     }
 
                     HorizontalLayout {
-                        padding-left: 12px;
-                        padding-right: 12px;
+                        padding-left: root.row-lead;
+                        padding-right: root.mac ? 0px : 12px;
                         spacing: 8px;
 
                         VerticalLayout {
@@ -5455,7 +5507,7 @@ export component MainWindow inherits Window {
             // The scrollbar's lane. Beside the list, never over it; the
             // arithmetic is in the `sb-` properties.
             VerticalLayout {
-                width: 14px;
+                width: root.sb-lane;
 
                 // Level with the column headings, carrying their rule across.
                 Rectangle {
@@ -5475,7 +5527,7 @@ export component MainWindow inherits Window {
                     background: Theme.panel;
 
                     thumb := Rectangle {
-                        x: 4px;
+                        x: root.mac ? 2px : 4px;
                         width: 6px;
                         y: root.sb-y;
                         height: root.sb-thumb;
@@ -5759,14 +5811,14 @@ export component MainWindow inherits Window {
                             clicked => { root.reread(true); }
                         }
                     }
-                    Text {
-                        text: root.scanning == "" ? "" : "·";
+                    if root.scanning != "": Text {
+                        text: "·";
                         color: Theme.line;
                         font-size: 11.5px;
                         vertical-alignment: center;
                     }
                     // The key colour: the one thing on this line still moving.
-                    Text {
+                    if root.scanning != "": Text {
                         text: root.scanning;
                         color: Theme.q-key;
                         font-size: 11.5px;
@@ -5999,10 +6051,14 @@ export component MainWindow inherits Window {
             visible: root.tab != "report";
             property <length> inset: 24px;
             property <bool> stacked: root.mac && !root.peek-full && root.preview-width < 320px;
+            // A button's picture is this far inside it: the row of them under
+            // the name starts that much sooner, to line up with it.
+            property <length> lead: 7px;
             x: root.peek-full ? self.inset : peek-slot.absolute-position.x - parent.absolute-position.x;
-            y: root.peek-full ? self.inset : peek-slot.absolute-position.y - parent.absolute-position.y;
+            y: root.peek-full ? self.inset
+                : peek-slot.absolute-position.y - parent.absolute-position.y + root.preview-margin;
             width: root.peek-full ? parent.width - 2 * self.inset : peek-slot.width - root.preview-margin;
-            height: root.peek-full ? parent.height - 2 * self.inset : max(0px, peek-slot.height - root.preview-margin);
+            height: root.peek-full ? parent.height - 2 * self.inset : max(0px, peek-slot.height - 2 * root.preview-margin);
             background: root.mac ? Theme.inspector : Theme.panel-2;
             border-width: root.peek-full || root.mac ? Theme.hair : 0px;
             border-radius: root.mac ? Theme.island-radius : 0px;
@@ -6032,7 +6088,7 @@ export component MainWindow inherits Window {
                     background: root.mac ? transparent : Theme.panel-2;
 
                     Rectangle {
-                        x: root.mac ? 18px : 0px;
+                        x: root.mac ? root.peek-pad : 0px;
                         width: parent.width - 2 * self.x;
                         y: parent.height - 1px;
                         height: 1px;
@@ -6040,22 +6096,30 @@ export component MainWindow inherits Window {
                     }
 
                     VerticalLayout {
-                        padding-left: inspector.stacked ? 10px : root.mac ? 20px : 14px;
-                        padding-right: root.mac ? 10px : 6px;
+                        padding-left: root.mac ? root.peek-pad - (inspector.stacked ? inspector.lead : 0px) : 14px;
+                        // The × is 9 px inside its button.
+                        padding-right: root.mac ? root.peek-pad - 9px : 6px;
                         padding-top: root.mac ? 12px : 6px;
                         padding-bottom: root.mac ? 11px : 5px;
                         spacing: root.mac ? 3px : 0px;
 
-                        if inspector.stacked: Text {
-                            text: root.peek-name;
-                            color: Theme.ink;
-                            font-size: 14px;
-                            font-weight: 600;
-                            height: 20px;
-                            overflow: elide;
+                        if inspector.stacked: HorizontalLayout {
+                            padding-left: inspector.lead;
+                            padding-right: 9px;
+                            Text {
+                                text: root.peek-name;
+                                color: Theme.ink;
+                                font-size: 14px;
+                                font-weight: 600;
+                                height: 20px;
+                                overflow: elide;
+                            }
                         }
                         HorizontalLayout {
                             spacing: 1px;
+                            // The buttons', or two lines of a name. Said: with the
+                            // name over them nothing here has a height to stop at.
+                            max-height: root.mac ? 26px : 34px;
 
                             if !inspector.stacked: Text {
                                 text: root.peek-name;
@@ -6189,36 +6253,55 @@ export component MainWindow inherits Window {
                             }
                         }
 
-                        // One line: Rust folds its head into `…` to fit.
-                        HorizontalLayout {
-                            alignment: start;
-                            spacing: 0px;
+                        // One line: Rust folds its head into `…` to fit. A press's
+                        // wash is 2 px wider than its word, which starts at the
+                        // name's edge.
+                        Rectangle {
                             height: 18px;
-                            for c in root.peek-crumbs: HorizontalLayout {
+                            // Folded for the width it was put on, so a panel made
+                            // narrower since cuts it at its own edge.
+                            min-width: 0px;
+                            clip: root.mac;
+                            HorizontalLayout {
+                                x: !root.mac ? 0px : inspector.stacked ? inspector.lead - 2px : -2px;
+                                width: parent.width - self.x;
+                                height: 18px;
+                                alignment: start;
                                 spacing: 0px;
-                                if c.apart: Text {
-                                    text: "/";
-                                    color: Theme.ink-3;
-                                    font-family: Fonts.mono;
-                                    font-size: 11.5px;
-                                    vertical-alignment: center;
-                                }
-                                Rectangle {
-                                    width: crumb.preferred-width + 4px;
-                                    border-radius: 3px;
-                                    background: c.path != "" && crumbtouch.has-hover ? Theme.cap : transparent;
-                                    crumb := Text {
-                                        text: c.label;
-                                        color: c.path != "" && crumbtouch.has-hover ? Theme.q-key
-                                            : c.path != "" ? Theme.ink-2 : Theme.ink-3;
+                                for c[i] in root.peek-crumbs: HorizontalLayout {
+                                    spacing: 0px;
+                                    if c.apart: Text {
+                                        text: "/";
+                                        color: Theme.ink-3;
                                         font-family: Fonts.mono;
                                         font-size: 11.5px;
                                         vertical-alignment: center;
                                     }
-                                    crumbtouch := TouchArea {
-                                        enabled: c.path != "";
-                                        mouse-cursor: c.path != "" ? pointer : default;
-                                        clicked => { root.peek-crumb(c.path); }
+                                    Rectangle {
+                                        // The folder itself gives way when even `…`
+                                        // leaves it too little room.
+                                        min-width: root.mac && i == root.peek-crumbs.length - 1
+                                            ? min(24px, self.preferred-width) : self.preferred-width;
+                                        preferred-width: crumb.preferred-width + 4px;
+                                        max-width: self.preferred-width;
+                                        border-radius: 3px;
+                                        background: c.path != "" && crumbtouch.has-hover ? Theme.cap : transparent;
+                                        crumb := Text {
+                                            x: 2px;
+                                            width: parent.width - 4px;
+                                            text: c.label;
+                                            color: c.path != "" && crumbtouch.has-hover ? Theme.q-key
+                                                : c.path != "" ? Theme.ink-2 : Theme.ink-3;
+                                            font-family: Fonts.mono;
+                                            font-size: 11.5px;
+                                            vertical-alignment: center;
+                                            overflow: elide;
+                                        }
+                                        crumbtouch := TouchArea {
+                                            enabled: c.path != "";
+                                            mouse-cursor: c.path != "" ? pointer : default;
+                                            clicked => { root.peek-crumb(c.path); }
+                                        }
                                     }
                                 }
                             }
@@ -6243,7 +6326,8 @@ export component MainWindow inherits Window {
                     }
 
                     if root.peek-pages.length > 0: doc-box := Rectangle {
-                        width: parent.width;
+                        x: 0px;
+                        width: parent.width - root.preview-margin;
                         height: parent.height;
                         property <length> card-w: max(80px, self.width - 28px);
                         property <length> slot-h: max(80px, self.card-w * root.peek-aspect) + 12px;
@@ -6310,7 +6394,9 @@ export component MainWindow inherits Window {
                         // near enough.
                         PeekRail {
                             x: parent.width - 18px;
-                            height: parent.height;
+                            y: root.preview-margin;
+                            height: parent.height - 2 * self.y;
+                            border-radius: root.mac ? 5px : 0px;
                             marks: root.peek-doc-marks;
                             property <length> tall: max(1px, root.peek-pages.length * doc-box.slot-h);
                             seen-top: -doc-view.content-y / self.tall;
@@ -6346,7 +6432,7 @@ export component MainWindow inherits Window {
                     }
 
                     if root.peek-pages.length == 0 && root.peek-has-shot: VerticalLayout {
-                        padding: root.mac && !root.peek-full ? clamp(self.width * 0.08, 12px, 44px) : 12px;
+                        padding: root.mac ? root.peek-pad : 12px;
                         spacing: 8px;
                         Image {
                             source: root.peek-shot;
@@ -6366,12 +6452,21 @@ export component MainWindow inherits Window {
                     // A word processor's document, as it flows; its text
                     // stands below until it comes.
                     if root.peek-flowing && !root.peek-book: FlowView {
+                        x: root.preview-margin;
+                        y: root.preview-margin;
+                        width: parent.width - 2 * self.x;
+                        height: parent.height - 2 * self.y;
+                        border-radius: root.mac ? 8px : 0px;
                         rows: root.peek-flow;
                         deck: root.peek-deck;
                         goto: root.peek-goto;
                         marks: root.peek-flow-marks;
                     }
                     if root.peek-flowing && root.peek-book: SheetView {
+                        x: root.preview-margin;
+                        y: root.preview-margin;
+                        width: parent.width - 2 * self.x;
+                        height: parent.height - 2 * self.y;
                         sheets: root.peek-sheets;
                         current: root.peek-sheet;
                         rows: root.peek-grid;
@@ -6385,6 +6480,8 @@ export component MainWindow inherits Window {
                     // The text, its line badge, and beside it the rail.
                     if root.peek-pages.length == 0 && !root.peek-has-shot && !root.peek-flowing
                         && root.peek-text != "": Rectangle {
+                        x: 0px;
+                        width: parent.width - root.preview-margin;
                         peek-flick := Flickable {
                             x: 0px;
                             width: parent.width - 18px;
@@ -6396,7 +6493,7 @@ export component MainWindow inherits Window {
                             content-height: body.preferred-height;
 
                             body := VerticalLayout {
-                                padding: root.mac ? 20px : 12px;
+                                padding: root.mac ? root.peek-pad : 12px;
                                 alignment: start;
                                 // A field that cannot be typed into, so the text
                                 // can be selected and copied.
@@ -6473,7 +6570,9 @@ export component MainWindow inherits Window {
                         // the place in the middle; outside it, that place is read.
                         PeekRail {
                             x: parent.width - 18px;
-                            height: parent.height;
+                            y: root.preview-margin;
+                            height: parent.height - 2 * self.y;
+                            border-radius: root.mac ? 5px : 0px;
                             marks: root.peek-rail;
                             far: root.peek-far;
                             band0: root.peek-band0;
@@ -6505,8 +6604,8 @@ export component MainWindow inherits Window {
                         background: root.mac ? transparent : Theme.panel;
                         VerticalLayout {
                             // The header's edge on a Mac: its white hid a 6 px step.
-                            padding-left: root.mac ? 20px : 14px;
-                            padding-right: root.mac ? 20px : 14px;
+                            padding-left: root.mac ? root.peek-pad : 14px;
+                            padding-right: root.mac ? root.peek-pad : 14px;
                             padding-top: 12px;
                             padding-bottom: 12px;
                             spacing: 2px;
@@ -6632,7 +6731,7 @@ export component MainWindow inherits Window {
                         && !root.peek-many && !(root.peek-dir && root.peek-dir-said != ""): VerticalLayout {
                         alignment: center;
                         spacing: 10px;
-                        padding: 16px;
+                        padding: root.mac ? root.peek-pad : 16px;
                         HorizontalLayout {
                             alignment: center;
                             KindIcon {
@@ -6761,19 +6860,21 @@ export component MainWindow inherits Window {
                 if root.peek-media != "": Rectangle {
                     vertical-stretch: 0;
                     height: media-col.preferred-height;
-                    background: Theme.panel;
+                    background: root.mac ? transparent : Theme.panel;
 
                     Rectangle {
+                        x: root.mac ? root.peek-pad : 0px;
+                        width: parent.width - 2 * self.x;
                         y: 0;
                         height: 1px;
-                        background: Theme.line;
+                        background: root.mac ? Theme.ink.with-alpha(0.08) : Theme.line;
                     }
 
                     media-col := VerticalLayout {
-                        padding-left: 12px;
-                        padding-right: 10px;
-                        padding-top: 9px;
-                        padding-bottom: 9px;
+                        padding-left: root.mac ? root.peek-pad : 12px;
+                        padding-right: root.mac ? root.peek-pad : 10px;
+                        padding-top: root.mac ? 12px : 9px;
+                        padding-bottom: root.mac ? 12px : 9px;
                         spacing: 6px;
 
                         if root.peek-tag-title != "" || root.peek-tag-line != ""
@@ -6949,19 +7050,21 @@ export component MainWindow inherits Window {
                 // for: each place's line number and the line, the find marked.
                 if root.peek-found.length > 0: Rectangle {
                     vertical-stretch: 0;
-                    background: Theme.panel;
+                    background: root.mac ? transparent : Theme.panel;
 
                     Rectangle {
+                        x: root.mac ? root.peek-pad : 0px;
+                        width: parent.width - 2 * self.x;
                         y: 0;
                         height: 1px;
-                        background: Theme.line;
+                        background: root.mac ? Theme.ink.with-alpha(0.08) : Theme.line;
                     }
 
                     VerticalLayout {
-                        padding-left: 14px;
-                        padding-right: 14px;
-                        padding-top: 9px;
-                        padding-bottom: 9px;
+                        padding-left: root.mac ? root.peek-pad : 14px;
+                        padding-right: root.mac ? root.peek-pad : 14px;
+                        padding-top: root.mac ? 12px : 9px;
+                        padding-bottom: root.mac ? 12px : 9px;
                         spacing: 2px;
                         alignment: start;
 
@@ -7009,7 +7112,7 @@ export component MainWindow inherits Window {
                     background: root.mac ? transparent : Theme.panel;
 
                     Rectangle {
-                        x: root.mac ? 18px : 0px;
+                        x: root.mac ? root.peek-pad : 0px;
                         width: parent.width - 2 * self.x;
                         y: 0;
                         height: 1px;
@@ -7017,8 +7120,9 @@ export component MainWindow inherits Window {
                     }
 
                     VerticalLayout {
-                        padding-left: 14px;
-                        padding-right: 10px;
+                        padding-left: root.mac ? root.peek-pad : 14px;
+                        // The last press's wash is 6 px wider than its word.
+                        padding-right: root.mac ? root.peek-pad - 6px : 10px;
                         padding-top: 8px;
                         padding-bottom: 8px;
                         spacing: 3px;
@@ -7481,7 +7585,7 @@ export component MainWindow inherits Window {
                 : (root.lens-kind == "time" || root.lens-kind == "type") ? min(580px, root.width - 20px)
                 : root.lens-kind == "size" ? min(540px, root.width - 20px)
                 : min(430px, root.width - 20px);
-            height: root.lens-kind == "place" ? min(300px + self.tile-rows * 98px, root.height - self.y - 16px)
+            height: root.lens-kind == "place" ? min((root.mac ? 310px : 300px) + self.tile-rows * 98px, root.height - self.y - 16px)
                 : root.lens-kind == "time" ? min(time-panel.want, root.height - self.y - 12px)
                 : root.lens-kind == "type" ? min(type-panel.want, root.height - self.y - 12px)
                 : root.lens-kind == "size" ? min(size-panel.want, root.height - self.y - 12px)
@@ -7509,6 +7613,7 @@ export component MainWindow inherits Window {
                     y: 0px;
                     width: parent.width;
                     height: parent.height;
+                    mac: root.mac;
                     words: root.place-words;
                     tiles: root.lens-tiles;
                     strip: root.lens-strip;
@@ -7536,6 +7641,7 @@ export component MainWindow inherits Window {
                     visible: root.lens-kind == "time";
                     width: parent.width;
                     height: parent.height;
+                    mac: root.mac;
                     look: root.lens-time;
                     title: root.lens-title;
                     foot: root.lens-foot;
@@ -7560,6 +7666,7 @@ export component MainWindow inherits Window {
                     visible: root.lens-kind == "type";
                     width: parent.width;
                     height: parent.height;
+                    mac: root.mac;
                     look: root.lens-type;
                     title: root.lens-title;
                     foot: root.lens-foot;
@@ -7570,6 +7677,7 @@ export component MainWindow inherits Window {
                     visible: root.lens-kind == "size";
                     width: parent.width;
                     height: parent.height;
+                    mac: root.mac;
                     look: root.lens-size;
                     title: root.lens-title;
                     foot: root.lens-foot;

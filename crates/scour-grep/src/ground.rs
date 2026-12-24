@@ -4,6 +4,9 @@ use std::path::{Path, PathBuf};
 
 use surefoot::Medium;
 
+/// The most readers of a solid disk they are found to wait for.
+const MOST_WAITING: usize = 16;
+
 /// The roots files are under and the disk each stands on: asked of
 /// `surefoot` once a root, never once a file.
 #[derive(Debug, Clone, Default)]
@@ -111,6 +114,25 @@ impl Ground {
             Some(cap) => wide.min(cap),
             None => wide,
         }
+    }
+
+    /// As many as read this lane once those of [`Ground::readers`] are seen to
+    /// wait on the disk. On a Mac: half the cores read a cached file fastest,
+    /// more only queue for the same locks inside the system; one that is not
+    /// cached is read half again as fast by sixteen, whatever the cores, which
+    /// have nothing to do meanwhile (`docs/MEASUREMENTS.md`, 2026-12-24).
+    /// Elsewhere not measured.
+    pub(crate) fn readers_waiting(&self, lane: usize, cores: usize) -> usize {
+        let readers = self.readers(lane, cores);
+        let capped = self.caps.get(lane).copied().flatten().is_some();
+        if cfg!(target_os = "macos")
+            && self.medium(lane) == Medium::Solid
+            && !capped
+            && forced().is_none()
+        {
+            return readers.max(MOST_WAITING);
+        }
+        readers
     }
 
     /// Whether reading `path` would fetch data from a remote FUSE mount.

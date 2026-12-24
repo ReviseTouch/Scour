@@ -6,16 +6,19 @@
 //! it was when the position was kept, and a whole walk within the last day.
 //!
 //! The system's thread only queues. A thread of ours looks at the paths, each
-//! once however many events named it, and may wait for the engine.
+//! once however many events named it, and may wait for the engine. What is lost
+//! on the way is read from the record too: see [`again`].
 
-use std::collections::HashMap;
+mod again;
+
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, CString, c_char, c_void};
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::MetadataExt;
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex};
+use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 use fsevent_sys::core_foundation as cf;
@@ -27,8 +30,9 @@ use fsevent_sys::{
     kFSEventStreamEventFlagHistoryDone as HISTORY_DONE,
     kFSEventStreamEventFlagItemCloned as CLONED, kFSEventStreamEventFlagItemCreated as CREATED,
     kFSEventStreamEventFlagItemRemoved as REMOVED, kFSEventStreamEventFlagItemRenamed as RENAMED,
-    kFSEventStreamEventFlagMount as MOUNT, kFSEventStreamEventFlagMustScanSubDirs as LOST_TRACK,
-    kFSEventStreamEventIdSinceNow as NOW,
+    kFSEventStreamEventFlagKernelDropped as NEVER_SEEN, kFSEventStreamEventFlagMount as MOUNT,
+    kFSEventStreamEventFlagMustScanSubDirs as LOST_TRACK,
+    kFSEventStreamEventFlagUserDropped as NOT_PASSED_ON, kFSEventStreamEventIdSinceNow as NOW,
 };
 use scour_core::{Change, ChangeSink, ScanOptions, SourceId, WatchHandle};
 
@@ -62,8 +66,9 @@ const KEEP_LAG: Duration = if cfg!(test) {
     crate::usn::KEEP_LAG
 };
 
-/// Events waiting to be looked at. Past it they are lost, and the roots walked.
-const QUEUED: usize = 65_536;
+/// Events waiting to be looked at. Past it the system is kept waiting, and what
+/// it cannot keep is read from the record.
+const QUEUED: usize = if cfg!(test) { 256 } else { 16_384 };
 
 /// Events settled together, one look a path.
 const TOGETHER: usize = 4_096;
@@ -77,11 +82,8 @@ struct Heeded {
     id: FSEventStreamEventId,
 }
 
-/// What the system's thread is given: where to put what it hears.
-struct Ear {
-    queue: SyncSender<Heeded>,
-    overflowed: Arc<AtomicBool>,
-}
+/// Where the system's thread puts what it hears.
+type Ear = SyncSender<Heeded>;
 
 extern "C" fn hear(
     _: FSEventStreamRef,
@@ -103,8 +105,10 @@ extern "C" fn hear(
                 *ids.add(i),
             )
         };
-        if ear.queue.try_send(Heeded { path, flags, id }).is_err() {
-            ear.overflowed.store(true, Ordering::Release);
+        // Waited with where there is no room: what the system cannot hand over
+        // meanwhile it writes down, and says so.
+        if ear.send(Heeded { path, flags, id }).is_err() {
+            return;
         }
     }
 }
@@ -178,6 +182,7 @@ impl Stream {
 }
 
 impl Drop for Stream {
+    /// Waits until what it was handing over is taken, or nobody is there to.
     fn drop(&mut self) {
         // SAFETY: made in `open` and dropped once. After the stream is invalid and
         // the queue has run dry, nothing holds the ear.
@@ -219,6 +224,16 @@ fn record_of(roots: &[PathBuf]) -> Option<u64> {
     Some(half(a) ^ half(b))
 }
 
+/// Where a watch is to be read on from, if it is: the position kept, in the
+/// record it is one in, with a whole walk within the last day.
+fn read_on_from(kept: Option<&(PathBuf, u64)>, stamp: Option<&Path>) -> Option<u64> {
+    let (file, record) = kept?;
+    let (of, at) = read_kept(file)?;
+    let at = u64::try_from(at).ok()?;
+    let is_in_it = of == *record && (1..=again::latest()).contains(&at);
+    (is_in_it && !walk_due(stamp?)).then_some(at)
+}
+
 /// Watch `source` with one stream, or `None` for the ordinary watcher.
 pub(crate) fn try_start(
     source: &FsSource,
@@ -226,6 +241,21 @@ pub(crate) fn try_start(
     sink: &Arc<dyn ChangeSink>,
     heard: Option<&Arc<Heard>>,
 ) -> Option<Box<dyn WatchHandle>> {
+    let (mut watching, reader, events) = listen(source, rules, sink, heard)?;
+    let reading = std::thread::Builder::new()
+        .name("scour-fsevents".into())
+        .spawn(move || reader.run(&events));
+    watching.reader = Some(reading.ok()?);
+    Some(Box::new(watching))
+}
+
+/// The stream, open, and what is to read it.
+fn listen(
+    source: &FsSource,
+    rules: &SharedRules,
+    sink: &Arc<dyn ChangeSink>,
+    heard: Option<&Arc<Heard>>,
+) -> Option<(Watching, Reader, Receiver<Heeded>)> {
     // Events carry the resolved path; rows have the root's as it was given.
     let roots: Vec<(PathBuf, PathBuf)> = source
         .roots()
@@ -233,29 +263,20 @@ pub(crate) fn try_start(
         .map(|r| Some((r.canonicalize().ok()?, r.clone())))
         .collect::<Option<_>>()?;
     let real: Vec<PathBuf> = roots.iter().map(|(real, _)| real.clone()).collect();
+    let record = record_of(&real);
     let kept = source
         .journal_dir()
-        .map(|d| d.join(format!("fsevents-{}", source.source_id().0)));
+        .map(|d| d.join(format!("fsevents-{}", source.source_id().0)))
+        .zip(record);
     let stamp = source.walk_stamp();
-    let record = record_of(&real);
-    // SAFETY: takes nothing and reads a counter.
-    let now = unsafe { FSEventsGetCurrentEventId() };
-    let saved = kept.as_deref().and_then(read_kept).filter(|(id, at)| {
-        Some(*id) == record && u64::try_from(*at).is_ok_and(|at| at > 0 && at <= now)
-    });
-    let trusted = saved.filter(|_| stamp.as_deref().is_some_and(|s| !walk_due(s)));
-    let since = trusted.map_or(NOW, |(_, at)| at as u64);
+    let now = again::latest();
+    let trusted = read_on_from(kept.as_ref(), stamp.as_deref());
     if trusted.is_none() {
         // Until a walk ends, the next start owes one.
         stamp.as_deref().map(std::fs::remove_file);
     }
     let (queue, events) = sync_channel(QUEUED);
-    let overflowed = Arc::new(AtomicBool::new(false));
-    let ear = Ear {
-        queue,
-        overflowed: Arc::clone(&overflowed),
-    };
-    let stream = Stream::open(&real, since, ear)?;
+    let stream = Stream::open(&real, NOW, queue)?;
     let name = scour_core::Source::describe(source).name;
     scour_core::note!(
         "scourd: {name} is watched through FSEvents{}",
@@ -272,24 +293,27 @@ pub(crate) fn try_start(
         rules: Arc::clone(rules),
         asking: source.asking().cloned(),
         sink: Arc::clone(sink),
-        overflowed,
+        readable: record.is_some(),
+        // What happened while nobody listened is in the record as a loss is.
+        lost: trusted.map(|at| (at, Instant::now())),
+        reading: None,
+        told: HashSet::new(),
+        said: false,
         stamp,
-        kept: kept.zip(record),
-        read_to: trusted.map_or(now, |(_, at)| at as u64),
+        kept,
+        read_to: now,
         // Where this one began is worth keeping even if nothing ever happens.
         moved: trusted.is_none(),
         pending: None,
     };
-    std::thread::Builder::new()
-        .name("scour-fsevents".into())
-        .spawn(move || reader.run(&events))
-        .ok()?;
-    Some(Box::new(Watching {
+    let watching = Watching {
         stream: Mutex::new(Some(stream)),
+        reader: None,
         rules: Arc::clone(rules),
         caught_up: trusted.is_some(),
         _heard: heard.cloned(),
-    }))
+    };
+    Some((watching, reader, events))
 }
 
 struct Reader {
@@ -300,7 +324,15 @@ struct Reader {
     rules: SharedRules,
     asking: Option<Arc<Asking>>,
     sink: Arc<dyn ChangeSink>,
-    overflowed: Arc<AtomicBool>,
+    /// Whether what it was not told of can be read from the record.
+    readable: bool,
+    /// The number after which changes were lost, and when they are to be read.
+    lost: Option<(FSEventStreamEventId, Instant)>,
+    reading: Option<again::Reading>,
+    /// What was said since, and of it: the other of the two streams says it too.
+    told: HashSet<(FSEventStreamEventId, FSEventStreamEventFlags)>,
+    /// Whether the log has it that changes are lost here.
+    said: bool,
     /// Its age is that of the last whole walk that ended; absent, one is owed.
     stamp: Option<PathBuf>,
     /// Where the position is written down, and in which record it is one.
@@ -315,21 +347,26 @@ struct Reader {
 }
 
 impl Reader {
-    /// Until the stream is dropped, and with it the other end of the queue.
     fn run(mut self, events: &Receiver<Heeded>) {
-        loop {
-            let mut heard = match events.recv_timeout(REST) {
-                Ok(first) => vec![first],
-                Err(RecvTimeoutError::Timeout) => Vec::new(),
-                Err(RecvTimeoutError::Disconnected) => return,
-            };
-            heard.extend(events.try_iter().take(TOGETHER));
-            self.settle(heard);
-            if self.overflowed.swap(false, Ordering::AcqRel) {
-                self.walk_everything();
-            }
-            self.keep();
-        }
+        while self.turn(events) {}
+        self.leave();
+    }
+
+    /// What came, what is read besides, and how far that is. `false` once the
+    /// stream is dropped, and with it the other end of the queue.
+    fn turn(&mut self, events: &Receiver<Heeded>) -> bool {
+        let mut heard = match events.recv_timeout(self.rest()) {
+            Ok(first) => vec![first],
+            Err(RecvTimeoutError::Timeout) => Vec::new(),
+            Err(RecvTimeoutError::Disconnected) => return false,
+        };
+        heard.extend(events.try_iter().take(TOGETHER));
+        heard.retain(|h| self.is_news(h));
+        self.settle(heard);
+        self.read_on();
+        self.read_lost();
+        self.keep();
+        true
     }
 
     /// One look a path, with everything said about it, in the order first heard.
@@ -337,11 +374,6 @@ impl Reader {
         let mut order: Vec<(Vec<u8>, FSEventStreamEventFlags)> = Vec::new();
         let mut at: HashMap<Vec<u8>, usize> = HashMap::new();
         for h in heard {
-            // A sentinel, with a path that says nothing.
-            if h.flags & HISTORY_DONE != 0 {
-                continue;
-            }
-            self.read_to = self.read_to.max(h.id);
             self.moved |= !self.is_own(Path::new(std::ffi::OsStr::from_bytes(&h.path)));
             match at.get(&h.path) {
                 Some(&i) => order[i].1 |= h.flags,
@@ -404,12 +436,15 @@ impl Reader {
             self.sink.emit(Change::RemoveSubtree { path: text });
             return;
         }
-        let fresh = flags & (CREATED | RENAMED | CLONED | MOUNT) != 0;
-        if flags & REMOVED != 0 && fresh && native.is_dir() {
+        // What is made in a folder is told of by itself; what came with one is not.
+        let filled = flags & (RENAMED | CLONED | MOUNT) != 0;
+        let again = flags & REMOVED != 0 && (filled || flags & CREATED != 0) && native.is_dir();
+        if again {
             // Removed and made again: what was in it is not in this one.
             self.sink.emit(Change::RemoveSubtree { path: text.clone() });
         }
-        let md = look(self.id, self.real_modes, &text, fresh, self.sink.as_ref());
+        let walk = filled || again;
+        let md = look(self.id, self.real_modes, &text, walk, self.sink.as_ref());
         crate::revisit::note(&text, self.id, self.real_modes, &self.sink, md.as_ref());
     }
 
@@ -441,6 +476,10 @@ impl Reader {
         let Some((file, record)) = &self.kept else {
             return;
         };
+        // How far it has come is not known until all of it has.
+        if self.lost.is_some() || self.reading.is_some() {
+            return;
+        }
         match self.pending {
             Some((since, at)) if since.elapsed() >= KEEP_LAG => {
                 write_kept(file, *record, at as i64);
@@ -503,6 +542,7 @@ fn is_other_case(at: &Path) -> bool {
 
 struct Watching {
     stream: Mutex<Option<Stream>>,
+    reader: Option<JoinHandle<()>>,
     rules: SharedRules,
     caught_up: bool,
     /// Kept so the answer to a place's question reaches this watch.
@@ -537,6 +577,8 @@ impl WatchHandle for Watching {
     fn stop(self: Box<Self>) {
         let held = self.stream.lock().map(|mut s| s.take());
         drop(held);
+        // What was heard is all told of before the next watch takes over.
+        self.reader.map(JoinHandle::join);
     }
 }
 

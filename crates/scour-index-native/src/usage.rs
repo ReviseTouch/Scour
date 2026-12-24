@@ -9,8 +9,9 @@ use std::time::Instant;
 
 use scour_core::{AGE_BANDS, DirUsage, Result, UsageRequest, UsageResponse};
 
-use crate::columns::{Field, Reading};
-use crate::search::{Plan, Segment, walk_matches};
+use crate::columns::{BLOCK, Field};
+use crate::parts::{Stretches, shared};
+use crate::search::{Plan, Segment, Sieve, blocks_worth_opening};
 
 const DAY: i64 = 86_400;
 
@@ -83,34 +84,19 @@ impl<'a> Rollup<'a> {
     /// 243 ms for a query matching nothing; scoped to a folder, 57 and 13.9 ms.
     pub fn add_segment(&mut self, seg: &Segment<'_>) -> Result<()> {
         let n_dirs = seg.dirs.len();
-        let mut per_dir = vec![Own::default(); n_dirs];
-        let mut wanted = vec![true; n_dirs];
-        if !self.scope.is_empty() {
-            let scope = seg.dirs.subtree(&self.scope);
-            for (id, w) in wanted.iter_mut().enumerate() {
-                *w = scope.contains(id as u32);
-            }
-        }
-
-        let plan = Plan::compile(&self.req.query, seg)?;
-        let mut costs = Costs::of(seg, self.now);
-        if plan.is_empty() {
-            for row in 0..seg.rows() {
-                if seg.is_alive(row) {
-                    charge(&mut costs, row, &mut per_dir, &wanted);
-                }
-            }
-        } else {
-            walk_matches(seg, &plan, |row| {
-                charge(&mut costs, row, &mut per_dir, &wanted);
-                true
-            });
-        }
+        let scope = (!self.scope.is_empty()).then(|| seg.dirs.subtree(&self.scope));
+        let slots: Vec<u32> = (0..n_dirs as u32)
+            .map(|id| match &scope {
+                Some(scope) if !scope.contains(id) => OUT,
+                _ => id,
+            })
+            .collect();
+        let per_dir = weigh(seg, self.req, self.now, &slots, n_dirs)?;
 
         for (id, o) in per_dir.iter().enumerate() {
             // A directory with nothing directly in it is still an ancestor the
             // rollup needs, and its path is what the stack closes against.
-            if !wanted[id] {
+            if slots[id] == OUT {
                 continue;
             }
             let Some(path) = seg.dirs.get(id as u32) else {
@@ -228,10 +214,10 @@ pub struct Children<'a> {
     kids: HashMap<String, Own>,
 }
 
-/// Where a directory's rows are charged: not wanted, the scope itself, or the
-/// child with this number in the segment's list.
+/// Where the rows of a directory nobody asked about are charged.
 const OUT: u32 = u32::MAX;
-const ROOT: u32 = u32::MAX - 1;
+/// Where a scope's own rows are; its children have the numbers after.
+const ROOT: u32 = 0;
 
 impl<'a> Children<'a> {
     /// `None` for a request this cannot answer: one without a scope, whose
@@ -272,11 +258,11 @@ impl<'a> Children<'a> {
             };
             let child = rest.split(|&b| b == b'/').next().unwrap_or(rest);
             let at = match names.last() {
-                Some(last) if &**last == child => names.len() as u32 - 1,
+                Some(last) if &**last == child => names.len() as u32,
                 _ => match number.get(child) {
                     Some(&at) => at,
                     None => {
-                        let at = names.len() as u32;
+                        let at = names.len() as u32 + 1;
                         names.push(child.into());
                         number.insert(child.into(), at);
                         at
@@ -288,44 +274,17 @@ impl<'a> Children<'a> {
             }
         });
 
-        let mut root = Own::default();
-        let mut kids = vec![Own::default(); names.len()];
-        let mut costs = Costs::of(seg, self.now);
-        let mut charge_row = |row: usize| {
-            let at = bucket.get(costs.dir(row)).copied().unwrap_or(OUT);
-            if at == OUT {
-                return;
-            }
-            let Some(own) = costs.own(row) else {
-                return;
-            };
-            match at {
-                ROOT => root.add(&own),
-                at => kids[at as usize].add(&own),
-            }
-        };
-        let plan = Plan::compile(&self.req.query, seg)?;
-        if plan.is_empty() {
-            for row in 0..seg.rows() {
-                if seg.is_alive(row) {
-                    charge_row(row);
-                }
-            }
-        } else {
-            walk_matches(seg, &plan, |row| {
-                charge_row(row);
-                true
-            });
-        }
+        let owns = weigh(seg, self.req, self.now, &bucket, names.len() + 1)?;
+        let (root, kids) = owns.split_first().expect("the scope's own slot");
 
         // A directory the scope holds, even an empty one, is a child the old
         // roll-up listed, and the scope is a root once any segment holds it.
-        self.root.get_or_insert_with(Own::default).add(&root);
+        self.root.get_or_insert_with(Own::default).add(root);
         for (name, own) in names.iter().zip(kids) {
             self.kids
                 .entry(String::from_utf8_lossy(name).into_owned())
                 .or_default()
-                .add(&own);
+                .add(own);
         }
         Ok(())
     }
@@ -389,50 +348,32 @@ impl<'a> Everything<'a> {
         })
     }
 
-    /// `false` for a segment the table cannot be read through, which the caller
-    /// then answers the general way.
+    /// `false` for a segment whose table cannot be read, which the caller then
+    /// answers the general way.
     pub fn add_segment(&mut self, seg: &Segment<'_>) -> Result<bool> {
-        let Some(ancestry) = seg.dirs.ancestry() else {
-            return Ok(false);
-        };
-        let n = seg.dirs.len();
-        // Ancestors have smaller numbers, so one pass down the table hands each
-        // directory its top's bucket.
-        let mut tops: Vec<u32> = Vec::new();
-        let mut bucket = vec![0u32; n];
-        for id in 0..n {
-            match ancestry.up[id] {
-                crate::dirs::NO_DIR => {
-                    bucket[id] = tops.len() as u32;
-                    tops.push(id as u32);
-                }
-                up => bucket[id] = bucket[up as usize],
+        // In path order an ancestor comes first, so a directory under none of
+        // the tops so far is one, and what lies below it is one stretch.
+        let mut tops: Vec<String> = Vec::new();
+        let mut bucket = vec![OUT; seg.dirs.len()];
+        for id in 0..bucket.len() {
+            if bucket[id] != OUT {
+                continue;
             }
-        }
-        let mut owns = vec![Own::default(); tops.len()];
-        let mut costs = Costs::of(seg, self.now);
-        let mut charge_row = |row: usize| {
-            if let Some(own) = costs.own(row)
-                && let Some(&at) = bucket.get(costs.dir(row))
-            {
-                owns[at as usize].add(&own);
-            }
-        };
-        let plan = Plan::compile(&self.req.query, seg)?;
-        if plan.is_empty() {
-            for row in 0..seg.rows() {
-                if seg.is_alive(row) {
-                    charge_row(row);
+            let Some(path) = seg.dirs.get(id as u32) else {
+                return Ok(false);
+            };
+            bucket[id] = tops.len() as u32;
+            // Rows that lie in no directory have nobody below them.
+            if !path.is_empty() {
+                let below = seg.dirs.subtree(&path).below;
+                if let Some(below) = bucket.get_mut(below.start as usize..below.end as usize) {
+                    below.fill(tops.len() as u32);
                 }
             }
-        } else {
-            walk_matches(seg, &plan, |row| {
-                charge_row(row);
-                true
-            });
+            tops.push(path);
         }
-        for (&id, own) in tops.iter().zip(&owns) {
-            let path = seg.dirs.get(id).unwrap_or_default();
+        let owns = weigh(seg, self.req, self.now, &bucket, tops.len())?;
+        for (path, own) in tops.into_iter().zip(&owns) {
             self.tops.entry(path).or_default().add(own);
         }
         Ok(true)
@@ -480,65 +421,106 @@ impl<'a> Everything<'a> {
     }
 }
 
-/// The columns a row's weight is read from, for a pass over the rows in order.
-struct Costs<'a> {
-    dir_id: Reading<'a>,
-    is_dir: Reading<'a>,
-    links: Reading<'a>,
-    size: Reading<'a>,
-    disk: Reading<'a>,
-    mtime: Reading<'a>,
+/// Slots past which a table of them a thread would weigh more than it saves.
+const SLOTS_SHARED: usize = 16_384;
+
+/// What the matching files weigh, each charged to its directory's slot, or to
+/// none for [`OUT`]. One walk for all three reports, so that a filtered one and
+/// an unfiltered one cannot drift apart.
+fn weigh(
+    seg: &Segment<'_>,
+    req: &UsageRequest,
     now: i64,
-}
-
-impl<'a> Costs<'a> {
-    fn of(seg: &Segment<'a>, now: i64) -> Costs<'a> {
-        Costs {
-            dir_id: seg.reading(Field::DirId),
-            is_dir: seg.reading(Field::IsDir),
-            links: seg.reading(Field::Links),
-            size: seg.reading(Field::Size),
-            disk: seg.reading(Field::Disk),
-            mtime: seg.reading(Field::Mtime),
-            now,
+    slots: &[u32],
+    n: usize,
+) -> Result<Vec<Own>> {
+    let plan = Plan::compile(&req.query, seg)?;
+    let blocks = blocks_worth_opening(seg, &plan);
+    let work = |stretches: &Stretches| {
+        let mut sieve = Sieve::new(seg, &plan);
+        let mut costs = Costs::default();
+        let mut owns = vec![Own::default(); n];
+        while let Some(stretch) = stretches.next() {
+            for &block in &blocks[stretch] {
+                let block = block as usize;
+                // A directory's own size is its entry table, not what it holds.
+                let files = sieve.matching(block) & !seg.dirs_in(block);
+                costs.charge(seg, block, files, now, slots, &mut owns);
+            }
+        }
+        owns
+    };
+    let mut parts = if n <= SLOTS_SHARED {
+        shared(blocks.len(), work)
+    } else {
+        vec![work(&Stretches::of(blocks.len(), false))]
+    };
+    let mut all = parts.pop().unwrap_or_default();
+    for part in parts {
+        for (to, from) in all.iter_mut().zip(&part) {
+            to.add(from);
         }
     }
-
-    /// The number of the directory a row sits in.
-    fn dir(&mut self, row: usize) -> usize {
-        self.dir_id.at(row) as u32 as usize
-    }
-
-    /// What one row adds to the directory it sits in, or nothing for a directory
-    /// row: its own `size` is its entry table, not part of what it contains.
-    fn own(&mut self, row: usize) -> Option<Own> {
-        if self.is_dir.at(row) != 0 {
-            return None;
-        }
-        // One name's share of a file that may have several.
-        let links = self.links.at(row).max(1) as u64;
-        let bytes = self.size.at(row).max(0) as u64 / links;
-        let mut age = [0; AGE_BANDS];
-        age[band(self.now - self.mtime.at(row))] = bytes;
-        Some(Own {
-            bytes,
-            disk: self.disk.at(row).max(0) as u64 / links,
-            files: 1,
-            age,
-        })
-    }
+    Ok(all)
 }
 
-/// Add one row to the directory it sits in. Shared by both walks, so a filtered
-/// report and an unfiltered one cannot drift apart; what a row weighs is
-/// [`Costs`]'s, shared with [`Children`].
-fn charge(costs: &mut Costs<'_>, row: usize, per_dir: &mut [Own], wanted: &[bool]) {
-    let d = costs.dir(row);
-    if d >= per_dir.len() || !wanted[d] {
-        return;
-    }
-    if let Some(own) = costs.own(row) {
-        per_dir[d].add(&own);
+/// One block of the columns a file's weight is read from.
+#[derive(Default)]
+struct Costs {
+    dirs: [i64; BLOCK],
+    links: [i64; BLOCK],
+    sizes: [i64; BLOCK],
+    disks: [i64; BLOCK],
+    dates: [i64; BLOCK],
+}
+
+impl Costs {
+    /// Charge these rows of a block, each to the slot of its directory.
+    fn charge(
+        &mut self,
+        seg: &Segment<'_>,
+        block: usize,
+        mut files: u32,
+        now: i64,
+        slots: &[u32],
+        owns: &mut [Own],
+    ) {
+        if files == 0 {
+            return;
+        }
+        let slot_of = |dir: i64| slots.get(dir as u32 as usize).copied().unwrap_or(OUT);
+        if let Some((lo, hi)) = seg.cols.block_range(Field::DirId, block)
+            && lo == hi
+            && slot_of(lo) == OUT
+        {
+            return;
+        }
+        for (field, values) in [
+            (Field::DirId, &mut self.dirs),
+            (Field::Links, &mut self.links),
+            (Field::Size, &mut self.sizes),
+            (Field::Disk, &mut self.disks),
+            (Field::Mtime, &mut self.dates),
+        ] {
+            seg.cols.decode(field, block, values);
+        }
+        while files != 0 {
+            let i = files.trailing_zeros() as usize;
+            files &= files - 1;
+            let Some(own) = owns.get_mut(slot_of(self.dirs[i]) as usize) else {
+                continue;
+            };
+            // One name's share of a file that may have several.
+            let share = |of: i64| match self.links[i] {
+                ..=1 => of.max(0) as u64,
+                links => of.max(0) as u64 / links as u64,
+            };
+            let bytes = share(self.sizes[i]);
+            own.bytes += bytes;
+            own.disk += share(self.disks[i]);
+            own.files += 1;
+            own.age[band(now - self.dates[i])] += bytes;
+        }
     }
 }
 

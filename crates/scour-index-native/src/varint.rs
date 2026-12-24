@@ -99,6 +99,45 @@ pub fn unpack_one(bytes: &[u8], min: i64, bits: u32, i: usize) -> i64 {
     min.wrapping_add(raw as i64)
 }
 
+/// A whole block of thirty-two values: a quarter of what asking for each costs.
+/// A block cut short, or the last with fewer rows, reads on as zeroes.
+#[inline]
+pub fn unpack_all(bytes: &[u8], min: i64, bits: u32, out: &mut [i64; 32]) {
+    /// Bytes of thirty-two values at the widest a single load can hold with
+    /// the seven bits a value may begin after, and that load's own eight.
+    const HELD: usize = 4 * 57;
+    if bits == 0 {
+        return out.fill(min);
+    }
+    if bits > 57 {
+        for (i, value) in out.iter_mut().enumerate() {
+            *value = unpack_one(bytes, min, bits, i);
+        }
+        return;
+    }
+    let bits = bits as usize;
+    let mut held = [0u8; HELD + 8];
+    let n = (4 * bits).min(bytes.len());
+    held[..n].copy_from_slice(&bytes[..n]);
+    let mask = (1u64 << bits) - 1;
+    for (i, value) in out.iter_mut().enumerate() {
+        let at = i * bits;
+        // Never past `HELD`; said so that it need not be checked.
+        let from = (at / 8).min(HELD);
+        let word = u64::from_le_bytes([
+            held[from],
+            held[from + 1],
+            held[from + 2],
+            held[from + 3],
+            held[from + 4],
+            held[from + 5],
+            held[from + 6],
+            held[from + 7],
+        ]);
+        *value = min.wrapping_add((word >> (at % 8) & mask) as i64);
+    }
+}
+
 /// Bytes a packed block of `n` values at `bits` each occupies. Not on any read
 /// path — a reader finds a block by its offset; the round-trip tests use it.
 #[cfg(test)]
@@ -173,6 +212,27 @@ mod tests {
                     want,
                     "value {i} at {bits} bits"
                 );
+            }
+        }
+    }
+
+    #[test]
+    fn a_block_unpacks_whole_as_it_does_one_by_one() {
+        // Every width there is, from full blocks, short ones and cut ones.
+        for bits in 0..=64u32 {
+            let top = u64::MAX.checked_shr(64 - bits).unwrap_or(0);
+            let vals: Vec<i64> = (0..32u64)
+                .map(|i| (top & top.wrapping_mul(i).rotate_left(i as u32 * 7)) as i64)
+                .collect();
+            let mut buf = Vec::new();
+            pack(&mut buf, &vals, 0, bits);
+            for len in [buf.len(), buf.len() / 2, 0] {
+                let mut all = [-1i64; 32];
+                unpack_all(&buf[..len], -7, bits, &mut all);
+                for (i, &got) in all.iter().enumerate() {
+                    let want = unpack_one(&buf[..len], -7, bits, i);
+                    assert_eq!(got, want, "value {i} at {bits} bits, {len} bytes");
+                }
             }
         }
     }

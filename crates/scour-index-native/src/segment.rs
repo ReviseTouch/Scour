@@ -163,11 +163,11 @@ impl Live {
         dir: &Path,
         number: u64,
         generation: u64,
-        pass: &mut dyn FnMut(&mut dyn FnMut(&Entry)),
+        from: &mut dyn crate::build::Rows,
     ) -> Result<Option<Live>> {
         // As in [`Live::write`], both.
         Live::erase(dir, number);
-        let rows = crate::build::build_into(pass, &mut |file, bytes| {
+        let rows = crate::build::build_into(from, &mut |file, bytes| {
             let ext = match file {
                 File::Spell => PARTS[0],
                 File::Cols => PARTS[1],
@@ -1066,6 +1066,7 @@ mod tests {
     /// with no rows, and one that could not be finished, leave none.
     #[test]
     fn a_segment_built_onto_the_disk_is_the_one_built_in_memory() {
+        use crate::build::Entries;
         let files = |dir: &Path| {
             let mut all: Vec<(std::ffi::OsString, Vec<u8>)> = std::fs::read_dir(dir)
                 .expect("list")
@@ -1085,19 +1086,19 @@ mod tests {
         );
         let bytes = crate::build::build_sorted(&mut pass);
         Live::write(whole.path(), 1, 0, &bytes).expect("write");
-        let built = Live::build(parts.path(), 1, 0, &mut pass).expect("build");
+        let built = Live::build(parts.path(), 1, 0, &mut Entries::new(&mut pass)).expect("build");
         assert_eq!(built.expect("rows").rows(), 300);
         assert_eq!(files(parts.path()), files(whole.path()));
 
         let none = tempfile::tempdir().expect("tmpdir");
-        let empty = Live::build(none.path(), 1, 0, &mut |_| {}).expect("build");
+        let empty = Live::build(none.path(), 1, 0, &mut Entries::new(&mut |_| {})).expect("build");
         assert!(empty.is_none());
         assert!(files(none.path()).is_empty());
 
         // A folder where the last file goes: everything before it was written.
         let blocked = part_path(none.path(), 1, "alive").join("in the way");
         std::fs::create_dir_all(&blocked).expect("mkdir");
-        assert!(Live::build(none.path(), 1, 0, &mut pass).is_err());
+        assert!(Live::build(none.path(), 1, 0, &mut Entries::new(&mut pass)).is_err());
         let left = std::fs::read_dir(none.path()).expect("list").count();
         assert_eq!(left, 1, "only the folder in the way");
     }

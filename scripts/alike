@@ -1,0 +1,114 @@
+#!/usr/bin/env python3
+"""Random queries asked of two builds: what they answer otherwise, and what they cost.
+
+    cargo build --release -p scour-index-native --example querycost    # in both
+    python3 scripts/alike OLD/querycost NEW/querycost COPY/native --queries 5000 --seed 1
+
+Every kind of term and filter the language has, in every order and both ways,
+counted up to little and to much. The tests' reference does not order by
+relevance, so for that another build is all there is to compare with. Point it
+at a copy of an index: the example opens it as a service does.
+"""
+import argparse
+from pathlib import Path
+import random
+import re
+import subprocess
+
+WORDS = '''a e i o r re in on lib src main test node index config readme rapor README Config İndex ığdır
+şema çöp ğ ü 0 1 20 2025 js .js .json .rs .py .txt _ - -- . .. x y z zz qq xyzzy foo bar baz icon image
+img data cache build target debug release module package lock license LICENSE setup util utils helper
+types map set go py c h md html css png svg jpg pdf doc é ñ ß İ ı I kök über'''.split()
+EXTENSIONS = 'rs h js json pdf png py md txt html rs;h js,ts none'.split() + ['']
+KINDS = 'image code document audio video archive folder exec data font'.split()
+FLAGS = 'file folder mine all empty zip suid sticky ww audio video pic doc exe'.split()
+PATTERNS = ['^[0-9]{4}', r'\.rs$', '^r.*e$', '[a-z]+[0-9]+', '^.{3}$']
+SORTS = ['relevance'] * 4 + 'modified modified name path size ext created kind accessed'.split()
+
+
+def term(r):
+    word, other = r.choice(WORDS), r.choice(WORDS)
+    shapes = [
+        (45, word), (10, word + other), (7, '*' + word), (7, word + '*'),
+        (5, f'*{word}*{other}'), (4, word[:1] + '?' + word[1:]), (5, f'"{word} {other}"'),
+        (5, f'{word}/{other}'), (4, r.choice(['startwith:', 'endwith:', 'case:']) + word),
+        (3, 'letters:' + r.choice(['scrgui', 'cfg', 'mnts', 'rdm', 'abc'])),
+        (2, 'regex:' + r.choice(PATTERNS)), (3, 'fuzzy:' + r.choice(['raporr', 'confg', 'readne', 'indx'])),
+    ]
+    return r.choices([shape for _, shape in shapes], [share for share, _ in shapes])[0]
+
+
+def condition(r, root):
+    return r.choice([
+        'ext:' + r.choice(EXTENSIONS),
+        'kind:' + r.choice(KINDS),
+        'size:' + r.choice('>1mb <1kb =0 >100 1kb..10kb >10mb <=4096 >=1gb'.split()),
+        'dm:' + r.choice('7d 30d today 1h >2025-01-01 <2024-06-01 2025 365d'.split()),
+        'dc:' + r.choice('30d 2025 >2025-06-01'.split()),
+        'da:' + r.choice('7d 30d'.split()),
+        'path:' + r.choice(WORDS),
+        'path:' + r.choice('src/main lib/ node_modules .git /bin'.split()),
+        f'under:{root}' + r.choice(['', '/Library', '/Downloads', '/.cargo', '/none']),
+        f'parent:{root}',
+        'depth:' + r.choice('<=4 >8 =5 6..7'.split()),
+        'len:' + r.choice('>40 <3 =8'.split()),
+        r.choice(FLAGS) + ':',
+        'perm:' + r.choice('644 755 600'.split()),
+        'node:' + r.choice('lfd'),
+    ])
+
+
+def query(r, root):
+    parts = []
+    for _ in range(r.choice([0, 1, 1, 1, 2, 2, 2, 3, 4])):
+        part = term(r) if r.random() < .55 else condition(r, root)
+        part = '!' * (r.random() < .15) + part
+        if r.random() < .12:
+            part += '|' + (term(r) if r.random() < .6 else condition(r, root))
+        parts.append(part)
+    sort = r.choice(SORTS)
+    way = 'desc' if sort == 'relevance' or r.random() < .5 else 'asc'
+    return f'{sort} {way} {r.choice([40, 1000, 10000, 10000, 1000000])} {" ".join(parts)}'
+
+
+def ask(build, index, queries):
+    """Of each query: the milliseconds, and the count with a digest of the page."""
+    done = subprocess.run([build, index, '1'], input='\n'.join(queries), capture_output=True, text=True, check=True)
+    line = re.compile(r'\s*([\d.]+) ms \([^)]*\)\s+(\d+\+?)\s+rows\s+\d+ read ([0-9a-f]+)  ')
+    found = [line.match(answer) for answer in done.stdout.splitlines()]
+    return [(float(m[1]), (m[2], m[3])) for m in found if m]
+
+
+def differs(old, new, index, one):
+    """A date counted from now moves on between two askings: asked again, close together."""
+    return all(ask(old, index, [one])[0][1] != ask(new, index, [one])[0][1] for _ in range(4))
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    p.add_argument('old')
+    p.add_argument('new')
+    p.add_argument('index', help='a copy of an index, its `native` folder')
+    p.add_argument('--queries', type=int, default=1000)
+    p.add_argument('--seed', type=int, default=1)
+    p.add_argument('--root', default=str(Path.home()), help='whose folders `under:` and `parent:` name')
+    a = p.parse_args()
+    r = random.Random(a.seed)
+    queries = [query(r, a.root) for _ in range(a.queries)]
+    old, new = ask(a.old, a.index, queries), ask(a.new, a.index, queries)
+    assert len(old) == len(new) == len(queries), 'a build stopped before the last query'
+    both = list(zip(queries, old, new))
+    otherwise = [q for q, o, n in both if o[1] != n[1] and differs(a.old, a.new, a.index, q)]
+    print(f'{len(both)} queries, {sum(n[1][0] != "0" for _, _, n in both)} of them with matches')
+    print(f'answered otherwise: {len(otherwise)}')
+    for q in otherwise[:20]:
+        print('   ', q)
+    print(f'in all: {sum(o[0] for _, o, _ in both):.0f} ms, now {sum(n[0] for _, _, n in both):.0f}')
+    print('the slowest now:')
+    for q, o, n in sorted(both, key=lambda b: -b[2][0])[:8]:
+        print(f'  {o[0]:8.2f} -> {n[0]:7.2f} ms  {q}')
+    return bool(otherwise)
+
+
+if __name__ == '__main__':
+    raise SystemExit(main())

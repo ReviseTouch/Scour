@@ -275,6 +275,13 @@ impl<'a> Spelling<'a> {
         row < self.rows && (low & high) >> (row % BLOCK) & 1 == 0
     }
 
+    /// The rows of a block spelled otherwise than their fold, and of those the
+    /// ones [`Spelling::is_as_long`] denies.
+    pub(crate) fn respelled(&self, block: usize) -> (u32, u32) {
+        let (low, high, _) = self.block(block);
+        (low | high, high)
+    }
+
     /// The row's spelling with case set aside and its marks kept — what
     /// `DefaultFolder` makes of it. Written from the fold and its codes where
     /// they say it all, which is every Turkish name; folded again for the rest.
@@ -397,17 +404,6 @@ impl Reader {
             }
         };
         std::str::from_utf8(spelled).ok()
-    }
-
-    /// The row's folded name, and whether its spelling is as long byte for
-    /// byte ([`Spelling::is_as_long`]): nothing is rebuilt to say so.
-    pub(crate) fn folded<'a>(
-        &mut self,
-        names: &Spelling<'a>,
-        row: usize,
-    ) -> Option<(&'a [u8], bool)> {
-        let (name, patch) = self.find(names, row)?;
-        Some((name, matches!(patch, Patch::Same | Patch::Flips(_))))
     }
 
     /// The row's folded name and what its spelling adds, stepping on from the

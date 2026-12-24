@@ -30,7 +30,7 @@ pub enum Rule {
 }
 
 /// A term of at most [`WIDEST`] characters and how many mistakes it is forgiven.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Near {
     rule: Rule,
     /// The term, a character a place, for the second reading.
@@ -102,6 +102,21 @@ impl Near {
             }
         }
         Some(near)
+    }
+
+    /// What a name near the term holds one of. A mistake leaves one half of the
+    /// term whole, but for the two letters at the middle swapped: that is the
+    /// third. Nothing for more mistakes than one.
+    pub(crate) fn halves(&self) -> Vec<String> {
+        let middle = self.chars.len() / 2;
+        if self.edits != 1 || middle == 0 {
+            return Vec::new();
+        }
+        let mut swapped = self.chars.clone();
+        swapped.swap(middle - 1, middle);
+        [&self.chars[..middle], &self.chars[middle..], &swapped]
+            .map(|part| part.iter().collect())
+            .to_vec()
     }
 
     /// Is some part of this **already folded** name near enough to the term?
@@ -296,7 +311,7 @@ fn either(a: &[u32], b: &[u32]) -> Vec<u32> {
 
 /// Letters in order with anything between them, one character at a time: a
 /// byte of one character never completes another's.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub struct Letters {
     folded: Vec<u8>,
     /// Where each character of the term ends.

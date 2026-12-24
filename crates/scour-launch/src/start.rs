@@ -211,6 +211,10 @@ impl<'a> Autostart<'a> {
             .stdin(Stdio::null())
             .stdout(Stdio::from(log.try_clone()?))
             .stderr(Stdio::from(log));
+        // Or a Mac keeps the big blocks the service lets go of and counts them
+        // as its own: 822 MB after a rebuild that leaves it 43 in use.
+        #[cfg(target_os = "macos")]
+        cmd.env("MallocLargeCache", "0");
         detach(&mut cmd);
         cmd.spawn()
     }

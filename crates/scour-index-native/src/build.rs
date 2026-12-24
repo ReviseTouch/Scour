@@ -81,8 +81,13 @@ pub(crate) enum File {
 /// **twice** and must yield the same entries in the same order both times; out
 /// of order corrupts nothing, it costs only the early exit a search assumes.
 pub fn build_sorted(pass: &mut dyn FnMut(&mut dyn FnMut(&Entry))) -> SegmentBytes {
+    build_in_memory(&mut Entries::new(pass))
+}
+
+/// [`build_into`], keeping every file.
+pub(crate) fn build_in_memory(from: &mut dyn Rows) -> SegmentBytes {
     let mut out = SegmentBytes::default();
-    let built = build_into(pass, &mut |file, bytes| {
+    let built = build_into(from, &mut |file, bytes| {
         *match file {
             File::Spell => &mut out.spell,
             File::Fnames => &mut out.fnames,
@@ -102,25 +107,82 @@ pub fn build_sorted(pass: &mut dyn FnMut(&mut dyn FnMut(&Entry))) -> SegmentByte
     out
 }
 
-/// [`build_sorted`], handing each file over as soon as it is whole, so a caller
+/// What a segment is built from: its rows in the stored order, gone over twice.
+pub(crate) trait Rows {
+    /// Each row's directory, as `dirs` numbers it, and its name.
+    fn names(&mut self, dirs: &mut DirWriter, each: &mut dyn FnMut(u32, &str));
+    /// The id map of those rows. Asked for once, after the names.
+    fn ids(&mut self) -> Vec<u8>;
+    /// Each row's numbers, in the same order; the directory's is not used.
+    fn numbers(&mut self, each: &mut dyn FnMut([i64; Field::ALL.len()]));
+}
+
+/// Entries already in the stored order, as what goes over them all.
+pub(crate) struct Entries<'a> {
+    pass: &'a mut dyn FnMut(&mut dyn FnMut(&Entry)),
+    ids: IdWriter,
+}
+
+impl<'a> Entries<'a> {
+    pub(crate) fn new(pass: &'a mut dyn FnMut(&mut dyn FnMut(&Entry))) -> Entries<'a> {
+        Entries {
+            pass,
+            ids: IdWriter::new(),
+        }
+    }
+}
+
+impl Rows for Entries<'_> {
+    fn names(&mut self, dirs: &mut DirWriter, each: &mut dyn FnMut(u32, &str)) {
+        let ids = &mut self.ids;
+        (self.pass)(&mut |e: &Entry| {
+            ids.push(e.id.source, &e.path, ids.len() as u32);
+            each(dirs.intern(e.parent()), e.name());
+        });
+    }
+
+    fn ids(&mut self) -> Vec<u8> {
+        std::mem::take(&mut self.ids).finish()
+    }
+
+    fn numbers(&mut self, each: &mut dyn FnMut([i64; Field::ALL.len()])) {
+        (self.pass)(&mut |e: &Entry| {
+            let mut r = [0i64; Field::ALL.len()];
+            r[Field::Size.index()] = e.meta.size;
+            r[Field::Mtime.index()] = e.meta.mtime;
+            r[Field::Ctime.index()] = e.meta.ctime;
+            r[Field::Atime.index()] = e.meta.atime;
+            r[Field::Mode.index()] = e.meta.mode;
+            r[Field::Uid.index()] = e.meta.uid;
+            r[Field::Gid.index()] = e.meta.gid;
+            r[Field::Disk.index()] = e.meta.disk;
+            r[Field::Items.index()] = e.meta.items;
+            r[Field::Kind.index()] = e.kind().as_u8() as i64;
+            r[Field::IsDir.index()] = i64::from(e.is_dir);
+            r[Field::Source.index()] = e.id.source.0 as i64;
+            r[Field::Links.index()] = e.meta.links.max(1);
+            each(r);
+        });
+    }
+}
+
+/// Build a segment, handing each file over as soon as it is whole, so a caller
 /// that writes them holds one at a time. Every file comes once, `Alive` last; a
 /// refusal ends the build. Answers how many rows there were.
 pub(crate) fn build_into(
-    pass: &mut dyn FnMut(&mut dyn FnMut(&Entry)),
+    from: &mut dyn Rows,
     keep: &mut dyn FnMut(File, Vec<u8>) -> Result<()>,
 ) -> Result<usize> {
     let mut dirs = DirWriter::new();
     let mut names = NameWriter::new();
     let mut tri = TrigramWriter::new();
-    let mut ids = IdWriter::new();
     let mut dir_of: Vec<u32> = Vec::new();
-    pass(&mut |e: &Entry| {
-        ids.push(e.id.source, &e.path, dir_of.len() as u32);
-        dir_of.push(dirs.intern(e.parent()));
-        tri.push_folded(names.push_and_fold(e.name()));
+    from.names(&mut dirs, &mut |dir, name| {
+        dir_of.push(dir);
+        tri.push_folded(names.push_and_fold(name));
     });
     let rows = dir_of.len();
-    keep(File::Ids, ids.finish())?;
+    keep(File::Ids, from.ids())?;
     let (tri_dict, tri_post) = tri.finish();
     keep(File::TriDict, tri_dict)?;
     keep(File::TriPost, tri_post)?;
@@ -156,24 +218,10 @@ pub(crate) fn build_into(
 
     let mut cols = ColumnWriter::new();
     let mut row = 0usize;
-    pass(&mut |e: &Entry| {
-        let mut r = [0i64; Field::ALL.len()];
-        r[Field::DirId.index()] = dir_of[row] as i64;
+    from.numbers(&mut |mut values| {
+        values[Field::DirId.index()] = i64::from(dir_of[row]);
         row += 1;
-        r[Field::Size.index()] = e.meta.size;
-        r[Field::Mtime.index()] = e.meta.mtime;
-        r[Field::Ctime.index()] = e.meta.ctime;
-        r[Field::Atime.index()] = e.meta.atime;
-        r[Field::Mode.index()] = e.meta.mode;
-        r[Field::Uid.index()] = e.meta.uid;
-        r[Field::Gid.index()] = e.meta.gid;
-        r[Field::Disk.index()] = e.meta.disk;
-        r[Field::Items.index()] = e.meta.items;
-        r[Field::Kind.index()] = e.kind().as_u8() as i64;
-        r[Field::IsDir.index()] = i64::from(e.is_dir);
-        r[Field::Source.index()] = e.id.source.0 as i64;
-        r[Field::Links.index()] = e.meta.links.max(1);
-        cols.push(r);
+        cols.push(values);
     });
     drop(dir_of);
     keep(File::Cols, cols.finish())?;

@@ -4,8 +4,6 @@
 //! rows hold a trigram. A name containing the needle holds every trigram of it,
 //! so no match is missed; a surviving block without one costs microseconds.
 
-use std::collections::HashMap;
-
 use crate::columns::BLOCK;
 use crate::names::Folded;
 use crate::varint;
@@ -34,11 +32,56 @@ struct List {
     bytes: Vec<u8>,
 }
 
+/// Every trigram's list, found by its first two bytes and then its third: two
+/// reads where a hash table cost a hash and a probe for every block it is in.
+#[derive(Debug)]
+struct Lists {
+    /// One more than the page of each first two bytes, or 0.
+    pages_at: Vec<u32>,
+    /// One more than the place in `lists` of each third byte, or 0.
+    pages: Vec<[u32; 256]>,
+    lists: Vec<List>,
+}
+
+impl Lists {
+    fn of(&mut self, key: u32) -> &mut List {
+        let page = &mut self.pages_at[(key >> 8) as usize];
+        if *page == 0 {
+            self.pages.push([0; 256]);
+            *page = self.pages.len() as u32;
+        }
+        let list = &mut self.pages[*page as usize - 1][(key & 0xff) as usize];
+        if *list == 0 {
+            self.lists.push(List::default());
+            *list = self.lists.len() as u32;
+        }
+        &mut self.lists[*list as usize - 1]
+    }
+
+    /// Every trigram met and its list, in the order of the trigrams.
+    fn in_order(&self) -> impl Iterator<Item = (u32, &List)> {
+        let pages = self
+            .pages_at
+            .iter()
+            .enumerate()
+            .filter(|(_, page)| **page != 0);
+        pages.flat_map(move |(first, &page)| {
+            let lists = self.pages[page as usize - 1].iter().enumerate();
+            lists
+                .filter(|(_, list)| **list != 0)
+                .map(move |(last, &list)| {
+                    let key = (first as u32) << 8 | last as u32;
+                    (key, &self.lists[list as usize - 1])
+                })
+        })
+    }
+}
+
 /// Collects, one block at a time. Lists are delta-encoded as they are appended
 /// — blocks arrive in increasing order — so nothing is buffered or sorted.
 #[derive(Debug)]
 pub struct TrigramWriter {
-    lists: HashMap<u32, List>,
+    lists: Lists,
     /// Trigrams seen in the block being filled: a bitmap over the whole 24-bit
     /// key space — 2 MB, one segment — plus the keys set, so clearing costs
     /// what was set rather than the key space.
@@ -60,7 +103,11 @@ impl Default for TrigramWriter {
 impl TrigramWriter {
     pub fn new() -> TrigramWriter {
         TrigramWriter {
-            lists: HashMap::new(),
+            lists: Lists {
+                pages_at: vec![0; 1 << 16],
+                pages: Vec::new(),
+                lists: Vec::new(),
+            },
             // 2^24 bits, one per possible key.
             seen_bits: vec![0u64; (1 << 24) / 64],
             seen_list: Vec::new(),
@@ -97,7 +144,7 @@ impl TrigramWriter {
     fn seal(&mut self) {
         for key in self.seen_list.drain(..) {
             self.seen_bits[(key >> 6) as usize] &= !(1u64 << (key & 63));
-            let list = self.lists.entry(key).or_default();
+            let list = self.lists.of(key);
             // The difference from the previous block, which for the first is
             // the block number itself.
             varint::put(&mut list.bytes, u64::from(self.block - list.last));
@@ -115,27 +162,20 @@ impl TrigramWriter {
         let blocks = self.block;
         let cutoff = (f64::from(blocks) * TOO_COMMON) as u32;
 
-        let mut keys: Vec<u32> = self.lists.keys().copied().collect();
-        keys.sort_unstable();
-
+        let len = self.lists.lists.len();
         let mut post = Vec::new();
-        let mut dict = Vec::with_capacity(8 + keys.len() * 8);
-        dict.extend_from_slice(&(keys.len() as u32).to_le_bytes());
+        let mut dict = Vec::with_capacity(8 + len * 8);
+        dict.extend_from_slice(&(len as u32).to_le_bytes());
         dict.extend_from_slice(&blocks.to_le_bytes());
-        let mut offsets = Vec::with_capacity(keys.len());
-        for &k in &keys {
-            let list = &self.lists[&k];
+        for (key, list) in self.lists.in_order() {
+            dict.extend_from_slice(&key.to_le_bytes());
             if list.count > cutoff {
-                offsets.push(UNINDEXED);
+                dict.extend_from_slice(&UNINDEXED.to_le_bytes());
                 continue;
             }
-            offsets.push(post.len() as u32);
+            dict.extend_from_slice(&(post.len() as u32).to_le_bytes());
             varint::put(&mut post, u64::from(list.count));
             post.extend_from_slice(&list.bytes);
-        }
-        for (k, off) in keys.iter().zip(&offsets) {
-            dict.extend_from_slice(&k.to_le_bytes());
-            dict.extend_from_slice(&off.to_le_bytes());
         }
         (dict, post)
     }
@@ -236,21 +276,24 @@ impl<'a> TrigramIndex<'a> {
         Lookup::Absent
     }
 
-    fn decode(count: u32, bytes: &[u8]) -> Vec<u32> {
-        // Every entry is at least a byte: a count the list cannot hold is
-        // damage, and is not allowed to size anything.
+    /// The blocks of a list, ascending; `None` for one that is damaged, which
+    /// narrows nothing.
+    fn decode(&self, count: u32, bytes: &[u8]) -> Option<Vec<u32>> {
+        // Every entry is at least a byte: a count the list cannot hold is not
+        // allowed to size anything.
         let mut out = Vec::with_capacity((count as usize).min(bytes.len()));
         let mut at = 0usize;
-        let mut block = 0u32;
-        for _ in 0..count {
-            let Some((delta, used)) = varint::get(bytes.get(at..).unwrap_or_default()) else {
-                break;
-            };
-            block = block.wrapping_add(delta as u32);
-            out.push(block);
+        let mut block = 0u64;
+        for nth in 0..count {
+            let (delta, used) = varint::get(bytes.get(at..)?)?;
+            block = block.checked_add(delta)?;
+            if nth > 0 && delta == 0 || block >= u64::from(self.blocks) {
+                return None;
+            }
+            out.push(block as u32);
             at += used;
         }
-        out
+        Some(out)
     }
 
     /// Blocks that could contain `folded`. `None` means walk everything — a
@@ -274,18 +317,16 @@ impl<'a> TrigramIndex<'a> {
                 Lookup::Blocks { count, bytes } => lists.push((count, bytes)),
             }
         }
-        if lists.is_empty() {
-            return None;
-        }
         // Cheapest first: the intersection only shrinks, so every later pass
         // is over the smallest set so far.
         lists.sort_unstable_by_key(|(count, _)| *count);
-        let mut out = Self::decode(lists[0].0, lists[0].1);
-        for (count, bytes) in &lists[1..] {
-            if out.is_empty() {
-                break;
-            }
-            let other = Self::decode(*count, bytes);
+        let mut lists = lists
+            .into_iter()
+            .filter_map(|(count, bytes)| self.decode(count, bytes));
+        let mut out = lists.next()?;
+        while !out.is_empty()
+            && let Some(other) = lists.next()
+        {
             out = intersect(&out, &other);
         }
         // Narrowing to most of the index is not narrowing. The walk would visit
@@ -314,16 +355,19 @@ impl<'a> TrigramIndex<'a> {
         let mut held = vec![0u8; self.blocks as usize];
         for same in keys.chunk_by(|a, b| a == b) {
             let weight = same.len();
-            match self.lookup(same[0]) {
-                Lookup::Absent => {}
+            let blocks = match self.lookup(same[0]) {
+                Lookup::Absent => continue,
+                Lookup::Everywhere => None,
+                Lookup::Blocks { count, bytes } => self.decode(count, bytes),
+            };
+            let Some(blocks) = blocks else {
                 // Held by every block, as far as anyone can say.
-                Lookup::Everywhere => need = need.saturating_sub(weight),
-                Lookup::Blocks { count, bytes } => {
-                    for block in Self::decode(count, bytes) {
-                        if let Some(n) = held.get_mut(block as usize) {
-                            *n = n.saturating_add(weight as u8);
-                        }
-                    }
+                need = need.saturating_sub(weight);
+                continue;
+            };
+            for block in blocks {
+                if let Some(n) = held.get_mut(block as usize) {
+                    *n = n.saturating_add(weight as u8);
                 }
             }
         }
@@ -456,6 +500,38 @@ mod tests {
         assert!(idx.is_empty());
         assert_eq!(idx.candidates(b"rapor"), None);
         assert!(TrigramIndex::open(&[], &[]).is_none());
+    }
+
+    /// Whatever a damaged list says, the blocks come in order, each once and none
+    /// past the last: what searches them counts on it.
+    #[test]
+    fn a_damaged_list_gives_blocks_in_order_or_none() {
+        let names: Vec<String> = (0..4_000)
+            .map(|i| format!("{}{i}.txt", ["rapor", "file", "x"][i / 40 % 3]))
+            .collect();
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let (dict, post) = build(&refs);
+        let mut unread = 0;
+        for at in 0..post.len() {
+            for byte in [0, 1, 0x7f, 0x80, 0xff] {
+                let mut bad = post.clone();
+                bad[at] = byte;
+                let idx = TrigramIndex::open(&dict, &bad).expect("open");
+                for blocks in [
+                    idx.candidates(b"rapor"),
+                    idx.candidates(b"rapor12"),
+                    idx.candidates_near(b"rapor12", 2),
+                ] {
+                    let Some(blocks) = blocks else {
+                        unread += 1;
+                        continue;
+                    };
+                    assert!(blocks.is_sorted_by(|a, b| a < b), "{at}: {blocks:?}");
+                    assert!(blocks.last().is_none_or(|&b| b < idx.blocks()));
+                }
+            }
+        }
+        assert!(unread > 0);
     }
 
     #[test]

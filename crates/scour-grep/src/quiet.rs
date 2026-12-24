@@ -24,24 +24,14 @@ mod sys {
 
 #[cfg(target_os = "macos")]
 mod sys {
-    const IOPOL_TYPE_DISK: libc::c_int = 0;
-    const IOPOL_SCOPE_THREAD: libc::c_int = 1;
-    const IOPOL_THROTTLE: libc::c_int = 3;
-
-    unsafe extern "C" {
-        fn setiopolicy_np(
-            kind: libc::c_int,
-            scope: libc::c_int,
-            policy: libc::c_int,
-        ) -> libc::c_int;
-    }
-
+    /// Its class of work, which the system weighs for the CPU and the disk
+    /// both. Not `setpriority`, whose `PRIO_PROCESS` is one thread on Linux
+    /// and the whole process here, and which nobody but root can take back:
+    /// one long search left the service at nice 10 for as long as it ran
+    /// (`docs/MEASUREMENTS.md`, 2026-12-24).
     pub(super) fn give_way() {
         // SAFETY: as above.
-        unsafe {
-            setiopolicy_np(IOPOL_TYPE_DISK, IOPOL_SCOPE_THREAD, IOPOL_THROTTLE);
-            libc::setpriority(libc::PRIO_PROCESS, 0, 10);
-        }
+        unsafe { libc::pthread_set_qos_class_self_np(libc::qos_class_t::QOS_CLASS_UTILITY, 0) };
     }
 }
 
@@ -79,5 +69,27 @@ mod tests {
         std::thread::spawn(move || assert_ne!(class(), 3))
             .join()
             .unwrap();
+    }
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    #[test]
+    fn a_thread_that_gives_way_takes_nobody_with_it() {
+        // SAFETY: both ask about the caller alone, one writing what it is given.
+        let nice = || unsafe { libc::getpriority(libc::PRIO_PROCESS, 0) };
+        let class = || unsafe {
+            let (mut class, mut priority) = (libc::qos_class_t::QOS_CLASS_UNSPECIFIED, 0);
+            libc::pthread_get_qos_class_np(libc::pthread_self(), &mut class, &mut priority);
+            class as u32
+        };
+        let before = (nice(), class());
+        std::thread::spawn(move || {
+            super::give_way();
+            assert_eq!(class(), libc::qos_class_t::QOS_CLASS_UTILITY as u32);
+        })
+        .join()
+        .unwrap();
+        assert_eq!((nice(), class()), before);
     }
 }

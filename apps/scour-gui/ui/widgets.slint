@@ -40,8 +40,8 @@ export component FacetRow inherits Rectangle {
     }
 
     HorizontalLayout {
-        padding-left: 12px;
-        padding-right: 12px;
+        padding-left: root.mac ? Theme.gutter : 12px;
+        padding-right: root.mac ? Theme.gutter : 12px;
         spacing: 8px;
 
         // The same icons the list draws beside each file, quiet here: the
@@ -125,7 +125,8 @@ export component PeekButton inherits Rectangle {
     HorizontalLayout {
         padding-left: 7px;
         padding-right: 7px;
-        spacing: 5px;
+        // Only with a key to say: the gap alone cut the word short.
+        spacing: root.enter ? 5px : 0px;
         alignment: center;
         said := Text {
             text: root.label;
@@ -824,6 +825,8 @@ export component Head inherits Rectangle {
     /// The rightmost heading, which has no line after it.
     in property <bool> last;
     in property <string> tip;
+    /// Room its column's cells keep at their end, which their text stops at.
+    in property <length> tail;
     callback clicked(string);
 
     // A width, not a stretch: every row and this heading share one number.
@@ -859,7 +862,8 @@ export component Head inherits Rectangle {
     TouchArea {
         clicked => { root.clicked(root.sort); }
         head-text := Text {
-            width: parent.width;
+            x: 0px;
+            width: parent.width - root.tail;
             text: root.text;
             color: root.sorted-by == root.sort ? Theme.ink-2 : Theme.ink-3;
             font-size: root.mac ? 12px : 11.5px;
@@ -874,7 +878,7 @@ export component Head inherits Rectangle {
         // is right-aligned, so the name stays where it was.
         if root.sorted-by == root.sort: Image {
             property <length> name-w: min(head-text.preferred-width, parent.width - 12px);
-            x: root.align-right ? max(0px, parent.width - self.name-w - 12px)
+            x: root.align-right ? max(0px, parent.width - root.tail - self.name-w - 12px)
                 : min(self.name-w + 2px, parent.width - 10px);
             y: (parent.height - self.height) / 2;
             width: 10px;
@@ -888,7 +892,7 @@ export component Head inherits Rectangle {
     KeyTip {
         property <length> name-w: min(head-text.preferred-width, parent.width - 12px)
             + (root.sorted-by == root.sort ? 14px : 0px);
-        x: root.align-right ? max(0px, parent.width - self.name-w - self.width - 6px)
+        x: root.align-right ? max(0px, parent.width - root.tail - self.name-w - self.width - 6px)
             : min(self.name-w + 6px, parent.width - self.width);
         y: (parent.height - self.height) / 2;
         text: root.tip;
@@ -1104,11 +1108,13 @@ export component FileBadge inherits Rectangle {
     in property <string> ktoken;
     in property <brush> tint;
     in property <string> ext;
-    width: 34px;
+    /// No extension is ever drawn, so no room is kept for one.
+    in property <bool> mac;
+    width: root.mac ? 18px : 34px;
     height: 18px;
 
     if root.ext == "": KindIcon {
-        x: 9px;
+        x: root.mac ? 1px : 9px;
         y: 1px;
         width: 16px;
         height: 16px;

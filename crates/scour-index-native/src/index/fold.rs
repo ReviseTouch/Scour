@@ -1,11 +1,12 @@
 //! Folding segments into fewer: which groups are worth it, by size tier, and
 //! the gate a test holds a fold at.
 
+use super::merge::Merge;
 use super::*;
-use crate::build::build_sorted;
+use crate::build::build_in_memory;
 use crate::search::Segment;
 use crate::segment::Live;
-use scour_core::{Entry, Result, SourceId};
+use scour_core::{Result, SourceId};
 use std::collections::HashMap;
 
 /// How much larger a segment has to be than everything below it before it stops
@@ -114,6 +115,8 @@ impl NativeIndex {
     /// segments published a second apart become one without a file being
     /// written, and the one is written when the index is persisted.
     pub(super) fn fold_to(&self, which_numbers: &[u64], durable: bool) -> Result<bool> {
+        // More than a merge can tell apart are left as they are.
+        let which_numbers = &which_numbers[..which_numbers.len().min(super::merge::MOST)];
         // **Not while a walk is running, and only for the segments being folded**:
         // marks are keyed on the number a row's segment had, and a fold renumbers
         // what it consumes. **`false`, not `Ok(())`** — a refusal that reads as
@@ -153,12 +156,13 @@ impl NativeIndex {
             // share one or be known entirely current — see [`Inner::open`].
             let generation = segs.iter().map(|s| s.generation).max().unwrap_or(0);
             let views: Vec<Segment<'_>> = segs.iter().map(|s| s.view()).collect::<Result<_>>()?;
-            let mut pass = |emit: &mut dyn FnMut(&Entry)| merge_rows(&segs, &views, emit);
+            let ids = segs.iter().map(|s| s.ids()).collect::<Result<_>>()?;
+            let mut merge = Merge::new(&views, ids);
             if durable {
                 self.disk_bytes
-                    .changing(|| Live::build(&self.dir, number, generation, &mut pass))?
+                    .changing(|| Live::build(&self.dir, number, generation, &mut merge))?
             } else {
-                let bytes = build_sorted(&mut pass);
+                let bytes = build_in_memory(&mut merge);
                 let some = !bytes.alive.is_empty();
                 some.then(|| Live::from_bytes(number, generation, bytes))
                     .transpose()?
@@ -228,7 +232,7 @@ impl NativeIndex {
             inner.meta_dirty = true;
         }
         inner.pending_erase.extend(written);
-        // Newest last is what the search loop and `merge_rows` both assume; a
+        // Newest last is what the search loop and [`Merge`] both assume; a
         // fold has to leave the order it found.
         inner.segments.sort_by_key(|s| s.number);
         if inner.meta_dirty {

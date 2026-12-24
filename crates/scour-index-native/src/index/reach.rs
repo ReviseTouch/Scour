@@ -5,7 +5,7 @@ use crate::columns::Field;
 use crate::rank::{LiveRank, first_at_or_below};
 use crate::search::Segment;
 use crate::segment::Live;
-use scour_core::{Entry, Hit, SearchResponse};
+use scour_core::{Hit, SearchResponse};
 use std::collections::HashMap;
 use std::time::Instant;
 
@@ -19,39 +19,6 @@ struct Candidate {
     seg: u32,
     row: u32,
 }
-
-/// One segment's position in a merge.
-struct Cursor {
-    entry: Entry,
-    seg: usize,
-    row: usize,
-}
-
-// Ordered so that a max-heap yields the *first* row of the merged order:
-// newest first, ties broken by path, which is the order `build` produces.
-impl Ord for Cursor {
-    fn cmp(&self, other: &Self) -> std::cmp::Ordering {
-        self.entry
-            .meta
-            .mtime
-            .cmp(&other.entry.meta.mtime)
-            .then_with(|| other.entry.path.cmp(&self.entry.path))
-    }
-}
-
-impl PartialOrd for Cursor {
-    fn partial_cmp(&self, other: &Self) -> Option<std::cmp::Ordering> {
-        Some(self.cmp(other))
-    }
-}
-
-impl PartialEq for Cursor {
-    fn eq(&self, other: &Self) -> bool {
-        self.cmp(other) == std::cmp::Ordering::Equal
-    }
-}
-
-impl Eq for Cursor {}
 
 /// Below this offset a page is walked to: the walk is a few milliseconds near
 /// the top of a result, where the reach costs a rank table to be built.
@@ -394,39 +361,6 @@ fn first_of(
     joined_path(a_dir, &a_name).lt(joined_path(b_dir, &b_name))
 }
 
-/// Emit every live row of every segment, in the merged stored order. Each
-/// segment is already in it, so the heap holds one row a segment.
-pub(super) fn merge_rows(segs: &[&Live], views: &[Segment<'_>], emit: &mut dyn FnMut(&Entry)) {
-    use std::collections::BinaryHeap;
-
-    // Each segment is read in row order, so its names are read on from the
-    // last one rather than from their block's start.
-    let mut names: Vec<crate::spelling::Reader> = Vec::new();
-    names.resize_with(segs.len(), Default::default);
-    let mut next = |i: usize, from: usize| -> Option<(Entry, usize)> {
-        let row = (from..segs[i].rows()).find(|&r| segs[i].is_alive(r))?;
-        let name = names[i].read(&views[i].names, row)?;
-        Some((views[i].entry_named(row, name), row))
-    };
-
-    let mut heap: BinaryHeap<Cursor> = BinaryHeap::with_capacity(segs.len());
-    for i in 0..segs.len() {
-        if let Some((entry, row)) = next(i, 0) {
-            heap.push(Cursor { entry, seg: i, row });
-        }
-    }
-    while let Some(c) = heap.pop() {
-        emit(&c.entry);
-        if let Some((entry, row)) = next(c.seg, c.row + 1) {
-            heap.push(Cursor {
-                entry,
-                seg: c.seg,
-                row,
-            });
-        }
-    }
-}
-
 impl NativeIndex {
     /// The matching rows of a query a page of whose is deep enough to be found by
     /// counting: the last page's, or made now where that is cheaper than walking.
@@ -628,15 +562,12 @@ impl NativeIndex {
         // rows have not been built yet: text keys resolve out of the arenas where
         // their sixteen bytes agree, and the last tie is the path, compared *as if
         // joined* with a directory decoded once for every row in it.
-        let exact = crate::search::key_is_exact(req.sort);
         let desc = req.descending;
         let mut dirs: HashMap<(u32, u32), String> = HashMap::new();
         let mut cmp = |a: &Candidate, b: &Candidate| {
             let mut o = a.key.cmp(&b.key);
-            // `exact` says the key is an abbreviation; the sort says what it
-            // abbreviates. A second inexact key added without a case here orders
-            // its whole tie group by file name.
-            if o.is_eq() && !exact {
+            // Alike as far as the key goes; the sort says what goes on.
+            if o.is_eq() && !a.key.is_whole() {
                 o = match req.sort {
                     scour_core::SortKey::Name => {
                         let folded = |c: &Candidate| {
@@ -784,9 +715,7 @@ impl NativeIndex {
             let plan = Plan::compile(&req.query, seg)?;
             let doomed = Doomed::new(seg, &inner.hidden_prefixes);
             let conceals = !doomed.is_empty();
-            let mut veto = |seg: &Segment<'_>, row: usize, _name: &[u8]| {
-                doomed.takes(seg, row, seg.dir_id(row))
-            };
+            let veto = |seg: &Segment<'_>, row: usize| doomed.takes(seg, row, seg.dir_id(row));
             // **A query with no conditions matches every live row**, and the
             // segment already keeps that number. Walking for the total took
             // **1.233 s** across 2,094,185 rows against 5.5 ms for the page.
@@ -815,7 +744,7 @@ impl NativeIndex {
                     count_cap: if matches_all { need } else { budget },
                     rank_only: true,
                 },
-                conceals.then_some(&mut veto as &mut dyn FnMut(&Segment<'_>, usize, &[u8]) -> bool),
+                conceals.then_some(&veto as &crate::search::Veto<'_>),
                 // Only `sort:size` reads this and it never *builds* it: a cold
                 // cache means a folder sorts by its own column, and building here
                 // would put ninety milliseconds inside a keystroke.

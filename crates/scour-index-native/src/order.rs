@@ -5,9 +5,9 @@
 //! page of 200 over 2,234,583 rows. Stored instead: a row number a row, as
 //! wide as the segment's rows need — 23 bits for five million.
 
-use std::cmp::Ordering;
-
 use crate::dirs::DirTable;
+use crate::names::Names;
+use crate::packed::Packer;
 
 /// The rows of one segment in ascending path order: a count, then one packed
 /// row number per row. Positions are the segment's own, so a merge across
@@ -58,77 +58,76 @@ impl<'a> PathOrder<'a> {
 }
 
 /// Order a segment's rows by the path each one spells; `names` is the spelled
-/// arena, NUL-terminated in row order. Compared as a joined path, not as a
-/// pair: `-` sorts before `/`, so `/a-x/b` < `/a/c` but `("/a","c")` is less.
+/// arena, NUL-terminated in row order. As a joined path, not as a pair: `-`
+/// sorts before `/`, so `/a-x/b` < `/a/c` but `("/a","c")` is less.
+///
+/// Each directory's rows are put in order by name, and the directories gone
+/// through in the order of their joined heads. All that is under a directory
+/// begins with its head, so it stands together, and only between two names of
+/// each directory above it.
 pub fn build(dirs: &DirTable<'_>, dir_of: &[u32], names: &[u8]) -> Vec<u8> {
     let rows = dir_of.len();
-    // What a row's name is appended to, decoded once rather than per comparison.
-    let (prefix, prefix_at) = dirs.join_prefixes();
-    let name_at = name_offsets(rows, names);
+    let names = Names::of(rows, names);
+    let name = |row: u32| names.get(row);
+    let (starts, by_dir) = by_directory(dirs.len(), dir_of, &name);
 
-    let name = |row: u32| -> &[u8] {
-        let (a, b) = (
-            name_at[row as usize] as usize,
-            name_at[row as usize + 1] as usize,
-        );
-        names.get(a..b.saturating_sub(1)).unwrap_or_default()
-    };
-    let head = |row: u32| -> &[u8] {
-        let d = dir_of[row as usize] as usize;
-        match (prefix_at.get(d), prefix_at.get(d + 1)) {
-            (Some(&a), Some(&b)) => prefix.get(a as usize..b as usize).unwrap_or_default(),
-            _ => b"",
-        }
-    };
-
-    let mut order: Vec<u32> = (0..rows as u32).collect();
-    order.sort_unstable_by(|&a, &b| {
-        joined(head(a), name(a), head(b), name(b))
-            // One path under two sources is two rows; the row number makes the
-            // order total, and newest-first is the tie-break `sort_hits` takes.
-            .then(a.cmp(&b))
-    });
+    let (heads, head_at) = dirs.join_prefixes();
+    let head =
+        |dir: u32| &heads[head_at[dir as usize] as usize..head_at[dir as usize + 1] as usize];
+    let mut in_order: Vec<u32> = (0..dirs.len() as u32).collect();
+    // Nearly there already, which a stable sort takes up.
+    in_order.sort_by(|&a, &b| head(a).cmp(head(b)));
 
     let width = crate::packed::width_for(rows);
     let mut out = Vec::with_capacity(4 + crate::packed::len(rows, width).unwrap_or(0));
     out.extend_from_slice(&(rows as u32).to_le_bytes());
-    crate::packed::pack(order.into_iter().map(u64::from), width, &mut out);
-    out
-}
-
-/// Where each name begins in the arena, with a final entry at the end.
-fn name_offsets(rows: usize, names: &[u8]) -> Vec<u32> {
-    let mut at = Vec::with_capacity(rows + 1);
-    let mut cursor = 0usize;
-    for _ in 0..rows {
-        at.push(cursor as u32);
-        match memchr::memchr(0, names.get(cursor..).unwrap_or_default()) {
-            Some(n) => cursor += n + 1,
-            // A short arena: the rows left over get empty names and sort first;
-            // the caller's own validation is what refuses the segment.
-            None => break,
+    let mut out = Packer::new(width, out);
+    // The directories around where this is, each with what is left of its rows.
+    let mut around: Vec<(u32, &[u32])> = Vec::new();
+    for dir in in_order {
+        while let Some((above, left)) = around.last_mut() {
+            let Some(rest) = head(dir).strip_prefix(head(*above)) else {
+                out.extend(left);
+                around.pop();
+                continue;
+            };
+            let before = left.iter().take_while(|&&row| name(row) < rest).count();
+            let (now, later) = left.split_at(before);
+            out.extend(now);
+            *left = later;
+            break;
         }
+        let (from, to) = (starts[dir as usize], starts[dir as usize + 1]);
+        around.push((dir, &by_dir[from as usize..to as usize]));
     }
-    at.resize(rows, cursor as u32);
-    at.push(cursor as u32);
-    at
+    around.iter().rev().for_each(|(_, left)| out.extend(left));
+    out.finish()
 }
 
-/// Compare `ha + na` with `hb + nb` without joining. Where one head is a prefix
-/// of the other, the shorter row's *name* stands where the longer's head does.
-fn joined(ha: &[u8], na: &[u8], hb: &[u8], nb: &[u8]) -> Ordering {
-    let m = ha.len().min(hb.len());
-    match ha[..m].cmp(&hb[..m]) {
-        Ordering::Equal => {}
-        o => return o,
+/// The rows of each directory, in the order of their names, and where each
+/// directory's begin.
+fn by_directory<'n>(
+    dirs: usize,
+    dir_of: &[u32],
+    name: &impl Fn(u32) -> &'n [u8],
+) -> (Vec<u32>, Vec<u32>) {
+    // One slot ahead, so that filling a directory moves its start into place.
+    let mut starts = vec![0u32; dirs + 2];
+    dir_of.iter().for_each(|&dir| starts[dir as usize + 2] += 1);
+    (2..starts.len()).for_each(|i| starts[i] += starts[i - 1]);
+    let mut rows = vec![0u32; dir_of.len()];
+    for (row, &dir) in dir_of.iter().enumerate() {
+        let next = &mut starts[dir as usize + 1];
+        rows[*next as usize] = row as u32;
+        *next += 1;
     }
-    match ha.len().cmp(&hb.len()) {
-        Ordering::Equal => na.cmp(nb),
-        // What is left of `hb` stands where `na` does; a name holds no
-        // separator and a head ends with one, so these are never equal.
-        Ordering::Less => na.cmp(&hb[m..]),
-        Ordering::Greater => ha[m..].cmp(nb),
+    starts.pop();
+    let mut held = Vec::new();
+    for ends in starts.windows(2) {
+        let of_one = &mut rows[ends[0] as usize..ends[1] as usize];
+        crate::keyed::sort(of_one, name, 0, &mut held, &mut |_| {});
     }
+    (starts, rows)
 }
 
 #[cfg(test)]

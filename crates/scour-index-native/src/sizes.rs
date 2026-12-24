@@ -6,11 +6,13 @@
 //! what this index holds is counted, so it reads smaller than `du`.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
 
 use scour_core::SourceId;
 
-use crate::columns::Field;
+use crate::columns::{BLOCK, Field};
 use crate::ids::IdMap;
+use crate::parts::shared;
 use crate::search::Segment;
 use crate::segment::Live;
 
@@ -49,6 +51,40 @@ pub struct Prefix {
     rows_ready: bool,
 }
 
+/// Add a block's live files to the directories they sit in: a row's share of a
+/// hard link is `disk/links`, and a directory's own row is skipped, its
+/// `st_size` being its entry table and not content.
+fn add_block(seg: &Segment<'_>, block: usize, disk: &[AtomicU64], files: &[AtomicU32]) {
+    let mut found = seg.alive_in(block) & !seg.dirs_in(block);
+    if found == 0 {
+        return;
+    }
+    let [mut dirs, mut held, mut links] = [[0i64; BLOCK]; 3];
+    seg.cols.decode(Field::DirId, block, &mut dirs);
+    seg.cols.decode(Field::Disk, block, &mut held);
+    seg.cols.decode(Field::Links, block, &mut links);
+    // Neighbours are often of one directory, which is then added to once.
+    let (mut dir, mut bytes, mut count) = (usize::MAX, 0u64, 0u32);
+    let add = |dir: usize, bytes: u64, count: u32| {
+        if let (Some(disk), Some(files)) = (disk.get(dir), files.get(dir)) {
+            disk.fetch_add(bytes, Ordering::Relaxed);
+            files.fetch_add(count, Ordering::Relaxed);
+        }
+    };
+    while found != 0 {
+        let i = found.trailing_zeros() as usize;
+        found &= found - 1;
+        let at = dirs[i] as u32 as usize;
+        if at != dir {
+            add(dir, bytes, count);
+            (dir, bytes, count) = (at, 0, 0);
+        }
+        bytes += held[i].max(0) as u64 / links[i].max(1) as u64;
+        count += 1;
+    }
+    add(dir, bytes, count);
+}
+
 impl Prefix {
     fn of(seg: &Segment<'_>, deaths: u64) -> Prefix {
         let mut prefix = Prefix::default();
@@ -64,32 +100,22 @@ impl Prefix {
         self.gone_disk.clear();
         self.gone_disk.push(0);
         // Refreshed in the existing buffers: a replacement would double the peak.
+        self.disk.clear();
+        self.files.clear();
         self.disk.resize(n + 1, 0);
         self.files.resize(n + 1, 0);
-        self.disk.fill(0);
-        self.files.fill(0);
+        let disk = std::mem::take(&mut self.disk).into_iter();
+        let files = std::mem::take(&mut self.files).into_iter();
+        let disk: Vec<AtomicU64> = disk.map(AtomicU64::new).collect();
+        let files: Vec<AtomicU32> = files.map(AtomicU32::new).collect();
+        shared(seg.rows().div_ceil(BLOCK), |stretches| {
+            while let Some(blocks) = stretches.next() {
+                blocks.for_each(|block| add_block(seg, block, &disk[..n], &files[..n]));
+            }
+        });
+        self.disk = disk.into_iter().map(AtomicU64::into_inner).collect();
+        self.files = files.into_iter().map(AtomicU32::into_inner).collect();
         let (disk, files) = (&mut self.disk, &mut self.files);
-        let mut is_dir = seg.reading(Field::IsDir);
-        let mut dir_id = seg.reading(Field::DirId);
-        let mut held = seg.reading(Field::Disk);
-        let mut names = seg.reading(Field::Links);
-        for row in 0..seg.rows() {
-            // A directory's `st_size` is its entry table, not content, so its
-            // own row is skipped. A row's share of a hard link is `disk/links`.
-            if !seg.is_alive(row) {
-                continue;
-            }
-            if is_dir.at(row) != 0 {
-                continue;
-            }
-            let d = dir_id.at(row) as u32 as usize;
-            if d >= n {
-                continue;
-            }
-            let links = names.at(row).max(1) as u64;
-            disk[d] += held.at(row).max(0) as u64 / links;
-            files[d] += 1;
-        }
         // Shifted by one: after this `v[i]` is everything *before* `i`.
         let mut run = 0u64;
         for slot in disk.iter_mut() {
@@ -130,10 +156,14 @@ impl Prefix {
     fn build_rows(&mut self, seg: &Segment<'_>, ids: Option<&IdMap<'_>>) {
         self.by_row.clear();
         self.scopes.clear();
-        let mut rows: Vec<u32> = (0..seg.rows())
-            .filter(|&row| seg.is_alive(row) && seg.num_of(Field::IsDir, row) != 0)
-            .map(|row| row as u32)
-            .collect();
+        let mut rows: Vec<u32> = Vec::new();
+        for block in 0..seg.rows().div_ceil(BLOCK) {
+            let mut dirs = seg.alive_in(block) & seg.dirs_in(block);
+            while dirs != 0 {
+                rows.push((block * BLOCK) as u32 + dirs.trailing_zeros());
+                dirs &= dirs - 1;
+            }
+        }
         rows.shrink_to_fit();
         // Placed before the tables are reserved, so the pass's working set and
         // what is kept do not peak together.

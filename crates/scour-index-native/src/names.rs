@@ -99,6 +99,36 @@ impl NameWriter {
     }
 }
 
+/// Every name of an arena as it is pushed: NUL-terminated, in row order.
+pub(crate) struct Names<'a> {
+    bytes: &'a [u8],
+    /// Where each begins, with a final entry at the end.
+    at: Vec<u32>,
+}
+
+impl<'a> Names<'a> {
+    pub(crate) fn of(rows: usize, bytes: &'a [u8]) -> Names<'a> {
+        let mut at = Vec::with_capacity(rows + 1);
+        at.push(0);
+        at.extend(
+            memchr::memchr_iter(0, bytes)
+                .take(rows)
+                .map(|end| end as u32 + 1),
+        );
+        // A short arena: the rows left over have no name.
+        let end = at.last().copied().unwrap_or(0);
+        at.resize(rows + 1, end);
+        Names { bytes, at }
+    }
+
+    pub(crate) fn get(&self, row: u32) -> &'a [u8] {
+        let (from, to) = (self.at[row as usize], self.at[row as usize + 1]);
+        self.bytes
+            .get(from as usize..(to as usize).saturating_sub(1))
+            .unwrap_or_default()
+    }
+}
+
 #[cfg(test)]
 fn pack(rows: usize, blocks: &[u32], bytes: &[u8]) -> Vec<u8> {
     let mut out = Vec::with_capacity(bytes.len() + blocks.len() * 4 + 8);

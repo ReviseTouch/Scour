@@ -911,6 +911,11 @@ fn a_watcher_that_lost_track_causes_a_walk_rather_than_a_guess() {
         "a rescan hint must walk"
     );
     assert_eq!(
+        f.source.walked.read().last().expect("a walk").0,
+        None,
+        "all a source has is walked as the source, not as a place in it"
+    );
+    assert_eq!(
         f.engine.status().entries,
         f.source.entries.read().len() as u64
     );
