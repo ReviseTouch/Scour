@@ -2657,6 +2657,8 @@ fn a_content_term_is_answered_by_reading_the_files_the_rest_names() {
 /// The index moving under a finished reading has it done again: a file
 /// changed, added or removed is answered as it now is, and a file that did
 /// not change is not opened again.
+// A file that cannot be opened is made with mode bits.
+#[cfg(unix)]
 #[test]
 fn a_reading_follows_the_index_and_opens_only_what_changed() {
     let files = tempfile::tempdir().expect("temp");

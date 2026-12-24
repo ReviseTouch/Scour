@@ -171,6 +171,7 @@ fn a_refused_subtree_is_still_named_when_there_are_few_of_them() {
     assert_eq!(skipped.len(), MAX_SKIPPED);
 }
 
+#[cfg(unix)]
 #[test]
 fn a_path_that_cannot_be_read_is_not_a_path_that_is_gone() {
     // A directory with no execute bit deterministically gives `EACCES`.
