@@ -118,6 +118,7 @@ component Calendar inherits VerticalLayout {
 }
 
 export component TimePanel inherits Rectangle {
+    in property <bool> mac;
     in property <TimeLook> look;
     in property <string> title;
     in property <string> foot;
@@ -141,6 +142,7 @@ export component TimePanel inherits Rectangle {
 
     body := VerticalLayout {
         PanelHead {
+            mac: root.mac;
             title: root.title;
             total: root.look.total;
             VerticalLayout {
@@ -255,6 +257,7 @@ export component TimePanel inherits Rectangle {
 }
 
 export component TypePanel inherits Rectangle {
+    in property <bool> mac;
     in property <TypeLook> look;
     in property <string> title;
     in property <string> foot;
@@ -269,6 +272,7 @@ export component TypePanel inherits Rectangle {
 
     body := VerticalLayout {
         PanelHead {
+            mac: root.mac;
             title: root.title;
             total: root.look.total;
         }
@@ -324,6 +328,7 @@ export component TypePanel inherits Rectangle {
 }
 
 export component SizePanel inherits Rectangle {
+    in property <bool> mac;
     in property <SizeLook> look;
     in property <string> title;
     in property <string> foot;
@@ -333,6 +338,7 @@ export component SizePanel inherits Rectangle {
 
     body := VerticalLayout {
         PanelHead {
+            mac: root.mac;
             title: root.title;
             total: root.look.total;
         }

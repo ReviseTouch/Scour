@@ -80,7 +80,12 @@ export component ReportPaper inherits ScrollView {
     spacing: 10px;
 
     // The scope, one segment a button: any ancestor is one press away.
+    // A press's wash is 6 px wider than its word, which starts at the
+    // sheet's own edge.
+    Rectangle {
+    height: 22px;
     HorizontalLayout {
+        x: -6px;
         spacing: 4px;
         alignment: start;
         height: 22px;
@@ -107,6 +112,7 @@ export component ReportPaper inherits ScrollView {
                 height: parent.height;
             }
         }
+    }
     }
 
     // 1. What the whole scope comes to. Large and light, with the two
@@ -455,12 +461,15 @@ export component ReportPaper inherits ScrollView {
                 // box's own 150 units, so nothing here does
                 // trigonometry per frame.
                 Rectangle {
-                    width: 150px;
+                    // Ten of them are the ring's own margin, which would set
+                    // it in from everything else on the sheet.
+                    width: 140px;
                     height: 150px;
 
                     // Filled, never stroked: the software renderer's
                     // stroker does not come back from a stroked arc.
                     for slice[i] in root.report-kinds: Path {
+                        x: -10px;
                         width: 150px;
                         height: 150px;
                         viewbox-width: 150;
@@ -470,9 +479,9 @@ export component ReportPaper inherits ScrollView {
                     }
 
                     Text {
-                        x: 0;
+                        x: -10px;
                         y: 58px;
-                        width: parent.width;
+                        width: 150px;
                         height: 24px;
                         text: root.kinds-count;
                         color: Theme.ink;
@@ -482,9 +491,9 @@ export component ReportPaper inherits ScrollView {
                         vertical-alignment: center;
                     }
                     Text {
-                        x: 0;
+                        x: -10px;
                         y: 82px;
-                        width: parent.width;
+                        width: 150px;
                         height: 14px;
                         text: root.kinds-word;
                         color: Theme.ink-3;

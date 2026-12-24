@@ -156,11 +156,11 @@ pub(super) fn relayout(window: &MainWindow, table: &Table) {
         &mut widths,
     );
     let px: Vec<f32> = widths.iter().map(|w| *w as f32).collect();
-    // Where each column starts inside the row: the row's 12px padding, then
+    // Where each column starts inside the row: the row's own padding, then
     // every earlier column and the 8px gap after it. Handed over so a cell can
     // tell whether the row's pointer is on it without reading its own
     // geometry — which, in a repeater's `changed` binding, is a cycle.
-    let mut at = 12.0;
+    let mut at = window.get_row_lead();
     let starts: Vec<f32> = px
         .iter()
         .map(|w| {

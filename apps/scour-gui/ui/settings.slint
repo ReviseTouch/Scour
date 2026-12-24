@@ -455,12 +455,16 @@ export component SettingsPage inherits Rectangle {
                     padding-left: 10px;
                     padding-right: 10px;
                     spacing: 2px;
-                    Text {
-                        text: root.settings-title;
-                        color: Theme.ink;
-                        font-size: 16px;
-                        font-weight: 600;
-                        height: 34px;
+                    // At the edge the sections' pictures and the foot start at.
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        Text {
+                            text: root.settings-title;
+                            color: Theme.ink;
+                            font-size: 16px;
+                            font-weight: 600;
+                            height: 34px;
+                        }
                     }
                     NavRow {
                         label: root.section-labels[0];
@@ -536,14 +540,16 @@ export component SettingsPage inherits Rectangle {
                             clicked => { root.face-picked(root.armed-face); }
                         }
                     }
-                    Text {
-                        visible: root.armed-face == "";
-                        text: root.settings-foot;
-                        color: Theme.ink-3;
-                        font-size: 11.5px;
-                        wrap: word-wrap;
-                        x: 10px;
-                        width: parent.width - 20px;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 10px;
+                        Text {
+                            visible: root.armed-face == "";
+                            text: root.settings-foot;
+                            color: Theme.ink-3;
+                            font-size: 11.5px;
+                            wrap: word-wrap;
+                        }
                     }
                 }
             }
@@ -555,7 +561,8 @@ export component SettingsPage inherits Rectangle {
             VerticalLayout {
                 padding-top: 20px;
                 padding-left: 26px;
-                padding-right: 26px;
+                // The page's own scrollbar lane, 8 px, makes it 26.
+                padding-right: 18px;
                 padding-bottom: 16px;
                 spacing: 4px;
 

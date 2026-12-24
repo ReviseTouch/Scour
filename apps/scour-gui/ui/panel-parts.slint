@@ -283,7 +283,9 @@ export component TypeTileCard inherits Rectangle {
 export component PanelHead inherits HorizontalLayout {
     in property <string> title;
     in property <string> total;
-    height: 28px;
+    /// A Mac's leaves the same room over the words as beside them.
+    in property <bool> mac;
+    height: root.mac ? 38px : 28px;
     padding-left: 12px;
     padding-right: 12px;
     spacing: 8px;

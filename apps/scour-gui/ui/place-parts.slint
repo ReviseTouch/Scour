@@ -279,7 +279,10 @@ export component DirLine inherits Rectangle {
     }
     HorizontalLayout {
         padding-left: 12px;
-        padding-right: 8px;
+        padding-right: 12px;
+        // The buttons are 20px, and a layout would hang them from the top.
+        padding-top: 3px;
+        padding-bottom: 3px;
         spacing: 5px;
         Text {
             text: root.d.name;

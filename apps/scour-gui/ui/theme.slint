@@ -102,6 +102,11 @@ export global Theme {
     out property <length> island-radius: 18px;
     out property <length> island-blur: dark ? 0px : 10px;
     out property <color> island-shade: dark ? transparent : #0000000a;
+    // A Mac window's two distances. `gutter`: from an island, a capsule or a
+    // row's wash to whatever is beside it — the window's edge, the bar, the
+    // next group. `pad`: from the edge of any of them to its words.
+    out property <length> gutter: 10px;
+    out property <length> pad: 20px;
     // The toolbar's one height, and the button inside a group.
     out property <length> bar-h: 36px;
     out property <length> bar-inner: 30px;

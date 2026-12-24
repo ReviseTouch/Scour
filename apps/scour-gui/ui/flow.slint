@@ -226,6 +226,8 @@ export component FlowView inherits Rectangle {
     PeekRail {
         x: parent.width - 18px;
         height: parent.height;
+        border-top-right-radius: root.border-radius;
+        border-bottom-right-radius: root.border-radius;
         marks: root.marks;
         seen-top: -list.content-y / max(1px, list.content-height);
         seen-tall: list.height / max(1px, list.content-height);
