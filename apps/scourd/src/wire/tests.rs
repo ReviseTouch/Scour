@@ -97,7 +97,7 @@ fn switching_off_a_rule_written_twice_switches_off_both_copies() {
 #[test]
 fn the_switches_cannot_reopen_the_index_to_itself() {
     let c = Config::default();
-    let dir = index_dir(&c).to_string_lossy().into_owned();
+    let dir = scour_core::path::from_path(&index_dir(&c));
     let added = scour_settings::Settings {
         // Every spelling of it somebody might reach for.
         exclude_off: vec![
@@ -127,7 +127,7 @@ fn scour_never_indexes_what_it_writes_about_itself() {
     assert!(
         rules.excludes_path(&format!(
             "{}/app/Default/Cache/Cache_Data/x_0",
-            data.display()
+            scour_core::path::from_path(&data)
         )),
         "the window's own browser cache is indexed: {:?}",
         o.deny
@@ -157,9 +157,11 @@ fn the_index_never_indexes_itself() {
     // two thirds of every filesystem event.
     let c = Config::default();
     let o = plain(&c);
-    let dir = index_dir(&c).to_string_lossy().into_owned();
+    let dir = scour_core::path::from_path(&index_dir(&c));
     assert!(
-        o.deny.iter().any(|p| dir.starts_with(p.as_str())),
+        o.deny
+            .iter()
+            .any(|p| dir.starts_with(&scour_core::path::from_path(p.as_ref()))),
         "the index directory {dir} is not excluded: {:?}",
         o.deny
     );

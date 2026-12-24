@@ -351,7 +351,7 @@ impl App {
         let typed = typed.trim();
         let path = match typed.strip_prefix('~') {
             Some(rest) if rest.is_empty() || rest.starts_with('/') => {
-                format!("{}{rest}", std::env::var("HOME").unwrap_or_default())
+                format!("{}{rest}", crate::v2::home())
             }
             _ => typed.to_owned(),
         };

@@ -485,18 +485,26 @@ fn split_command(line: &str) -> Vec<String> {
 mod tests {
     use super::*;
 
+    /// A program there is on any machine, by its full path: this test's own.
+    fn installed() -> String {
+        let me = std::env::current_exe().unwrap();
+        me.to_str().unwrap().replace('\\', "/")
+    }
+
     #[test]
     fn a_thumbnailer_entry_is_read() {
         let mut it = Known::default();
-        // `/bin/sh` stands in, so the `TryExec` check passes anywhere.
+        let sh = installed();
         take_thumbnailer(
             &mut it,
-            "[Thumbnailer Entry]\nTryExec=/bin/sh\nExec=/bin/sh -c x %i %o %s\nMimeType=image/png;image/gif;\n",
+            &format!(
+                "[Thumbnailer Entry]\nTryExec={sh}\nExec=\"{sh}\" -c x %i %o %s\nMimeType=image/png;image/gif;\n"
+            ),
         );
         assert_eq!(it.types(), 2);
         assert_eq!(
             it.command_for("image/png").unwrap(),
-            ["/bin/sh", "-c", "x", "%i", "%o", "%s"]
+            [sh.as_str(), "-c", "x", "%i", "%o", "%s"]
         );
         assert!(it.command_for("image/jpeg").is_none());
     }
@@ -522,7 +530,10 @@ mod tests {
         let mut it = Known::default();
         take_thumbnailer(
             &mut it,
-            "[Desktop Entry]\nExec=/bin/sh %i\nMimeType=image/png;\n",
+            &format!(
+                "[Desktop Entry]\nExec=\"{}\" %i\nMimeType=image/png;\n",
+                installed()
+            ),
         );
         assert_eq!(it.types(), 0);
     }
@@ -556,7 +567,10 @@ mod tests {
         take_globs(&mut it, "50:image/png:*.png\n50:video/mp4:*.mp4\n");
         take_thumbnailer(
             &mut it,
-            "[Thumbnailer Entry]\nExec=/bin/sh %i %o\nMimeType=image/png;\n",
+            &format!(
+                "[Thumbnailer Entry]\nExec=\"{}\" %i %o\nMimeType=image/png;\n",
+                installed()
+            ),
         );
         assert!(it.can("a.png"));
         // A type the machine can name but cannot draw.

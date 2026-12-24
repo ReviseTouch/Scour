@@ -7,15 +7,15 @@ use std::time::{Duration, Instant};
 use scour_ipc::{Client, Server, is_running};
 use scour_proto::{Outcome, Request, Response};
 
-/// A socket path inside a temporary directory, so tests never collide.
+/// A socket inside a temporary directory, or on Windows a pipe named after
+/// one: the tests run side by side, and each has a service of its own.
 fn addr(dir: &tempfile::TempDir) -> String {
-    #[cfg(windows)]
-    {
-        let _ = dir;
-        format!(r"\\.\pipe\scour-test-{}", std::process::id())
+    if cfg!(windows) {
+        let own = dir.path().file_name().expect("a name").to_string_lossy();
+        format!(r"\\.\pipe\scour-test-{own}")
+    } else {
+        dir.path().join("s.sock").to_string_lossy().into_owned()
     }
-    #[cfg(not(windows))]
-    dir.path().join("s.sock").to_string_lossy().into_owned()
 }
 
 struct Running {
@@ -227,15 +227,18 @@ fn a_request_without_an_end_is_refused_rather_than_buffered() {
     use std::io::{BufRead, BufReader, Write};
 
     let s = Running::start();
+    use interprocess::TryClone;
     use interprocess::local_socket::Stream;
     use interprocess::local_socket::traits::Stream as _;
-    let mut conn = Stream::connect(raw_name(&s.addr)).expect("connect");
+    let conn = Stream::connect(raw_name(&s.addr)).expect("connect");
     // Two megabytes with no newline in them, against a one megabyte ceiling.
-    let flood = vec![b'x'; 2 * 1024 * 1024];
     // The write may fail partway once the far end hangs up, which is itself the
-    // behaviour asserted; either outcome passes here.
-    let _ = conn.write_all(&flood);
-    let _ = conn.flush();
+    // behaviour asserted; either outcome passes here. Written beside the
+    // reading: a Windows pipe is not hung up on until its answer is read.
+    let mut out = conn.try_clone().expect("a second handle");
+    let flood = std::thread::spawn(move || {
+        let _ = out.write_all(&vec![b'x'; 2 * 1024 * 1024]);
+    });
 
     let mut line = String::new();
     let mut reader = BufReader::new(conn);
@@ -245,6 +248,7 @@ fn a_request_without_an_end_is_refused_rather_than_buffered() {
         line.contains("may not exceed"),
         "expected a refusal, got {line}"
     );
+    flood.join().expect("hung up on, the writing ends");
 
     // The service is still serving everyone else.
     let mut ok = Client::connect(&s.addr).expect("reconnect");
@@ -389,7 +393,11 @@ fn a_stream_with_no_pieces_still_ends_properly() {
 fn raw_name(addr: &str) -> interprocess::local_socket::Name<'_> {
     use interprocess::local_socket::{GenericFilePath, GenericNamespaced, ToFsName, ToNsName};
     if cfg!(windows) {
-        addr.to_ns_name::<GenericNamespaced>().expect("name")
+        addr.rsplit('\\')
+            .next()
+            .unwrap_or(addr)
+            .to_ns_name::<GenericNamespaced>()
+            .expect("name")
     } else {
         addr.to_fs_name::<GenericFilePath>().expect("name")
     }

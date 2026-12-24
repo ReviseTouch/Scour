@@ -2183,15 +2183,19 @@ fn a_failed_sweep_is_abandoned_and_retried_without_another_event() {
 #[test]
 fn a_prepared_relative_time_query_expires_without_a_file_event() {
     use scour_core::Index;
+    // Seconds the rows stay within the hour asked for: long enough for a busy
+    // machine to have prepared the query before they leave it.
+    const STAY: u64 = 5;
     let dir = tempfile::tempdir().expect("index directory");
     let index = Arc::new(NativeIndex::open_or_create(dir.path()).expect("index"));
     let now = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .expect("clock")
         .as_secs() as i64;
+    let began = Instant::now();
     let entries = (0..3).map(|i| {
         let mut e = row(&format!("/home/u/recent-{i}.txt"));
-        e.meta.mtime = now - 3600 + 2;
+        e.meta.mtime = now - 3600 + STAY as i64;
         Change::Upsert(e)
     });
     index.apply(&mut entries.into_iter()).expect("seed");
@@ -2209,7 +2213,7 @@ fn a_prepared_relative_time_query_expires_without_a_file_event() {
             .search("dm:1h", SortKey::Modified, true, Page::new(1, 1))
             .expect("search")
     };
-    let deadline = Instant::now() + Duration::from_secs(1);
+    let deadline = began + Duration::from_secs(STAY - 1);
     let mut cached = false;
     while Instant::now() < deadline {
         let page = ask();
@@ -2223,7 +2227,8 @@ fn a_prepared_relative_time_query_expires_without_a_file_event() {
         cached,
         "the relative query must reach the prepared path first"
     );
-    std::thread::sleep(Duration::from_secs(3));
+    let gone = began + Duration::from_secs(STAY + 1);
+    std::thread::sleep(gone.saturating_duration_since(Instant::now()));
     assert!(
         ask().hits.is_empty(),
         "the cached cutoff must move with the clock"
@@ -2432,7 +2437,7 @@ fn grep_reads_what_the_query_names_and_says_where_it_stopped() {
             let ext = if i % 2 == 0 { "rs" } else { "txt" };
             let path = files.path().join(format!("f{i:02}.{ext}"));
             std::fs::write(&path, format!("line one\nthe NEEDLE {i}\n")).expect("write");
-            let mut entry = row(&path.to_string_lossy());
+            let mut entry = row(&scour_core::path::from_path(&path));
             entry.meta.size = 21;
             entry.meta.mtime = 1_000 + i as i64;
             entry
@@ -2525,7 +2530,7 @@ fn a_content_term_is_answered_by_reading_the_files_the_rest_names() {
                 "alpha beta\n"
             };
             std::fs::write(&path, body).expect("write");
-            let mut entry = row(&path.to_string_lossy());
+            let mut entry = row(&scour_core::path::from_path(&path));
             entry.meta.size = body.len() as i64;
             entry.meta.mtime = 1_000 + i as i64;
             entry
@@ -2665,7 +2670,7 @@ fn a_reading_follows_the_index_and_opens_only_what_changed() {
     let put = |i: usize, body: &str, mtime: i64| {
         let path = files.path().join(format!("f{i:02}.txt"));
         std::fs::write(&path, body).expect("write");
-        let mut entry = row(&path.to_string_lossy());
+        let mut entry = row(&scour_core::path::from_path(&path));
         entry.meta.size = body.len() as i64;
         entry.meta.mtime = mtime;
         entry
@@ -2727,7 +2732,7 @@ fn a_reading_follows_the_index_and_opens_only_what_changed() {
     let gone = files.path().join("f04.txt");
     std::fs::remove_file(&gone).expect("remove");
     f.source.changed(Change::RemoveSubtree {
-        path: gone.to_string_lossy().into_owned(),
+        path: scour_core::path::from_path(&gone),
     });
 
     let want = [
@@ -2766,7 +2771,7 @@ fn a_reading_says_what_it_did_not_read() {
             let mut body = b"needle ".to_vec();
             body.resize(*size, b'x');
             std::fs::write(&path, &body).expect("write");
-            let mut entry = row(&path.to_string_lossy());
+            let mut entry = row(&scour_core::path::from_path(&path));
             entry.meta.size = body.len() as i64;
             entry.meta.mtime = 1_000 + i as i64;
             entry
@@ -2955,7 +2960,7 @@ fn a_row_says_who_shares_its_size_and_a_file_is_told_its_copies() {
     let made = |name: &str, body: &[u8]| {
         let path = files.path().join(name);
         std::fs::write(&path, body).expect("write");
-        let mut entry = row(&path.to_string_lossy());
+        let mut entry = row(&scour_core::path::from_path(&path));
         entry.meta.size = body.len() as i64;
         entry
     };

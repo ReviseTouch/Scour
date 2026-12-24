@@ -22,7 +22,7 @@ impl App {
         // It opens on the home directory: weighing everything indexed answers
         // with one child, the filesystem root. `Backspace` still walks out.
         if self.usage.is_none() {
-            self.weighing = std::env::var("HOME").unwrap_or_default();
+            self.weighing = crate::v2::home();
         }
         Want::Report(self.scope())
     }
@@ -32,7 +32,7 @@ impl App {
     /// assumed, or a report reopened deeper answers about the home again.
     pub fn scope(&self) -> String {
         match self.weighing.is_empty() && self.usage.is_none() {
-            true => std::env::var("HOME").unwrap_or_default(),
+            true => crate::v2::home(),
             false => self.weighing.clone(),
         }
     }

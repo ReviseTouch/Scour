@@ -65,8 +65,9 @@ pub struct V2 {
     pub place_not: bool,
 }
 
-fn home() -> String {
-    std::env::var("HOME").unwrap_or_default()
+/// The home folder, empty when there is none: read here for the whole face.
+pub fn home() -> String {
+    scour_query::home().unwrap_or_default()
 }
 
 pub fn home_form(p: &str) -> String {

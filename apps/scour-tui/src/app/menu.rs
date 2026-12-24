@@ -133,15 +133,7 @@ impl App {
             self.menu_detail = said.join(" · ");
         } else {
             let folder = scour_ui::path::folder(&hit.path);
-            let folder = match std::env::var("HOME") {
-                Ok(home)
-                    if !home.is_empty()
-                        && (folder == home || folder.starts_with(&format!("{home}/"))) =>
-                {
-                    format!("~{}", &folder[home.len()..])
-                }
-                _ => folder.to_string(),
-            };
+            let folder = crate::v2::home_form(folder);
             self.menu_title = hit.name().to_string();
             self.menu_detail = if hit.is_dir {
                 folder

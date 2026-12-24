@@ -229,3 +229,18 @@ fn whose_files_are_shown_is_kept_and_then_asked_again() {
     assert!(matches!(a.accepted(), Want::Page { .. }));
     assert!(matches!(a.accepted(), Want::Nothing));
 }
+
+/// `~` is the home folder wherever the system keeps it, `HOME` or none: on
+/// Windows none is set. The report opens on it, and a path under it is short.
+#[test]
+fn the_home_folder_is_the_systems_answer() {
+    let home = std::env::home_dir().expect("an account has a home");
+    let home = scour_core::path::from_path(&home);
+    let mut a = app(10);
+    let Want::Remember(change) = a.add_folder("~") else {
+        panic!("the home folder can be added: {}", a.note);
+    };
+    assert_eq!(change.folders, Some(vec![home.clone()]));
+    assert_eq!(a.report(), Want::Report(home.clone()));
+    assert_eq!(crate::v2::home_form(&format!("{home}/x")), "~/x");
+}
