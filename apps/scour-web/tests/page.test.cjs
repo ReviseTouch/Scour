@@ -871,6 +871,11 @@ test('a content pattern is taken apart as the search takes it (pattern.rs)', () 
     ['(a | b)', 'or', ['(', '|', ')']], ['x ; y', 'or', [';']], ['! z', 'not', ['!']],
   ]);
   assert.deepEqual(shown('şirket'), [['şirket', 'word', []]]);
+  // A `!` glued to a word leaves out what follows; a last one, or one after `;`, is no operator.
+  assert.deepEqual(shown('müteferrika!osmanlı'), [['müteferrika', 'word', []], ['!osmanlı', 'not', ['!']]]);
+  assert.deepEqual(shown('a;b!c'), [['a;b', 'or', [';']], ['!c', 'not', ['!']]]);
+  assert.deepEqual(shown('merhaba!'), [['merhaba!', 'word', []]]);
+  assert.equal(shown('"a!b"')[0][1], 'phrase');
   // A tilde forgives, and each alternative is its own capsule.
   assert.deepEqual(shown('~rapor'), [['~rapor', 'similar', ['~']]]);
   assert.deepEqual(shown('!~taslak ~a|b'), [['!~taslak', 'not', ['!', '~']], ['~a|b', 'or', ['~', '|']]]);
@@ -952,7 +957,10 @@ test('an operator opens a capsule and backspace in its hole takes it (pattern/ed
   assert.deepEqual(b(';', 1), ['', 0]);
   assert.deepEqual(b('"ab c" x', 1), ['ab c x', 0]);
   assert.deepEqual(b('"ab', 1), ['ab', 0]);
+  assert.deepEqual(b('"ab c" x', 6), ['ab c x', 4]);
+  assert.deepEqual(b('x;"osmanlı"', 11), ['x;osmanlı', 9]);
   assert.equal(c.patternBackspace('ara', 3), null);
+  assert.equal(c.patternBackspace('"ab"', 3), null);
   assert.equal(c.patternBackspace('!ara', 1), null);
   assert.equal(c.patternBackspace('a;b', 2), null);
   assert.equal(c.patternBackspace('', 0), null);
@@ -996,12 +1004,36 @@ test('an operator opens a capsule and backspace in its hole takes it (pattern/ed
   assert.deepEqual(lv('a b', 1), ['a  b', 2]);
   assert.deepEqual(lv('a  b', 1), ['a  b', 2]);
   assert.equal(c.patternLeave('ara ', 4), null);
-  assert.deepEqual(PJ(c.patternQuote('', 0)), ['""', 1]);
-  assert.deepEqual(PJ(c.patternQuote('x !', 3)), ['x !""', 4]);
-  assert.equal(c.patternQuote('x', 1), null);
-  assert.deepEqual(PJ(c.patternQuote('"ab"', 3)), ['"ab"', 4]);
-  assert.equal(c.patternQuote('"ab', 3), null);
-  assert.equal(c.patternQuote('x y', 2), null);
+  const q = (t, k) => PJ(c.patternQuote(t, k));
+  assert.deepEqual(q('', 0), ['""', 1]);
+  assert.deepEqual(q('x !', 3), ['x !""', 4]);
+  assert.deepEqual(q('"ab"', 3), ['"ab"', 4]);
+  // A quote in or at the edge of a word makes it a phrase.
+  assert.deepEqual(q('x', 1), ['"x"', 3]);
+  assert.deepEqual(q('x y', 2), ['x "y"', 3]);
+  assert.deepEqual(q('osmanlı', 3), ['"osmanlı"', 4]);
+  assert.deepEqual(q('a;osm', 2), ['a;"osm"', 3]);
+  assert.deepEqual(q('!osm', 4), ['!"osm"', 6]);
+  // Before a phrase: into it. Inside one: out past its closing quote.
+  assert.deepEqual(q('a;"osm"', 2), ['a;"osm"', 3]);
+  assert.deepEqual(q('"ab" x', 2), ['"ab" x', 4]);
+  assert.deepEqual(q('"ab', 3), ['"ab"', 4]);
+  assert.deepEqual(q('"ab', 1), ['"ab"', 4]);
+  // `!` after a capsule opens a "without" one; in a hole it is not written.
+  const bg = (t, k) => PJ(c.patternBang(t, k));
+  assert.deepEqual(bg('müteferrika', 11), ['müteferrika !', 13]);
+  assert.deepEqual(bg('a;"osm"', 7), ['a;"osm" !', 9]);
+  assert.deepEqual(bg('!a', 2), ['!a !', 4]);
+  assert.deepEqual(bg('!', 1), ['!', 1]);
+  assert.deepEqual(bg('ara;', 4), ['ara;', 4]);
+  for (const [t, k] of [['', 0], ['ara ', 4], ['ara', 0], ['ara', 2], ['"a b"', 4], ['""', 1]]) assert.equal(c.patternBang(t, k), null);
+  // Delete takes a quote with its pair.
+  const dl = (t, k) => PJ(c.patternDelete(t, k));
+  assert.deepEqual(dl('"ab c" x', 0), ['ab c x', 0]);
+  assert.deepEqual(dl('"ab c" x', 5), ['ab c x', 4]);
+  assert.deepEqual(dl('x;""', 3), ['x;', 2]);
+  assert.equal(c.patternDelete('ab', 0), null);
+  assert.equal(c.patternDelete('"ab"', 2), null);
 });
 
 test('a colon asks, letters narrow it, and choosing writes in its place (pattern/launch.rs)', () => {

@@ -22,7 +22,14 @@ const BEHIND_THE_ENGINE: &[&str] = &[
     "scour-zipcache",
 ];
 
-const FACES: &[&str] = &["scour", "scour-gui", "scour-tui", "scour-web", "scour-mcp"];
+const FACES: &[&str] = &[
+    "scour",
+    "scour-gui",
+    "scour-tui",
+    "scour-web",
+    "scour-mcp",
+    "scour-android",
+];
 
 /// Crates that know nothing of Scour, so another program could take them.
 /// They may share seven: `scour-extract`, which reads containers,
@@ -38,7 +45,9 @@ const LEAVES: &[&str] = &[
     "scour-clip",
     "scour-drag",
     "scour-doctext",
+    "scour-device",
     "scour-dupes",
+    "scour-explorer",
     "scour-extract",
     "scour-filetype",
     "scour-flow",
@@ -63,9 +72,11 @@ const LEAVES: &[&str] = &[
     "scour-update",
     "scour-vector",
     "scour-volumes",
+    "scour-websearch",
     "scour-xps",
 ];
 const LEAVES_MAY_USE: &[&str] = &[
+    "scour-archive",
     "scour-extract",
     "scour-filetype",
     "scour-flow",
@@ -101,8 +112,12 @@ const SHOWS: &[&str] = &[
 /// The faces that draw no picture, and so take from [`SHOWS`] without the
 /// door, which would bring them every decoder: the terminal names the
 /// service's answer and a file's type, the command prints the format table.
+/// The phone shows files with Android's own decoders: it takes the format
+/// table and the tags alone.
 const WITHOUT_THE_DOOR: &[(&str, &str)] = &[
     ("scour", "scour-formats"),
+    ("scour-android", "scour-formats"),
+    ("scour-android", "scour-tags"),
     ("scour-tui", "scour-preview"),
     ("scour-tui", "scour-thumbs"),
 ];
@@ -166,6 +181,8 @@ fn every_crate_keeps_to_its_layer() {
                 Some("a face asks the service; it does not read files itself")
             } else if LEAVES.contains(&from.as_str()) && !LEAVES_MAY_USE.contains(&to.as_str()) {
                 Some("a leaf crate depends on nothing of Scour's")
+            } else if to == "scourd" && from != "scour-android" {
+                Some("the service runs in a face's process only on a phone")
             } else if to == DOOR && !FACES.contains(&from.as_str()) {
                 Some("only a face plays a file or runs a plugin")
             } else if from == DOOR && !SHOWS.contains(&to.as_str()) {

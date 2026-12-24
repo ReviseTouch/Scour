@@ -138,7 +138,7 @@ fn an_entry_naming_its_program_bare_is_placed_where_path_finds_it() {
     assert_eq!(flat.place(), flat.path, "a Flatpak is where its entry is");
 }
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 mod linux_tests {
     use super::super::linux::*;
     use super::*;
@@ -206,4 +206,16 @@ mod linux_tests {
         std::fs::set_permissions(&note, std::fs::Permissions::from_mode(0o755)).unwrap();
         assert!(portable(&note).is_some());
     }
+}
+
+#[test]
+fn an_old_icon_gets_a_tile_its_glyph_shows_on() {
+    let white = 0xFFFF_FFFF_u32 as i32;
+    let red = 0xFFD0_2020_u32 as i32;
+    let clear = 0;
+    // A white glyph on nothing: a dark tile.
+    assert_eq!(crate::tile(&[clear, white, white, clear]), 0xFF3F_3E37);
+    // A coloured one, or nothing at all: a light tile.
+    assert_eq!(crate::tile(&[clear, red, red, white]), 0xFFF0_EFEB);
+    assert_eq!(crate::tile(&[clear, clear]), 0xFFF0_EFEB);
 }

@@ -1,0 +1,86 @@
+Slint 1.19.1's Android helper sends the keyboard's inset from two places:
+the decor's insets listener and the IME animation's onProgress. When the
+keyboard starts to open, Android gives the listener the animation's end
+state first (after onPrepare, before onStart), then onProgress from zero:
+the window was drawn once with the keyboard's whole height, its content
+jumping up a keyboard's height for a frame, then from nothing as the
+keyboard rose (POCO, 7 December). While an IME animation runs, the listener
+now sends the keyboard where the animation last drew it, and onEnd sends
+where it ended. scripts/android-apk lays it over the phone's build only.
+Drop it, and the lines there, with a Slint that does this itself.
+
+--- a/java/SlintAndroidJavaHelper.java
++++ b/java/SlintAndroidJavaHelper.java
+@@ -483,6 +483,12 @@
+ public class SlintAndroidJavaHelper {
+     private final Activity mActivity;
+     private final SlintInputView mInputView;
++    // While the keyboard animates, the decor's listener is given where it
++    // will end, before the first frame of its way there: sent on, the window
++    // was drawn once with the keyboard's whole height and then from nothing.
++    // Meanwhile the keyboard is sent as the animation last drew it.
++    private boolean mImeMoving;
++    private Insets mImeDrawn = Insets.NONE;
+ 
+     public SlintAndroidJavaHelper(Activity activity) {
+         mActivity = activity;
+@@ -496,7 +502,7 @@
+         mActivity.addContentView(mInputView, params);
+         View rootView = rootView();
+         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+-            rootView.setOnApplyWindowInsetsListener((v, insets) -> dispatchInsets(insets));
++            rootView.setOnApplyWindowInsetsListener((v, insets) -> dispatchInsets(insets, false));
+             // Attach the IME animation callback to the input view rather than the
+             // decor root: some OEM ROMs fail to render the IME surface when an
+             // animation callback is installed on the window's root view.
+@@ -504,9 +510,28 @@
+                     new WindowInsetsAnimation.Callback(
+                             WindowInsetsAnimation.Callback.DISPATCH_MODE_CONTINUE_ON_SUBTREE) {
+                         @Override
++                        public void onPrepare(WindowInsetsAnimation animation) {
++                            if ((animation.getTypeMask() & WindowInsets.Type.ime()) != 0) {
++                                mImeMoving = true;
++                            }
++                        }
++
++                        @Override
+                         public WindowInsets onProgress(WindowInsets insets,
+                                 List<WindowInsetsAnimation> runningAnimations) {
+-                            return dispatchInsets(insets);
++                            return dispatchInsets(insets, true);
++                        }
++
++                        @Override
++                        public void onEnd(WindowInsetsAnimation animation) {
++                            if ((animation.getTypeMask() & WindowInsets.Type.ime()) == 0) {
++                                return;
++                            }
++                            mImeMoving = false;
++                            WindowInsets now = rootView().getRootWindowInsets();
++                            if (now != null) {
++                                dispatchInsets(now, true);
++                            }
+                         }
+                     });
+         } else {
+@@ -538,7 +563,7 @@
+         return new Rect(safeArea.left, safeArea.top, safeArea.right, safeArea.bottom);
+     }
+ 
+-    private WindowInsets dispatchInsets(WindowInsets insets) {
++    private WindowInsets dispatchInsets(WindowInsets insets, boolean drawn) {
+         // The listener-supplied `insets` reflects what reaches the decor view
+         // AFTER any ancestor has consumed insets, so in edge-to-edge mode the
+         // system bars and the display cutout often arrive as zero. Read those
+@@ -547,6 +572,11 @@
+         // keyboard show/hide animates.
+         WindowMetrics metrics = mActivity.getWindowManager().getCurrentWindowMetrics();
+         Insets keyboard = insets.getInsets(WindowInsets.Type.ime());
++        if (drawn || !mImeMoving) {
++            mImeDrawn = keyboard;
++        } else {
++            keyboard = mImeDrawn;
++        }
+         sendInsets(metrics.getBounds(), safeArea(metrics.getWindowInsets()),
+                 new Rect(keyboard.left, keyboard.top, keyboard.right, keyboard.bottom));
+         return insets;

@@ -24,6 +24,8 @@ pub use scour_preview::{Look, Means, means, quicklook};
 /// The bytes themselves, for a face that sends them on.
 pub use scour_preview::{len_of, parse_range, text_near, whole_len, write_span};
 
+/// What an archive holds, listed.
+pub use scour_extract as extract;
 /// A file out of an archive, unpacked for as long as it is looked at.
 pub use scour_extract::member;
 /// What a file's name and first bytes say it is, in words.
@@ -32,6 +34,9 @@ pub use scour_filetype as filetype;
 pub use scour_flow as flow;
 /// Sound and video, played.
 pub use scour_media as media;
+/// The drawers of a picture and of an SVG by themselves, for a face that asks
+/// its system first: the phone.
+pub use scour_preview::{pages::svg_fitting, picture as drawn};
 /// What a sound or a video says of itself.
 pub use scour_tags as tags;
 /// The desktop's thumbnails and its icons.

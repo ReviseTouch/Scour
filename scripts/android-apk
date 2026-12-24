@@ -1,0 +1,172 @@
+#!/usr/bin/env bash
+# The phone's APK without Gradle (docs/ANDROID.md §2, §6): the Rust library
+# built by cargo-ndk, the manifest linked by aapt2 against the platform, the
+# library stored uncompressed and aligned to 16 KB pages, signed with the
+# debug key, and every step checked.
+#
+#   derle scripts/android-apk                  target/android/scour.apk
+#   scripts/android-apk --manifest-only        the manifest and the steps
+#                                              after it, with no library
+#
+# ABIS picks the libraries (default arm64-v8a, a phone's; x86_64 adds the
+# emulator's). CHANNEL=dev, the default, installs as "Scour (dev)" under
+# io.github.revisetouch.scour.dev, beside a released Scour and never over it;
+# CHANNEL=release is the manifest as written. PROFILE=dev builds faster, its debug info stripped from the
+# APK. ANDROID_HOME, NDK, BUILD_TOOLS and PLATFORM override where
+# the SDK's pieces are; `adb install -r target/android/scour.apk` installs it.
+set -euo pipefail
+
+root=$(cd "$(dirname "$0")/.." && pwd)
+sdk=${ANDROID_HOME:-$HOME/Android/Sdk}
+tools=$sdk/build-tools/${BUILD_TOOLS:-36.1.0}
+platform=$sdk/platforms/android-${PLATFORM:-37.0}/android.jar
+# r30 or newer: Skia's prebuilt library calls into a libc++ r28 does not have,
+# and the activity dies loading it. Not ANDROID_NDK_HOME's: on this machine it
+# names r28 for other projects. NDK overrides.
+export ANDROID_NDK_HOME=${NDK:-$sdk/ndk/30.0.16248370}
+if ! grep -qE '^Pkg.Revision = ([3-9][0-9]|[1-9][0-9]{2,})\.' "$ANDROID_NDK_HOME/source.properties"; then
+    echo "android-apk: NDK r30 or newer is needed, not $ANDROID_NDK_HOME" >&2
+    exit 1
+fi
+# Slint's backend compiles its Java helper against this; left to find one, it
+# reads no `android-37.0` folder and stops.
+export ANDROID_JAR=${ANDROID_JAR:-$platform}
+manifest=$root/apps/scour-android/android/AndroidManifest.xml
+out=$root/target/android
+stage=$out/stage
+
+rm -rf "$stage" "$out"/*.apk
+mkdir -p "$stage/lib"
+
+# Android 11, the first with access to all files; Android 17 the target.
+min=30
+target=37
+abis=${ABIS:-arm64-v8a}
+channel=${CHANNEL:-dev}
+profile=${PROFILE:-release}
+
+if [[ ${1:-} != --manifest-only ]]; then
+    targets=()
+    for abi in $abis; do targets+=(-t "$abi"); done
+    flag=--release
+    [[ $profile == dev ]] && flag=
+    # Slint's crates with a diff of ours laid over them, for the phone alone:
+    # the core with apps/scour-android/slint-touch-cancel.diff, the Android
+    # backend with slint-ime-animation.diff, the Skia renderer with
+    # slint-gpu-cache.diff. Each a copy beside the build,
+    # made again only when its diff or the version changes, so the build
+    # after it is not a full one. The patches rewrite Cargo.lock's entries;
+    # the file is put back.
+    meta=$(cd "$root" && cargo metadata --format-version 1 --filter-platform aarch64-linux-android)
+    mkdir -p "$out/slint"
+    cp "$root/Cargo.lock" "$out/slint/Cargo.lock"
+    trap 'cp "$out/slint/Cargo.lock" "$root/Cargo.lock"' EXIT
+    slint=()
+    lay_over() {
+        local name=$1 fix=$root/apps/scour-android/$2
+        local from
+        from=$(NAME=$name python3 -c 'import json,os,sys; print(next(p["manifest_path"] for p in json.load(sys.stdin)["packages"] if p["name"] == os.environ["NAME"]).rsplit("/", 1)[0])' <<< "$meta")
+        local patched=$out/slint/$name
+        local stamp
+        stamp="$(sha256sum < "$fix") $from"
+        if [[ $(cat "$patched.stamp" 2>/dev/null) != "$stamp" ]]; then
+            rm -rf "$patched"
+            cp -r "$from" "$patched"
+            chmod -R u+w "$patched"
+            patch -s -p1 -d "$patched" < "$fix"
+            echo "$stamp" > "$patched.stamp"
+        fi
+        slint+=(--config "patch.crates-io.$name.path=\"$patched\"")
+    }
+    lay_over i-slint-core slint-touch-cancel.diff
+    lay_over i-slint-backend-android-activity slint-ime-animation.diff
+    lay_over i-slint-renderer-skia slint-gpu-cache.diff
+    # Linked against the oldest Android it runs on, so no newer symbol slips in.
+    (cd "$root" && cargo ndk "${targets[@]}" -P $min -o "$stage/lib" build -p scour-android --lib $flag "${slint[@]}")
+    # The document reader, a program the service starts for PDF, legacy
+    # Office and e-mail. Android runs only what it put out of lib/<abi>, and
+    # puts out only what is named lib*.so.
+    (cd "$root" && cargo ndk "${targets[@]}" -P $min build -p scour-extractor --bin scour-extractor $flag "${slint[@]}")
+    strip=$(ls -d "$ANDROID_NDK_HOME"/toolchains/llvm/prebuilt/*/bin | head -1)/llvm-strip
+    built=release
+    [[ $profile == dev ]] && built=debug
+    for abi in $abis; do
+        so=$stage/lib/$abi/libscour_android.so
+        test -f "$so"
+        # cargo-ndk copies every shared library the build left, a dependency's
+        # own cdylib too (sevenz-rust2's, 8 MB); Scour's links nothing of them.
+        find "$stage/lib/$abi" -name '*.so' ! -name libscour_android.so -delete
+        case $abi in
+            arm64-v8a) triple=aarch64-linux-android ;;
+            armeabi-v7a) triple=armv7-linux-androideabi ;;
+            x86_64) triple=x86_64-linux-android ;;
+            x86) triple=i686-linux-android ;;
+        esac
+        reader=$stage/lib/$abi/libscour_extractor.so
+        cp "$root/target/$triple/$built/scour-extractor" "$reader"
+        if [[ $profile == dev ]]; then
+            "$strip" --strip-debug "$so" "$reader"
+        fi
+    done
+fi
+
+# The Java the manifest names — the picker's activity and the provider of the
+# files it gives — compiled against the platform and turned into the APK's
+# classes.dex. Java 8 bytecode, as Slint's own helper is built.
+java=$root/apps/scour-android/android/java
+mkdir -p "$stage/classes" "$stage/dex"
+javac -encoding UTF-8 -source 8 -target 8 -Xlint:-options -bootclasspath "$platform" \
+    -d "$stage/classes" $(find "$java" -name '*.java')
+classes=$(find "$stage/classes" -name '*.class')
+test -n "$classes"
+"$tools/d8" --release --min-api $min --lib "$platform" --output "$stage/dex" $classes
+test -f "$stage/dex/classes.dex"
+
+linked=$manifest
+if [[ $channel == dev ]]; then
+    linked=$stage/AndroidManifest.xml
+    # A provider's authority is unique on a phone: the dev build's are its own.
+    sed -e 's/package="io.github.revisetouch.scour"/package="io.github.revisetouch.scour.dev"/' \
+        -e 's/android:authorities="io.github.revisetouch.scour.files"/android:authorities="io.github.revisetouch.scour.dev.files"/' \
+        -e 's/android:authorities="io.github.revisetouch.scour.shelf"/android:authorities="io.github.revisetouch.scour.dev.shelf"/' \
+        -e 's/android:label="Scour"/android:label="Scour (dev)"/' "$manifest" > "$linked"
+    grep -q 'scour.dev"' "$linked" && grep -q 'Scour (dev)' "$linked" && grep -q 'scour.dev.files"' "$linked" && grep -q 'scour.dev.shelf"' "$linked"
+fi
+# The launcher icon: the foreground drawn once as an SVG, rasterised here for
+# every density (108 dp at 1x), compiled with the rest of res/.
+res=$stage/res
+rm -rf "$res"
+cp -r "$root/apps/scour-android/android/res" "$res"
+while read -r density px; do
+    mkdir -p "$res/mipmap-$density"
+    rsvg-convert -w "$px" -h "$px" "$root/apps/scour-android/android/icon-foreground.svg" \
+        -o "$res/mipmap-$density/ic_launcher_foreground.png"
+done <<'DENSITIES'
+mdpi 108
+hdpi 162
+xhdpi 216
+xxhdpi 324
+xxxhdpi 432
+DENSITIES
+"$tools/aapt2" compile --dir "$res" -o "$out/res.zip"
+"$tools/aapt2" link -o "$out/base.apk" --manifest "$linked" -I "$platform" \
+    --min-sdk-version $min --target-sdk-version $target "$out/res.zip"
+rm -f "$out/res.zip"
+
+cp "$out/base.apk" "$out/unaligned.apk"
+(cd "$stage/dex" && zip -q "$out/unaligned.apk" classes.dex)
+if compgen -G "$stage/lib/*/libscour_android.so" >/dev/null; then
+    # Stored, not deflated: the library is mapped from the APK in place.
+    (cd "$stage" && zip -q -0 -r "$out/unaligned.apk" lib)
+fi
+
+"$tools/zipalign" -f -P 16 4 "$out/unaligned.apk" "$out/aligned.apk"
+"$tools/zipalign" -c -P 16 4 "$out/aligned.apk"
+
+"$tools/apksigner" sign --ks "$HOME/.android/debug.keystore" --ks-pass pass:android \
+    --out "$out/scour.apk" "$out/aligned.apk"
+"$tools/apksigner" verify "$out/scour.apk"
+rm -f "$out/base.apk" "$out/unaligned.apk" "$out/aligned.apk"
+
+"$tools/aapt2" dump badging "$out/scour.apk" | grep -E "^(package|minSdkVersion|targetSdkVersion|uses-permission|native-code)"
+ls -l "$out/scour.apk"

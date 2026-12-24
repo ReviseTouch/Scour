@@ -1,0 +1,159 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The phone's app: Slint's NativeActivity around libscour_android.so, the
+     Rust library holding the window and the service. Three small Java
+     classes beside it for the file picker and the system's file chooser
+     (docs/ANDROID.md §12); the rest of §6's
+     come with the Gradle project. Built by scripts/android-apk. The
+     application id is provisional until chosen. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="io.github.revisetouch.scour"
+    android:versionCode="1"
+    android:versionName="0.2.0-alpha.14">
+
+    <!-- The storage read whole, to index it and to manage files in it. -->
+    <uses-permission android:name="android.permission.MANAGE_EXTERNAL_STORAGE" />
+    <!-- The address book, read and never written, when the person turns on
+         searching it; Android asks first. -->
+    <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <!-- The call log, read and never written, when the person chooses to see
+         who called; Android asks first. -->
+    <uses-permission android:name="android.permission.READ_CALL_LOG" />
+    <!-- Who sent the messages not yet read, and when — never their words —
+         when the person chooses to see who wrote; Android asks first. -->
+    <uses-permission android:name="android.permission.READ_SMS" />
+    <!-- Suggestions while typing, which a setting turns on; off by default. -->
+    <uses-permission android:name="android.permission.INTERNET" />
+    <!-- A timer typed into the query, `5m`, handed to the clock app; granted
+         at install, nothing is asked. -->
+    <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
+    <!-- Uninstall, from an application's sheet: the system asks. -->
+    <uses-permission android:name="android.permission.REQUEST_DELETE_PACKAGES" />
+
+    <!-- Every launchable activity, listed as a launcher lists them, without
+         QUERY_ALL_PACKAGES. -->
+    <queries>
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+    </queries>
+
+    <!-- Libraries put out on disk: the document reader is a program shipped
+         as lib/<abi>/libscour_extractor.so, and a program runs from a file.
+         No hardware drawing for the system's own views: the window is drawn
+         by Slint's own GL context, and the second one the system opened for
+         views that draw nothing held 14 MiB of the phone's memory
+         (heapprofd, 7 December). -->
+    <application
+        android:label="Scour"
+        android:icon="@mipmap/ic_launcher"
+        android:hasCode="true"
+        android:extractNativeLibs="true"
+        android:hardwareAccelerated="false"
+        android:theme="@style/Scour"
+        android:allowBackup="false">
+        <!-- A NativeActivity that keeps the system's start screen until its
+             first frame is drawn (Scour.java). -->
+        <activity
+            android:name="io.github.revisetouch.scour.Scour"
+            android:exported="false"
+            android:launchMode="singleTask"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density|uiMode|locale|layoutDirection">
+            <meta-data android:name="android.app.lib_name" android:value="scour_android" />
+        </activity>
+        <!-- Started by the name the activity had before it was a class of
+             ours, so the shortcuts on home screens still open it. The
+             library's name is given here too: NativeActivity reads it from
+             the component it was started by. -->
+        <activity-alias
+            android:name="android.app.NativeActivity"
+            android:targetActivity="io.github.revisetouch.scour.Scour"
+            android:exported="true">
+            <meta-data android:name="android.app.lib_name" android:value="scour_android" />
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+            <!-- May be chosen as the home app, in the system's settings and
+                 by the person alone: other apps' shortcuts are given to the
+                 home app only. Installing does not choose it. -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+        <!-- Another app asks for a file — a browser's upload, a mail's
+             attachment — and Scour is one of the choices: the same window,
+             searching, in a process of its own and in the asking app's task.
+             A tap gives the file back; Back gives nothing. -->
+        <activity
+            android:name="io.github.revisetouch.scour.Pick"
+            android:process=":pick"
+            android:exported="true"
+            android:windowSoftInputMode="adjustResize"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|keyboardHidden|keyboard|density|uiMode|locale|layoutDirection">
+            <meta-data android:name="android.app.lib_name" android:value="scour_android" />
+            <intent-filter>
+                <action android:name="android.intent.action.GET_CONTENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.OPEN_DOCUMENT" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.OPENABLE" />
+                <data android:mimeType="*/*" />
+            </intent-filter>
+            <!-- Media alone: the same action picks a contact or a number. -->
+            <intent-filter>
+                <action android:name="android.intent.action.PICK" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <data android:mimeType="image/*" />
+                <data android:mimeType="video/*" />
+                <data android:mimeType="audio/*" />
+                <data android:mimeType="vnd.android.cursor.dir/image" />
+                <data android:mimeType="vnd.android.cursor.dir/video" />
+                <data android:mimeType="vnd.android.cursor.dir/audio" />
+            </intent-filter>
+        </activity>
+        <!-- How many notifications each application has waiting, the number
+             on its icon: Android tells it to a listener the person allows
+             in the system's settings. Bound only while the window shows
+             (Bell.java); only the system may bind it. -->
+        <service
+            android:name="io.github.revisetouch.scour.Bell"
+            android:label="Scour"
+            android:exported="true"
+            android:permission="android.permission.BIND_NOTIFICATION_LISTENER_SERVICE">
+            <intent-filter>
+                <action android:name="android.service.notification.NotificationListenerService" />
+            </intent-filter>
+        </service>
+        <!-- The files a pick gives, by an address of Scour's own: not
+             exported, so only the app given one may read it, that one. -->
+        <provider
+            android:name="io.github.revisetouch.scour.Given"
+            android:authorities="io.github.revisetouch.scour.files"
+            android:exported="false"
+            android:grantUriPermissions="true" />
+        <!-- Scour as a place in the system's file chooser, beside the
+             phone's storage: what an app asking with OPEN_DOCUMENT is shown,
+             as the chooser offers no apps there. Only the system's chooser
+             may ask it; the asking app is given the files chosen. A process
+             of its own, as the library learns the application once. -->
+        <provider
+            android:name="io.github.revisetouch.scour.Shelf"
+            android:authorities="io.github.revisetouch.scour.shelf"
+            android:process=":shelf"
+            android:exported="true"
+            android:grantUriPermissions="true"
+            android:permission="android.permission.MANAGE_DOCUMENTS">
+            <intent-filter>
+                <action android:name="android.content.action.DOCUMENTS_PROVIDER" />
+            </intent-filter>
+        </provider>
+    </application>
+</manifest>

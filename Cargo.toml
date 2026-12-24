@@ -37,6 +37,9 @@ members = [
     "crates/scour-name",
     "crates/scour-openers",
     "crates/scour-apps",
+    "crates/scour-explorer",
+    "crates/scour-websearch",
+    "crates/scour-device",
     "crates/scour-sendto",
     "crates/scour-export",
     "crates/scour-settings",
@@ -56,6 +59,7 @@ members = [
     "apps/scour-web",
     "apps/scour-gui",
     "apps/scour-tui",
+    "apps/scour-android",
     "apps/scour-watch",
     "apps/scour-extractor",
     # A preview plugin: its own program, linked by no face.
@@ -118,6 +122,9 @@ scour-drag           = { path = "crates/scour-drag" }
 scour-name           = { path = "crates/scour-name" }
 scour-openers        = { path = "crates/scour-openers" }
 scour-apps           = { path = "crates/scour-apps" }
+scour-explorer       = { path = "crates/scour-explorer" }
+scour-websearch      = { path = "crates/scour-websearch" }
+scour-device         = { path = "crates/scour-device" }
 scour-sendto         = { path = "crates/scour-sendto" }
 scour-export        = { path = "crates/scour-export" }
 scour-settings      = { path = "crates/scour-settings" }

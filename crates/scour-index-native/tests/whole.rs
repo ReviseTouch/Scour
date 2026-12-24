@@ -4,6 +4,7 @@
 //! a generation sweep, a rebuild and a restart, every answer compared against
 //! [`scour_mock::brute_force`], which cannot take a shortcut.
 
+#[cfg(unix)]
 use std::os::unix::fs::PermissionsExt;
 
 use scour_core::{
@@ -1327,6 +1328,7 @@ fn saving_over_a_file_leaves_one_row_however_the_source_names_it() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_commit_that_cannot_be_written_keeps_what_it_was_carrying() {
     // The staged rows are lifted out of the buffer before anything is written

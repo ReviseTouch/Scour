@@ -214,6 +214,7 @@ mod tests {
         std::fs::remove_dir_all(&box_).ok();
     }
 
+    #[cfg(unix)]
     #[test]
     fn a_link_pointing_nowhere_still_holds_its_name() {
         let box_ = sandbox();

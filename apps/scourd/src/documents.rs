@@ -7,6 +7,7 @@ mod crypt;
 mod pool;
 
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
@@ -39,6 +40,11 @@ fn readers_version() -> u32 {
 pub struct Documents {
     pool: Pool,
     keep: RwLock<Option<Keep>>,
+    /// Files a search took from the kept text, and files it read for it —
+    /// documents, films' subtitles, databases: counted since the start, for
+    /// a face to tell one search's share.
+    from_kept: AtomicU64,
+    read_now: AtomicU64,
 }
 
 struct Keep {
@@ -74,13 +80,41 @@ impl Held {
     }
 }
 
-/// The extractor beside this program, if it was shipped.
+/// Named by an app that carries the service in its own process, as the
+/// phone does: there this program is the system's, and nothing is beside it.
+static NAMED: OnceLock<PathBuf> = OnceLock::new();
+
+/// Where the extractor is when it is not beside this program; set before the
+/// service starts, and only once.
+pub fn name_extractor(path: PathBuf) {
+    let _ = NAMED.set(path);
+}
+
+/// The extractor named, or beside this program, if it was shipped.
 fn extractor() -> Option<PathBuf> {
+    if let Some(path) = NAMED.get() {
+        return path.is_file().then(|| path.clone());
+    }
     let exe = std::env::current_exe().ok()?;
     let path = exe
         .parent()?
         .join(format!("scour-extractor{}", std::env::consts::EXE_SUFFIX));
     path.is_file().then_some(path)
+}
+
+/// How many extractors at once. A desktop keeps three quarters of its cores
+/// for what is at the desk. A phone's search inside is what the person is
+/// waiting on, and its four readers each hand documents over: on a
+/// 2311DRK48G (4 big cores, 4 small) the 202 PDF, DOC and XLS files of its
+/// storage took 50 s through one, 26 s through two, 19 s through three and
+/// 16 s through four, the same 50 s of CPU each time; eight took 12 s for a
+/// fifth more CPU and every core.
+fn extractors(cores: usize) -> usize {
+    if cfg!(target_os = "android") {
+        (cores / 2).clamp(1, 4)
+    } else {
+        (cores / 4).clamp(1, 4)
+    }
 }
 
 /// Started once; None when no extractor is installed, and documents are then
@@ -89,8 +123,10 @@ pub fn start(settings: &scour_settings::Settings, state_dir: &Path) -> Option<Ar
     let exe = extractor()?;
     let cores = std::thread::available_parallelism().map_or(2, |n| n.get());
     let documents = Arc::new(Documents {
-        pool: Pool::new(exe, (cores / 4).clamp(1, 4)),
+        pool: Pool::new(exe, extractors(cores)),
         keep: RwLock::new(None),
+        from_kept: AtomicU64::new(0),
+        read_now: AtomicU64::new(0),
     });
     documents.configure(settings, state_dir);
     let tidy = Arc::downgrade(&documents);
@@ -174,6 +210,21 @@ impl Documents {
         }
     }
 
+    /// Documents taken from the kept text and documents read, since the start.
+    pub fn taken(&self) -> (u64, u64) {
+        (
+            self.from_kept.load(Ordering::Relaxed),
+            self.read_now.load(Ordering::Relaxed),
+        )
+    }
+
+    /// The blocks opened for the searches before, let go of.
+    pub fn let_go(&self) {
+        if let Some(k) = self.keep.read().as_ref() {
+            k.store.let_go();
+        }
+    }
+
     /// Forget every kept text.
     pub fn forget(&self) -> std::io::Result<()> {
         match self.keep.read().as_ref() {
@@ -195,6 +246,8 @@ impl Documents {
     fn tidy(&self) {
         if let Some(k) = self.keep.read().as_ref() {
             let _ = k.store.flush();
+            // Five minutes on, the searches that opened them are over.
+            k.store.let_go();
             match k.store.compact() {
                 Ok(true) => {
                     scour_core::note!("scourd: documents' text written again without the dead")
@@ -317,6 +370,7 @@ impl Texts for Documents {
     fn kept(&self, doc: &Doc<'_>) -> Option<DocText> {
         let keep = self.keep.read();
         let kept = keep.as_ref()?.store.get(&key_of(doc), readers_version())?;
+        self.from_kept.fetch_add(1, Ordering::Relaxed);
         Some(doc_text(kept))
     }
 
@@ -333,11 +387,16 @@ impl Texts for Documents {
         };
         let keys: Vec<Key> = docs.iter().map(key_of).collect();
         k.store.get_each(&keys, readers_version(), |i, kept| {
+            if kept.is_some() {
+                self.from_kept.fetch_add(1, Ordering::Relaxed);
+            }
             each(i, kept.map(doc_text))
         });
     }
 
     fn keep(&self, doc: &Doc<'_>, text: &DocText) {
+        // A film's subtitles, a database's rows: read here, as `read` is.
+        self.read_now.fetch_add(1, Ordering::Relaxed);
         let kept = match text {
             DocText::Words(words) => Kept::Words(words.clone()),
             DocText::NoText => Kept::NoText,
@@ -352,6 +411,7 @@ impl Texts for Documents {
     }
 
     fn read(&self, doc: &Doc<'_>, bytes: &[u8]) -> DocText {
+        self.read_now.fetch_add(1, Ordering::Relaxed);
         let (text, kept) = match self.pool.extract(doc.extension, bytes) {
             Answer::Words(words) => {
                 let words = scour_extract::composed(&words);

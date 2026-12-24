@@ -50,6 +50,8 @@ struct MemSource {
     /// The roots this source claims and vouches for. More than one, because a real
     /// source has more than one and the defect only showed past the first root.
     roots: Vec<String>,
+    /// A count of changes kept across runs, like MediaStore's; `None` has none.
+    pulse: RwLock<Option<u64>>,
 }
 
 impl MemSource {
@@ -70,6 +72,7 @@ impl MemSource {
             retuned: Arc::new(RwLock::new(Vec::new())),
             has_rules: false,
             roots: vec!["/home/u".into()],
+            pulse: RwLock::new(None),
         })
     }
 
@@ -104,6 +107,7 @@ impl MemSource {
             retuned: Arc::new(RwLock::new(Vec::new())),
             has_rules: false,
             roots: vec!["/home/u".into()],
+            pulse: RwLock::new(None),
         })
     }
 
@@ -118,6 +122,14 @@ impl MemSource {
 impl Source for MemSource {
     fn id(&self) -> SourceId {
         SourceId(0)
+    }
+
+    fn pulse(&self) -> Option<u64> {
+        *self.pulse.read()
+    }
+
+    fn pulse_lasts(&self) -> bool {
+        self.pulse.read().is_some()
     }
 
     fn describe(&self) -> SourceInfo {
@@ -2007,6 +2019,76 @@ fn an_unwatched_source_without_a_pulse_converges_after_silent_changes() {
     );
 }
 
+/// A count of changes that survives a restart, read the same as when the last
+/// walk began, spares the start its walk; moved, it does not. A phone's storage
+/// was walked whole at every start for nothing.
+#[test]
+fn a_kept_pulse_that_has_not_moved_spares_the_start_its_walk() {
+    let dir = tempfile::tempdir().expect("index directory");
+    let kept = dir.path().join("walked-pulses");
+    let source = MemSource::unwatchable(vec![row("/home/u/a.txt"), row("/home/u/b.txt")]);
+    *source.pulse.write() = Some(7);
+    let start = |source: &Arc<MemSource>| {
+        let index =
+            Arc::new(NativeIndex::open_or_create(&dir.path().join("index")).expect("index"));
+        let engine = Engine::new(
+            vec![source.clone()],
+            index,
+            EngineOptions {
+                commit_interval: Duration::from_millis(50),
+                commit_idle: Duration::from_millis(50),
+                persist_every: Duration::from_millis(50),
+                lasting_file: Some(kept.clone()),
+                ..Default::default()
+            },
+        );
+        engine.cover_then_walk(true).expect("start");
+        engine
+    };
+    let written = || std::fs::read_to_string(&kept).unwrap_or_default();
+
+    let engine = start(&source);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while written() != "mem\t7\n" && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert_eq!(
+        written(),
+        "mem\t7\n",
+        "the walk's reading, once the index holds it"
+    );
+    drop(engine);
+    let walks = source.scans.load(Ordering::Relaxed);
+    assert_eq!(walks, 1);
+
+    let engine = start(&source);
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(
+        source.scans.load(Ordering::Relaxed),
+        walks,
+        "nothing moved, nothing walked"
+    );
+    let found = engine
+        .search("a.txt", SortKey::Modified, true, Page::new(0, 1))
+        .expect("search")
+        .total;
+    assert_eq!(found, 1, "and the rows are the last run's");
+    drop(engine);
+
+    *source.pulse.write() = Some(9);
+    let engine = start(&source);
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while source.scans.load(Ordering::Relaxed) == walks && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(25));
+    }
+    assert_eq!(
+        source.scans.load(Ordering::Relaxed),
+        walks + 1,
+        "moved, walked"
+    );
+    drop(engine);
+}
+
 #[test]
 fn shutdown_wakes_a_client_waiting_on_an_unchanged_index() {
     let f = fixture(0);
@@ -2575,6 +2657,8 @@ fn a_content_term_is_answered_by_reading_the_files_the_rest_names() {
 /// The index moving under a finished reading has it done again: a file
 /// changed, added or removed is answered as it now is, and a file that did
 /// not change is not opened again.
+// A file that cannot be opened is made with mode bits.
+#[cfg(unix)]
 #[test]
 fn a_reading_follows_the_index_and_opens_only_what_changed() {
     let files = tempfile::tempdir().expect("temp");

@@ -632,6 +632,8 @@ fn stat_cannot_be_walked_out_of_the_source() {
     std::fs::create_dir(&root).expect("mkdir");
     std::fs::write(root.join("icerde.txt"), b"benim").expect("write");
     // A link out of the tree, which is a thing home directories are full of.
+    // Making one on Windows takes a right a test may not have.
+    #[cfg(unix)]
     std::os::unix::fs::symlink("/etc", root.join("disari")).expect("symlink");
 
     let src = FsSource::new(SourceId(0), "kok", vec![root.clone()]);
@@ -645,17 +647,20 @@ fn stat_cannot_be_walked_out_of_the_source() {
             .is_err(),
         "climbing out with .. was answered"
     );
-    assert!(
-        src.stat(&format!("{}/disari/passwd", root.display()))
-            .is_err(),
-        "a symlink out of the tree was followed"
-    );
+    #[cfg(unix)]
+    {
+        assert!(
+            src.stat(&format!("{}/disari/passwd", root.display()))
+                .is_err(),
+            "a symlink out of the tree was followed"
+        );
 
-    // The link itself is still a row of its own: `stat` of it describes the link.
-    let link = src
-        .stat(&format!("{}/disari", root.display()))
-        .expect("the link is inside the source");
-    assert!(!link.is_dir, "the final symlink must not be followed");
+        // The link itself is still a row of its own: `stat` of it describes the link.
+        let link = src
+            .stat(&format!("{}/disari", root.display()))
+            .expect("the link is inside the source");
+        assert!(!link.is_dir, "the final symlink must not be followed");
+    }
 }
 
 #[test]
@@ -697,6 +702,7 @@ fn two_files_whose_names_are_not_utf8_are_two_entries() {
     }
 }
 
+#[cfg(unix)]
 #[test]
 fn a_directory_that_cannot_be_read_is_named_so_the_sweep_can_spare_it() {
     // A directory that loses its read permission after it was indexed still holds

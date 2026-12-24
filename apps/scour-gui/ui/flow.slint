@@ -302,28 +302,36 @@ export component SheetView inherits Rectangle {
             height: 30px;
             background: #f6f8fa;
             clip: true;
-            HorizontalLayout {
-                padding-left: 8px;
-                padding-top: 6px;
-                spacing: 2px;
-                alignment: start;
-                for name[i] in root.sheets: Rectangle {
-                    width: label.preferred-width + 20px;
-                    border-radius: 4px;
-                    border-width: 1px;
-                    border-color: #d0d7de;
-                    background: i == root.current ? #ffffff : #eaeef2;
-                    label := Text {
-                        text: name;
-                        font-size: 12px;
-                        font-weight: i == root.current ? 600 : 400;
-                        color: i == root.current ? Paper.ink : #57606a;
-                        horizontal-alignment: center;
-                        vertical-alignment: center;
-                    }
-                    TouchArea {
-                        mouse-cursor: pointer;
-                        clicked => { root.picked(i); }
+            // More sheets than fit are scrolled to.
+            Flickable {
+                width: parent.width;
+                height: parent.height;
+                content-width: max(self.width, tabs.preferred-width);
+                content-height: self.height;
+                tabs := HorizontalLayout {
+                    padding-left: 8px;
+                    padding-right: 8px;
+                    padding-top: 6px;
+                    spacing: 2px;
+                    alignment: start;
+                    for name[i] in root.sheets: Rectangle {
+                        width: label.preferred-width + 20px;
+                        border-radius: 4px;
+                        border-width: 1px;
+                        border-color: #d0d7de;
+                        background: i == root.current ? #ffffff : #eaeef2;
+                        label := Text {
+                            text: name;
+                            font-size: 12px;
+                            font-weight: i == root.current ? 600 : 400;
+                            color: i == root.current ? Paper.ink : #57606a;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                        }
+                        TouchArea {
+                            mouse-cursor: pointer;
+                            clicked => { root.picked(i); }
+                        }
                     }
                 }
             }

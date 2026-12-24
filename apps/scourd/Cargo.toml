@@ -8,6 +8,12 @@ license.workspace      = true
 repository.workspace   = true
 publish.workspace      = true
 
+# The service is a library with a thin program: the phone's app runs the
+# same service on threads of its own (`serve_here`), as docs/ANDROID.md §1
+# lays out. The program is unchanged by it.
+[lib]
+path = "src/lib.rs"
+
 [[bin]]
 name = "scourd"
 path = "src/main.rs"

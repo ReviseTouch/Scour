@@ -1,0 +1,23 @@
+[package]
+name        = "scour-explorer"
+description = "A file manager's model: panes, tabs, places kept, files copied, moved and binned"
+version.workspace      = true
+edition.workspace      = true
+rust-version.workspace = true
+license.workspace      = true
+repository.workspace   = true
+publish.workspace      = true
+
+[lints]
+workspace = true
+
+# **Nothing of Scour's** but `scour-archive`, so an archive is a folder like
+# any other. No drawing: a face draws the panes.
+[dependencies]
+scour-archive = { workspace = true }
+
+[target.'cfg(unix)'.dependencies]
+libc = { workspace = true }
+
+[dev-dependencies]
+tempfile = "3"

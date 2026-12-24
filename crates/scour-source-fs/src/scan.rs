@@ -116,7 +116,7 @@ impl Promises {
         answer.unwrap_or_else(|| Promises {
             traits: FsTraits::UNKNOWN,
             medium: crate::fs::Medium::Unknown,
-            probes: roots.iter().map(|_| crate::pulse::Probe::None).collect(),
+            probes: roots.iter().map(|_| crate::pulse::Probe::NONE).collect(),
             nested: Vec::new(),
             disk: roots.first().map(|r| format!("silent:{}", r.display())),
         })
@@ -381,6 +381,17 @@ impl Source for FsSource {
             }
         }
         any.then_some(folded)
+    }
+
+    /// Every root counted by the system's lasting count, and nothing folded in
+    /// beside it: a folded subvolume's number starts again at a remount.
+    fn pulse_lasts(&self) -> bool {
+        !self.probes.is_empty()
+            && self
+                .probes
+                .iter()
+                .all(|p| matches!(p, crate::pulse::Probe::Lasting))
+            && self.nested.is_empty()
     }
 
     fn caps(&self) -> Caps {

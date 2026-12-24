@@ -4794,8 +4794,977 @@ msgstr "Dosyalarım; sistemin, programların, önbelleklerin ve derlemelerin ken
 msgid "None of your files; {n} in the whole system."
 msgstr "Dosyalarında yok; tüm sistemde {n} sonuç var."
 
+msgid "{n} in the whole system"
+msgstr "tüm sistemde {n}"
+
 msgid "Show them (Enter)"
 msgstr "Onları göster (Enter)"
 
 msgid "more in the whole system"
 msgstr "sonuç daha tüm sistemde"
+
+# The phone's face (apps/scour-android).
+
+msgid "Web search"
+msgstr "Web'de arama"
+
+msgid "What a query sends to the web, and where."
+msgstr "Bir sorgunun web'e ne gönderdiği ve nereye."
+
+msgid "Search engine"
+msgstr "Arama motoru"
+
+msgid "The phone's search"
+msgstr "Telefonun araması"
+
+msgid "Suggestions while typing"
+msgstr "Yazarken öneriler"
+
+msgid "Every letter typed goes to {engine}."
+msgstr "Yazılan her harf şuraya gider: {engine}."
+
+msgid "{engine} offers no suggestions."
+msgstr "{engine} öneri sunmuyor."
+
+msgid "Search the web for “{words}”"
+msgstr "Web'de ara: “{words}”"
+
+msgid "With {engine}"
+msgstr "Arama: {engine}"
+
+msgid "Open {address}"
+msgstr "Aç: {address}"
+
+msgid "Tap to copy"
+msgstr "Kopyalamak için dokunun"
+
+msgid "App info"
+msgstr "Uygulama bilgisi"
+
+msgid "Uninstall"
+msgstr "Kaldır"
+
+# The phone's file manager (apps/scour-android/src/files.rs).
+
+msgid "Browse files"
+msgstr "Dosyalar"
+
+msgid "Bin"
+msgstr "Çöp"
+
+msgid "The bin is empty"
+msgstr "Çöp boş"
+
+msgid "Empty folder"
+msgstr "Boş klasör"
+
+msgid "OK"
+msgstr "Tamam"
+
+msgid "Allow access to all files"
+msgstr "Bütün dosyalara erişim izni ver"
+
+msgid "Without it, only the app's own files can be seen."
+msgstr "İzin olmadan yalnız uygulamanın kendi dosyaları görünür."
+
+msgid "{free} free of {total}"
+msgstr "{total} içinde {free} boş"
+
+msgid "To the bin"
+msgstr "Çöpe"
+
+msgid "More"
+msgstr "Diğer"
+
+msgid "Extract"
+msgstr "Çıkar"
+
+msgid "Paste here"
+msgstr "Buraya yapıştır"
+
+msgid "{n} to move"
+msgstr "{n} öge taşınacak"
+
+msgid "{n} to copy"
+msgstr "{n} öge kopyalanacak"
+
+msgid "New folder"
+msgstr "Yeni klasör"
+
+msgid "Add to bookmarks"
+msgstr "Yer imlerine ekle"
+
+msgid "Remove from bookmarks"
+msgstr "Yer imlerinden çıkar"
+
+msgid "What fills this folder"
+msgstr "Bu klasörü ne dolduruyor"
+
+msgid "Extract here"
+msgstr "Buraya çıkar"
+
+msgid "Show hidden files"
+msgstr "Gizli dosyaları göster"
+
+msgid "Hide hidden files"
+msgstr "Gizli dosyaları gizle"
+
+msgid "Sort by…"
+msgstr "Sırala…"
+
+msgid "Reverse order"
+msgstr "Ters sıra"
+
+msgid "Split the screen"
+msgstr "Ekranı böl"
+
+msgid "One pane"
+msgstr "Tek bölme"
+
+msgid "Empty the bin"
+msgstr "Çöpü boşalt"
+
+msgid "Compress to zip"
+msgstr "Zip olarak sıkıştır"
+
+msgid "Copy path"
+msgstr "Yolu kopyala"
+
+msgid "Restore"
+msgstr "Geri yükle"
+
+msgid "Delete for good"
+msgstr "Kalıcı olarak sil"
+
+msgid "Name of the new folder"
+msgstr "Yeni klasörün adı"
+
+msgid "New name"
+msgstr "Yeni ad"
+
+msgid "Name of the zip"
+msgstr "Zip dosyasının adı"
+
+msgid "Undo"
+msgstr "Geri al"
+
+msgid "The phone has not seen this file yet; tap it again in a moment."
+msgstr "Telefon bu dosyayı henüz görmedi; birazdan yeniden dokunun."
+
+msgid "Could not open: {why}"
+msgstr "Açılamadı: {why}"
+
+msgid "Could not do it: {why}"
+msgstr "Yapılamadı: {why}"
+
+msgid "the name is taken"
+msgstr "bu ad kullanılıyor"
+
+msgid "The bin cannot be opened."
+msgstr "Çöp açılamıyor."
+
+msgid "{n} moved to the bin"
+msgstr "{n} öge çöpe taşındı"
+
+msgid "{n} failed"
+msgstr "{n} öge başarısız"
+
+msgid "{n} restored"
+msgstr "{n} öge geri yüklendi"
+
+msgid "{n} deleted for good"
+msgstr "{n} öge kalıcı olarak silindi"
+
+msgid "{n} moved"
+msgstr "{n} öge taşındı"
+
+msgid "{n} copied"
+msgstr "{n} öge kopyalandı"
+
+msgid "{n} skipped"
+msgstr "{n} öge atlandı"
+
+msgid "stopped"
+msgstr "durduruldu"
+
+msgid "{n} extracted"
+msgstr "{n} dosya çıkarıldı"
+
+msgid "{name}: {n} files packed"
+msgstr "{name}: {n} dosya sıkıştırıldı"
+
+msgid "Compressing…"
+msgstr "Sıkıştırılıyor…"
+
+msgid "Copying…"
+msgstr "Kopyalanıyor…"
+
+msgid "Moving…"
+msgstr "Taşınıyor…"
+
+msgid "Extracting…"
+msgstr "Çıkarılıyor…"
+
+msgid "Weighing…"
+msgstr "Ölçülüyor…"
+
+# The capsules under the phone's query (apps/scour-android/src/capsules.rs).
+
+msgid "Search inside"
+msgstr "İçerikte ara"
+
+# The phone's status line, empty query's screen and settings
+# (apps/scour-android/src/lib.rs, found.rs).
+
+msgid "Internal"
+msgstr "Dahili"
+
+msgid "SD card"
+msgstr "SD kart"
+
+msgid "No access to files"
+msgstr "Dosyalara erişim izni yok"
+
+msgid "Allow"
+msgstr "İzin ver"
+
+msgid "{n} in the index"
+msgstr "dizinde {n} kayıt"
+
+msgid "The service is not answering"
+msgstr "Servis cevap vermiyor"
+
+msgid "Nothing found"
+msgstr "Sonuç yok"
+
+msgid "{n} found"
+msgstr "{n} sonuç"
+
+msgid "reading files"
+msgstr "dosyalar okunuyor"
+
+msgid "Recently changed"
+msgstr "Son değişenler"
+
+msgid "Tapping a found file"
+msgstr "Bulunan dosyaya dokununca"
+
+msgid "How Scour works"
+msgstr "Scour nasıl çalışır"
+
+# The phone's preview (apps/scour-android/src/peek.rs).
+
+msgid "Reading…"
+msgstr "Okunuyor…"
+
+msgid "the first {n} lines; open it for the rest"
+msgstr "ilk {n} satır; devamı için açın"
+
+msgid "the head of the file; open it for the rest"
+msgstr "dosyanın başı; devamı için açın"
+
+msgid "{n} items in the archive"
+msgstr "arşivde {n} öğe"
+
+msgid "1 page"
+msgstr "1 sayfa"
+
+msgid "{n} pages"
+msgstr "{n} sayfa"
+
+msgid "the first {n} shown; open it for the rest"
+msgstr "ilk {n} sayfa gösterildi; devamı için açın"
+
+# The phone's first screen (apps/scour-android/src/welcome.rs).
+
+msgid "Finds any file on this phone by its name, its kind or the words inside it, in a few milliseconds."
+msgstr "Bu telefondaki her dosyayı adıyla, türüyle ya da içindeki kelimelerle bulur; birkaç milisaniyede."
+
+msgid "Access to files"
+msgstr "Dosyalara erişim"
+
+msgid "Android lets an app read documents, downloads and photos only with one permission, all files access. Nothing of the files leaves the phone: the index is kept in the app's own folder. The network is used for one thing alone, web suggestions while typing, and they are off until turned on in the settings."
+msgstr "Android bir uygulamanın belgeleri, indirilenleri ve fotoğrafları okumasına tek bir izinle olanak verir: tüm dosyalara erişim. Dosyalardan hiçbir şey telefondan çıkmaz; dizin uygulamanın kendi klasöründe durur. İnternet tek bir iş için kullanılır, yazarken web önerileri için; bunlar ayarlardan açılana kadar kapalıdır."
+
+msgid "Access is given: every file the system lets an app read is in the index."
+msgstr "Erişim verildi: sistemin bir uygulamaya okuttuğu her dosya dizinde."
+
+msgid "What is read"
+msgstr "Neler okunur"
+
+msgid "The phone's storage and any card in it: every file's name, size and dates, and the text inside documents when a search asks for it. Android/data and Android/obb belong to other apps and stay closed to Scour."
+msgstr "Telefonun depolaması ve takılı kart: her dosyanın adı, boyutu ve tarihleri; bir arama isteyince belgelerin içindeki metin. Android/data ve Android/obb başka uygulamalarındır, Scour'a kapalı kalır."
+
+msgid "Try"
+msgstr "Deneyin"
+
+msgid "Start"
+msgstr "Başla"
+
+msgid "every PDF"
+msgstr "bütün PDF'ler"
+
+msgid "content:invoice"
+msgstr "content:fatura"
+
+msgid "files with the word inside them"
+msgstr "içinde bu kelime geçen dosyalar"
+
+msgid "pictures from the last seven days"
+msgstr "son yedi günün resimleri"
+
+msgid "files over 100 MB"
+msgstr "100 MB'tan büyük dosyalar"
+
+msgid "every app on the phone"
+msgstr "telefondaki bütün uygulamalar"
+
+msgid "Searching…"
+msgstr "Aranıyor…"
+
+msgid "reading inside: {n} files"
+msgstr "İçerik okunuyor: {n} dosya"
+
+msgid "stopped: {n} files read"
+msgstr "durduruldu: {n} dosya okundu"
+
+msgid "Go on"
+msgstr "Devam"
+
+msgid "{n} s"
+msgstr "{n} sn"
+
+msgid "Words to find inside files"
+msgstr "Dosyaların içinde aranacak kelime"
+
+msgid "left halfway: {n} files read"
+msgstr "yarıda kaldı: {n} dosya okundu"
+
+msgid "Recent searches"
+msgstr "Son aramalar"
+
+msgid "Remember searches"
+msgstr "Aramaları hatırla"
+
+msgid "Kept with the desktop's: opening a file or pressing Enter remembers the query."
+msgstr "Masaüstüyle ortak liste: bir dosya açılınca ya da Enter'a basılınca arama hatırlanır."
+
+msgid "Text of documents kept"
+msgstr "Belge metinleri önbelleği"
+
+msgid "Forget the kept text"
+msgstr "Önbelleği temizle"
+
+msgid "Off: every search inside reads the files again."
+msgstr "Kapalı: her içerik araması dosyaları yeniden okur."
+
+msgid "{n} documents kept, {size}: a second search inside them opens no file."
+msgstr "{n} belge saklı, {size}: ikinci aramada bu dosyalar yeniden açılmaz."
+
+msgid "Read ahead"
+msgstr "Önden oku"
+
+msgid "Documents are read before they are searched for, so the first search inside is as quick as the second: only while the phone charges and Scour is not in use."
+msgstr "Belgeler aranmadan önce okunur; içerikte ilk arama da ikincisi kadar hızlı olur. Yalnız telefon şarj olurken ve Scour kullanılmıyorken."
+
+msgid "While charging"
+msgstr "Şarjdayken"
+
+msgid "{n} from the kept text"
+msgstr "{n} önbellekten"
+
+msgid "{kept}/{all} from the kept text"
+msgstr "{kept}/{all} önbellekten"
+
+msgid "phone"
+msgstr "telefon"
+
+msgid "contact:"
+msgstr "kişi:"
+
+msgid "Contacts"
+msgstr "Kişiler"
+
+msgid "All contacts"
+msgstr "Tüm kişiler"
+
+msgid "Searching contacts is off"
+msgstr "Rehberde arama kapalı"
+
+msgid "Contacts may not be read yet"
+msgstr "Rehbere henüz izin verilmedi"
+
+msgid "Reading contacts…"
+msgstr "Rehber okunuyor…"
+
+msgid "{shown} of {n} people"
+msgstr "{shown} / {n} kişi"
+
+msgid "{n} people"
+msgstr "{n} kişi"
+
+msgid "Turn on"
+msgstr "Aç"
+
+msgid "People in the address book are found beside the files, by name, number, address or company. Read only: nothing is written, and nothing leaves the phone — not even with suggestions on."
+msgstr "Rehberdeki kişiler dosyaların yanında bulunur: adıyla, numarasıyla, e-postasıyla ya da şirketiyle. Yalnız okunur; hiçbir şey yazılmaz ve telefondan hiçbir şey çıkmaz — öneriler açıkken bile."
+
+msgid "Search contacts"
+msgstr "Rehberde ara"
+
+msgid "Scour can find people too, with the account each comes from. Android asks first; nothing is written, and nothing leaves the phone."
+msgstr "Scour kişileri de bulabilir, her birinin geldiği hesapla birlikte. Önce Android sorar; hiçbir şey yazılmaz, telefondan hiçbir şey çıkmaz."
+
+msgid "Off: the address book is not read."
+msgstr "Kapalı: rehber okunmaz."
+
+msgid "Not allowed. The app's page in the phone's settings gives it: Permissions, Contacts."
+msgstr "İzin verilmedi. Telefonun ayarlarında Scour'un sayfasından verilebilir: İzinler, Kişiler."
+
+msgid "Not allowed yet. Tapping On asks."
+msgstr "Henüz izin yok. Açık'a dokununca sorulur."
+
+msgid "No files"
+msgstr "Dosya yok"
+
+msgid "Not allowed. Tapping On asks once more."
+msgstr "İzin verilmedi. Açık'a dokununca bir kez daha sorulur."
+
+msgid "{n} people from {accounts} accounts."
+msgstr "{n} kişi, {accounts} hesaptan."
+
+msgid "Accounts"
+msgstr "Hesaplar"
+
+msgid "Numbers and addresses"
+msgstr "Numaralar ve adresler"
+
+msgid "Call {number}"
+msgstr "Ara: {number}"
+
+msgid "Send a message"
+msgstr "Mesaj gönder"
+
+msgid "Write on WhatsApp"
+msgstr "WhatsApp'ta yaz"
+
+msgid "Copy the number"
+msgstr "Numarayı kopyala"
+
+msgid "Write an e-mail"
+msgstr "E-posta yaz"
+
+msgid "Copy the address"
+msgstr "Adresi kopyala"
+
+msgid "Call"
+msgstr "Ara"
+
+msgid "Message"
+msgstr "Mesaj"
+
+msgid "Open in contacts"
+msgstr "Rehberde aç"
+
+msgid "All apps"
+msgstr "Uygulamalar"
+
+msgid "Applications"
+msgstr "Uygulamalar"
+
+msgid "{n} applications"
+msgstr "{n} uygulama"
+
+msgid "Installed"
+msgstr "Yüklenme"
+
+msgid "Last 7 days"
+msgstr "Son 7 gün"
+
+msgid "Last 30 days"
+msgstr "Son 30 gün"
+
+msgid "Last year"
+msgstr "Son bir yıl"
+
+msgid "Earlier"
+msgstr "Daha eski"
+
+# The phone's preview: the bar at its bottom.
+msgid "Open with"
+msgstr "Birlikte aç"
+
+# A button that hands a file to another app; "Share" alone is the report's column.
+msgid "Share…"
+msgstr "Paylaş"
+
+msgid "Show in folder"
+msgstr "Klasöründe göster"
+
+msgid "Search here"
+msgstr "Burada ara"
+
+# The phone's preview: the facts panel and what each kind says of itself.
+msgid "Info"
+msgstr "Bilgi"
+
+msgid "Taken"
+msgstr "Çekildiği tarih"
+
+msgid "Camera"
+msgstr "Cihaz"
+
+msgid "Resolution"
+msgstr "Çözünürlük"
+
+msgid "Exposure"
+msgstr "Pozlama"
+
+msgid "Codec"
+msgstr "Kodek"
+
+msgid "Frame rate"
+msgstr "Kare hızı"
+
+msgid "Bit rate"
+msgstr "Bit hızı"
+
+msgid "Recorded"
+msgstr "Kaydedildiği tarih"
+
+msgid "Title"
+msgstr "Başlık"
+
+msgid "Artist"
+msgstr "Sanatçı"
+
+msgid "Album"
+msgstr "Albüm"
+
+msgid "Genre"
+msgstr "Tür"
+
+msgid "Pages"
+msgstr "Sayfa sayısı"
+
+msgid "{n} fps"
+msgstr "{n} kare/sn"
+
+# The phone's player, when a film's frames cannot be read by the app.
+msgid "This file cannot be played here."
+msgstr "Bu dosya burada oynatılamıyor."
+
+msgid "Open in the system player"
+msgstr "Sistem oynatıcısıyla aç"
+
+# What a phone number is, as the address book says, beside it where a
+# person's row asks which number to call. "Other" is the kind's word above.
+msgid "Home"
+msgstr "Ev"
+
+msgid "Mobile"
+msgstr "Cep"
+
+msgid "Work"
+msgstr "İş"
+
+msgid "Fax"
+msgstr "Faks"
+
+msgid "Pager"
+msgstr "Çağrı cihazı"
+
+msgid "Main"
+msgstr "Ana"
+
+msgid "Work mobile"
+msgstr "İş cebi"
+
+msgid "In the clock"
+msgstr "Saat uygulamasında"
+
+msgid "Wi-Fi"
+msgstr "Wi-Fi"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Battery"
+msgstr "Pil"
+
+msgid "Display"
+msgstr "Ekran"
+
+msgid "Storage"
+msgstr "Depolama"
+
+msgid "Developer options"
+msgstr "Geliştirici seçenekleri"
+
+msgid "Airplane mode"
+msgstr "Uçak modu"
+
+msgid "Sound"
+msgstr "Ses"
+
+msgid "Accessibility"
+msgstr "Erişilebilirlik"
+
+msgid "Apps settings"
+msgstr "Uygulama ayarları"
+
+msgid "Network"
+msgstr "Ağ ve internet"
+
+msgid "Date and time"
+msgstr "Tarih ve saat"
+
+msgid "Security"
+msgstr "Güvenlik"
+
+msgid "Privacy"
+msgstr "Gizlilik"
+
+msgid "NFC"
+msgstr "NFC"
+
+msgid "VPN"
+msgstr "VPN"
+
+msgid "Default apps"
+msgstr "Varsayılan uygulamalar"
+
+msgid "Home app"
+msgstr "Ana ekran uygulaması"
+
+msgid "About phone"
+msgstr "Telefon hakkında"
+
+msgid "Shortcuts: make Scour the home app"
+msgstr "Kısayollar: Scour'u ana ekran yap"
+
+msgid "Pin to the strip"
+msgstr "Şeride sabitle"
+
+msgid "Unpin from the strip"
+msgstr "Şeritten kaldır"
+
+msgid "Tags"
+msgstr "Etiketler"
+
+msgid "Hide"
+msgstr "Gizle"
+
+msgid "Count in the history"
+msgstr "Geçmişe yeniden kat"
+
+msgid "Keep out of the history"
+msgstr "Geçmişe kaydetme"
+
+msgid "Name for {app}"
+msgstr "{app} için ad"
+
+msgid "Tags for {app}"
+msgstr "{app} için etiketler"
+
+msgid "Empty: its own name again."
+msgstr "Boş bırakılırsa kendi adına döner."
+
+msgid "Words apart; tag: finds them."
+msgstr "Kelimeler aralıklı; tag: ile bulunur."
+
+msgid "Hidden"
+msgstr "Gizlenenler"
+
+msgid "Kept out of the history"
+msgstr "Geçmişe kaydedilmeyenler"
+
+msgid "Bring back"
+msgstr "Geri al"
+
+msgid "Both"
+msgstr "İkisi"
+
+msgid "Recent"
+msgstr "Son"
+
+msgid "Frequent"
+msgstr "Sık"
+
+msgid "Frozen"
+msgstr "Dondur"
+
+msgid "History while nothing is typed"
+msgstr "Hiçbir şey yazılmamışken geçmiş"
+
+msgid "After the pinned. Frozen: as it stands, nothing more counted."
+msgstr "Sabitlenenlerden sonra. Dondur: olduğu gibi kalır, yeni açılışlar sayılmaz."
+
+msgid "Start a single app found"
+msgstr "Tek bulunan uygulamayı aç"
+
+msgid "Typing that leaves one app and nothing else starts it."
+msgstr "Yazdıkça tek bir uygulama kalır ve başka sonuç yoksa kendiliğinden açılır."
+
+msgid "Keyboard up at start"
+msgstr "Açılışta klavye açık"
+
+msgid "Turning sideways"
+msgstr "Yana çevirince"
+
+msgid "Large screens: a tablet or an opened foldable turns, a phone stays upright."
+msgstr "Büyük ekranda: tablet ya da açılmış katlanabilir yana döner, telefon dik kalır."
+
+msgid "Large screens"
+msgstr "Büyük ekranda"
+
+msgid "Notifications counted on icons"
+msgstr "Simgede bildirim sayısı"
+
+msgid "Only how many is read, never what a notification says."
+msgstr "Yalnız kaç tane olduğu okunur; bildirimin ne dediği okunmaz."
+
+msgid "Android has to allow it first: On opens that page."
+msgstr "Önce Android izin vermeli: Açık'a dokununca o sayfa açılır."
+
+msgid "What the strip shows, and the apps hidden or kept out of it; an app's own, from a long press on it."
+msgstr "Şeridin gösterdikleri, gizlenen ya da geçmişe katılmayan uygulamalar; bir uygulamanın kendi ayarları, üstüne uzun basınca."
+
+msgid "Your own…"
+msgstr "Kendi motorun…"
+
+msgid "Your own: {host}"
+msgstr "Kendi motorun: {host}"
+
+msgid "Your own search engine"
+msgstr "Kendi arama motorun"
+
+msgid "Its address, with %s where the words go."
+msgstr "Adresi; kelimelerin gireceği yerde %s olsun."
+
+msgid "Settings file"
+msgstr "Ayar dosyası"
+
+msgid "Write to the file"
+msgstr "Dosyaya yaz"
+
+msgid "Read from the file"
+msgstr "Dosyadan oku"
+
+msgid "Written."
+msgstr "Yazıldı."
+
+msgid "Could not be written."
+msgstr "Yazılamadı."
+
+msgid "Not a settings file of Scour's."
+msgstr "Bu bir Scour ayar dosyası değil."
+
+msgid "Read: the choices here are the file's."
+msgstr "Okundu: buradaki seçimler artık dosyadakiler."
+
+msgid "{file}, written {when}."
+msgstr "{file}, yazılma: {when}."
+
+msgid "{file}: none yet."
+msgstr "{file}: henüz yok."
+
+msgid "Reading it takes its choices; web suggestions and the address book stay as set here."
+msgstr "Okumak dosyadaki seçimleri alır; web önerileri ve rehber burada nasıl ayarlıysa öyle kalır."
+
+msgid "Calculation"
+msgstr "Hesap"
+
+msgid "Timer"
+msgstr "Sayaç"
+
+msgid "Phone number"
+msgstr "Telefon numarası"
+
+msgid "Web address"
+msgstr "Adres"
+
+msgid "Settings page"
+msgstr "Ayar sayfası"
+
+msgid "Files found"
+msgstr "Bulunan dosyalar"
+
+msgid "Set a {h} hr timer"
+msgstr "{h} saatlik sayaç kur"
+
+msgid "Set a {m} min timer"
+msgstr "{m} dakikalık sayaç kur"
+
+msgid "Set a {s} sec timer"
+msgstr "{s} saniyelik sayaç kur"
+
+msgid "Set a {h} hr {m} min timer"
+msgstr "{h} saat {m} dakikalık sayaç kur"
+
+msgid "Set a {h} hr {s} sec timer"
+msgstr "{h} saat {s} saniyelik sayaç kur"
+
+msgid "Set a {m} min {s} sec timer"
+msgstr "{m} dakika {s} saniyelik sayaç kur"
+
+msgid "Set a {h} hr {m} min {s} sec timer"
+msgstr "{h} saat {m} dakika {s} saniyelik sayaç kur"
+
+# The phone as another app's file picker (apps/scour-android/src/pick.rs).
+
+msgid "Choose a file"
+msgstr "Dosya seçin"
+
+msgid "Choose files"
+msgstr "Dosyaları seçin"
+
+msgid "Choose a file for {app}"
+msgstr "{app} için dosya seçin"
+
+msgid "Choose files for {app}"
+msgstr "{app} için dosyaları seçin"
+
+msgid "Choose"
+msgstr "Seç"
+
+msgid "1 file chosen"
+msgstr "1 dosya seçildi"
+
+msgid "{n} files chosen"
+msgstr "{n} dosya seçildi"
+
+msgid "Missed calls"
+msgstr "Cevapsız çağrılar"
+
+msgid "Missed"
+msgstr "Cevapsız"
+
+msgid "{n} times"
+msgstr "{n} kez"
+
+msgid "1 missed call"
+msgstr "1 cevapsız çağrı"
+
+msgid "{n} missed calls"
+msgstr "{n} cevapsız çağrı"
+
+msgid "See them in the phone app"
+msgstr "Telefon uygulamasında gör"
+
+msgid "Private number"
+msgstr "Gizli numara"
+
+msgid "Open the call log"
+msgstr "Arama kaydını aç"
+
+msgid "Who called"
+msgstr "Kim aradı"
+
+msgid "How many"
+msgstr "Kaç tane"
+
+msgid "Who called, how often and when, from the call log, until seen or called back. Read only; nothing leaves the phone."
+msgstr "Kim aradı, kaç kez ve ne zaman: arama kaydından, görülene ya da geri aranana kadar. Yalnız okunur; telefondan hiçbir şey çıkmaz."
+
+msgid "Not allowed yet. Tapping Who called asks."
+msgstr "Henüz izin verilmedi. Kim aradı'ya dokununca sorulur."
+
+msgid "Not allowed. Tapping Who called asks once more."
+msgstr "İzin verilmedi. Kim aradı'ya dokununca bir kez daha sorulur."
+
+msgid "Not allowed. The app's page in the phone's settings gives it: Permissions, Call logs."
+msgstr "İzin verilmedi. Telefon ayarlarında uygulamanın sayfasından verilir: İzinler, Arama kayıtları."
+
+msgid "How many, from the phone app's notification; who is not read."
+msgstr "Kaç tane olduğu, telefon uygulamasının bildiriminden; kimin aradığı okunmaz."
+
+msgid "Needs the notifications counted on icons, above."
+msgstr "Yukarıdaki simgede bildirim sayısı açık olmalı."
+
+msgid "Unread messages"
+msgstr "Okunmamış mesajlar"
+
+msgid "Unread message"
+msgstr "Okunmamış mesaj"
+
+msgid "{n} unread messages"
+msgstr "{n} okunmamış mesaj"
+
+msgid "1 unread message"
+msgstr "1 okunmamış mesaj"
+
+msgid "See them in the messaging app"
+msgstr "Mesajlar uygulamasında gör"
+
+msgid "Open the messages"
+msgstr "Mesajları aç"
+
+msgid "Who wrote"
+msgstr "Kim yazdı"
+
+msgid "Who wrote, how often and when, until read in the messaging app. Never the messages' words; nothing leaves the phone."
+msgstr "Kim yazdı, kaç mesaj ve ne zaman: mesajlar uygulamasında okunana kadar. Mesajların içeriği hiç okunmaz; telefondan hiçbir şey çıkmaz."
+
+msgid "Not allowed yet. Tapping Who wrote asks."
+msgstr "Henüz izin verilmedi. Kim yazdı'ya dokununca sorulur."
+
+msgid "Not allowed. Tapping Who wrote asks once more."
+msgstr "İzin verilmedi. Kim yazdı'ya dokununca bir kez daha sorulur."
+
+msgid "Not allowed. The app's page in the phone's settings gives it: Permissions, SMS."
+msgstr "İzin verilmedi. Telefon ayarlarında uygulamanın sayfasından verilir: İzinler, SMS."
+
+msgid "How many, from the messaging app's notification; who is not read."
+msgstr "Kaç tane olduğu, mesajlar uygulamasının bildiriminden; kimin yazdığı okunmaz."
+
+msgid "Notifications"
+msgstr "Bildirimler"
+
+msgid "Hotspot"
+msgstr "Erişim noktası"
+
+msgid "Data usage"
+msgstr "Veri kullanımı"
+
+msgid "Battery saver"
+msgstr "Pil tasarrufu"
+
+msgid "Do not disturb"
+msgstr "Rahatsız etmeyin"
+
+msgid "Accounts and sync"
+msgstr "Hesaplar ve eşitleme"
+
+msgid "Cast"
+msgstr "Ekran yansıtma"
+
+msgid "Night light"
+msgstr "Gece ışığı"
+
+msgid "Dark theme"
+msgstr "Karanlık tema"
+
+msgid "Wallpaper"
+msgstr "Duvar kağıdı"
+
+msgid "Extract to…"
+msgstr "Şuraya çıkart…"
+
+msgid "Archive's folder"
+msgstr "Arşivin klasörü"
+
+msgid "New folder {name}/"
+msgstr "Yeni klasör: {name}/"
+
+msgid "Custom folder…"
+msgstr "Özel klasör…"
+
+msgid "Folder strip in preview"
+msgstr "Önizlemede klasör şeridi"
+
+msgid "Shows the folder's other files along the bottom, with the open file centered."
+msgstr "Açılan dosyanın bulunduğu klasörü altta yatay şerit olarak gösterir; açık dosya ortada vurgulanır."
+
+msgid "By button"
+msgstr "Düğmeyle"

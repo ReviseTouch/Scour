@@ -87,6 +87,14 @@ impl Pulses {
         self.checked.elapsed() >= Self::EVERY
     }
 
+    /// The reading a source goes on from when it was not walked at the start:
+    /// the one the start compared, so a change after it is a move.
+    pub(crate) fn seed(&mut self, source: usize, reading: u64) {
+        if let Some(last) = self.last.get_mut(source) {
+            *last = Some(reading);
+        }
+    }
+
     /// A source that waits longer than its cost alone says: see
     /// [`scour_core::Source::patience`].
     pub(crate) fn be_patient(&mut self, source: usize, least: Duration) {

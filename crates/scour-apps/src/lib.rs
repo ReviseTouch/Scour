@@ -9,10 +9,17 @@
 mod runs;
 pub use runs::{Run, Runs, stamp};
 
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 mod linux;
-#[cfg(all(unix, not(target_os = "macos")))]
+#[cfg(all(unix, not(any(target_os = "macos", target_os = "android"))))]
 use linux as os;
+
+#[cfg(target_os = "android")]
+mod android;
+#[cfg(any(target_os = "android", test))]
+mod names;
+#[cfg(target_os = "android")]
+use android as os;
 
 #[cfg(target_os = "macos")]
 mod macos;
@@ -173,13 +180,17 @@ pub struct Action {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Start {
     /// A command line, already split; in a terminal when it has no window.
-    #[cfg_attr(not(all(unix, not(target_os = "macos"))), allow(dead_code))]
+    #[cfg_attr(
+        not(all(unix, not(any(target_os = "macos", target_os = "android")))),
+        allow(dead_code)
+    )]
     Words { words: Vec<String>, terminal: bool },
     /// A file the system starts as a double-click would: a program, a
     /// shortcut, a bundle. In its own folder.
     File(PathBuf),
-    /// A packaged Windows app, by its AUMID.
-    #[cfg_attr(not(windows), allow(dead_code))]
+    /// A packaged Windows app, by its AUMID; an Android activity, as
+    /// `package/class`.
+    #[cfg_attr(not(any(windows, target_os = "android")), allow(dead_code))]
     Packaged(String),
 }
 
@@ -187,6 +198,20 @@ pub(crate) enum Start {
 /// (and on Windows the shell) each time: ask once, off the drawing thread.
 pub fn installed() -> Vec<App> {
     os::installed()
+}
+
+/// When each application was first installed, in seconds since the epoch,
+/// by its package: the order a phone lists them in when asked for the
+/// newest. Only Android keeps it; elsewhere empty.
+pub fn first_installed() -> std::collections::HashMap<String, i64> {
+    #[cfg(target_os = "android")]
+    {
+        os::first_installed()
+    }
+    #[cfg(not(target_os = "android"))]
+    {
+        std::collections::HashMap::new()
+    }
 }
 
 /// The folders whose change means [`installed`] is worth reading again.
@@ -254,6 +279,62 @@ pub fn portable(path: &Path) -> Option<App> {
 /// the system has them, so closing Scour leaves it running.
 pub fn start(app: &App) -> std::io::Result<()> {
     os::start(&app.start, &app.id)
+}
+
+/// Android: the system's page about it — storage, permissions, force stop.
+#[cfg(target_os = "android")]
+pub fn details(app: &App) -> std::io::Result<()> {
+    os::details(&app.start)
+}
+
+/// Android: the system asks whether to remove it.
+#[cfg(target_os = "android")]
+pub fn uninstall(app: &App) -> std::io::Result<()> {
+    os::uninstall(&app.start)
+}
+
+/// Android: its own shortcuts as actions, started by [`start_action`];
+/// `None` while Scour is not the home app, to which alone they are given.
+#[cfg(target_os = "android")]
+pub fn shortcuts(app: &App) -> Option<Vec<Action>> {
+    os::shortcuts(&app.start)
+}
+
+/// Android: its manifest declares shortcuts, known without being the home
+/// app.
+#[cfg(target_os = "android")]
+pub fn declares_shortcuts(app: &App) -> bool {
+    os::declares_shortcuts(&app.start)
+}
+
+/// Android: the activities that answer an intent, as `package/class`.
+#[cfg(target_os = "android")]
+pub fn answering(action: &str, data: &str, category: &str) -> Vec<String> {
+    os::answering(action, data, category)
+}
+
+/// The tile an old-style icon is drawn on, as ARGB, from the icon's own
+/// pixels: dark under a light glyph, light under the rest, so a white glyph
+/// made for a dark ground is seen.
+#[cfg(any(test, target_os = "android"))]
+pub(crate) fn tile(argb: &[i32]) -> u32 {
+    const LIGHT: u32 = 0xFFF0_EFEB;
+    const DARK: u32 = 0xFF3F_3E37;
+    let (mut sum, mut n) = (0.0_f64, 0_u32);
+    for &p in argb {
+        let p = p as u32;
+        if p >> 24 < 128 {
+            continue;
+        }
+        let channel = |shift: u32| f64::from((p >> shift) & 0xFF) / 255.0;
+        sum += 0.2126 * channel(16) + 0.7152 * channel(8) + 0.0722 * channel(0);
+        n += 1;
+    }
+    if n > 0 && sum / f64::from(n) > 0.75 {
+        DARK
+    } else {
+        LIGHT
+    }
 }
 
 /// Start one of its actions.

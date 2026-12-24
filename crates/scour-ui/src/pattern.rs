@@ -149,6 +149,10 @@ pub fn pieces(input: &str) -> Vec<Piece> {
     if let Some(s) = start {
         tokens.push((s, chars.len()));
     }
+    let tokens: Vec<(usize, usize)> = tokens
+        .into_iter()
+        .flat_map(|(a, b)| inline_bangs(&chars, a, b))
+        .collect();
     let text = |(a, b): (usize, usize)| chars[a..b].iter().collect::<String>();
     // Glued as the search glues them: a lone `;`/`|` joins its neighbours, a
     // lone `!` the next, a leading or trailing one the neighbour on its side.
@@ -234,6 +238,28 @@ pub fn pieces(input: &str) -> Vec<Piece> {
             }
         })
         .collect()
+}
+
+/// `a!b` is two clauses, as the search splits it: `a` and `!b`. Not in a
+/// token that starts with a quote, not after `;` or `|`, and not a last `!`:
+/// `hello!` is a word.
+fn inline_bangs(chars: &[char], a: usize, b: usize) -> Vec<(usize, usize)> {
+    if chars[a] == '"' {
+        return vec![(a, b)];
+    }
+    let (mut out, mut from, mut quoted) = (Vec::new(), a, false);
+    for i in a..b {
+        match chars[i] {
+            '"' => quoted = !quoted,
+            '!' if !quoted && i > a && i + 1 < b && !matches!(chars[i - 1], ';' | '|') => {
+                out.push((from, i));
+                from = i;
+            }
+            _ => {}
+        }
+    }
+    out.push((from, b));
+    out
 }
 
 /// A `~` that makes a term forgiving: at a term's start, after `!`, `;`, `|`,
@@ -346,6 +372,21 @@ mod tests {
             ]
         );
         assert_eq!(shown("şirket"), vec![("şirket".into(), Word, vec![])]);
+        // A `!` glued to a word leaves out what follows it; a last one, or
+        // one after `;`, is no operator.
+        assert_eq!(
+            shown("müteferrika!osmanlı"),
+            vec![
+                ("müteferrika".into(), Word, vec![]),
+                ("!osmanlı".into(), Not, vec!['!']),
+            ]
+        );
+        assert_eq!(
+            shown("a;b!c"),
+            vec![("a;b".into(), Or, vec![';']), ("!c".into(), Not, vec!['!'])]
+        );
+        assert_eq!(shown("merhaba!"), vec![("merhaba!".into(), Word, vec![])]);
+        assert_eq!(shown(r#""a!b""#)[0].1, Phrase);
     }
 
     fn alts(input: &str) -> Vec<Vec<(String, bool, bool)>> {

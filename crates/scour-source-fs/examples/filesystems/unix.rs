@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 
 use scour_source_fs::fs::{FsTraits, medium_of, traits_of};
 
-fn main() {
+pub fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
     let dirs: Vec<PathBuf> = if args.is_empty() {
         writable_mounts()

@@ -19,6 +19,7 @@ fn a_home_is_somebody_s_and_what_programs_keep_in_it_is_not() {
             "/var/home/u/notlar.txt",
             "C:/Users/h/Documents/dilekçe.docx",
             "/storage/emulated/0/DCIM/Camera/IMG_1.jpg",
+            "/storage/1A2B-3C4D/DCIM/Camera/IMG_2.jpg",
         ],
     );
     all(

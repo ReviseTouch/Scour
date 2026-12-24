@@ -273,14 +273,20 @@ fn bound(command: &mut Command) {
     // SAFETY: between fork and exec only async-signal-safe calls are made.
     unsafe {
         command.pre_exec(|| {
-            // A Mac answers `EINVAL`; there [`wait`] does the measuring.
+            // Its address space; on Android the memory it writes, since the
+            // allocator there reserves 8 GB of address space at the start and
+            // dies under the bound. A Mac answers `EINVAL`; there [`wait`]
+            // does the measuring.
             #[cfg(not(target_os = "macos"))]
             {
                 let limit = libc::rlimit {
                     rlim_cur: MEMORY as _,
                     rlim_max: MEMORY as _,
                 };
+                #[cfg(not(target_os = "android"))]
                 libc::setrlimit(libc::RLIMIT_AS, &limit);
+                #[cfg(target_os = "android")]
+                libc::setrlimit(libc::RLIMIT_DATA, &limit);
             }
             libc::setpriority(libc::PRIO_PROCESS, 0, 10);
             Ok(())

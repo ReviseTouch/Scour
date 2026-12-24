@@ -1,5 +1,6 @@
 //! The public surface against real files in a temp directory.
 
+#[cfg(unix)]
 use std::path::PathBuf;
 
 use scour_grep::{Budget, File, Ground, Medium, Needle, Options, Outcome, Pattern, Scanner, Skip};

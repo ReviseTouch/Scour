@@ -35,6 +35,15 @@ fn waits() -> (Duration, Duration, bool) {
     }
 }
 
+/// The host's word on whether it may read now, beside the machine's load:
+/// a phone's app says "only on the charger".
+static ONLY_WHEN: std::sync::OnceLock<fn() -> bool> = std::sync::OnceLock::new();
+
+/// Named once, before the service starts.
+pub fn only_when(may: fn() -> bool) {
+    let _ = ONLY_WHEN.set(may);
+}
+
 /// Runs for the life of the service; costs one wake every five minutes.
 pub fn start(live: Arc<crate::live::Live>, kept: Arc<crate::handle::Kept>) {
     let _ = std::thread::Builder::new()
@@ -52,7 +61,10 @@ pub fn start(live: Arc<crate::live::Live>, kept: Arc<crate::handle::Kept>) {
                     continue;
                 }
                 let engine = live.engine();
-                if engine.idle_for() < idle || (mind_load && machine_busy()) {
+                if engine.idle_for() < idle
+                    || (mind_load && machine_busy())
+                    || ONLY_WHEN.get().is_some_and(|may| !may())
+                {
                     continue;
                 }
                 from = round(&engine, from);
