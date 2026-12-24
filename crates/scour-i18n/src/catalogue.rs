@@ -289,10 +289,19 @@ mod tests {
         for (k, _) in &saved {
             unsafe { std::env::remove_var(k) };
         }
-        // With none of them at all, a Mac's own choice is asked for.
+        // With none of them at all, a Mac's own choice is asked for, and on
+        // Windows the account's.
         #[cfg(target_os = "macos")]
         assert_eq!(system_language(), mac_language().expect("a Mac names one"));
+        #[cfg(windows)]
+        let account = windows_locale().expect("an account has one");
+        #[cfg(windows)]
+        assert_eq!(system_language(), account);
+        // `C` is English, but on Windows, where it says nothing at all.
         unsafe { std::env::set_var("LANG", "C") };
+        #[cfg(windows)]
+        assert_eq!(system_language(), account);
+        #[cfg(not(windows))]
         assert_eq!(system_language(), "en");
 
         for (k, v) in saved {

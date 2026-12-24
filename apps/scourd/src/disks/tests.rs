@@ -5,13 +5,34 @@ fn plan(c: &Config, v: &[Volume], s: &Settings, later: &HashSet<String>) -> Plan
     plan_for(false, c, v, s, later)
 }
 
+/// The home folder of whoever runs the tests: what the configuration's own
+/// default is, so a source on it is not a person's choice.
+fn home() -> PathBuf {
+    std::env::home_dir().expect("an account has a home")
+}
+
+/// A full path on the drive the home folder is on, where paths have one.
+fn at(path: &str) -> PathBuf {
+    match home().components().next() {
+        Some(std::path::Component::Prefix(drive)) => {
+            let mut full = drive.as_os_str().to_owned();
+            full.push(path);
+            full.into()
+        }
+        _ => path.into(),
+    }
+}
+
+/// The same as a volume and the settings spell it.
+fn said(path: &str) -> String {
+    scour_core::path::from_path(&at(path))
+}
+
 /// A Mac indexes the home folder and nothing more by itself: its disks are
 /// shown, and each is chosen or asked about.
 #[test]
 fn a_mac_indexes_the_home_folder_and_shows_its_disks() {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
-        return;
-    };
+    let home = home();
     let config = Config {
         sources: vec![SourceCfg {
             name: "home".into(),
@@ -44,7 +65,7 @@ fn a_mac_indexes_the_home_folder_and_shows_its_disks() {
     };
     let p = plan_for(true, &config, &mac, &chosen, &none);
     assert_eq!(names(&p), ["home", "uuid:data"]);
-    assert_eq!(p.sources[1].skip, [home, "/Volumes/Yedek".into()]);
+    assert_eq!(p.sources[1].skip, [home, at("/Volumes/Yedek")]);
     // The same sources with no disk found at all.
     let p = plan_for(true, &config, &[], &Settings::default(), &none);
     assert_eq!(names(&p), ["home"]);
@@ -53,7 +74,7 @@ fn a_mac_indexes_the_home_folder_and_shows_its_disks() {
 fn disk(id: &str, root: &str, kind: Kind) -> Volume {
     Volume {
         id: id.into(),
-        roots: vec![root.into()],
+        roots: vec![said(root)],
         kind,
         ..Volume::default()
     }
@@ -101,7 +122,7 @@ fn with_nothing_written_the_built_in_disks_are_indexed_and_the_rest_asked() {
     // `/` leaves `/mnt/depo` to its own source, and the two waiting alone.
     assert_eq!(
         p.sources[0].skip,
-        ["/mnt/depo", "/run/media/u/Yedek", "/srv/nas"].map(PathBuf::from)
+        ["/mnt/depo", "/run/media/u/Yedek", "/srv/nas"].map(at)
     );
     assert!(p.sources[1].skip.is_empty());
 }
@@ -129,7 +150,7 @@ fn a_no_takes_a_disk_out_a_yes_puts_one_in_and_later_stops_the_asking() {
     // A disk left out or not yet answered for is not walked through `/`.
     assert_eq!(
         p.sources[0].skip,
-        ["/run/media/u/Yedek", "/mnt/depo", "/srv/nas"].map(PathBuf::from)
+        ["/run/media/u/Yedek", "/mnt/depo", "/srv/nas"].map(at)
     );
     assert_eq!(p.asking(), 0);
 }
@@ -199,15 +220,16 @@ fn an_added_folder_is_indexed_unless_a_disk_already_is() {
     let settings = Settings {
         volumes_off: vec!["uuid:depo".into()],
         folders: vec![
-            "/mnt/depo/PROJELER".into(),
-            "/etc".into(),
+            said("/mnt/depo/PROJELER"),
+            said("/etc"),
             "relative/path".into(),
-            "/mnt/depo/PROJELER/inside".into(),
+            said("/mnt/depo/PROJELER/inside"),
         ],
         ..Settings::default()
     };
     let p = plan(&Config::default(), &machine(), &settings, &HashSet::new());
-    assert_eq!(names(&p), ["uuid:sys", "folder:/mnt/depo/PROJELER"]);
+    let added = folder_source(&said("/mnt/depo/PROJELER"));
+    assert_eq!(names(&p), ["uuid:sys", added.as_str()]);
 }
 
 /// This machine's own configuration: written by hand, so it is what is
@@ -218,12 +240,12 @@ fn sources_written_by_hand_are_kept_and_built_in_disks_wait_to_be_chosen() {
         sources: vec![
             SourceCfg {
                 name: "home".into(),
-                roots: vec!["/home/u".into()],
+                roots: vec![at("/home/u")],
                 ..SourceCfg::default()
             },
             SourceCfg {
                 name: "depo".into(),
-                roots: vec!["/mnt/depo".into()],
+                roots: vec![at("/mnt/depo")],
                 ..SourceCfg::default()
             },
         ],
@@ -243,7 +265,7 @@ fn sources_written_by_hand_are_kept_and_built_in_disks_wait_to_be_chosen() {
     assert_eq!(names(&p), ["home", "depo", "uuid:sys"]);
     assert_eq!(
         p.sources[2].skip,
-        ["/home/u", "/mnt/depo", "/run/media/u/Yedek", "/srv/nas"].map(PathBuf::from)
+        ["/home/u", "/mnt/depo", "/run/media/u/Yedek", "/srv/nas"].map(at)
     );
 }
 
@@ -251,9 +273,7 @@ fn sources_written_by_hand_are_kept_and_built_in_disks_wait_to_be_chosen() {
 /// folder is the old default source, apart, and `/` is the system's.
 #[test]
 fn the_home_folder_inside_the_system_disk_is_a_source_of_its_own() {
-    let Some(home) = std::env::var_os("HOME").map(PathBuf::from) else {
-        return;
-    };
+    let home = home();
     let config = Config {
         sources: vec![SourceCfg {
             name: "home".into(),

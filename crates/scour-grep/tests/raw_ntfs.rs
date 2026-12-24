@@ -76,6 +76,26 @@ fn scan(scanner: &Scanner, files: &[File], raw: &str) -> Vec<Outcome> {
     scanner.scan(files, &Budget::unlimited())
 }
 
+/// Whether `surefoot` can say where the volume keeps `$Secure:$SDS`, by which
+/// the asker's right to a file is checked: without it nothing is read raw. It
+/// follows the stream in `$Secure`'s own record, not one an attribute list
+/// spreads over others, as on a system disk with many descriptors.
+fn descriptors_are_followed(letter: char) -> bool {
+    use surefoot::mft::ReadAt;
+    let volume = surefoot::mft::open(&format!("{letter}:/")).unwrap();
+    let mut boot = vec![0u8; 4096];
+    volume.read_at(&mut boot, 0).unwrap();
+    let cluster = u64::from(u16::from_le_bytes([boot[0x0B], boot[0x0C]])) * u64::from(boot[0x0D]);
+    let mft = u64::from_le_bytes(boot[0x30..0x38].try_into().unwrap()) * cluster;
+    // A record is 2^-n bytes for a negative n, 1 or 4 KiB; `$Secure`'s is one
+    // of the first sixteen, which always lie together.
+    let record = 1usize << -i32::from(boot[0x40] as i8);
+    let mut first = vec![0u8; 16 * record];
+    volume.read_at(&mut first, mft).unwrap();
+    let at = surefoot::ntfs::SECURE as usize * record;
+    surefoot::ntfs::named_runs(&mut first[at..at + record], "$SDS").is_some()
+}
+
 #[test]
 fn raw_reading_answers_what_reading_the_files_does() {
     let temp = tempfile::tempdir().unwrap();
@@ -131,11 +151,13 @@ fn raw_reading_answers_what_reading_the_files_does() {
         .filter(|(o, f)| !matches!(o, Outcome::Found { .. }) && f.size != Some(0))
         .count();
     assert!(clean > 100, "clean {clean}");
-    assert!(
-        raw_scanner.read_raw() * 2 > clean,
-        "read raw {} of {clean}",
-        raw_scanner.read_raw()
-    );
+    let read = raw_scanner.read_raw();
+    if descriptors_are_followed(letter) {
+        assert!(read * 2 > clean, "read raw {read} of {clean}");
+    } else {
+        eprintln!("the volume {letter}: spreads `$SDS` over several records: all read as files");
+        assert_eq!(read, 0, "read raw with nobody's right to it checked");
+    }
 
     let _ = std::process::Command::new("icacls")
         .arg(&shut.path)

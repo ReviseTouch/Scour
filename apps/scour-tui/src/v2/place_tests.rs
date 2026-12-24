@@ -430,9 +430,16 @@ fn the_system_disk_just_chosen_reads_collapsed() {
     assert_eq!(app.caret, app.query.find(" rapor").unwrap());
     assert!(bar(&app).starts_with(" SCOUR ⛁ CACHY"), "{}", bar(&app));
 
-    // Typed into, the member is the person's letters again.
+    // Typed into, the member is the person's letters again. Which one is last
+    // goes by the full path, so by where this machine keeps the home folder.
+    let last = app.query[..app.caret]
+        .rsplit('|')
+        .next()
+        .unwrap()
+        .to_owned();
+    assert!(!bar(&app).contains(&last), "{}", bar(&app));
     key(&mut app, 'x');
-    assert!(bar(&app).contains("under:/varx"), "{}", bar(&app));
+    assert!(bar(&app).contains(&format!("{last}x")), "{}", bar(&app));
 }
 
 /// The sources read at start name a disk in the query line before the place

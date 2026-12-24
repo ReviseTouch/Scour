@@ -229,6 +229,6 @@ mod tests {
     fn a_program_that_is_not_installed_is_not_found() {
         assert!(!found("scour-a-program-nobody-has"));
         // Something every machine running these tests has.
-        assert!(found("sh") || found("cat"));
+        assert!(found(if cfg!(windows) { "cmd.exe" } else { "sh" }));
     }
 }

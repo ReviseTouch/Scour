@@ -37,33 +37,45 @@ fn a_batch_is_capped() {
     assert!(made.ready.is_empty());
 }
 
+/// The word that tells [`the_stand_in`] it was started by [`stand_in`].
+const STANDS_IN: &str = "scour-stand-in";
+
+/// A thumbnailer for any machine, with no shell to ask for: this test binary
+/// started again to run [`the_stand_in`] alone, which does what `told` says.
+fn stand_in(told: &[&str]) -> Vec<String> {
+    let me = std::env::current_exe().unwrap();
+    [
+        me.to_str().unwrap(),
+        "--exact",
+        "make::tests::the_stand_in",
+        STANDS_IN,
+    ]
+    .iter()
+    .chain(told)
+    .map(|s| s.to_string())
+    .collect()
+}
+
+/// Nothing of its own to test: what [`stand_in`] starts.
+#[test]
+fn the_stand_in() {
+    let args: Vec<String> = std::env::args().skip_while(|a| a != STANDS_IN).collect();
+    match args.get(1).map(String::as_str) {
+        Some("say") => std::fs::write(&args[2], args[3..].join("\n")).unwrap(),
+        Some("fail") => panic!("asked to"),
+        Some("hang") => std::thread::sleep(Duration::from_secs(300)),
+        _ => {}
+    }
+}
+
 #[test]
 fn a_percent_that_is_not_a_placeholder_survives() {
     // The substitution is not public, so a command records what it was given.
     let dir = tempfile::tempdir().unwrap();
     let out = dir.path().join("args");
-    let script = dir.path().join("say.sh");
-    std::fs::write(
-        &script,
-        format!("#!/bin/sh\nprintf '%s\\n' \"$@\" > {}\n", out.display()),
-    )
-    .unwrap();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::PermissionsExt;
-        std::fs::set_permissions(&script, std::fs::Permissions::from_mode(0o755)).unwrap();
-    }
-    let command: Vec<String> = vec![
-        script.to_string_lossy().into_owned(),
-        "%i".into(),
-        "%u".into(),
-        "%s".into(),
-        "%o".into(),
-        "100%%".into(),
-        "%z".into(),
-    ];
+    let to = out.to_str().unwrap();
     assert!(run(
-        &command,
+        &stand_in(&["say", to, "%i", "%u", "%s", "%o", "100%%", "%z"]),
         "/a/b c.png",
         Path::new("/tmp/out.png"),
         Maker::PATIENCE
@@ -86,7 +98,7 @@ fn a_hung_thumbnailer_is_killed() {
     let long = Duration::from_secs(300);
     let began = Instant::now();
     assert!(!run(
-        &["sleep".to_owned(), "300".to_owned()],
+        &stand_in(&["hang"]),
         "/a/b",
         Path::new("/tmp/x.png"),
         Duration::from_millis(200),
@@ -99,13 +111,13 @@ fn a_hung_thumbnailer_is_killed() {
 fn a_process_that_fails_is_not_a_picture() {
     let p = Maker::PATIENCE;
     assert!(run(
-        &["true".to_owned()],
+        &stand_in(&["succeed"]),
         "/a/b",
         Path::new("/tmp/x.png"),
         p
     ));
     assert!(!run(
-        &["false".to_owned()],
+        &stand_in(&["fail"]),
         "/a/b",
         Path::new("/tmp/x.png"),
         p

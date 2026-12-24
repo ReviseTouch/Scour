@@ -9,13 +9,14 @@ use scour_ipc::{Server, is_running};
 use scour_proto::{Outcome, Request, Response};
 
 /// A service that refuses `shutdown`, answers the rest, and counts what it is asked.
-fn serve(
-    #[cfg_attr(windows, allow(unused_variables))] dir: &tempfile::TempDir,
-) -> (String, Arc<AtomicU64>, Arc<AtomicBool>) {
-    #[cfg(windows)]
-    let addr = format!(r"\\.\pipe\scour-client-test-{}", std::process::id());
-    #[cfg(not(windows))]
-    let addr = dir.path().join("s.sock").to_string_lossy().into_owned();
+fn serve(dir: &tempfile::TempDir) -> (String, Arc<AtomicU64>, Arc<AtomicBool>) {
+    // A pipe has no directory: it is named after this one, so each test has its own.
+    let addr = if cfg!(windows) {
+        let own = dir.path().file_name().expect("a name").to_string_lossy();
+        format!(r"\\.\pipe\scour-client-test-{own}")
+    } else {
+        dir.path().join("s.sock").to_string_lossy().into_owned()
+    };
     let (calls, stop) = (
         Arc::new(AtomicU64::new(0)),
         Arc::new(AtomicBool::new(false)),
