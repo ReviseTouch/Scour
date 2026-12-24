@@ -11,6 +11,9 @@ use slint::ComponentHandle;
 /// them.
 pub(crate) const SIZES: [u32; 3] = [256, 1024, 4096];
 
+/// Maximum uncompressed size unpacked for `.zip` member preview, in megabytes.
+pub(crate) const ZIP_PREVIEW_SIZES: [u32; 4] = [4, 16, 64, 256];
+
 /// What the service said of its cache.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct Kept {
@@ -20,9 +23,15 @@ pub(crate) struct Kept {
     pub documents: u64,
     /// Compressed, on disk.
     pub disk: u64,
+    pub zip_preview_max_mb: u32,
 }
 
 fn ask() -> Option<Kept> {
+    let zip_preview_max_mb = match found::pool().call(Request::Settings {}) {
+        Ok(Response::Settings(s)) => s.zip_preview_max_mb,
+        _ => 0,
+    };
+    crate::archive_extract::set_preview_limit_mb(zip_preview_max_mb);
     match found::pool().call(Request::Texts {}) {
         Ok(Response::Texts {
             on,
@@ -37,6 +46,7 @@ fn ask() -> Option<Kept> {
             max_mb,
             documents,
             disk,
+            zip_preview_max_mb,
         }),
         _ => None,
     }
@@ -75,6 +85,36 @@ pub(crate) fn resize(w: &Phone, mb: u32) {
             },
         });
         let _ = weak.upgrade_in_event_loop(|w| load(&w));
+    });
+}
+
+/// Maximum uncompressed size unpacked for `.zip` member preview, in megabytes.
+pub(crate) fn set_zip_preview_max(w: &Phone, mb: u32) {
+    let stored = if mb == 16 { 0 } else { mb };
+    crate::archive_extract::set_preview_limit_mb(stored);
+    let weak = w.as_weak();
+    std::thread::spawn(move || {
+        let _ = found::pool().call(Request::SetSettings {
+            change: scour_settings::Change {
+                zip_preview_max_mb: Some(stored),
+                ..Default::default()
+            },
+        });
+        let _ = weak.upgrade_in_event_loop(|w| load(&w));
+    });
+}
+
+/// Sync the `.zip` preview size limit from the service once it is listening.
+pub(crate) fn sync_limits() {
+    std::thread::spawn(move || {
+        let start = std::time::Instant::now();
+        while start.elapsed() < PATIENCE {
+            if let Ok(Response::Settings(s)) = found::pool().call(Request::Settings {}) {
+                crate::archive_extract::set_preview_limit_mb(s.zip_preview_max_mb);
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(250));
+        }
     });
 }
 

@@ -5,7 +5,7 @@
 //! same file. A row shows its kind's icon until its picture comes.
 //!
 //! What was made is also kept on disk, in the app's cache, as small WebPs
-//! (`scour_thumbs::kept`): the next start reads it back rather than asking
+//! (`scour_show::thumbs::kept`): the next start reads it back rather than asking
 //! the system to make it again. A file changed is made again; past
 //! [`KEPT_CAP`] the pictures read least lately go.
 
@@ -50,14 +50,49 @@ pub(crate) fn from(hit: &Hit) -> Option<From> {
         Kind::Video => Some(From::Media(Media::Video)),
         Kind::Audio => Some(From::Media(Media::Audio)),
         _ if ext == "pdf" => Some(From::Pdf),
+        _ if ext == "svg" || scour_show::drawn::draws(Path::new(&hit.path)) => {
+            Some(From::Media(Media::Image))
+        }
         _ => None,
     }
 }
 
-/// A picture made by `from`, `edge` pixels on its longer side.
+/// Pure-Rust picture decoder used immediately when Android's system decoder
+/// lacks a codec (JPEG XL, PSD, SVG/SVGZ, EXR, HDR, RAW, metafiles, etc.).
+pub(crate) fn fallback_picture(path: &Path, edge: u32) -> Option<Picture> {
+    let page = scour_show::drawn::draw(path, edge).or_else(|| {
+        let svg = path
+            .extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("svg"));
+        svg.then(|| scour_show::svg_fitting(path, edge)).flatten()
+    })?;
+    Some(Picture {
+        width: page.width,
+        height: page.height,
+        rgba: page.rgba,
+    })
+}
+
+/// Pure-Rust first-frame video decoder used immediately when Android's
+/// `MediaMetadataRetriever` cannot read the container or codec.
+pub(crate) fn fallback_video_frame(path: &Path, edge: u32) -> Option<Picture> {
+    let f = scour_show::media::first_frame(path, edge)?;
+    Some(Picture {
+        width: f.width,
+        height: f.height,
+        rgba: f.rgba,
+    })
+}
+
+/// A picture made by `from`, `edge` pixels on its longer side: system decoder
+/// first, pure-Rust decoder immediately on failure.
 pub(crate) fn make(path: &Path, from: From, edge: u32) -> Option<Picture> {
     match from {
-        From::Media(m) => scour_device::picture_of(path, m, edge),
+        From::Media(Media::Image) => scour_device::picture_of(path, Media::Image, edge)
+            .or_else(|| fallback_picture(path, edge)),
+        From::Media(Media::Video) => scour_device::picture_of(path, Media::Video, edge)
+            .or_else(|| fallback_video_frame(path, edge)),
+        From::Media(Media::Audio) => scour_device::picture_of(path, Media::Audio, edge),
         // A page is taller than a row's square, and its head is what says
         // what it is: the top of it, as wide as it is.
         From::Pdf => scour_device::pdf_page(path, 0, edge).map(|mut p| {
@@ -71,17 +106,17 @@ pub(crate) fn make(path: &Path, from: From, edge: u32) -> Option<Picture> {
 
 /// The store on disk, opened at its first use.
 #[cfg(target_os = "android")]
-fn kept() -> &'static scour_thumbs::kept::Kept {
-    static KEPT: std::sync::OnceLock<scour_thumbs::kept::Kept> = std::sync::OnceLock::new();
+fn kept() -> &'static scour_show::thumbs::kept::Kept {
+    static KEPT: std::sync::OnceLock<scour_show::thumbs::kept::Kept> = std::sync::OnceLock::new();
     KEPT.get_or_init(|| {
-        scour_thumbs::kept::Kept::new(scour_device::cache().join("thumbs"), KEPT_CAP)
+        scour_show::thumbs::kept::Kept::new(scour_device::cache().join("thumbs"), KEPT_CAP)
     })
 }
 
 /// The picture kept of `path` as the file is now; else made, and kept.
 #[cfg(target_os = "android")]
 fn kept_or_made(path: &Path, from: From) -> Option<Picture> {
-    use scour_thumbs::kept::Found;
+    use scour_show::thumbs::kept::Found;
     let Ok(meta) = std::fs::metadata(path) else {
         return make(path, from, EDGE);
     };
@@ -191,6 +226,7 @@ impl Thumbs {
 
     /// Every picture let go of but what the rows on the screen hold: the
     /// app is out of sight. What could not be pictured stays known.
+    #[cfg(target_os = "android")]
     pub fn let_go(&mut self) {
         self.made.retain(|_, i| i.size().width == 0);
         self.order.clear();

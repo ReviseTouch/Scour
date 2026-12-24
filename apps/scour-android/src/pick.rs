@@ -210,8 +210,7 @@ fn label(w: &Phone) {
 /// is asked for, chosen or let go where more may be. A folder is searched
 /// in, as its preview's "Search here" does.
 pub(crate) fn tapped(w: &Phone, at: usize) {
-    let Some(Some((hit, many))) =
-        with(|s| Some((s.hits.get(at)?.clone(), s.pick.as_ref()?.asked.many)))
+    let Some(Some((hit, many))) = with(|s| Some((s.list.hit_at(at)?, s.pick.as_ref()?.asked.many)))
     else {
         return;
     };
@@ -229,11 +228,14 @@ pub(crate) fn tapped(w: &Phone, at: usize) {
     }
     with(|s| {
         let Some(p) = s.pick.as_mut() else { return };
-        if let Some(i) = p.chosen.iter().position(|c| *c == path) {
-            p.chosen.remove(i);
-        } else {
-            p.chosen.push(path);
+        let was = p.chosen.iter().position(|c| *c == path);
+        match was {
+            Some(i) => {
+                p.chosen.remove(i);
+            }
+            None => p.chosen.push(path),
         }
+        s.list.choose(&hit.path, was.is_none());
     });
     if w.get_page() == 3 {
         crate::peek::close(w);
@@ -267,7 +269,12 @@ fn give_these(w: &Phone, paths: &[PathBuf]) {
     if searched {
         crate::past::remember(w);
     }
-    if let Err(e) = scour_device::give(paths, document) {
+    // A file inside an archive is given as itself, unpacked.
+    let paths: Vec<PathBuf> = paths
+        .iter()
+        .map(|p| crate::archive_extract::staged_open_path(&p.to_string_lossy()))
+        .collect();
+    if let Err(e) = scour_device::give(&paths, document) {
         eprintln!("scour: the files were not given: {e}");
         return;
     }

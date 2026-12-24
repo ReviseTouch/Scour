@@ -95,7 +95,7 @@ fn found(query: &str, types: &str) -> Option<Vec<String>> {
     };
     let until = Instant::now() + PATIENCE;
     loop {
-        let answer = crate::found::search_up_to(query.clone(), "", ROWS);
+        let answer = crate::found::search_up_to(&query, "", ROWS);
         if answer.answered {
             return Some(
                 answer

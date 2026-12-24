@@ -8,7 +8,9 @@ use scour_ui::query;
 
 /// The kinds offered, in the order shown: what a phone holds most. Labels
 /// are the desktop rail's (`lens::kind_label`).
-pub(crate) const KINDS: &[&str] = &["doc", "image", "video", "audio", "archive", "folder"];
+pub(crate) const KINDS: &[&str] = &[
+    "doc", "image", "video", "audio", "archive", "package", "folder",
+];
 
 /// The extensions the extension sheet offers, four to a row: a phone's
 /// documents, pictures, sound and video, and what packs them.

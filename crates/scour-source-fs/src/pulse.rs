@@ -167,6 +167,11 @@ pub enum Probe {
     Os(linux::Probe),
 }
 
+impl Probe {
+    /// Nothing to ask: a disk that did not answer when its source was made.
+    pub const NONE: Probe = Probe::Os(linux::Probe::None);
+}
+
 /// A count the system keeps of the changes under a volume's top, and keeps
 /// across restarts — Android's MediaStore generation, asked of the platform by
 /// the app, which this crate cannot reach. `None` for a root it does not keep.

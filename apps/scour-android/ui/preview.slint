@@ -8,8 +8,13 @@
 // one shows where it is in a bar that is dragged. Rust fills the `Peek`
 // global and answers its callbacks.
 
+import { ListView } from "std-widgets.slint";
 import { Theme } from "../../scour-gui/ui/theme.slint";
+import { FlowView, SheetView } from "../../scour-gui/ui/flow.slint";
+import { FlowRow, FlowCell, GridCellView, GridRowView } from "../../scour-gui/ui/types.slint";
 import { Glyph, IconButton } from "parts.slint";
+import { KindIcon } from "files.slint";
+export { FlowRow, FlowCell, GridCellView, GridRowView } from "../../scour-gui/ui/types.slint";
 
 // Two taps in one place, close together. A touch on Android never counts
 // its clicks, so `double-clicked` never comes: each tap that did not move
@@ -81,6 +86,31 @@ export struct RailPage {
 export struct Act {
     icon: string,
     label: string,
+}
+
+// One row of an archive's collapsible folder-explorer tree.
+export struct ArchiveItem {
+    name: string,
+    detail: string,
+    depth: int,
+    dir: bool,
+    open: bool,
+    may-open: bool,
+    badge: string,
+    tint: brush,
+    checked: bool,
+    partial: bool,
+}
+
+// One virtualized card of the open file's sibling strip along the bottom.
+export struct DirSlot {
+    idx: int,
+    name: string,
+    dir: bool,
+    badge: string,
+    tint: brush,
+    thumb: image,
+    thumbed: bool,
 }
 
 export global Peek {
@@ -160,6 +190,43 @@ export global Peek {
     in property <float> film-share: 0.5625;
     in property <string> cannot-play;
     in property <string> system-said;
+    // An archive or ZIP-based file browsed as folders.
+    in property <[ArchiveItem]> archive-items;
+    in property <bool> can-archive;
+    in property <bool> archiving;
+    in property <bool> archive-can-extract;
+    in property <bool> archive-can-preview;
+    in property <bool> archive-has-selection;
+    in property <bool> archive-all-checked;
+    in property <string> archive-clear-label;
+    in property <string> archive-extract-label;
+    in property <bool> archive-extracting;
+    in property <float> archive-progress;
+    in property <string> archive-status;
+    in property <string> archive-stop-label;
+    in property <string> archive-open-label;
+    in property <string> archive-done-dir;
+    in property <bool> archive-dest-open;
+    in property <string> archive-dest-title;
+    in property <[Fact]> archive-dests;
+    // Virtualized sibling strip of the open file's folder.
+    in property <bool> dir-on;
+    in property <[DirSlot]> dir-slots;
+    in property <int> dir-rows;
+    in property <int> dir-slot-from;
+    in property <int> dir-now: -1;
+    in property <int> dir-turn;
+    // Rich flowing document or workbook (EPUB, DOCX, ODT, XLSX, PPTX, …).
+    in property <[FlowRow]> flow-rows;
+    in property <[float]> flow-marks;
+    in property <int> flow-goto: -1;
+    in property <bool> flow-deck;
+    in property <bool> flow-book;
+    in property <[string]> flow-sheets;
+    in property <int> flow-sheet;
+    in property <[GridRowView]> flow-grid;
+    in property <[GridCellView]> flow-grid-head;
+    in property <length> flow-grid-width;
 
     callback back();
     callback prev();
@@ -178,6 +245,21 @@ export global Peek {
     callback full-screen();
     callback system-player();
     callback fact-link(string);
+    callback archive-toggle(int);
+    callback toggle-archive();
+    callback archive-check(int);
+    callback archive-check-all();
+    callback archive-clear-checks();
+    callback archive-extract-asked();
+    callback archive-extract-one(int);
+    callback archive-preview-one(int);
+    callback archive-dest-picked(int);
+    callback archive-dest-close();
+    callback archive-extract-stop();
+    callback archive-extract-open-dir();
+    callback dir-moved(int, int);
+    callback dir-pick(int);
+    callback flow-pick-sheet(int);
 }
 
 component FactList inherits VerticalLayout {
@@ -842,6 +924,17 @@ export component PreviewPage inherits Rectangle {
                         }
                     }
                 }
+                if Peek.can-archive: VerticalLayout {
+                    alignment: center;
+                    IconButton {
+                        commands: Peek.archiving
+                            ? "M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8zM14 2v6h6"
+                            : "M3 6h6l2 2h10v11H3z";
+                        clicked => {
+                            Peek.toggle-archive();
+                        }
+                    }
+                }
                 VerticalLayout {
                     alignment: center;
                     IconButton {
@@ -1212,6 +1305,367 @@ export component PreviewPage inherits Rectangle {
                     at <=> text-view.content-y;
                 }
             }
+            // Rich flowing e-book, document, slide deck, or spreadsheet workbook.
+            if Peek.shape == 8: VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                if !Peek.flow-book: FlowView {
+                    vertical-stretch: 1;
+                    rows: Peek.flow-rows;
+                    marks: Peek.flow-marks;
+                    goto: Peek.flow-goto;
+                    deck: Peek.flow-deck;
+                    em: 14.5px;
+                }
+                if Peek.flow-book: SheetView {
+                    vertical-stretch: 1;
+                    sheets: Peek.flow-sheets;
+                    current: Peek.flow-sheet;
+                    rows: Peek.flow-grid;
+                    head: Peek.flow-grid-head;
+                    grid-width: Peek.flow-grid-width;
+                    marks: Peek.flow-marks;
+                    goto: Peek.flow-goto;
+                    picked(i) => {
+                        Peek.flow-pick-sheet(i);
+                    }
+                }
+                if Peek.note != "": Rectangle {
+                    height: 30px;
+                    background: Theme.panel;
+                    Rectangle {
+                        y: 0;
+                        height: Theme.hair;
+                        background: Theme.line;
+                    }
+                    Text {
+                        x: 12px;
+                        width: parent.width - 24px;
+                        height: parent.height;
+                        text: Peek.note;
+                        font-size: 12px;
+                        color: Theme.ink-3;
+                        horizontal-alignment: center;
+                        vertical-alignment: center;
+                        overflow: elide;
+                    }
+                }
+            }
+            // An archive or ZIP-based package as a collapsible folder tree with selective extraction.
+            if Peek.shape == 7: VerticalLayout {
+                width: parent.width;
+                height: parent.height;
+                if Peek.archive-items.length > 0: Rectangle {
+                    height: 44px;
+                    background: Theme.panel;
+                    HorizontalLayout {
+                        padding-left: 10px;
+                        padding-right: 12px;
+                        spacing: 8px;
+                        if Peek.archive-can-extract: Rectangle {
+                            width: 32px;
+                            VerticalLayout {
+                                alignment: center;
+                                Rectangle {
+                                    x: 6px;
+                                    width: 20px;
+                                    height: 20px;
+                                    border-radius: 5px;
+                                    border-width: 1.5px;
+                                    border-color: (Peek.archive-all-checked || Peek.archive-has-selection) ? Theme.focus : Theme.line;
+                                    background: Peek.archive-all-checked ? Theme.focus : transparent;
+                                    if Peek.archive-all-checked: Glyph {
+                                        x: 2px;
+                                        y: 2px;
+                                        width: 16px;
+                                        height: 16px;
+                                        stroke-width: 2.2px;
+                                        ink: Theme.panel;
+                                        commands: "M5 12l5 5 9-10";
+                                    }
+                                    if !Peek.archive-all-checked && Peek.archive-has-selection: Rectangle {
+                                        x: 5px;
+                                        y: 9px;
+                                        width: 10px;
+                                        height: 2px;
+                                        border-radius: 1px;
+                                        background: Theme.focus;
+                                    }
+                                }
+                            }
+                            TouchArea {
+                                clicked => {
+                                    Peek.archive-check-all();
+                                }
+                            }
+                        }
+                        Text {
+                            horizontal-stretch: 1;
+                            text: Peek.note;
+                            font-size: 12.5px;
+                            color: Theme.ink-2;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if Peek.archive-can-extract && Peek.archive-has-selection: VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 30px;
+                                width: clr-word.preferred-width + 16px;
+                                border-radius: 7px;
+                                border-width: Theme.hair;
+                                border-color: Theme.line;
+                                background: clr-hit.pressed ? Theme.hover : Theme.panel-2;
+                                clr-word := Text {
+                                    text: Peek.archive-clear-label;
+                                    font-size: 12px;
+                                    font-weight: 500;
+                                    color: Theme.ink-2;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                clr-hit := TouchArea {
+                                    clicked => {
+                                        Peek.archive-clear-checks();
+                                    }
+                                }
+                            }
+                        }
+                        if Peek.archive-can-extract && !Peek.archive-extracting: VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 30px;
+                                width: ext-word.preferred-width + 20px;
+                                border-radius: 7px;
+                                background: ext-hit.pressed ? Theme.q-key : Theme.focus;
+                                ext-word := Text {
+                                    text: Peek.archive-extract-label;
+                                    font-size: 12.5px;
+                                    font-weight: 600;
+                                    color: Theme.panel;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                ext-hit := TouchArea {
+                                    clicked => {
+                                        Peek.archive-extract-asked();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    Rectangle {
+                        y: parent.height - self.height;
+                        height: Theme.hair;
+                        background: Theme.line-soft;
+                    }
+                }
+                ListView {
+                    vertical-stretch: 1;
+                    for item[i] in Peek.archive-items: Rectangle {
+                        height: 44px;
+                        background: item.checked ? Theme.selection : row-touch.pressed ? Theme.hover : transparent;
+                        row-touch := TouchArea {
+                            clicked => {
+                                Peek.archive-toggle(i);
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 10px + item.depth * 16px;
+                            padding-right: 10px;
+                            spacing: 6px;
+                            if Peek.archive-can-extract: Rectangle {
+                                width: 28px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    Rectangle {
+                                        x: 4px;
+                                        width: 19px;
+                                        height: 19px;
+                                        border-radius: 4.5px;
+                                        border-width: 1.5px;
+                                        border-color: (item.checked || item.partial) ? Theme.focus : Theme.line;
+                                        background: item.checked ? Theme.focus : transparent;
+                                        if item.checked: Glyph {
+                                            x: 2px;
+                                            y: 2px;
+                                            width: 15px;
+                                            height: 15px;
+                                            stroke-width: 2.2px;
+                                            ink: Theme.panel;
+                                            commands: "M5 12l5 5 9-10";
+                                        }
+                                        if !item.checked && item.partial: Rectangle {
+                                            x: 4.5px;
+                                            y: 8.5px;
+                                            width: 10px;
+                                            height: 2px;
+                                            border-radius: 1px;
+                                            background: Theme.focus;
+                                        }
+                                    }
+                                }
+                                TouchArea {
+                                    clicked => {
+                                        Peek.archive-check(i);
+                                    }
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                width: 16px;
+                                if item.dir && item.may-open: Glyph {
+                                    width: 16px;
+                                    height: 16px;
+                                    stroke-width: 1.8px;
+                                    ink: Theme.ink-3;
+                                    commands: item.open ? "M6 9l6 6 6-6" : "M9 6l6 6-6 6";
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                KindIcon {
+                                    dir: item.dir;
+                                    badge: item.badge;
+                                    tint: item.tint;
+                                }
+                            }
+                            Text {
+                                horizontal-stretch: 1;
+                                text: item.name;
+                                font-size: 14px;
+                                font-weight: item.dir ? 500 : 400;
+                                color: Theme.ink;
+                                vertical-alignment: center;
+                                overflow: elide;
+                            }
+                            if item.detail != "": Text {
+                                text: item.detail;
+                                font-size: 12.5px;
+                                color: Theme.ink-3;
+                                vertical-alignment: center;
+                            }
+                            if Peek.archive-can-preview && !item.dir && !Peek.archive-extracting: Rectangle {
+                                width: 34px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        Glyph {
+                                            width: 17px;
+                                            height: 17px;
+                                            stroke-width: 1.7px;
+                                            ink: eye-hit.pressed ? Theme.focus : Theme.ink-2;
+                                            commands: "M2 12s3.5-6 10-6 10 6 10 6-3.5 6-10 6-10-6-10-6M12 9a3 3 0 1 0 0 6 3 3 0 1 0 0-6";
+                                        }
+                                    }
+                                }
+                                eye-hit := TouchArea {
+                                    clicked => {
+                                        Peek.archive-preview-one(i);
+                                    }
+                                }
+                            }
+                            if Peek.archive-can-extract && !Peek.archive-extracting: Rectangle {
+                                width: 34px;
+                                VerticalLayout {
+                                    alignment: center;
+                                    HorizontalLayout {
+                                        alignment: center;
+                                        Glyph {
+                                            width: 17px;
+                                            height: 17px;
+                                            stroke-width: 1.7px;
+                                            ink: one-hit.pressed ? Theme.focus : Theme.ink-3;
+                                            commands: "M12 4v11M7 10l5 5 5-5M5 20h14";
+                                        }
+                                    }
+                                }
+                                one-hit := TouchArea {
+                                    clicked => {
+                                        Peek.archive-extract-one(i);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+                if Peek.archive-extracting || Peek.archive-status != "": Rectangle {
+                    height: 44px;
+                    background: Theme.panel;
+                    Rectangle {
+                        y: 0;
+                        height: Theme.hair;
+                        background: Theme.line;
+                    }
+                    if Peek.archive-extracting: Rectangle {
+                        y: 0;
+                        x: 0;
+                        height: 3px;
+                        width: parent.width * clamp(Peek.archive-progress, 0.04, 1.0);
+                        background: Theme.focus;
+                    }
+                    HorizontalLayout {
+                        padding-left: 14px;
+                        padding-right: 10px;
+                        spacing: 8px;
+                        Text {
+                            horizontal-stretch: 1;
+                            text: Peek.archive-status;
+                            font-size: 13px;
+                            color: Theme.ink;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        if Peek.archive-extracting: VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 30px;
+                                width: stp-word.preferred-width + 20px;
+                                border-radius: 7px;
+                                border-width: Theme.hair;
+                                border-color: Theme.line;
+                                background: stp-hit.pressed ? Theme.hover : Theme.panel-2;
+                                stp-word := Text {
+                                    text: Peek.archive-stop-label;
+                                    font-size: 12.5px;
+                                    font-weight: 600;
+                                    color: Theme.danger;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                stp-hit := TouchArea {
+                                    clicked => {
+                                        Peek.archive-extract-stop();
+                                    }
+                                }
+                            }
+                        }
+                        if !Peek.archive-extracting && Peek.archive-done-dir != "": VerticalLayout {
+                            alignment: center;
+                            Rectangle {
+                                height: 30px;
+                                width: opn-word.preferred-width + 20px;
+                                border-radius: 7px;
+                                background: opn-hit.pressed ? Theme.q-key : Theme.focus;
+                                opn-word := Text {
+                                    text: Peek.archive-open-label;
+                                    font-size: 12.5px;
+                                    font-weight: 600;
+                                    color: Theme.panel;
+                                    horizontal-alignment: center;
+                                    vertical-alignment: center;
+                                }
+                                opn-hit := TouchArea {
+                                    clicked => {
+                                        Peek.archive-extract-open-dir();
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
             // A document's pages, drawn as they come into sight, its finds
             // boxed; the page said in a pill. Pinched or double-tapped,
             // everything on it grows alike — pages, margins, gaps — so the
@@ -1391,6 +1845,128 @@ export component PreviewPage inherits Rectangle {
                 }
             }
         }
+        if root.chrome && Peek.dir-on: Rectangle {
+            height: 74px;
+            background: Theme.panel;
+            Rectangle {
+                y: 0;
+                height: Theme.hair;
+                background: Theme.line;
+            }
+            dir-flick := Flickable {
+                visible: Peek.dir-rows > 0;
+                x: 0;
+                y: 5px;
+                width: parent.width;
+                height: 64px;
+                content-height: 64px;
+                property <length> span-w: Peek.dir-rows > 0 ? Peek.dir-rows * 70px - 6px : 0px;
+                property <length> pad: max(8px, (self.width - 64px) / 2);
+                content-width: max(self.width, self.span-w + 2 * self.pad);
+                in-out property <bool> adjusting: false;
+                property <int> first-dir: Peek.dir-rows <= 0 ? 0
+                    : self.width <= 0px ? max(0, Peek.dir-now - 6)
+                    : clamp(floor(((0px - self.content-x) - self.pad) / 70px), 0, Peek.dir-rows - 1);
+                property <int> last-dir: Peek.dir-rows <= 0 ? -1
+                    : self.width <= 0px ? min(Peek.dir-rows - 1, max(0, Peek.dir-now) + 6)
+                    : clamp(ceil(((0px - self.content-x + self.width) - self.pad) / 70px) - 1, 0, Peek.dir-rows - 1);
+                function center-now() {
+                    if self.width <= 0px || Peek.dir-rows <= 0 {
+                        return;
+                    }
+                    self.adjusting = true;
+                    if Peek.dir-now >= 0 && Peek.dir-now < Peek.dir-rows {
+                        self.content-x = clamp(
+                            self.width / 2 - (self.pad + Peek.dir-now * 70px + 32px),
+                            min(0px, self.width - self.content-width),
+                            0px);
+                    } else {
+                        self.content-x = 0px;
+                    }
+                    self.adjusting = false;
+                    Peek.dir-moved(self.first-dir, self.last-dir);
+                }
+                property <int> turn: Peek.dir-turn;
+                init => {
+                    self.center-now();
+                }
+                changed width => {
+                    self.center-now();
+                }
+                changed turn => {
+                    self.center-now();
+                }
+                changed content-x => {
+                    if !self.adjusting {
+                        Peek.dir-moved(self.first-dir, self.last-dir);
+                    }
+                }
+                Rectangle {
+                    x: dir-flick.pad + Peek.dir-slot-from * 70px;
+                    y: 0;
+                    width: 0px;
+                    height: 64px;
+                    for s in Peek.dir-slots: Rectangle {
+                        visible: s.idx >= 0;
+                        x: (s.idx - Peek.dir-slot-from) * 70px;
+                        y: 0;
+                        width: 64px;
+                        height: 64px;
+                        border-radius: 8px;
+                        border-width: s.idx == Peek.dir-now ? 2px : Theme.hair;
+                        border-color: s.idx == Peek.dir-now ? Theme.focus : Theme.line-soft;
+                        background: s.idx == Peek.dir-now ? Theme.selection
+                            : card-touch.pressed ? Theme.hover : Theme.panel-2;
+                        Rectangle {
+                            x: 13px;
+                            y: 5px;
+                            width: 38px;
+                            height: 38px;
+                            border-radius: 6px;
+                            clip: true;
+                            if s.thumbed: Image {
+                                width: parent.width;
+                                height: parent.height;
+                                source: s.thumb;
+                                image-fit: cover;
+                            }
+                            if s.thumbed: Rectangle {
+                                border-radius: parent.border-radius;
+                                border-width: Theme.hair;
+                                border-color: Theme.line;
+                            }
+                            if !s.thumbed: KindIcon {
+                                x: (parent.width - self.width) / 2;
+                                y: (parent.height - self.height) / 2;
+                                dir: s.dir;
+                                badge: s.badge;
+                                tint: s.tint;
+                            }
+                        }
+                        Text {
+                            x: 3px;
+                            y: 45px;
+                            width: 58px;
+                            height: 16px;
+                            text: s.name;
+                            font-size: 10.5px;
+                            font-weight: s.idx == Peek.dir-now ? 700 : 400;
+                            color: s.idx == Peek.dir-now ? Theme.ink : Theme.ink-2;
+                            horizontal-alignment: center;
+                            vertical-alignment: center;
+                            overflow: elide;
+                        }
+                        card-touch := TouchArea {
+                            clicked => {
+                                if s.idx >= 0 {
+                                    Peek.dir-pick(s.idx);
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
         if root.chrome: Rectangle {
             height: 64px;
             background: Theme.panel;
@@ -1503,6 +2079,108 @@ export component PreviewPage inherits Rectangle {
                 view: info-view.height;
                 whole: info-view.content-height;
                 at <=> info-view.content-y;
+            }
+        }
+    }
+
+    // Destination folder picker sheet for archive extraction.
+    if Peek.archive-dest-open && root.chrome: Rectangle {
+        y: root.top + 60px;
+        height: root.height - root.top - 60px;
+        Rectangle {
+            background: Theme.ink;
+            opacity: 0.25;
+        }
+        TouchArea {
+            clicked => {
+                Peek.archive-dest-close();
+            }
+        }
+        dest-sheet := Rectangle {
+            property <length> want: dest-col.preferred-height + 48px + root.bottom;
+            y: parent.height - self.height;
+            height: min(parent.height * 0.82, self.want);
+            background: Theme.panel;
+            border-top-left-radius: 12px;
+            border-top-right-radius: 12px;
+            TouchArea { }
+            Rectangle {
+                y: 0;
+                height: 46px;
+                Rectangle {
+                    x: (parent.width - self.width) / 2;
+                    y: 8px;
+                    width: 36px;
+                    height: 4px;
+                    border-radius: 2px;
+                    background: Theme.line;
+                }
+                Text {
+                    x: 16px;
+                    y: 18px;
+                    text: Peek.archive-dest-title;
+                    font-size: 15px;
+                    font-weight: 600;
+                    color: Theme.ink;
+                }
+            }
+            Flickable {
+                y: 46px;
+                height: parent.height - 46px - root.bottom;
+                content-width: self.width;
+                content-height: max(self.height, dest-col.preferred-height);
+                dest-col := VerticalLayout {
+                    alignment: start;
+                    padding-bottom: 8px;
+                    for d[i] in Peek.archive-dests: Rectangle {
+                        height: 56px;
+                        background: d-hit.pressed ? Theme.hover : transparent;
+                        Rectangle {
+                            y: 0;
+                            height: Theme.hair;
+                            background: Theme.line-soft;
+                        }
+                        d-hit := TouchArea {
+                            clicked => {
+                                Peek.archive-dest-picked(i);
+                            }
+                        }
+                        HorizontalLayout {
+                            padding-left: 16px;
+                            padding-right: 16px;
+                            spacing: 12px;
+                            VerticalLayout {
+                                alignment: center;
+                                Glyph {
+                                    width: 20px;
+                                    height: 20px;
+                                    ink: Theme.focus;
+                                    commands: d.link == ":custom"
+                                        ? "M12 5v14M5 12h14"
+                                        : "M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z";
+                                }
+                            }
+                            VerticalLayout {
+                                alignment: center;
+                                spacing: 2px;
+                                horizontal-stretch: 1;
+                                Text {
+                                    text: d.label;
+                                    font-size: 14.5px;
+                                    font-weight: 500;
+                                    color: Theme.ink;
+                                    overflow: elide;
+                                }
+                                Text {
+                                    text: d.value;
+                                    font-size: 12px;
+                                    color: Theme.ink-3;
+                                    overflow: elide;
+                                }
+                            }
+                        }
+                    }
+                }
             }
         }
     }

@@ -99,6 +99,24 @@ pub(crate) fn fields(w: &Phone) {
             on: row.is_some(),
         });
         picks.push(Pick::Inside);
+        let zip_on = terms
+            .iter()
+            .any(|term| !term.not && matches!(term.field, Some("zip" | "inzip")));
+        let zip_next = if zip_on {
+            settled(&lens::without_field(
+                &lens::without_field(q, "zip"),
+                "inzip",
+            ))
+        } else {
+            settled(&lens::with_term(q, "zip:"))
+        };
+        rows.push(SheetRow {
+            icon: "archive".into(),
+            label: t.get("ZIP contents").into(),
+            note: if zip_on { t.get("On") } else { String::new() }.into(),
+            on: zip_on,
+        });
+        picks.push(Pick::Query(zip_next));
         if s.settings.contacts && s.book.allowed {
             let listed = crate::people::listed(q);
             rows.push(SheetRow {

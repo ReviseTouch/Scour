@@ -580,7 +580,10 @@ pub(crate) struct Look {
 fn icon(field: &str) -> &'static str {
     match field {
         "dc" | "da" | "dm" => "clock",
-        "file" | "folder" | "audio" | "video" | "pic" | "doc" | "exe" | "zip" => "shapes",
+        "file" | "folder" | "audio" | "video" | "pic" | "doc" | "exe" | "archive" | "pkg" => {
+            "shapes"
+        }
+        "zip" | "inzip" | "withzip" => "archive",
         f => lens::filter_of(f).map_or("", |f| f.icon),
     }
 }
@@ -680,7 +683,9 @@ pub(crate) fn look(
         f if takes_nothing(f) && value.is_empty() => match f {
             "audio" | "video" | "doc" => kind_said(f, w).unwrap_or_else(|| f.to_owned()),
             "pic" => kind_said("image", w).unwrap_or_else(|| f.to_owned()),
-            "zip" => kind_said("archive", w).unwrap_or_else(|| f.to_owned()),
+            "archive" => kind_said("archive", w).unwrap_or_else(|| f.to_owned()),
+            "pkg" => kind_said("package", w).unwrap_or_else(|| f.to_owned()),
+            "zip" | "inzip" | "withzip" => w.get("ZIP contents"),
             "exe" => kind_said("exec", w).unwrap_or_else(|| f.to_owned()),
             "folder" => kind_said("folder", w).unwrap_or_else(|| f.to_owned()),
             _ => f.to_owned(),

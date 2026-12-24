@@ -116,7 +116,7 @@ impl Promises {
         answer.unwrap_or_else(|| Promises {
             traits: FsTraits::UNKNOWN,
             medium: crate::fs::Medium::Unknown,
-            probes: roots.iter().map(|_| crate::pulse::Probe::None).collect(),
+            probes: roots.iter().map(|_| crate::pulse::Probe::NONE).collect(),
             nested: Vec::new(),
             disk: roots.first().map(|r| format!("silent:{}", r.display())),
         })

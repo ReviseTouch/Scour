@@ -5747,3 +5747,24 @@ msgstr "Karanlık tema"
 
 msgid "Wallpaper"
 msgstr "Duvar kağıdı"
+
+msgid "Extract to…"
+msgstr "Şuraya çıkart…"
+
+msgid "Archive's folder"
+msgstr "Arşivin klasörü"
+
+msgid "New folder {name}/"
+msgstr "Yeni klasör: {name}/"
+
+msgid "Custom folder…"
+msgstr "Özel klasör…"
+
+msgid "Folder strip in preview"
+msgstr "Önizlemede klasör şeridi"
+
+msgid "Shows the folder's other files along the bottom, with the open file centered."
+msgstr "Açılan dosyanın bulunduğu klasörü altta yatay şerit olarak gösterir; açık dosya ortada vurgulanır."
+
+msgid "By button"
+msgstr "Düğmeyle"

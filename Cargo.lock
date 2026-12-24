@@ -5692,6 +5692,8 @@ dependencies = [
 name = "scour-android"
 version = "0.2.0-alpha.14"
 dependencies = [
+ "i-slint-common",
+ "image",
  "jni 0.22.4",
  "libc",
  "ndk-context",
@@ -5705,11 +5707,12 @@ dependencies = [
  "scour-explorer",
  "scour-formats",
  "scour-i18n",
+ "scour-page",
  "scour-proto",
  "scour-query",
  "scour-settings",
+ "scour-show",
  "scour-tags",
- "scour-thumbs",
  "scour-ui",
  "scour-websearch",
  "scourd",

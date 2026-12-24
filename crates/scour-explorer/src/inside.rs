@@ -6,10 +6,12 @@ use scour_archive::Member;
 use std::collections::BTreeMap;
 use std::path::Path;
 
-/// The extensions a pane walks into rather than hands to an app: `apk`,
-/// `docx`, `epub` are zips too, and are opened as what they are.
+/// The extensions a pane walks into rather than hands to an app: `docx` and
+/// `epub` are zips too, and are opened as documents unless walked explicitly.
 const WALKED: &[&str] = &[
-    "zip", "7z", "rar", "tar", "tgz", "tbz2", "txz", "gz", "bz2", "xz", "zst", "jar", "cbz",
+    "zip", "7z", "rar", "tar", "tgz", "tbz2", "txz", "tlz", "taz", "tzst", "gz", "bz2", "xz",
+    "zst", "jar", "war", "ear", "whl", "nupkg", "vsix", "xpi", "crx", "oxt", "aab", "ipa", "pk3",
+    "pk4", "love", "mcaddon", "mcpack", "mcworld", "cbz", "cbr", "cb7", "cbt",
 ];
 
 /// Whether opening `path` walks into it.
@@ -19,7 +21,7 @@ pub fn browsable(path: &Path) -> bool {
 }
 
 /// The members directly under `inner` (`""` for the top), as entries.
-pub(crate) fn children(archive: &Path, members: &[Member], inner: &str) -> Vec<Entry> {
+pub fn children(archive: &Path, members: &[Member], inner: &str) -> Vec<Entry> {
     let prefix = if inner.is_empty() {
         String::new()
     } else {

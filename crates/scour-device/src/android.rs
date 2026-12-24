@@ -1037,12 +1037,17 @@ pub fn open_with(path: &Path, title: &str) -> io::Result<()> {
 }
 
 /// The system's share sheet with the files, by their MediaStore addresses;
-/// those MediaStore does not know are left out.
+/// those MediaStore does not know are queued for scanning.
 pub fn share(paths: &[PathBuf]) -> io::Result<()> {
-    on_context(|env, ctx| {
+    let shared = on_context(|env, ctx| {
         let list = env.new_object(jni_str!("java/util/ArrayList"), jni_sig!("()V"), &[])?;
         let mut kinds = Vec::new();
+        let mut clip: Option<JObject> = None;
+        let label = env.new_string("Scour")?;
         for path in paths {
+            if !path.is_file() {
+                continue;
+            }
             if let Some(uri) = media_uri(env, ctx, path)? {
                 env.call_method(
                     &list,
@@ -1050,6 +1055,34 @@ pub fn share(paths: &[PathBuf]) -> io::Result<()> {
                     jni_sig!("(Ljava/lang/Object;)Z"),
                     &[JValue::Object(&uri)],
                 )?;
+                match &clip {
+                    None => {
+                        let c = env
+                            .call_static_method(
+                                jni_str!("android/content/ClipData"),
+                                jni_str!("newRawUri"),
+                                jni_sig!(
+                                    "(Ljava/lang/CharSequence;Landroid/net/Uri;)Landroid/content/ClipData;"
+                                ),
+                                &[JValue::Object(&label), JValue::Object(&uri)],
+                            )?
+                            .l()?;
+                        clip = Some(c);
+                    }
+                    Some(c) => {
+                        let item = env.new_object(
+                            jni_str!("android/content/ClipData$Item"),
+                            jni_sig!("(Landroid/net/Uri;)V"),
+                            &[JValue::Object(&uri)],
+                        )?;
+                        env.call_method(
+                            c,
+                            jni_str!("addItem"),
+                            jni_sig!("(Landroid/content/ClipData$Item;)V"),
+                            &[JValue::Object(&item)],
+                        )?;
+                    }
+                }
                 let mime = mime_of(env, path)?;
                 kinds.push(text(env, &mime)?);
             }
@@ -1058,7 +1091,7 @@ pub fn share(paths: &[PathBuf]) -> io::Result<()> {
             .call_method(&list, jni_str!("size"), jni_sig!("()I"), &[])?
             .i()?;
         if n == 0 {
-            return Ok(());
+            return Ok(false);
         }
         let one_kind = kinds.windows(2).all(|w| w[0] == w[1]);
         let action = env.new_string(if n == 1 {
@@ -1102,6 +1135,14 @@ pub fn share(paths: &[PathBuf]) -> io::Result<()> {
                 &[JValue::Object(&key), JValue::Object(&list)],
             )?;
         }
+        if let Some(c) = &clip {
+            env.call_method(
+                &intent,
+                jni_str!("setClipData"),
+                jni_sig!("(Landroid/content/ClipData;)V"),
+                &[JValue::Object(c)],
+            )?;
+        }
         env.call_method(
             &intent,
             jni_str!("addFlags"),
@@ -1119,8 +1160,21 @@ pub fn share(paths: &[PathBuf]) -> io::Result<()> {
                 &[JValue::Object(&intent), JValue::Object(&none)],
             )?
             .l()?;
-        start(env, ctx, &chooser)
-    })
+        env.call_method(
+            &chooser,
+            jni_str!("addFlags"),
+            jni_sig!("(I)Landroid/content/Intent;"),
+            &[JValue::Int(GRANT_READ)],
+        )?;
+        start(env, ctx, &chooser)?;
+        Ok(true)
+    })?;
+    if shared {
+        Ok(())
+    } else {
+        scanned(paths);
+        Err(io::ErrorKind::NotFound.into())
+    }
 }
 
 /// Tells MediaStore the files changed, so the gallery and other apps agree
@@ -1292,6 +1346,17 @@ fn file_path(env: &mut Env, file: &JObject) -> Result<PathBuf> {
 /// `FLAG_ACTIVITY_NEW_TASK` (HyperOS lets it pass), and `on_context` clears
 /// the throw unseen — on a Redmi's AOSP the All files button did nothing.
 fn start(env: &mut Env, ctx: &JObject, intent: &JObject) -> Result<()> {
+    if let Some(act) = activity() {
+        // SAFETY: global reference to the live NativeActivity owned by the glue.
+        let activity = unsafe { JObject::from_raw(env, act.cast()) };
+        env.call_method(
+            &activity,
+            jni_str!("startActivity"),
+            jni_sig!("(Landroid/content/Intent;)V"),
+            &[JValue::Object(intent)],
+        )?;
+        return Ok(());
+    }
     env.call_method(
         intent,
         jni_str!("addFlags"),
@@ -1307,8 +1372,8 @@ fn start(env: &mut Env, ctx: &JObject, intent: &JObject) -> Result<()> {
     Ok(())
 }
 
-/// Runs `f` on this thread attached to the VM, with the activity. A Java
-/// exception is cleared and returned as an error.
+/// Runs `f` on this thread attached to the VM, with the application context.
+/// Any pending Java exception is cleared and logged.
 fn on_context<T>(f: impl FnOnce(&mut Env, &JObject) -> Result<T>) -> io::Result<T> {
     let ctx = ndk_context::android_context();
     if ctx.vm().is_null() || ctx.context().is_null() {
@@ -1321,7 +1386,14 @@ fn on_context<T>(f: impl FnOnce(&mut Env, &JObject) -> Result<T>) -> io::Result<
         let context = unsafe { JObject::from_raw(env, ctx.context().cast()) };
         let out = f(env, &context);
         if env.exception_check() {
+            let exc = env.exception_occurred();
             env.exception_clear();
+            if let Some(exc) = exc
+                && !exc.is_null()
+                && let Ok(msg) = text(env, &exc)
+            {
+                eprintln!("scour: jni exception: {msg}");
+            }
         }
         out
     })

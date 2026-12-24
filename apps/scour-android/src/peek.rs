@@ -9,12 +9,14 @@
 //! The facts — the file's, and what its kind says of itself — are a panel
 //! over it. The bar at the bottom is the menu's own items.
 
+use crate::peek_archive::{self, ArchiveTree};
+use crate::peek_media::MediaPlay;
 use crate::text::Words;
 use crate::{
     Act, Fact, Mark, PageShown, Peek, Phone, RailPage, TextLine, found, model, thumbs, with,
 };
 use scour_core::Hit;
-use scour_device::{Media, PageFind, Picture, Player, Stored};
+use scour_device::{Media, PageFind, Picture, Stored};
 use scour_proto::{Request, Response};
 use slint::{ComponentHandle, Image, Model, ModelRc, VecModel};
 use std::cell::RefCell;
@@ -43,14 +45,14 @@ const SHARP_MOST: f32 = 4096.0;
 /// minified file's single line.
 const LINES: usize = 600;
 const LINE_CHARS: usize = 2000;
-/// Members of an archive listed.
-const MEMBERS: usize = 400;
 /// A film's frames on their longer side: the phone's width, and the whole
 /// screen turned.
 const FILM_EDGE: u32 = 1280;
 const FULL_EDGE: u32 = 1920;
 /// How long a film may play without a frame before it is said it cannot.
 const NO_FRAMES: Duration = Duration::from_millis(2500);
+/// Delay before showing `"Reading…"` so quick decodes swap cleanly without flicker.
+const SLOW_LOAD: Duration = Duration::from_millis(120);
 
 /// The bar at the bottom, by [`scour_ui::menu`] id: the word on it, and its
 /// glyph, the explorer's where it has one.
@@ -86,6 +88,8 @@ enum Shown {
     Pages,
     Film,
     Sound,
+    Archive,
+    Flow,
     Nothing,
 }
 
@@ -113,9 +117,10 @@ pub(crate) struct Seen {
 
 /// The file shown, and what of it is drawn and playing.
 pub(crate) struct Peeked {
-    /// Where it is among the files found, as `State::hits` holds them.
+    /// Index in `State::list` (or in `State::peek_dir` when `in_dir` is true).
     pub at: usize,
     pub hit: Hit,
+    pub in_dir: bool,
     /// The bar's items, by menu id.
     pub acts: Vec<&'static str>,
     shown: Shown,
@@ -134,7 +139,7 @@ pub(crate) struct Peeked {
     page_finds: Vec<PageFind>,
     finds: Vec<Aim>,
     find_at: usize,
-    player: Option<Player>,
+    player: Option<MediaPlay>,
     /// A film's size as it is seen, turned.
     film: Option<(u32, u32)>,
     started: Option<Instant>,
@@ -142,10 +147,40 @@ pub(crate) struct Peeked {
     /// first frame, at the start, is a feature's black, and drawn over the
     /// still it hid it (7 December).
     held: bool,
+    paged_source: Option<PathBuf>,
+    local_path: Option<PathBuf>,
+    archive: Option<ArchiveTree>,
+    outer_hit: Option<Hit>,
+    flow_book: Option<crate::peek_flow::FlowBook>,
+    pending_targets: Vec<String>,
+    dests: Vec<Fact>,
+    saved_shape: i32,
+    saved_note: String,
+    switching_pure: bool,
+}
+
+impl Peeked {
+    fn resolved_path(&self) -> PathBuf {
+        self.local_path
+            .clone()
+            .unwrap_or_else(|| PathBuf::from(&self.hit.path))
+    }
+
+    fn archive_container(&self) -> PathBuf {
+        crate::archive_extract::disk_container_path(&self.hit.path)
+    }
 }
 
 /// The file being shown: a later one drops what an earlier one still reads.
 static TURN: AtomicU64 = AtomicU64::new(0);
+
+pub(crate) fn current_turn() -> u64 {
+    TURN.load(Ordering::SeqCst)
+}
+
+pub(crate) fn is_turn(turn: u64) -> bool {
+    TURN.load(Ordering::SeqCst) == turn
+}
 /// The stretch last asked for at a zoom: a later one drops an earlier one.
 static LOOK: AtomicU64 = AtomicU64::new(0);
 /// The pages' last scroll: they are drawn sharper once it is a while old.
@@ -166,6 +201,7 @@ enum Read {
         picture: Option<Picture>,
         stored: Option<Stored>,
         more: Vec<Said3>,
+        can_archive: bool,
     },
     Film {
         still: Option<Picture>,
@@ -178,14 +214,29 @@ enum Read {
         said: Said,
         more: Vec<Said3>,
     },
-    Text(Vec<Lined>, String),
+    Text {
+        lines: Vec<Lined>,
+        note: String,
+        can_archive: bool,
+    },
     Pages {
         sizes: Vec<(f32, f32)>,
         n: u32,
         finds: Vec<PageFind>,
         more: Vec<Said3>,
+        source: Option<PathBuf>,
+        can_archive: bool,
     },
-    Nothing(String),
+    Flow {
+        flow: scour_show::flow::Flow,
+        note: String,
+        can_archive: bool,
+    },
+    Archive(ArchiveTree),
+    Nothing {
+        note: String,
+        can_archive: bool,
+    },
 }
 
 /// A sound's or a video's three lines.
@@ -223,25 +274,79 @@ fn acts_for(is_dir: bool, picking: bool) -> &'static [(&'static str, &'static st
 
 /// Shows the file at `at` among those found, and starts reading it.
 pub(crate) fn open(w: &Phone, at: usize) {
+    let Some((hit, neighbor)) = with(|s| {
+        let hit = s.list.hit_at(at)?;
+        let list_len = s.list.len();
+        let neighbor = if at % crate::list::SPAN >= crate::list::SPAN - 8 && at + 8 < list_len {
+            Some(at + 8)
+        } else if at >= 8 && at % crate::list::SPAN < 8 {
+            Some(at - 8)
+        } else {
+            None
+        };
+        Some((hit, neighbor))
+    })
+    .flatten() else {
+        return;
+    };
+    if let Some(neighbor) = neighbor {
+        crate::ensure_rank_page(w, neighbor, false);
+    }
+    open_hit(w, at, hit, false);
+}
+
+/// Opens a sibling card picked directly from the preview's folder strip.
+pub(crate) fn open_dir_item(w: &Phone, idx: usize) {
+    let Some(hit) = with(|s| s.peek_dir.hit_at(idx)).flatten() else {
+        return;
+    };
+    if hit.is_dir {
+        let path = PathBuf::from(&hit.path);
+        close(w);
+        crate::open_in_explorer(w, &path);
+        return;
+    }
+    open_hit(w, idx, hit, true);
+}
+
+/// Shows `hit` in `Peek`, tracking either search results (`!in_dir`) or the
+/// folder strip (`in_dir`).
+pub(crate) fn open_hit(w: &Phone, at: usize, hit: Hit, in_dir: bool) {
+    let held_pic = (w.get_page() == 3 && !hit.is_dir && hit.kind == scour_core::Kind::Image && {
+        let p = w.global::<Peek>();
+        p.get_shape() == 1 && p.get_zoom() <= 1.01
+    })
+    .then(|| w.global::<Peek>().get_picture());
     stop(w);
     let size = w.window().size();
     let screen = (size.width.max(1), size.height.max(1));
-    let Some(Some((hit, terms))) = with(|s| {
-        let hit = s.hits.get(at)?.clone();
+    let Some((terms, loading_word)) = with(|s| {
+        let (outer_hit, archive) = match (
+            s.peek.as_mut(),
+            scour_core::path::split_archive_member(&hit.path),
+        ) {
+            (Some(prev), Some((arch, _)))
+                if prev.outer_hit.as_ref().is_some_and(|o| o.path == arch) =>
+            {
+                (prev.outer_hit.take(), prev.archive.take())
+            }
+            _ => (None, None),
+        };
+        let (n, total, capped) = if in_dir {
+            let len = s.peek_dir.len().max(at + 1);
+            (len, len as u64, false)
+        } else {
+            (s.list.len(), s.total, s.capped)
+        };
         let terms = content_words(&s.query);
         let names = name_words(&s.query);
-        fill_head(
-            w,
-            &hit,
-            at,
-            s.hits.len(),
-            s.total,
-            s.capped,
-            &s.words,
-            &names,
-        );
+        fill_head(w, &hit, at, n, total, capped, &s.words, &names);
         let acts = acts_for(hit.is_dir, s.pick.is_some());
         let p = w.global::<Peek>();
+        if in_dir {
+            p.set_has_prev(s.peek_dir.step_file(at, -1).is_some());
+            p.set_has_next(s.peek_dir.step_file(at, 1).is_some());
+        }
         p.set_acts(model(
             acts.iter()
                 .map(|(_, msgid, icon)| Act {
@@ -250,7 +355,22 @@ pub(crate) fn open(w: &Phone, at: usize) {
                 })
                 .collect(),
         ));
-        p.set_loading(s.words.get("Reading…").into());
+        let is_arch = matches!(
+            hit.kind,
+            scour_core::Kind::Archive | scour_core::Kind::Package
+        );
+        crate::archive_extract::reset_ui(w);
+        let loading_word = s.words.get(if is_arch {
+            "Reading archive…"
+        } else {
+            "Reading…"
+        });
+        p.set_loading("".into());
+        p.set_archive_clear_label(s.words.get("Clear selection").into());
+        p.set_archive_extract_label(s.words.get("Extract…").into());
+        p.set_archive_stop_label(s.words.get("Stop").into());
+        p.set_archive_open_label(s.words.get("Open folder").into());
+        p.set_archive_dest_title(s.words.get("Extract to…").into());
         p.set_info_title(s.words.get("Info").into());
         p.set_finds_word(terms.join(" · ").into());
         let pages = Rc::new(VecModel::default());
@@ -259,7 +379,12 @@ pub(crate) fn open(w: &Phone, at: usize) {
         p.set_rail(ModelRc::from(rail.clone()));
         // A picture's or a film's small one at once, as the list drew it:
         // the sharp one takes its place when it is read.
-        if let Some(small) = s.thumbs.get(&hit.path) {
+        if let Some(pic) = held_pic {
+            // From one picture to the next, the last one stands until the
+            // new one is read.
+            p.set_picture(pic);
+            p.set_shape(1);
+        } else if let Some(small) = s.thumbs.get(&hit.path) {
             match hit.kind {
                 scour_core::Kind::Image => {
                     // Its header alone, a few milliseconds: the small one
@@ -286,6 +411,7 @@ pub(crate) fn open(w: &Phone, at: usize) {
         s.peek = Some(Peeked {
             at,
             hit: hit.clone(),
+            in_dir,
             acts: acts.iter().map(|(id, _, _)| *id).collect(),
             shown: Shown::Reading,
             screen,
@@ -304,37 +430,129 @@ pub(crate) fn open(w: &Phone, at: usize) {
             film: None,
             started: None,
             held: false,
+            paged_source: None,
+            local_path: None,
+            archive,
+            outer_hit,
+            flow_book: None,
+            pending_targets: Vec::new(),
+            dests: Vec::new(),
+            saved_shape: 0,
+            saved_note: String::new(),
+            switching_pure: false,
         });
-        Some((hit, terms))
+        (terms, loading_word)
     }) else {
         return;
     };
     w.set_page(3);
     w.invoke_focus_keys();
+    crate::peek_dir::sync(w);
     let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
+    let weak_load = w.as_weak();
+    slint::Timer::single_shot(SLOW_LOAD, move || {
+        let Some(w) = weak_load.upgrade() else { return };
+        let waiting = TURN.load(Ordering::SeqCst) == turn
+            && with(|s| s.peek.as_ref().is_some_and(|pk| pk.shown == Shown::Reading)) == Some(true);
+        if waiting {
+            let p = w.global::<Peek>();
+            p.set_picture(Image::default());
+            p.set_loading(loading_word.into());
+            p.set_shape(0);
+        }
+    });
     let weak = w.as_weak();
     let language = with(|s| s.words.language()).unwrap_or_default();
     std::thread::spawn(move || {
         let words = Words::new(&language);
-        let read = read(&hit, &terms, &words, screen);
+        let (local_path, ft_facts, read) = read(&hit, &terms, &words, screen);
         let _ = weak.upgrade_in_event_loop(move |w| {
             if TURN.load(Ordering::SeqCst) == turn {
-                show(&w, read, turn);
+                show(&w, local_path, ft_facts, read, turn);
+            } else if with(|s| s.peek.is_none()) == Some(true) {
+                crate::archive_extract::clear_preview_slots();
             }
         });
     });
 }
 
-/// The next file found, or the previous, by `step`: −1 is the one below,
-/// nearer the query.
+/// The next file (`+1`) or the previous (`-1`) in the active list or folder strip.
 pub(crate) fn step(w: &Phone, by: isize) {
-    let Some(Some(at)) = with(|s| {
+    let dir_step = with(|s| {
+        let peek = s.peek.as_ref()?;
+        peek.in_dir.then(|| s.peek_dir.step_file(peek.at, by))
+    })
+    .flatten();
+    if let Some(next) = dir_step {
+        if let Some((idx, hit)) = next {
+            open_hit(w, idx, hit, true);
+        }
+        return;
+    }
+    let Some(Some((at, ready))) = with(|s| {
         let at = s.peek.as_ref()?.at.checked_add_signed(by)?;
-        (at < s.hits.len()).then_some(at)
+        (at < s.list.len()).then(|| (at, s.list.hit_at(at).is_some()))
     }) else {
         return;
     };
-    open(w, at);
+    if ready {
+        open(w, at);
+    } else {
+        crate::ensure_rank_page(w, at, true);
+    }
+}
+
+/// Refreshes the rank badge and prev/next availability when the total count resolves.
+pub(crate) fn refresh_total(w: &Phone) {
+    let info = with(|s| {
+        let peek = s.peek.as_ref()?;
+        if peek.in_dir {
+            return None;
+        }
+        let n = s.list.len();
+        let rank = s.words.grouped((peek.at + 1) as u64);
+        let all = format!(
+            "{}{}",
+            s.words.grouped(s.total.max(n as u64)),
+            if s.capped { "+" } else { "" }
+        );
+        Some((format!("{rank} / {all}"), peek.at > 0, peek.at + 1 < n))
+    })
+    .flatten();
+    if let Some((place, has_prev, has_next)) = info {
+        let p = w.global::<Peek>();
+        p.set_place(place.into());
+        p.set_has_prev(has_prev);
+        p.set_has_next(has_next);
+    }
+}
+
+/// Refreshes header position and prev/next flags when navigating within the folder strip.
+pub(crate) fn refresh_dir_nav(w: &Phone) {
+    let info = with(|s| {
+        let peek = s.peek.as_ref()?;
+        if !peek.in_dir {
+            return None;
+        }
+        let len = s.peek_dir.len();
+        if len == 0 {
+            return None;
+        }
+        let pos = s.words.grouped((peek.at + 1) as u64);
+        let all = s.words.grouped(len as u64);
+        Some((
+            format!("{pos} / {all}"),
+            s.peek_dir.step_file(peek.at, -1).is_some(),
+            s.peek_dir.step_file(peek.at, 1).is_some(),
+        ))
+    })
+    .flatten();
+    if let Some((place, has_prev, has_next)) = info {
+        let p = w.global::<Peek>();
+        p.set_place(place.into());
+        p.set_has_prev(has_prev);
+        p.set_has_next(has_next);
+    }
 }
 
 /// Back, one layer at a time: the whole screen, the facts, then the
@@ -343,8 +561,13 @@ pub(crate) fn back(w: &Phone) {
     let p = w.global::<Peek>();
     if p.get_full() {
         full_screen(w);
+    } else if p.get_archive_dest_open() {
+        p.set_archive_dest_open(false);
     } else if p.get_info() {
         p.set_info(false);
+    } else if p.get_archiving() {
+        toggle_archive(w);
+    } else if return_to_outer_archive(w) {
     } else {
         close(w);
     }
@@ -352,14 +575,22 @@ pub(crate) fn back(w: &Phone) {
 
 pub(crate) fn close(w: &Phone) {
     stop(w);
+    crate::archive_extract::reset_ui(w);
     TURN.fetch_add(1, Ordering::SeqCst);
-    with(|s| s.peek = None);
     let p = w.global::<Peek>();
+    with(|s| {
+        s.peek = None;
+        s.peek_dir.clear(&p);
+    });
     p.set_picture(Image::default());
     p.set_sharp(Image::default());
     p.set_pages(model(Vec::new()));
     p.set_rail(model(Vec::new()));
     p.set_lines(model(Vec::new()));
+    p.set_archive_items(model(Vec::new()));
+    p.set_can_archive(false);
+    p.set_archiving(false);
+    crate::peek_flow::clear(&p);
     w.set_page(0);
     w.invoke_focus_keys();
     // What the system's decoders left of the preview, a screen's size, goes
@@ -375,6 +606,7 @@ fn stop(w: &Phone) {
             p.player = None;
         }
     });
+    crate::archive_extract::clear_preview_slots();
     let p = w.global::<Peek>();
     if p.get_full() {
         scour_device::set_landscape(false);
@@ -404,16 +636,29 @@ fn fill_head(
     names: &[String],
 ) {
     let path = Path::new(&hit.path);
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_else(|| hit.path.clone());
-    let folder = path
-        .parent()
-        .map(|p| p.to_string_lossy().into_owned())
-        .unwrap_or_default();
     let volumes = scour_device::volumes();
-    let short = found::short(&folder, &volumes, t);
+    let (name, short) = match scour_core::path::split_archive_member(&hit.path) {
+        Some((arch, inner)) => {
+            let leaf = inner.rsplit('/').next().unwrap_or(inner).to_owned();
+            let arch_short = found::short(arch, &volumes, t);
+            let loc = match inner.rsplit_once('/') {
+                Some((dir, _)) if !dir.is_empty() => format!("{arch_short} › {dir}"),
+                _ => arch_short,
+            };
+            (leaf, loc)
+        }
+        None => {
+            let leaf = path
+                .file_name()
+                .map(|n| n.to_string_lossy().into_owned())
+                .unwrap_or_else(|| hit.path.clone());
+            let folder = path
+                .parent()
+                .map(|p| p.to_string_lossy().into_owned())
+                .unwrap_or_default();
+            (leaf, found::short(&folder, &volumes, t))
+        }
+    };
     let mark = scour_ui::format::decimal_mark(if t.comma() { "tr" } else { "en" });
     let kind = kind_said(hit, t);
     let now = crate::now();
@@ -452,7 +697,7 @@ fn fill_head(
                 ..Fact::default()
             }),
     );
-    let rank = n - at;
+    let rank = t.grouped((at + 1) as u64);
     let all = format!(
         "{}{}",
         t.grouped(total.max(n as u64)),
@@ -472,8 +717,8 @@ fn fill_head(
     p.set_summary(summary.join(" · ").into());
     p.set_facts(model(lines));
     p.set_more(model(Vec::new()));
-    p.set_has_next(at > 0);
-    p.set_has_prev(at + 1 < n);
+    p.set_has_prev(at > 0);
+    p.set_has_next(at + 1 < n);
     p.set_shape(0);
     p.set_note("".into());
     p.set_title("".into());
@@ -487,6 +732,10 @@ fn fill_head(
     p.set_finds_said("".into());
     p.set_aim(-1);
     p.set_film_share(0.5625);
+    p.set_archive_items(model(Vec::new()));
+    p.set_can_archive(false);
+    p.set_archiving(false);
+    crate::peek_flow::clear(&p);
 }
 
 /// The kind as the reader says it, and the extension: `Belge · PDF`.
@@ -518,26 +767,76 @@ fn content_words(query: &str) -> Vec<String> {
 fn name_words(query: &str) -> Vec<String> {
     scour_ui::lens::terms(query)
         .into_iter()
-        .filter(|t| (t.field.is_none() || t.field == Some("name")) && !t.not)
+        .filter(|t| matches!(t.field, None | Some("name" | "zip" | "inzip" | "withzip")) && !t.not)
         .map(|t| t.value.trim().trim_matches('"').to_owned())
         .filter(|v| !v.is_empty() && !v.contains(['*', '?']))
         .collect()
 }
 
+fn filetype_facts(path: &str, head: Option<&[u8]>, t: &Words) -> Vec<Said3> {
+    let lang = if t.comma() { "tr" } else { "en" };
+    let Some(ft) = scour_show::filetype::identify(path, head, lang) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    let fmt_val = if ft.full_name.is_empty() {
+        ft.name.clone()
+    } else {
+        format!("{} ({})", ft.name, ft.full_name)
+    };
+    out.push((t.get("Format"), fmt_val, String::new()));
+    if !ft.summary.is_empty() {
+        out.push((t.get("Description"), ft.summary.clone(), String::new()));
+    }
+    if !ft.developer.is_empty() {
+        out.push((t.get("Developer"), ft.developer.clone(), String::new()));
+    }
+    let mt: Vec<&str> = [ft.mime.as_str(), ft.container.as_str()]
+        .into_iter()
+        .filter(|s| !s.is_empty())
+        .collect();
+    if !mt.is_empty() {
+        out.push((t.get("Media type"), mt.join(" · "), String::new()));
+    }
+    if !ft.magic_name.is_empty() {
+        let sig = if ft.magic_mismatch {
+            let ext = if ft.ext.is_empty() { "?" } else { &ft.ext };
+            format!(
+                "⚠ {}",
+                t.with(
+                    "Header signature is {what} (does not match .{ext})",
+                    &[("what", &ft.magic_name), ("ext", ext)]
+                )
+            )
+        } else {
+            format!("✓ {}", ft.magic_name)
+        };
+        out.push((t.get("File signature"), sig, String::new()));
+    }
+    out
+}
+
 /// Reads what the file holds, off the window's thread.
-fn read(hit: &Hit, terms: &[String], t: &Words, screen: (u32, u32)) -> Read {
-    let path = Path::new(&hit.path);
+fn read(
+    hit: &Hit,
+    terms: &[String],
+    t: &Words,
+    screen: (u32, u32),
+) -> (Option<PathBuf>, Vec<Said3>, Read) {
     if hit.is_dir {
-        return Read::Nothing(String::new());
+        return (
+            None,
+            Vec::new(),
+            Read::Nothing {
+                note: String::new(),
+                can_archive: false,
+            },
+        );
     }
-    // A word processor's file is a zip too: only what the index calls an
-    // archive is listed.
-    if hit.kind == scour_core::Kind::Archive
-        && let Ok(Some(_)) = scour_archive::format_of(path)
-        && let Ok(members) = scour_archive::list(path)
-    {
-        return archive(&members, t);
-    }
+    let mut ft_facts = filetype_facts(&hit.path, None, t);
+    let is_member = scour_core::path::split_archive_member(&hit.path).is_some();
+    let raw_path = Path::new(&hit.path);
+    let can_archive = is_member || peek_archive::can_open(raw_path);
     let line = hit.found.first().and_then(|f| f.line);
     let look = match found::pool().call(Request::Preview {
         path: hit.path.clone(),
@@ -545,15 +844,95 @@ fn read(hit: &Hit, terms: &[String], t: &Words, screen: (u32, u32)) -> Read {
         line,
     }) {
         Ok(Response::Preview(look)) => look,
-        _ => return Read::Nothing(t.get(scour_ui::preview::CANNOT)),
+        _ if !is_member && can_archive => {
+            return (
+                None,
+                ft_facts,
+                match peek_archive::read_tree(raw_path, t) {
+                    Ok(tree) => Read::Archive(tree),
+                    Err(_) => Read::Nothing {
+                        note: t.get(scour_ui::preview::CANNOT),
+                        can_archive: false,
+                    },
+                },
+            );
+        }
+        _ => {
+            return (
+                None,
+                ft_facts,
+                Read::Nothing {
+                    note: t.get(scour_ui::preview::CANNOT),
+                    can_archive: is_member,
+                },
+            );
+        }
     };
-    match look.shape.as_str() {
+    if !look.magic_head.is_empty() {
+        ft_facts = filetype_facts(&hit.path, Some(&look.magic_head), t);
+    }
+    if look.shape == "too_large" {
+        let mark = scour_ui::format::decimal_mark(if t.comma() { "tr" } else { "en" });
+        let note = t.with(
+            "Too large to preview inside ZIP ({size} > {limit}). You can raise the limit in Settings or extract it.",
+            &[
+                ("size", &scour_ui::format::size(look.len, mark)),
+                ("limit", &scour_ui::format::size(look.limit, mark)),
+            ],
+        );
+        return (
+            None,
+            ft_facts,
+            Read::Nothing {
+                note,
+                can_archive: true,
+            },
+        );
+    }
+    if !is_member
+        && peek_archive::opens_directly(raw_path, &look.shape)
+        && let Ok(tree) = peek_archive::read_tree(raw_path, t)
+    {
+        return (None, ft_facts, Read::Archive(tree));
+    }
+    let shape = if look.shape == "none" && !look.media.is_empty() {
+        look.media.as_str()
+    } else if look.shape != "image" && scour_show::drawn::draws_this(raw_path) {
+        "image"
+    } else if look.shape != "pdf" && scour_show::pages::is_paged(raw_path) {
+        "pages"
+    } else {
+        look.shape.as_str()
+    };
+    let needs_local_file =
+        is_member && matches!(shape, "image" | "video" | "audio" | "pdf" | "pages");
+    let local_file = if needs_local_file {
+        let Some(staged) = crate::archive_extract::staged_preview_path(&hit.path) else {
+            return (
+                None,
+                ft_facts,
+                Read::Nothing {
+                    note: t.get(scour_ui::preview::CANNOT),
+                    can_archive: true,
+                },
+            );
+        };
+        Some(staged)
+    } else {
+        None
+    };
+    let path_buf = local_file
+        .clone()
+        .unwrap_or_else(|| PathBuf::from(&hit.path));
+    let path = path_buf.as_path();
+    let out = match shape {
         "image" => {
             let (picture, stored) = photo(path, screen);
             Read::Photo {
-                more: photo_facts(path, stored.as_ref(), t),
+                more: photo_facts(path, stored.as_ref(), picture.as_ref(), t),
                 picture,
                 stored,
+                can_archive,
             }
         }
         "video" => {
@@ -595,40 +974,110 @@ fn read(hit: &Hit, terms: &[String], t: &Words, screen: (u32, u32)) -> Read {
                     sizes,
                     n,
                     finds,
+                    source: None,
+                    can_archive,
                 }
             }
-            _ => Read::Nothing(t.get(scour_ui::preview::CANNOT)),
+            _ => Read::Nothing {
+                note: t.get(scour_ui::preview::CANNOT),
+                can_archive,
+            },
         },
-        "text" => {
-            let first = look.first_line.max(1);
-            let all: Vec<&str> = look.head.lines().collect();
-            let lines: Vec<Lined> = all
-                .iter()
-                .take(LINES)
-                .enumerate()
-                .map(|(i, l)| {
-                    let text: String = l.replace('\t', "    ").chars().take(LINE_CHARS).collect();
-                    let find = first_find(&text, terms);
-                    Lined {
-                        no: (first + i as u64).to_string(),
-                        text,
-                        find,
-                    }
-                })
-                .collect();
-            let note = if all.len() > LINES {
-                t.with(
-                    "the first {n} lines; open it for the rest",
-                    &[("n", &LINES.to_string())],
-                )
-            } else if look.cut {
-                t.get("the head of the file; open it for the rest")
-            } else {
-                String::new()
-            };
-            Read::Text(lines, note)
-        }
-        _ => Read::Nothing(t.get(scour_ui::preview::CANNOT)),
+        "pages" => match scour_show::pages::prepare(path) {
+            Some(doc) if doc.info.pages > 0 => {
+                let n = doc.info.pages;
+                let shown = n.min(PAGES_MOST) as usize;
+                let aspect = doc.info.aspect.clamp(0.2, 5.0);
+                Read::Pages {
+                    more: vec![(t.get("Pages"), t.grouped(u64::from(n)), String::new())],
+                    sizes: vec![(1.0, aspect); shown],
+                    n,
+                    finds: Vec::new(),
+                    source: Some(doc.source),
+                    can_archive,
+                }
+            }
+            _ => Read::Nothing {
+                note: t.get(scour_ui::preview::CANNOT),
+                can_archive,
+            },
+        },
+        _ if look.flow => match found::pool().call(Request::Flow {
+            path: hit.path.clone(),
+            archive: false,
+        }) {
+            Ok(Response::Flow(flow)) if !flow.blocks.is_empty() => {
+                let note = if flow.cut {
+                    t.get("the head of the file; open it for the rest")
+                } else {
+                    String::new()
+                };
+                Read::Flow {
+                    flow,
+                    note,
+                    can_archive,
+                }
+            }
+            _ if shape == "text" => read_text(&look, terms, t, can_archive),
+            _ if !is_member && can_archive => match peek_archive::read_tree(path, t) {
+                Ok(tree) => Read::Archive(tree),
+                Err(_) => Read::Nothing {
+                    note: t.get(scour_ui::preview::CANNOT),
+                    can_archive: false,
+                },
+            },
+            _ => Read::Nothing {
+                note: t.get(scour_ui::preview::CANNOT),
+                can_archive,
+            },
+        },
+        "text" => read_text(&look, terms, t, can_archive),
+        _ if !is_member && can_archive => match peek_archive::read_tree(path, t) {
+            Ok(tree) => Read::Archive(tree),
+            Err(_) => Read::Nothing {
+                note: t.get(scour_ui::preview::CANNOT),
+                can_archive: false,
+            },
+        },
+        _ => Read::Nothing {
+            note: t.get(scour_ui::preview::CANNOT),
+            can_archive,
+        },
+    };
+    (local_file, ft_facts, out)
+}
+
+fn read_text(look: &scour_show::Look, terms: &[String], t: &Words, can_archive: bool) -> Read {
+    let first = look.first_line.max(1);
+    let all: Vec<&str> = look.head.lines().collect();
+    let lines: Vec<Lined> = all
+        .iter()
+        .take(LINES)
+        .enumerate()
+        .map(|(i, l)| {
+            let text: String = l.replace('\t', "    ").chars().take(LINE_CHARS).collect();
+            let find = first_find(&text, terms);
+            Lined {
+                no: (first + i as u64).to_string(),
+                text,
+                find,
+            }
+        })
+        .collect();
+    let note = if all.len() > LINES {
+        t.with(
+            "the first {n} lines; open it for the rest",
+            &[("n", &LINES.to_string())],
+        )
+    } else if look.cut {
+        t.get("the head of the file; open it for the rest")
+    } else {
+        String::new()
+    };
+    Read::Text {
+        lines,
+        note,
+        can_archive,
     }
 }
 
@@ -652,7 +1101,9 @@ fn film_still(path: &Path, millis: u64) -> Option<Picture> {
         }
         first.get_or_insert(frame);
     }
-    first.or_else(|| scour_device::picture_of(path, Media::Video, FILM_EDGE))
+    first
+        .or_else(|| scour_device::picture_of(path, Media::Video, FILM_EDGE))
+        .or_else(|| thumbs::fallback_video_frame(path, FILM_EDGE))
 }
 
 /// Next to nothing is lit: of one pixel in sixty-four, fewer than eight are
@@ -660,18 +1111,23 @@ fn film_still(path: &Path, millis: u64) -> Option<Picture> {
 /// black is.
 fn dark(p: &Picture) -> bool {
     p.rgba
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .step_by(64)
         .filter(|px| px[0].max(px[1]).max(px[2]) >= 40)
         .nth(7)
         .is_none()
 }
 
-/// A photo decoded for the screen: every power-of-two pixel the screen
-/// cannot show skipped, turned upright. The system's thumbnail where the
-/// decoder cannot read the file.
+/// A photo decoded for the screen: Android's system decoder first, falling back
+/// immediately to pure-Rust `scour-preview` codecs.
 fn photo(path: &Path, screen: (u32, u32)) -> (Option<Picture>, Option<Stored>) {
-    let fallback = || scour_device::picture_of(path, Media::Image, screen.0.max(screen.1));
+    let edge = screen.0.max(screen.1);
+    let fallback = || {
+        scour_device::picture_of(path, Media::Image, edge)
+            .or_else(|| thumbs::fallback_picture(path, edge))
+    };
     let Some(stored) = scour_device::stored(path) else {
         return (fallback(), None);
     };
@@ -742,7 +1198,12 @@ fn film_date(s: &str) -> String {
     scour_ui::format::stamp(days * 86_400 + h * 3600 + min * 60 + sec)
 }
 
-fn photo_facts(path: &Path, stored: Option<&Stored>, t: &Words) -> Vec<Said3> {
+fn photo_facts(
+    path: &Path,
+    stored: Option<&Stored>,
+    picture: Option<&Picture>,
+    t: &Words,
+) -> Vec<Said3> {
     let taken = scour_device::taken(path).unwrap_or_default();
     let device = if taken
         .model
@@ -753,7 +1214,10 @@ fn photo_facts(path: &Path, stored: Option<&Stored>, t: &Words) -> Vec<Said3> {
     } else {
         format!("{} {}", taken.make, taken.model).trim().to_owned()
     };
-    let (w, h) = stored.map(Stored::upright).unwrap_or_default();
+    let (w, h) = stored
+        .map(Stored::upright)
+        .or_else(|| picture.map(|p| (p.width, p.height)))
+        .unwrap_or_default();
     let exposure = [&taken.aperture, &taken.exposure, &taken.iso, &taken.focal]
         .into_iter()
         .filter(|s| !s.is_empty())
@@ -1010,31 +1474,6 @@ fn pdf_string(b: &[u8]) -> Option<String> {
     })
 }
 
-/// An archive's members as lines: their path and size.
-fn archive(members: &[scour_archive::Member], t: &Words) -> Read {
-    let mark = scour_ui::format::decimal_mark(if t.comma() { "tr" } else { "en" });
-    let lines = members
-        .iter()
-        .take(MEMBERS)
-        .map(|m| Lined {
-            no: String::new(),
-            text: if m.dir {
-                format!("{}/", m.path.trim_end_matches('/'))
-            } else {
-                format!("{}  ·  {}", m.path, scour_ui::format::size(m.size, mark))
-            },
-            find: None,
-        })
-        .collect();
-    Read::Text(
-        lines,
-        t.with(
-            "{n} items in the archive",
-            &[("n", &t.grouped(members.len() as u64))],
-        ),
-    )
-}
-
 /// A sound's title, who and when, and what it is made of; a video's
 /// picture size as it is shown (`film`, turned; nothing for a sound, 0 × 0
 /// when unknown), codec and length. The desktop panel's lines.
@@ -1159,23 +1598,46 @@ fn facts_of(said: Vec<Said3>) -> ModelRc<Fact> {
 }
 
 /// What was read, put on the screen.
-fn show(w: &Phone, read: Read, turn: u64) {
+fn show(w: &Phone, local_path: Option<PathBuf>, ft_facts: Vec<Said3>, read: Read, turn: u64) {
+    with(|s| {
+        if let Some(peek) = s.peek.as_mut() {
+            peek.local_path = local_path;
+        }
+    });
+    let with_ft = |mut more: Vec<Said3>, ft: Vec<Said3>| {
+        more.extend(ft);
+        facts_of(more)
+    };
     let p = w.global::<Peek>();
     match read {
         Read::Photo {
             picture,
             stored,
             more,
+            can_archive,
         } => {
-            p.set_more(facts_of(more));
+            p.set_more(with_ft(more, ft_facts));
+            p.set_can_archive(can_archive);
+            p.set_zoom(1.0);
+            p.set_sharp(Image::default());
             match picture {
                 Some(pic) => {
                     p.set_picture(thumbs::image(&pic));
                     p.set_shape(1);
                 }
-                // The small one, if the list had it, stays.
-                None if p.get_shape() == 1 => {}
-                None => p.set_shape(4),
+                None => {
+                    let small = with(|s| s.thumbs.get(&s.peek.as_ref()?.hit.path)).flatten();
+                    match small {
+                        Some(img) => {
+                            p.set_picture(img);
+                            p.set_shape(1);
+                        }
+                        None => {
+                            p.set_picture(Image::default());
+                            p.set_shape(4);
+                        }
+                    }
+                }
             }
             with(|s| {
                 if let Some(peek) = s.peek.as_mut() {
@@ -1190,7 +1652,7 @@ fn show(w: &Phone, read: Read, turn: u64) {
             size,
             more,
         } => {
-            p.set_more(facts_of(more));
+            p.set_more(with_ft(more, ft_facts));
             if let Some((fw, fh)) = size {
                 p.set_film_share(fh as f32 / fw.max(1) as f32);
             }
@@ -1207,7 +1669,7 @@ fn show(w: &Phone, read: Read, turn: u64) {
                 peek.shown = Shown::Film;
                 peek.film = size;
                 peek.held = held;
-                Some(PathBuf::from(&peek.hit.path))
+                Some(peek.resolved_path())
             })
             .flatten();
             if let Some(path) = path {
@@ -1215,7 +1677,7 @@ fn show(w: &Phone, read: Read, turn: u64) {
             }
         }
         Read::Sound { cover, said, more } => {
-            p.set_more(facts_of(more));
+            p.set_more(with_ft(more, ft_facts));
             p.set_picture(cover.map(|c| thumbs::image(&c)).unwrap_or_default());
             p.set_title(said.title.into());
             p.set_byline(said.byline.into());
@@ -1224,14 +1686,20 @@ fn show(w: &Phone, read: Read, turn: u64) {
             let path = with(|s| {
                 let peek = s.peek.as_mut()?;
                 peek.shown = Shown::Sound;
-                Some(PathBuf::from(&peek.hit.path))
+                Some(peek.resolved_path())
             })
             .flatten();
             if let Some(path) = path {
                 start_player(w, path, false, turn);
             }
         }
-        Read::Text(lines, note) => {
+        Read::Text {
+            lines,
+            note,
+            can_archive,
+        } => {
+            p.set_more(facts_of(ft_facts));
+            p.set_can_archive(can_archive);
             let finds: Vec<Aim> = lines
                 .iter()
                 .enumerate()
@@ -1260,11 +1728,15 @@ fn show(w: &Phone, read: Read, turn: u64) {
             n,
             finds,
             more,
+            source,
+            can_archive,
         } => {
-            p.set_more(facts_of(more));
+            p.set_more(with_ft(more, ft_facts));
+            p.set_can_archive(can_archive);
             let path = with(|s| {
                 let peek = s.peek.as_mut()?;
                 peek.shown = Shown::Pages;
+                peek.paged_source = source.clone();
                 peek.shares = sizes.iter().map(|&(w, h)| h / w.max(1.0)).collect();
                 peek.drawn = vec![false; sizes.len()];
                 peek.finds = finds
@@ -1297,7 +1769,7 @@ fn show(w: &Phone, read: Read, turn: u64) {
                     })
                     .collect();
                 peek.rail.set_vec(rail);
-                Some(PathBuf::from(&peek.hit.path))
+                Some(peek.resolved_path())
             })
             .flatten();
             with(|s| {
@@ -1326,7 +1798,54 @@ fn show(w: &Phone, read: Read, turn: u64) {
                 draw_rail(w, path, turn);
             }
         }
-        Read::Nothing(note) => {
+        Read::Flow {
+            flow,
+            note,
+            can_archive,
+        } => {
+            p.set_more(facts_of(ft_facts));
+            p.set_can_archive(can_archive);
+            p.set_note(note.into());
+            let (terms, lang) =
+                with(|s| (content_words(&s.query), s.words.language())).unwrap_or_default();
+            let (book, find_rows) = crate::peek_flow::show(w, flow, &terms, &lang, turn);
+            let finds: Vec<Aim> = find_rows
+                .into_iter()
+                .map(|at| Aim {
+                    at,
+                    share: 0.0,
+                    left: 0.0,
+                })
+                .collect();
+            with(|s| {
+                if let Some(peek) = s.peek.as_mut() {
+                    peek.shown = Shown::Flow;
+                    peek.flow_book = book;
+                    peek.finds = finds;
+                    peek.find_at = 0;
+                }
+            });
+            p.set_shape(8);
+            aim(w);
+        }
+        Read::Archive(tree) => {
+            p.set_more(facts_of(ft_facts));
+            with(|s| {
+                sync_archive_ui(&p, &tree, &s.words);
+            });
+            p.set_can_archive(false);
+            p.set_archiving(false);
+            p.set_shape(7);
+            with(|s| {
+                if let Some(peek) = s.peek.as_mut() {
+                    peek.shown = Shown::Archive;
+                    peek.archive = Some(tree);
+                }
+            });
+        }
+        Read::Nothing { note, can_archive } => {
+            p.set_more(facts_of(ft_facts));
+            p.set_can_archive(can_archive);
             p.set_note(note.into());
             p.set_shape(4);
             with(|s| {
@@ -1390,10 +1909,15 @@ fn marks_on(peek: &Peeked, i: usize) -> Vec<Mark> {
 
 /// The find stepped to brought into sight, and the count said.
 fn aim(w: &Phone) {
-    let Some(Some((target, k, n))) = with(|s| {
+    let Some(Some((shown, target, k, n))) = with(|s| {
         let peek = s.peek.as_ref()?;
         let n = peek.finds.len();
-        Some((peek.finds.get(peek.find_at).copied(), peek.find_at, n))
+        Some((
+            peek.shown,
+            peek.finds.get(peek.find_at).copied(),
+            peek.find_at,
+            n,
+        ))
     }) else {
         return;
     };
@@ -1404,11 +1928,15 @@ fn aim(w: &Phone) {
         "".into()
     });
     if let Some(a) = target {
-        p.set_aim(a.at as i32);
-        p.set_aim_top(false);
-        p.set_aim_share((a.share - 0.04).max(0.0));
-        p.set_aim_left((a.left - 0.04).max(0.0));
-        p.set_aim_turn(p.get_aim_turn() + 1);
+        if shown == Shown::Flow {
+            crate::peek_flow::goto_row(w, a.at);
+        } else {
+            p.set_aim(a.at as i32);
+            p.set_aim_top(false);
+            p.set_aim_share((a.share - 0.04).max(0.0));
+            p.set_aim_left((a.left - 0.04).max(0.0));
+            p.set_aim_turn(p.get_aim_turn() + 1);
+        }
     }
 }
 
@@ -1531,18 +2059,19 @@ pub(crate) fn scrolled(w: &Phone, seen: Seen) {
 /// out of sight, or all of them back at the screen's width, let go.
 fn sharpen(w: &Phone, settled: u64) {
     let scale = w.window().scale_factor();
-    let Some(Some((path, want))) = with(|s| {
+    let Some(Some((path, paged_src, want))) = with(|s| {
         let peek = s.peek.as_mut()?;
         if peek.shown != Shown::Pages {
             return None;
         }
         let blurred = peek.seen.page * scale > PAGE as f32 * 1.15;
-        let want = if blurred {
+        let mut want = if blurred {
             in_sight(&peek.shares, &peek.seen, scale)
         } else {
             Vec::new()
         };
-        for i in std::mem::take(&mut peek.sharpened) {
+        let had = std::mem::take(&mut peek.sharpened);
+        for &i in &had {
             if !want.iter().any(|&(j, ..)| j == i)
                 && let Some(mut row) = peek.pages.row_data(i)
             {
@@ -1551,7 +2080,14 @@ fn sharpen(w: &Phone, settled: u64) {
             }
         }
         peek.sharpened = want.iter().map(|&(i, ..)| i).collect();
-        Some((PathBuf::from(&peek.hit.path), want))
+        // Drawn whole, once: a scroll over it asks for nothing new.
+        if peek.paged_source.is_some() {
+            want.retain(|(i, ..)| !had.contains(i));
+            for (_, part, wide) in &mut want {
+                (*part, *wide) = ([0.0, 0.0, 1.0, 1.0], 2 * PAGE);
+            }
+        }
+        Some((peek.resolved_path(), peek.paged_source.clone(), want))
     }) else {
         return;
     };
@@ -1564,11 +2100,11 @@ fn sharpen(w: &Phone, settled: u64) {
         let drawn: Vec<(usize, [f32; 4], Picture)> = want
             .into_iter()
             .filter_map(|(i, part, wide)| {
-                Some((
-                    i,
-                    part,
-                    scour_device::pdf_part(&path, i as u32, part, wide)?,
-                ))
+                let pic = match paged_src.as_deref() {
+                    Some(src) => render_page(&path, Some(src), i as u32, wide)?,
+                    None => scour_device::pdf_part(&path, i as u32, part, wide)?,
+                };
+                Some((i, part, pic))
             })
             .collect();
         let _ = weak.upgrade_in_event_loop(move |_| {
@@ -1595,7 +2131,7 @@ fn sharpen(w: &Phone, settled: u64) {
 /// Draws the pages near the one in sight that are not drawn, two at a
 /// time, and lets go of those far from it.
 fn draw_near(w: &Phone) {
-    let Some(Some((path, wanted))) = with(|s| {
+    let Some(Some((path, paged_src, wanted))) = with(|s| {
         let peek = s.peek.as_mut()?;
         if peek.drawing || peek.shown != Shown::Pages {
             return None;
@@ -1626,7 +2162,7 @@ fn draw_near(w: &Phone) {
             return None;
         }
         peek.drawing = true;
-        Some((PathBuf::from(&peek.hit.path), wanted))
+        Some((peek.resolved_path(), peek.paged_source.clone(), wanted))
     }) else {
         return;
     };
@@ -1635,7 +2171,7 @@ fn draw_near(w: &Phone) {
     std::thread::spawn(move || {
         let drawn: Vec<(u32, Option<Picture>)> = wanted
             .iter()
-            .map(|&n| (n, scour_device::pdf_page(&path, n, PAGE)))
+            .map(|&n| (n, render_page(&path, paged_src.as_deref(), n, PAGE)))
             .collect();
         let _ = weak.upgrade_in_event_loop(move |w| {
             if TURN.load(Ordering::SeqCst) != turn {
@@ -1661,9 +2197,26 @@ fn draw_near(w: &Phone) {
     });
 }
 
+fn render_page(path: &Path, paged_src: Option<&Path>, page: u32, edge: u32) -> Option<Picture> {
+    if let Some(src) = paged_src {
+        let img = scour_show::pages::render_page(src, page, edge)?;
+        return Some(Picture {
+            width: img.width,
+            height: img.height,
+            rgba: img.rgba,
+        });
+    }
+    scour_device::pdf_page(path, page, edge)
+}
+
 /// Every page's small picture on the rail, in turn, off the window's thread.
 fn draw_rail(w: &Phone, path: PathBuf, turn: u64) {
-    let n = with(|s| s.peek.as_ref().map_or(0, |p| p.shares.len())).unwrap_or(0);
+    let (n, paged_src) = with(|s| {
+        s.peek
+            .as_ref()
+            .map_or((0, None), |p| (p.shares.len(), p.paged_source.clone()))
+    })
+    .unwrap_or((0, None));
     if n < 2 {
         return;
     }
@@ -1674,7 +2227,9 @@ fn draw_rail(w: &Phone, path: PathBuf, turn: u64) {
                 return;
             }
             let drawn: Vec<(usize, Picture)> = (from..(from + 6).min(n))
-                .filter_map(|i| Some((i, scour_device::pdf_page(&path, i as u32, RAIL)?)))
+                .filter_map(|i| {
+                    Some((i, render_page(&path, paged_src.as_deref(), i as u32, RAIL)?))
+                })
                 .collect();
             let _ = weak.upgrade_in_event_loop(move |_| {
                 if TURN.load(Ordering::SeqCst) != turn {
@@ -1706,7 +2261,7 @@ pub(crate) fn looked(w: &Phone, zoom: f32, part: [f32; 4]) {
     }
     let Some(Some((path, Some(stored), screen))) = with(|s| {
         let peek = s.peek.as_ref()?;
-        Some((PathBuf::from(&peek.hit.path), peek.stored, peek.screen))
+        Some((peek.resolved_path(), peek.stored, peek.screen))
     }) else {
         return;
     };
@@ -1733,39 +2288,41 @@ pub(crate) fn looked(w: &Phone, zoom: f32, part: [f32; 4]) {
     });
 }
 
-/// The system's player opened off the window's thread: a film's frames come
-/// back as pictures, the newest only, as fast as the window takes them.
+fn make_frames_cb(weak: slint::Weak<Phone>, turn: u64) -> scour_device::Frames {
+    let slot: Arc<Mutex<Option<Picture>>> = Arc::default();
+    Box::new(move |pic: Picture| {
+        let empty = match slot.lock() {
+            Ok(mut s) => {
+                let empty = s.is_none();
+                *s = Some(pic);
+                empty
+            }
+            Err(_) => false,
+        };
+        if empty {
+            let slot = Arc::clone(&slot);
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                let pic = slot.lock().ok().and_then(|mut s| s.take());
+                let held = with(|s| s.peek.as_ref().is_some_and(|p| p.held));
+                if let Some(pic) = pic
+                    && TURN.load(Ordering::SeqCst) == turn
+                    && held != Some(true)
+                {
+                    w.global::<Peek>().set_picture(thumbs::image(&pic));
+                }
+            });
+        }
+    })
+}
+
+/// The system's player opened off the window's thread, falling back
+/// immediately to pure-Rust `scour-media` when Android lacks a codec.
 fn start_player(w: &Phone, path: PathBuf, film: bool, turn: u64) {
     let weak = w.as_weak();
     std::thread::spawn(move || {
-        let frames: Option<scour_device::Frames> = film.then(|| {
-            let slot: Arc<Mutex<Option<Picture>>> = Arc::default();
-            let weak = weak.clone();
-            Box::new(move |pic: Picture| {
-                let empty = match slot.lock() {
-                    Ok(mut s) => {
-                        let empty = s.is_none();
-                        *s = Some(pic);
-                        empty
-                    }
-                    Err(_) => false,
-                };
-                if empty {
-                    let slot = Arc::clone(&slot);
-                    let _ = weak.upgrade_in_event_loop(move |w| {
-                        let pic = slot.lock().ok().and_then(|mut s| s.take());
-                        let held = with(|s| s.peek.as_ref().is_some_and(|p| p.held));
-                        if let Some(pic) = pic
-                            && TURN.load(Ordering::SeqCst) == turn
-                            && held != Some(true)
-                        {
-                            w.global::<Peek>().set_picture(thumbs::image(&pic));
-                        }
-                    });
-                }
-            }) as scour_device::Frames
-        });
-        let opened = Player::open(&path, frames, FILM_EDGE);
+        let sys_frames = film.then(|| make_frames_cb(weak.clone(), turn));
+        let pure_frames = film.then(|| make_frames_cb(weak.clone(), turn));
+        let opened = MediaPlay::open(&path, sys_frames, pure_frames, FILM_EDGE);
         let _ = weak.upgrade_in_event_loop(move |w| {
             if TURN.load(Ordering::SeqCst) != turn {
                 return;
@@ -1830,7 +2387,8 @@ fn tick_start(w: &Phone) {
 /// Where the player is, said; a film that stops being the app in front
 /// paused; one that plays without a frame said it cannot.
 fn tick(w: &Phone, n: u32) {
-    let Some(Some((at, length, playing, stuck))) = with(|s| {
+    let muted = w.global::<Peek>().get_muted();
+    let Some(Some((at, length, playing, stuck, fallback_path))) = with(|s| {
         let peek = s.peek.as_mut()?;
         let player = peek.player.as_ref()?;
         let at = player.position();
@@ -1844,10 +2402,15 @@ fn tick(w: &Phone, n: u32) {
             && playing
             && player.frames() == 0
             && peek.started.is_some_and(|t| t.elapsed() > NO_FRAMES);
+        let mut fallback_path = None;
         if stuck {
             player.pause();
+            if player.is_system() && !peek.switching_pure {
+                peek.switching_pure = true;
+                fallback_path = Some(peek.resolved_path());
+            }
         }
-        Some((at, length, playing && !stuck, stuck))
+        Some((at, length, playing && !stuck, stuck, fallback_path))
     }) else {
         return;
     };
@@ -1859,7 +2422,37 @@ fn tick(w: &Phone, n: u32) {
         0.0
     });
     p.set_at_said(clock(Duration::from_millis(at)).into());
-    if stuck && p.get_cannot_play().is_empty() {
+    if let Some(path) = fallback_path {
+        let turn = TURN.load(Ordering::SeqCst);
+        let weak = w.as_weak();
+        std::thread::spawn(move || {
+            let frames = Some(make_frames_cb(weak.clone(), turn));
+            let opened = MediaPlay::open_pure(&path, frames, FILM_EDGE);
+            let _ = weak.upgrade_in_event_loop(move |w| {
+                if TURN.load(Ordering::SeqCst) != turn {
+                    return;
+                }
+                match opened {
+                    Ok(pure) => {
+                        pure.mute(muted);
+                        if at > 0 {
+                            pure.seek(at);
+                        }
+                        pure.play();
+                        with(|s| {
+                            if let Some(peek) = s.peek.as_mut() {
+                                peek.player = Some(pure);
+                                peek.started = Some(Instant::now());
+                                peek.switching_pure = false;
+                            }
+                        });
+                        w.global::<Peek>().set_playing(true);
+                    }
+                    Err(_) => cannot(&w),
+                }
+            });
+        });
+    } else if stuck && p.get_cannot_play().is_empty() {
         cannot(w);
     }
 }
@@ -1935,15 +2528,422 @@ pub(crate) fn full_screen(w: &Phone) {
 }
 
 pub(crate) fn system_player(_w: &Phone) {
-    let path = with(|s| s.peek.as_ref().map(|p| PathBuf::from(&p.hit.path))).flatten();
+    let path = with(|s| s.peek.as_ref().map(Peeked::resolved_path)).flatten();
     if let Some(path) = path {
         let _ = scour_device::open_file(&path);
+    }
+}
+
+fn sync_archive_ui(p: &Peek, tree: &ArchiveTree, t: &Words) {
+    p.set_archive_items(tree.items(t));
+    p.set_note(tree.note.as_str().into());
+    p.set_archive_can_extract(tree.can_extract);
+    p.set_archive_can_preview(tree.can_preview);
+    let sel = tree.has_selection();
+    p.set_archive_has_selection(sel);
+    p.set_archive_all_checked(tree.all_checked());
+    p.set_archive_extract_label(
+        t.get(if sel {
+            "Extract selected…"
+        } else {
+            "Extract…"
+        })
+        .into(),
+    );
+}
+
+pub(crate) fn archive_toggle(w: &Phone, at: usize) {
+    let p = w.global::<Peek>();
+    with(|s| {
+        let Some(peek) = s.peek.as_mut() else { return };
+        let Some(tree) = peek.archive.as_mut() else {
+            return;
+        };
+        if tree.toggle(at) {
+            p.set_archive_items(tree.items(&s.words));
+        } else if tree.can_extract
+            && tree.is_leaf(at)
+            && tree.has_selection()
+            && tree.toggle_check(at, &s.words)
+        {
+            sync_archive_ui(&p, tree, &s.words);
+        }
+    });
+}
+
+fn archive_check(w: &Phone, at: usize) {
+    let p = w.global::<Peek>();
+    with(|s| {
+        if let Some(peek) = s.peek.as_mut()
+            && let Some(tree) = peek.archive.as_mut()
+            && tree.toggle_check(at, &s.words)
+        {
+            sync_archive_ui(&p, tree, &s.words);
+        }
+    });
+}
+
+fn archive_check_all(w: &Phone) {
+    let p = w.global::<Peek>();
+    with(|s| {
+        if let Some(peek) = s.peek.as_mut()
+            && let Some(tree) = peek.archive.as_mut()
+        {
+            tree.toggle_all(&s.words);
+            sync_archive_ui(&p, tree, &s.words);
+        }
+    });
+}
+
+fn archive_clear_checks(w: &Phone) {
+    let p = w.global::<Peek>();
+    with(|s| {
+        if let Some(peek) = s.peek.as_mut()
+            && let Some(tree) = peek.archive.as_mut()
+        {
+            tree.clear_checks(&s.words);
+            sync_archive_ui(&p, tree, &s.words);
+        }
+    });
+}
+
+fn return_to_outer_archive(w: &Phone) -> bool {
+    if with(|s| s.peek.as_ref().is_some_and(|p| p.outer_hit.is_some())) != Some(true) {
+        return false;
+    }
+    TURN.fetch_add(1, Ordering::SeqCst);
+    stop(w);
+    let p = w.global::<Peek>();
+    let restored = with(|s| {
+        let names = name_words(&s.query);
+        let hits_len = s.list.len();
+        let total = s.total;
+        let capped = s.capped;
+        let peek = s.peek.as_mut()?;
+        let outer = peek.outer_hit.take()?;
+        let at = peek.at;
+        peek.in_dir = false;
+        peek.hit = outer.clone();
+        peek.flow_book = None;
+        peek.local_path = None;
+        peek.paged_source = None;
+        peek.stored = None;
+        peek.shown = Shown::Archive;
+        fill_head(w, &outer, at, hits_len, total, capped, &s.words, &names);
+        if let Some(tree) = peek.archive.as_ref() {
+            sync_archive_ui(&p, tree, &s.words);
+        }
+        Some(())
+    })
+    .flatten()
+    .is_some();
+    if restored {
+        p.set_can_archive(false);
+        p.set_archiving(false);
+        p.set_shape(7);
+        crate::peek_dir::sync(w);
+    }
+    restored
+}
+
+fn archive_preview_one(w: &Phone, at: usize) {
+    stop(w);
+    let size = w.window().size();
+    let screen = (size.width.max(1), size.height.max(1));
+    let Some(Some((member_hit, terms))) = with(|s| {
+        let terms = content_words(&s.query);
+        let names = name_words(&s.query);
+        let hits_len = s.list.len();
+        let total = s.total;
+        let capped = s.capped;
+        let peek = s.peek.as_mut()?;
+        let tree = peek.archive.as_ref()?;
+        if !tree.can_preview || !tree.is_leaf(at) {
+            return None;
+        }
+        let inner = tree.target_at(at)?;
+        let outer = peek
+            .outer_hit
+            .get_or_insert_with(|| peek.hit.clone())
+            .clone();
+        let virtual_path = scour_core::path::join_archive_member(&outer.path, &inner);
+        let leaf = inner.rsplit('/').next().unwrap_or(&inner);
+        let mut meta = outer.meta;
+        if let Some(ms) = scour_show::member::stat_member(Path::new(&outer.path), &inner) {
+            meta.size = ms.uncomp_size as i64;
+        }
+        let member_hit = Hit {
+            path: virtual_path,
+            is_dir: false,
+            kind: scour_core::kind_of(false, leaf, 0),
+            meta,
+            found: Vec::new(),
+            ..outer
+        };
+        let row_at = peek.at;
+        peek.hit = member_hit.clone();
+        peek.flow_book = None;
+        peek.local_path = None;
+        peek.paged_source = None;
+        peek.stored = None;
+        peek.shown = Shown::Reading;
+        peek.pages.set_vec(Vec::new());
+        peek.rail.set_vec(Vec::new());
+        fill_head(
+            w,
+            &member_hit,
+            row_at,
+            hits_len,
+            total,
+            capped,
+            &s.words,
+            &names,
+        );
+        let p = w.global::<Peek>();
+        p.set_can_archive(true);
+        p.set_loading(s.words.get("Reading…").into());
+        Some((member_hit, terms))
+    }) else {
+        return;
+    };
+    crate::peek_dir::sync(w);
+    let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
+    let weak = w.as_weak();
+    let language = with(|s| s.words.language()).unwrap_or_default();
+    std::thread::spawn(move || {
+        let words = Words::new(&language);
+        let (local_path, ft_facts, read) = read(&member_hit, &terms, &words, screen);
+        let _ = weak.upgrade_in_event_loop(move |w| {
+            if TURN.load(Ordering::SeqCst) == turn {
+                show(&w, local_path, ft_facts, read, turn);
+            } else if with(|s| s.peek.is_none()) == Some(true) {
+                crate::archive_extract::clear_preview_slots();
+            }
+        });
+    });
+}
+
+fn open_extract_dests(w: &Phone, targets: Vec<String>) {
+    let p = w.global::<Peek>();
+    let built = with(|s| {
+        let peek = s.peek.as_mut()?;
+        let arch = peek.archive_container();
+        let volumes = scour_device::volumes();
+        let dests = crate::archive_extract::destinations(&arch, &volumes, &s.words);
+        peek.pending_targets = targets;
+        peek.dests = dests.clone();
+        Some(dests)
+    })
+    .flatten();
+    if let Some(dests) = built {
+        p.set_archive_dests(model(dests));
+        p.set_archive_dest_open(true);
+    }
+}
+
+fn archive_dest_picked(w: &Phone, idx: usize) {
+    let p = w.global::<Peek>();
+    let picked = with(|s| {
+        let peek = s.peek.as_mut()?;
+        let dest = peek.dests.get(idx)?.clone();
+        let arch = peek.archive_container();
+        let targets = peek.pending_targets.clone();
+        Some((arch, dest, targets, s.words.language()))
+    })
+    .flatten();
+    let Some((arch, dest, targets, lang)) = picked else {
+        return;
+    };
+    p.set_archive_dest_open(false);
+    if dest.link.as_str() == ":custom" {
+        let base = arch
+            .parent()
+            .filter(|d| d.is_dir())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(scour_device::home);
+        crate::ask_extract_dir(w, arch, base, targets);
+    } else {
+        crate::archive_extract::start(w, arch, PathBuf::from(dest.link.as_str()), targets, lang);
+    }
+}
+
+/// Switches a ZIP-based document or virtual `.zip` member between its preview
+/// and its collapsible folder-explorer tree.
+pub(crate) fn toggle_archive(w: &Phone) {
+    let p = w.global::<Peek>();
+    if !p.get_archiving() && return_to_outer_archive(w) {
+        return;
+    }
+    if p.get_archiving() {
+        let restored = with(|s| {
+            let peek = s.peek.as_ref()?;
+            Some((peek.saved_shape, peek.saved_note.clone()))
+        })
+        .flatten();
+        if let Some((shape, note)) = restored {
+            p.set_archiving(false);
+            p.set_archive_dest_open(false);
+            p.set_note(note.into());
+            p.set_shape(shape);
+        }
+        return;
+    }
+    let now_shape = p.get_shape();
+    let now_note = p.get_note().to_string();
+    let already = with(|s| {
+        let peek = s.peek.as_mut()?;
+        peek.saved_shape = now_shape;
+        peek.saved_note = now_note;
+        if let Some(tree) = peek.archive.as_ref() {
+            sync_archive_ui(&p, tree, &s.words);
+            return Some(Ok(()));
+        }
+        let focus_member = scour_core::path::split_archive_member(&peek.hit.path)
+            .map(|(_, inner)| inner.to_owned());
+        p.set_loading(s.words.get("Reading archive…").into());
+        Some(Err((
+            peek.archive_container(),
+            focus_member,
+            s.words.language(),
+        )))
+    })
+    .flatten();
+    match already {
+        Some(Ok(())) => {
+            p.set_archiving(true);
+            p.set_shape(7);
+        }
+        Some(Err((path, focus_member, language))) => {
+            p.set_archiving(true);
+            p.set_shape(0);
+            let turn = TURN.load(Ordering::SeqCst);
+            let weak = w.as_weak();
+            std::thread::spawn(move || {
+                let words = Words::new(&language);
+                let mut built = peek_archive::read_tree(&path, &words);
+                if let (Ok(tree), Some(member)) = (&mut built, focus_member.as_deref()) {
+                    tree.reveal_and_check(member, &words);
+                }
+                let _ = weak.upgrade_in_event_loop(move |w| {
+                    if TURN.load(Ordering::SeqCst) != turn {
+                        return;
+                    }
+                    let p = w.global::<Peek>();
+                    match built {
+                        Ok(tree) => {
+                            with(|s| {
+                                sync_archive_ui(&p, &tree, &s.words);
+                                if let Some(peek) = s.peek.as_mut() {
+                                    peek.archive = Some(tree);
+                                }
+                            });
+                            p.set_shape(7);
+                        }
+                        Err(_) => {
+                            p.set_archiving(false);
+                            let restored = with(|s| s.peek.as_ref().map(|pk| pk.saved_shape))
+                                .flatten()
+                                .unwrap_or(4);
+                            p.set_shape(restored);
+                        }
+                    }
+                });
+            });
+        }
+        None => {}
     }
 }
 
 /// The callbacks of the preview this module answers.
 pub(crate) fn wire(w: &Phone) {
     let p = w.global::<Peek>();
+    let weak = w.as_weak();
+    p.on_archive_toggle(move |i| {
+        if let Some(w) = weak.upgrade()
+            && let Ok(at) = usize::try_from(i)
+        {
+            archive_toggle(&w, at);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_archive_check(move |i| {
+        if let Some(w) = weak.upgrade()
+            && let Ok(at) = usize::try_from(i)
+        {
+            archive_check(&w, at);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_archive_check_all(move || {
+        if let Some(w) = weak.upgrade() {
+            archive_check_all(&w);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_archive_clear_checks(move || {
+        if let Some(w) = weak.upgrade() {
+            archive_clear_checks(&w);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_archive_extract_asked(move || {
+        let Some(w) = weak.upgrade() else { return };
+        let targets = with(|s| {
+            s.peek
+                .as_ref()?
+                .archive
+                .as_ref()
+                .map(ArchiveTree::selected_targets)
+        })
+        .flatten()
+        .unwrap_or_default();
+        open_extract_dests(&w, targets);
+    });
+    let weak = w.as_weak();
+    p.on_archive_preview_one(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        if let Ok(at) = usize::try_from(i) {
+            archive_preview_one(&w, at);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_archive_extract_one(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        let Ok(at) = usize::try_from(i) else { return };
+        let target = with(|s| s.peek.as_ref()?.archive.as_ref()?.target_at(at)).flatten();
+        if let Some(key) = target {
+            open_extract_dests(&w, vec![key]);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_archive_dest_picked(move |i| {
+        if let Some(w) = weak.upgrade()
+            && let Ok(at) = usize::try_from(i)
+        {
+            archive_dest_picked(&w, at);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_archive_dest_close(move || {
+        if let Some(w) = weak.upgrade() {
+            w.global::<Peek>().set_archive_dest_open(false);
+        }
+    });
+    p.on_archive_extract_stop(crate::archive_extract::stop);
+    let weak = w.as_weak();
+    p.on_archive_extract_open_dir(move || {
+        let Some(w) = weak.upgrade() else { return };
+        let dir = w.global::<Peek>().get_archive_done_dir().to_string();
+        if !dir.is_empty() {
+            crate::open_in_explorer(&w, Path::new(&dir));
+        }
+    });
+    let weak = w.as_weak();
+    p.on_toggle_archive(move || {
+        if let Some(w) = weak.upgrade() {
+            toggle_archive(&w);
+        }
+    });
     let weak = w.as_weak();
     p.on_looked(move |z, l, t, r, b| {
         if let Some(w) = weak.upgrade() {
@@ -2010,6 +3010,43 @@ pub(crate) fn wire(w: &Phone) {
     });
     p.on_fact_link(|link| {
         let _ = scour_device::open(&link);
+    });
+    let weak = w.as_weak();
+    p.on_dir_moved(move |first, last| {
+        if let Some(w) = weak.upgrade() {
+            crate::peek_dir::on_moved(&w, first, last);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_dir_pick(move |i| {
+        if let Some(w) = weak.upgrade()
+            && let Ok(idx) = usize::try_from(i)
+        {
+            open_dir_item(&w, idx);
+        }
+    });
+    let weak = w.as_weak();
+    p.on_flow_pick_sheet(move |i| {
+        let Some(w) = weak.upgrade() else { return };
+        let Ok(idx) = usize::try_from(i) else { return };
+        let updated = with(|s| {
+            let peek = s.peek.as_mut()?;
+            let held = peek.flow_book.as_ref()?.pick(&w, idx);
+            peek.finds = held
+                .into_iter()
+                .map(|at| Aim {
+                    at,
+                    share: 0.0,
+                    left: 0.0,
+                })
+                .collect();
+            peek.find_at = 0;
+            Some(())
+        })
+        .flatten();
+        if updated.is_some() {
+            aim(&w);
+        }
     });
 }
 

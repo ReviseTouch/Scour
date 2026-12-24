@@ -91,29 +91,51 @@ pub(crate) fn shoot(path: &str) -> Result<(), PlatformError> {
     if let Ok(q) = std::env::var("SCOUR_PHONE_QUERY") {
         crate::service::start();
         crate::reach::tell_now();
-        let mut answer = crate::found::search(q.clone(), "modified");
+        let mut answer = crate::found::search(
+            &q,
+            "modified",
+            0,
+            crate::found::PAGE_ROWS,
+            crate::found::FIRST_CAP,
+        );
         for _ in 0..50 {
             if answer.total > 0 && !answer.reading {
                 break;
             }
             std::thread::sleep(Duration::from_millis(100));
-            answer = crate::found::search(q.clone(), "modified");
+            answer = crate::found::search(
+                &q,
+                "modified",
+                0,
+                crate::found::PAGE_ROWS,
+                crate::found::FIRST_CAP,
+            );
         }
         let crate::found::Answer {
-            mut hits,
+            hits,
             total,
+            capped,
             took_us,
             elsewhere,
             ..
         } = answer;
-        hits.reverse();
-        crate::with(|s| {
-            s.hits = hits;
+        let now = crate::now();
+        let from = crate::with(|s| {
+            let got = hits.len();
+            let kept = crate::build_kept(hits, s, now);
+            let len = crate::list::length(total, 0, got, crate::list::SPAN, 1);
+            s.list.put(0, kept, len);
             s.total = total;
+            s.capped = capped;
             s.took_us = took_us;
             s.elsewhere = elsewhere;
+            s.list.place_bottom()
         });
+        if let Some(from) = from {
+            phone.set_slot_from(i32::try_from(from).unwrap_or(0));
+        }
         crate::show(&phone);
+        phone.invoke_scroll_to_bottom();
         if crate::pick::picking() {
             for i in std::env::var("SCOUR_PHONE_CHOOSE")
                 .unwrap_or_default()
