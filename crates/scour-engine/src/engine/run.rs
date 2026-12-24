@@ -312,15 +312,14 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
                         h.cover(&path);
                     }
                 }
-                if !scan(
-                    &shared,
-                    &mut pulses,
-                    &mut intake,
-                    i,
-                    Some(path.clone()),
-                    false,
-                ) {
-                    failed(&shared, &mut retries, &pulses, &mut intake, i, Some(path));
+                // All a source has is a walk of the source, told of as one.
+                let place = (!is_all_of(&shared, i, &path)).then_some(path);
+                let whole = place.is_none();
+                if !scan(&shared, &mut pulses, &mut intake, i, place.clone(), false) {
+                    failed(&shared, &mut retries, &pulses, &mut intake, i, place);
+                } else if whole {
+                    retries.retain(|(s, _, _)| *s != i);
+                    walked.push(i);
                 }
             }
             dirty = true;
@@ -701,6 +700,12 @@ fn failed(
         Some(path) if shared.stop.load(Ordering::Relaxed) => intake.hold(Change::Rescan { path }),
         _ => schedule_retry(shared, retries, pulses, source),
     }
+}
+
+/// Whether the path is the only root of a source.
+fn is_all_of(shared: &Shared, source: usize, path: &str) -> bool {
+    let roots = shared.sources[source].describe().roots;
+    matches!(&roots[..], [root] if root.trim_end_matches('/') == path.trim_end_matches('/'))
 }
 
 /// Which source owns this path? A prefix **and a separator**, not a prefix:

@@ -107,6 +107,20 @@ correct on the day it is written.
 - **Searches hold no lock.** A search takes a snapshot of the segments and
   lets go; a commit or a fold publishes beside it. A client that stops
   reading its answer keeps its own connection waiting and nothing else.
+- **A search decides a block at a time.** A segment's rows lie in blocks of
+  thirty-two, and which of a block match is thirty-two bits, narrowed by each
+  condition in turn (`search/sieve.rs`): a column is unpacked once for the
+  block, a term looked for once in its names as one string (`search/cut.rs`).
+  Counts, facets, folder sizes and a deep page's bitmap go the same way, long
+  walks in stretches shared among threads (`parts.rs`).
+- **A page ends the walk for it.** `search/walk.rs` reads the first blocks on
+  one thread and shares the rest: each thread (`thread.rs`) holds a page of its
+  own (`page.rs`) that ends no later than the first one's, and a block or a
+  folder that cannot be on it is not opened. By number the blocks go best first
+  by the least and most each holds; by path a folder is refused by its number,
+  the table being in the order of its paths (`paths.rs`). By name, extension or
+  path the order a segment keeps is read first, for as long as that is the
+  shorter way (`stream.rs`).
 - **A disk waits for itself alone.** Each source is walked and watched on
   lanes of its own (`scour-engine/src/engine`), so one that stops answering
   keeps its rows as they were while the others go on.
@@ -114,9 +128,20 @@ correct on the day it is written.
   it has read in the system's record of changes, beside the index and only
   once the index holds what came before it (`Source::walked` says a walk
   ended). The next start is told what changed meanwhile and walks only if the
-  record is another one, was cut, or the last whole walk is too old.
-- **A rebuild writes as it goes.** `build_into` hands each of a segment's
-  files over when it is whole, and `Live::build` writes it before the next.
+  record is another one, was cut, or the last whole walk is too old. What macOS
+  could not pass on in time, as in a build, is read from the same record by a
+  second stream beside the first (`fsevents/again.rs`), without a walk.
+- **A fold is a merge, written as it goes.** `index/merge.rs` hands `build_into`
+  the old segments' live rows in the new one's order, as names, digests and
+  numbers (`Rows`), without a path or an entry made of any; keys are sorted
+  eight bytes at a time as numbers (`keyed.rs`). Each of the segment's files is
+  handed over when it is whole, and `Live::build` writes it before the next.
+- **A commit waits for order, not for the platter.** Files reach the disk before
+  the one that names them (`durable.rs`): on a Mac by a barrier, where a full
+  flush empties the drive's cache for everybody. A power cut may cost the last
+  moments, and with them the position written after them: the next start hears
+  them again. What is the person's own — the trash, the list of sources — is
+  flushed in full.
 - **Generations.** Every search carries a number; a stale answer is never
   drawn. A slow answer to `re` landing on top of a fast answer to `rapor` is
   the worst thing a search box can do.
@@ -285,6 +310,9 @@ A screenshot does not verify an interface; a trace and a synthetic event do.
 | `SCOUR_TUI_TRACE=/tmp/log` | writes what happened to a file (not the screen) |
 | `scripts/tuishot` | photographs a terminal program without a screen: a pseudo-terminal, the ANSI replayed, drawn by a browser |
 | `scripts/bench` | nine queries, the service's CPU/RSS, the terminal's first frame |
+| `scripts/alike` | random queries of every kind asked of two builds: what they answer otherwise, and what they cost |
+| `scripts/burst-cost` | what bursts of new files cost a service of its own, and when it has found them |
+| `scripts/fsevents-record` | what macOS drops for a listener in a burst, and what its record gives back |
 | `examples/*.rs` (index) | `rankcheck`, `reachcost`, `pathcost` — measure before claiming |
 | `tests/smoke.rs` (index) | every query shape against **brute force** |
 

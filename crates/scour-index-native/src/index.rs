@@ -11,8 +11,10 @@ mod facets;
 mod flush;
 mod fold;
 mod matching;
+mod merge;
 mod meta;
 mod reach;
+mod tally;
 pub(crate) use commit::trim_allocator;
 use commit::*;
 use doomed::*;
@@ -21,7 +23,6 @@ use flush::*;
 #[cfg(test)]
 use fold::FoldGate;
 use meta::*;
-use reach::*;
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};

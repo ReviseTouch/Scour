@@ -5,7 +5,7 @@ use crate::columns::Field;
 use crate::dirs::DirScope;
 use crate::near::{Letters, Near};
 use scour_core::text::{Folder, Unaccented};
-use scour_core::{Cmp, Match};
+use scour_core::{Cmp, Match, Place};
 use std::borrow::Cow;
 
 /// **Not boxed, and clippy is told so.** A `Test` is evaluated per row of a walk
@@ -13,7 +13,7 @@ use std::borrow::Cow;
 /// boxing would cost an allocation and a pointer chase on every row.
 #[allow(clippy::large_enum_variant)]
 /// One condition, compiled against this segment.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) enum Test {
     /// A column compared to a number. The cheapest thing there is.
     Num {
@@ -35,8 +35,8 @@ pub(super) enum Test {
         any: bool,
     },
     /// The path is this deep, counting components from the root. Carries the
-    /// depth of every directory, built once per segment when a query asks — half
-    /// a megabyte at 255,089 directories.
+    /// depth of every directory, which the segment keeps from the first such
+    /// query on — half a megabyte at 255,089 directories.
     Depth {
         depths: std::sync::Arc<[u16]>,
         cmp: Cmp,
@@ -47,7 +47,7 @@ pub(super) enum Test {
     /// The name contains this, spelled exactly. Asked of the fold first, which
     /// the walk already carries and the trigram index is keyed on: a spelling is
     /// rebuilt from its block's start, and only for a name whose fold holds it.
-    NameHasCased { want: String, folded: Needle },
+    NameHasCased(Box<Spelled>),
     /// The name matches this pattern. The most expensive test there is and priced
     /// that way: an automaton over every name that reaches it, and nothing a
     /// trigram index can read narrows a regular expression.
@@ -58,12 +58,16 @@ pub(super) enum Test {
     /// The name contains this **with its marks** — `şirket`, typed so, or any
     /// term when accents are exact. Asked of the fold first, as `case:` is.
     /// Boxed: two searchers would double what every other test is moved as.
-    NameHasMarked(Box<Marked>),
+    NameHasMarked(Box<Spelled>),
     /// The wildcard pattern, of the name with its marks; `folded` is the
-    /// pattern without them, for what the trigram index can say.
-    NameGlobMarked { want: String, folded: String },
-    /// Some part of the name is within a few typing mistakes of the term.
-    NameNear(Box<Near>),
+    /// pattern without them, for what the fold and the trigram index can say.
+    NameGlobMarked { want: String, folded: Wild },
+    /// Some part of the name is within a few typing mistakes of the term, and
+    /// the name then holds one of the `halves`, if there are any.
+    NameNear {
+        near: Box<Near>,
+        halves: Vec<Needle>,
+    },
     /// The name holds these letters in this order.
     NameLetters(Letters),
     /// The kind column is any one of these. A bitset over the discriminants, so
@@ -74,16 +78,21 @@ pub(super) enum Test {
     /// this is called once a row where the walk cannot stop early.
     NameHas(Needle),
     /// The name ends with these folded bytes, for an anchored `*suffix` glob.
-    NameEndsWith(Box<[u8]>),
+    NameEndsWith(Ending),
     /// The name matches this wildcard pattern, anchored end to end.
-    NameGlob(String),
+    NameGlob(Wild),
     /// The extension, taken from the name, is one of these. Directories have none.
-    Ext { list: Vec<String> },
+    /// `ends` are the same as endings with their dot, for a list short enough
+    /// to be looked for in a block's names; empty for a longer one.
+    Ext {
+        list: Vec<String>,
+        ends: Vec<Ending>,
+    },
     /// Which directories hold the term, and what a row's name has to start with
     /// for a match that straddles the last separator. See [`PathSet`].
     PathIn(std::sync::Arc<PathSet>),
     /// Whose the row is: its folder's place, then its own name.
-    Own(std::sync::Arc<[scour_core::Place]>),
+    Own(std::sync::Arc<[Place]>),
     /// Matches nothing. What an impossible condition compiles to — an `under:`
     /// naming a directory that is not in the table, say.
     Never,
@@ -98,19 +107,31 @@ impl Test {
             Test::Num { .. } | Test::DirIn(_) | Test::KindIn(_) | Test::Bits { .. } => 1,
             Test::Depth { .. } => 2,
             Test::Ext { .. } | Test::NameEndsWith(_) => 3,
-            Test::NameHas(_) | Test::NameGlob(_) => 10,
-            Test::NameHasMarked(_) | Test::NameGlobMarked { .. } => 12,
-            Test::NameLetters(_) => 14,
-            Test::NameNear(_) => 30,
-            Test::NameLen { .. } => 4,
-            Test::NameHasCased { .. } => 20,
             // Two bitmap lookups and, rarely, a prefix test — dearer than a
             // number and cheaper than a name search.
-            Test::PathIn(_) | Test::Own(_) => 8,
+            Test::PathIn(_) => 8,
+            Test::NameHas(_) | Test::NameGlob(_) => 10,
+            Test::NameHasMarked(_) | Test::NameGlobMarked { .. } => 12,
+            // From here on a name at a time, where a term is one search a block.
+            Test::NameLen { .. } => 14,
+            Test::NameLetters(_) => 16,
+            Test::Own(_) => 18,
+            Test::NameHasCased(_) => 20,
+            Test::NameNear { .. } => 30,
             Test::Regex(_) => 60,
             Test::RegexMarked(_) => 80,
         }
     }
+}
+
+/// How deep a row of this folder is: a level below it.
+pub(super) fn depth_in(depths: &[u16], dir: i64) -> i64 {
+    depths.get(dir as usize).map_or(0, |&d| i64::from(d) + 1)
+}
+
+/// Whose the folder is; one the table lacks is somebody's.
+pub(super) fn place_in(places: &[Place], dir: i64) -> Place {
+    places.get(dir as usize).copied().unwrap_or(Place::Plain)
 }
 
 /// The complete folded extension, with eligibility read from the spelling.
@@ -162,6 +183,10 @@ pub(super) fn admits(cmp: Cmp, value: i64, span: i64, lo: i64, hi: i64) -> bool 
     }
 }
 
+/// The most extensions looked for one by one in a block's names: each is a pass
+/// over the block, and reading thirty-two extensions costs about five.
+const EXTENSIONS_SOUGHT: usize = 4;
+
 /// The column a query names.
 fn num_field(f: scour_core::NumField) -> Field {
     use scour_core::NumField as N;
@@ -210,7 +235,7 @@ pub(super) fn compile_match(
     let plain = |t: &str| Unaccented::of_folded(t).into_owned();
     let marked = |t: &str| exact || Unaccented::of_folded(t) != t;
     Ok(match m {
-        Match::NameContains(t) if marked(t) => Test::NameHasMarked(Box::new(Marked {
+        Match::NameContains(t) if marked(t) => Test::NameHasMarked(Box::new(Spelled {
             want: Needle::new(t),
             folded: Needle::new(&plain(t)),
         })),
@@ -224,7 +249,10 @@ pub(super) fn compile_match(
                 crate::near::Rule::WordStart
             },
         ) {
-            Some(near) if *edits > 0 => Test::NameNear(Box::new(near)),
+            Some(near) if *edits > 0 => Test::NameNear {
+                halves: near.halves().iter().map(|h| Needle::new(h)).collect(),
+                near: Box::new(near),
+            },
             _ => Test::NameHas(Needle::new(&plain(t))),
         },
         Match::NameLetters(t) => Test::NameLetters(Letters::new(&plain(t))),
@@ -232,22 +260,26 @@ pub(super) fn compile_match(
         // comparison over the folded name, without extension eligibility limits.
         Match::NameGlob(p) if marked(p) => Test::NameGlobMarked {
             want: p.clone(),
-            folded: plain(p),
+            folded: Wild::new(plain(p)),
         },
         Match::NameGlob(p) => match p.strip_prefix('*') {
-            Some(suffix) if !suffix.contains(['*', '?']) => {
-                Test::NameEndsWith(suffix.as_bytes().into())
-            }
-            _ => Test::NameGlob(p.clone()),
+            Some(suffix) if !suffix.contains(['*', '?']) => Test::NameEndsWith(Ending::new(suffix)),
+            _ => Test::NameGlob(Wild::new(p.clone())),
         },
         // **A path is a directory and a name, and there are eight times fewer
         // directories than rows.** Building every row's path cost 1.66 s over
         // three million rows; the directory table plus a number per row, 120 ms.
         Match::PathContains(t) => Test::PathIn(PathSet::of(t, &plain(t), marked(t), seg)),
         // An extension is compared without its marks, whatever the query says.
-        Match::Ext(list) => Test::Ext {
-            list: list.iter().map(|e| plain(e)).collect(),
-        },
+        Match::Ext(list) => {
+            let list: Vec<String> = list.iter().map(|e| plain(e)).collect();
+            let few = list.len() <= EXTENSIONS_SOUGHT;
+            let ends = list.iter().filter(|_| few);
+            Test::Ext {
+                ends: ends.map(|e| Ending::new(&format!(".{e}"))).collect(),
+                list,
+            }
+        }
         Match::IsDir(want) => Test::Num {
             field: Field::IsDir,
             cmp: Cmp::Eq,
@@ -265,12 +297,12 @@ pub(super) fn compile_match(
             cmp: *cmp,
             value: *v,
         },
-        Match::NameContainsCased(t) => Test::NameHasCased {
-            want: t.clone(),
+        Match::NameContainsCased(t) => Test::NameHasCased(Box::new(Spelled {
+            want: Needle::new(t),
             folded: Needle::new(&Unaccented.fold(t)),
-        },
+        })),
         Match::Depth(cmp, v) => Test::Depth {
-            depths: seg.dirs.depths().into(),
+            depths: PathCache::depths(seg),
             cmp: *cmp,
             value: *v,
         },
@@ -348,9 +380,8 @@ pub(super) fn evaluate(test: &Test, seg: &Segment<'_>, row: usize, name: &[u8]) 
         }
         Test::DirIn(scope) => scope.contains(seg.num(Field::DirId, row) as u32),
         Test::Own(places) => {
-            let place = places.get(seg.dir_id(row) as usize);
-            let place = place.copied().unwrap_or(scour_core::Place::Plain);
-            place != scour_core::Place::Away
+            let place = place_in(places, seg.num(Field::DirId, row));
+            place != Place::Away
                 && (place.enter(name).is_own()
                     // The fold sets marks aside, and a rule's names have none.
                     || (!seg.names.is_as_long(row)
@@ -360,33 +391,30 @@ pub(super) fn evaluate(test: &Test, seg: &Segment<'_>, row: usize, name: &[u8]) 
                             .is_some_and(|n| place.enter(n.as_bytes()).is_own())))
         }
         Test::Depth { depths, cmp, value } => {
-            let dir = seg.num(Field::DirId, row) as usize;
-            // A row sits one level below the directory holding it.
-            let d = depths.get(dir).map_or(0, |&d| i64::from(d) + 1);
-            cmp.holds(d, *value)
+            cmp.holds(depth_in(depths, seg.num(Field::DirId, row)), *value)
         }
         Test::NameLen { cmp, value } => {
             // Characters, not bytes: `kütüphane.pdf` is thirteen to a person
             // and fifteen to a byte counter, and the person is asking. Of the
             // spelling: `ß` folds to two letters and a combining mark to none.
-            let chars = |s: &[u8]| std::str::from_utf8(s).map_or(s.len(), |s| s.chars().count());
+            let chars = |s: &[u8]| s.iter().filter(|&&b| b & 0xC0 != 0x80).count();
             let n = if seg.names.is_as_many_letters(row) {
                 chars(name)
             } else {
                 seg.names
                     .get(row)
-                    .map_or(chars(name), |s| s.chars().count())
+                    .map_or(chars(name), |s| chars(s.as_bytes()))
             };
             cmp.holds(n as i64, *value)
         }
         // The written spelling, compared as written. Folding is a character at
         // a time, so a name that holds it holds its fold.
-        Test::NameHasCased { want, folded } => {
-            folded.found_in(name)
+        Test::NameHasCased(term) => {
+            term.folded.found_in(name)
                 && seg
                     .names
                     .get(row)
-                    .is_some_and(|written| written.contains(want.as_str()))
+                    .is_some_and(|written| term.want.found_in(written.as_bytes()))
         }
         Test::Regex(re) => match std::str::from_utf8(name) {
             Ok(name) => re.is_match(name),
@@ -405,7 +433,7 @@ pub(super) fn evaluate(test: &Test, seg: &Segment<'_>, row: usize, name: &[u8]) 
                 Err(_) => false,
             }
         }
-        Test::NameNear(near) => near.found_in(name),
+        Test::NameNear { near, .. } => near.found_in(name),
         Test::NameLetters(letters) => letters.found_in(name),
         Test::Bits {
             field,
@@ -420,7 +448,7 @@ pub(super) fn evaluate(test: &Test, seg: &Segment<'_>, row: usize, name: &[u8]) 
             let k = seg.num(Field::Kind, row);
             (0..16).contains(&k) && mask & 1 << k != 0
         }
-        Test::Ext { list } => {
+        Test::Ext { list, .. } => {
             // A directory has no extension, so `ext:` never matches one. The
             // column read only happens for a name that already looked right.
             let ext = crate::extension_order::extension(name);
@@ -430,9 +458,9 @@ pub(super) fn evaluate(test: &Test, seg: &Segment<'_>, row: usize, name: &[u8]) 
                 && seg.num(Field::IsDir, row) == 0
         }
         Test::NameHas(n) => n.found_in(name),
-        Test::NameEndsWith(suffix) => name.ends_with(suffix),
-        Test::NameGlob(p) => match std::str::from_utf8(name) {
-            Ok(name) => scour_query::glob_matches(p, name),
+        Test::NameEndsWith(end) => name.ends_with(end.bytes()),
+        Test::NameGlob(wild) => match std::str::from_utf8(name) {
+            Ok(name) => scour_query::glob_matches(&wild.pattern, name),
             Err(_) => false,
         },
         Test::PathIn(set) => {

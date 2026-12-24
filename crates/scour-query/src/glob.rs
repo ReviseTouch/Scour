@@ -7,46 +7,51 @@
 /// Does `text` match `pattern`, where `*` is any run and `?` is one character?
 ///
 /// Iterative with backtracking: a user pattern like `*a*a*a*a*b` against a long
-/// run of `a` blows a recursive matcher's stack.
+/// run of `a` blows a recursive matcher's stack. Bytes are compared, a letter of
+/// two being the same two on either side, so nothing is copied for a name.
 pub fn glob_matches(pattern: &str, text: &str) -> bool {
-    let p: Vec<char> = pattern.chars().collect();
-    let t: Vec<char> = text.chars().collect();
+    let (p, t) = (pattern.as_bytes(), text.as_bytes());
     let (mut pi, mut ti) = (0usize, 0usize);
-    // Where to resume if the current `*` turns out to have consumed too little.
-    let mut star: Option<usize> = None;
-    let mut resume = 0usize;
+    // What comes after the last `*`, and where the run it stands for ends.
+    let mut star: Option<(usize, usize)> = None;
 
     while ti < t.len() {
         match p.get(pi) {
-            Some('*') => {
-                star = Some(pi);
-                resume = ti;
+            Some(b'*') => {
                 pi += 1;
+                if pi == p.len() {
+                    return true;
+                }
+                star = Some((pi, ti));
             }
-            Some('?') => {
+            // A whole character, however long, and never the rest of one.
+            Some(b'?') if begins_a_character(t[ti]) => {
                 pi += 1;
                 ti += 1;
+                while ti < t.len() && !begins_a_character(t[ti]) {
+                    ti += 1;
+                }
             }
             Some(&c) if c == t[ti] => {
                 pi += 1;
                 ti += 1;
             }
-            _ => match star {
-                // Give the last `*` one more character and try again.
-                Some(s) => {
-                    pi = s + 1;
-                    resume += 1;
-                    ti = resume;
+            _ => match &mut star {
+                // Give the last `*` one more byte and try again.
+                Some((after, end)) => {
+                    *end += 1;
+                    (pi, ti) = (*after, *end);
                 }
                 None => return false,
             },
         }
     }
     // Trailing `*`s may still match the empty rest.
-    while p.get(pi) == Some(&'*') {
-        pi += 1;
-    }
-    pi == p.len()
+    p[pi..].iter().all(|&c| c == b'*')
+}
+
+fn begins_a_character(byte: u8) -> bool {
+    byte & 0xC0 != 0x80
 }
 
 #[cfg(test)]
@@ -93,6 +98,45 @@ mod tests {
         let text = "a".repeat(64);
         assert!(!glob_matches("*a*a*a*a*a*a*b", &text));
         assert!(glob_matches("*a*a*a*a*a*a*a", &text));
+    }
+
+    /// The rule as it reads, a character at a time.
+    fn by_the_rule(pattern: &[char], text: &[char]) -> bool {
+        match (pattern, text) {
+            ([], text) => text.is_empty(),
+            (['*', rest @ ..], text) => (0..=text.len()).any(|n| by_the_rule(rest, &text[n..])),
+            (['?', rest @ ..], [_, text @ ..]) => by_the_rule(rest, text),
+            ([c, rest @ ..], [t, text @ ..]) => c == t && by_the_rule(rest, text),
+            _ => false,
+        }
+    }
+
+    /// Every pattern and text of a few letters, among them two that begin with
+    /// the same byte, two that end with the same one, and the wildcards.
+    #[test]
+    fn every_short_pattern_agrees_with_the_rule() {
+        let words = |letters: &[char], most: usize| {
+            let mut all: Vec<Vec<char>> = vec![Vec::new()];
+            let mut last = 0;
+            for _ in 0..most {
+                let longer: Vec<Vec<char>> = all[last..]
+                    .iter()
+                    .flat_map(|w| letters.iter().map(|&c| [&w[..], &[c]].concat()))
+                    .collect();
+                last = all.len();
+                all.extend(longer);
+            }
+            all
+        };
+        let texts = words(&['a', '\u{15f}', '\u{15e}', '\u{11f}', '*'], 4);
+        for pattern in words(&['a', '\u{15f}', '\u{11f}', '*', '?'], 4) {
+            let p: String = pattern.iter().collect();
+            for text in &texts {
+                let t: String = text.iter().collect();
+                let expected = by_the_rule(&pattern, text);
+                assert_eq!(glob_matches(&p, &t), expected, "{p:?} of {t:?}");
+            }
+        }
     }
 
     #[test]

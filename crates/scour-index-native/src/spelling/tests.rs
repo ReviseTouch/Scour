@@ -136,11 +136,7 @@ fn a_spelling_as_long_as_its_fold_is_said_to_be_without_a_scan() {
         if s.is_as_many_letters(row) {
             assert_eq!(name.chars().count(), fold.chars().count(), "{name:?}");
         }
-        assert_eq!(
-            r.folded(&s, row),
-            Some((fold.as_bytes(), flips)),
-            "{name:?}"
-        );
+        assert_eq!(r.at(&s, row), name);
         if flips { long += 1 } else { short += 1 }
     }
     assert!(long > 100 && short > 50, "{long} and {short}");

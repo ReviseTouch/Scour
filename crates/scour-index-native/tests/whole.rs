@@ -120,6 +120,9 @@ fn many_segments_answer_exactly_what_one_would() {
         "ab",
         "ext:rs",
         "*.pdf",
+        "r*",
+        "*a*or*",
+        "?apor*",
         "kind:code",
         "size:>1mb",
         "under:/home/u/Projeler",
@@ -337,6 +340,15 @@ fn a_name_reading_query_in_a_stored_order_is_what_brute_force_gives() {
         "/home/u/ e",
         "regex:^[a-c]",
         "e size:>1k",
+        // No name to read, common and rare.
+        "kind:code",
+        "!kind:code",
+        "size:>1k",
+        "size:>50mb",
+        "is:dir",
+        "dm:30d",
+        "depth:=3",
+        "under:/home/u/Projeler",
     ];
     for q in queries {
         let all = brute_force(
@@ -403,6 +415,72 @@ fn a_name_reading_query_in_a_stored_order_is_what_brute_force_gives() {
         res.rows_visited,
         f.entries.len()
     );
+}
+
+/// A walk long enough to be shared among threads: its page and its count are
+/// what one thread would have found, whatever the order and however common the
+/// matches, with a page deep enough to end in the middle of the walk.
+#[test]
+fn a_walk_shared_among_threads_is_what_brute_force_gives() {
+    let f = Fixture::new(40_000, 80_000);
+    assert_eq!(f.index.stats().expect("stats").segments, 1);
+    // What the reference does not order by, segments too short to share do.
+    let short = Fixture::new(40_000, 16_000);
+    for q in [
+        "",
+        "e",
+        "rapor",
+        "*.p?f",
+        "ext:rs|js|pdf|png|toml",
+        "size:<1kb",
+        "len:>20",
+        "depth:=5",
+        "is:dir",
+    ] {
+        let query = parse_at(q, NOW);
+        let count = brute_force(&f.entries, &query, SortKey::Name, false, usize::MAX).len();
+        for sort in [
+            SortKey::Size,
+            SortKey::Kind,
+            SortKey::Created,
+            SortKey::Modified,
+            SortKey::Relevance,
+            SortKey::Ext,
+            SortKey::Path,
+        ] {
+            for desc in [false, true] {
+                let want = match sort {
+                    SortKey::Relevance => short.search(q, sort, desc, 1_240),
+                    _ => f.expected(q, sort, desc, 1_240),
+                };
+                for (offset, limit, cap) in [(0, 40, 100), (1_200, 40, 10_000_000)] {
+                    let page = Page {
+                        offset: offset as u32,
+                        limit: limit as u32,
+                        count_cap: cap,
+                    };
+                    let found = f
+                        .index
+                        .search(&SearchRequest {
+                            query: query.clone(),
+                            sort,
+                            descending: desc,
+                            page,
+                        })
+                        .expect("search");
+                    let got: Vec<&String> = found.hits.iter().map(|h| &h.path).collect();
+                    let want: Vec<&String> = want.iter().skip(offset).take(limit).collect();
+                    let at = format!("{q:?} by {sort:?} (desc={desc}) at {offset}");
+                    assert_eq!(got, want, "{at}");
+                    assert_eq!(
+                        found.total,
+                        count.min(cap as usize) as u64,
+                        "{at}: the total"
+                    );
+                }
+            }
+        }
+    }
 }
 
 /// Upserts, replacements and removals, made visible by publishes, commits and
@@ -906,6 +984,17 @@ fn a_page_that_ends_inside_a_tie_on_sixteen_bytes_is_still_the_page() {
             40_000 + i,
         ));
     }
+    // Three names in thirty folders each: a byte short of sixteen, whose key is
+    // the whole name and leaves the date and the path, sixteen, and one more.
+    for i in 0..30u64 {
+        for name in ["kayitlar_son.rs", "kayitlar_sonu.rs", "kayitlar_sonu.rsx"] {
+            all.push(entry(
+                &format!("/k{:02}/{name}", 29 - i),
+                NOW - 5_000 - (i as i64 % 3),
+                50_000 + all.len() as u64,
+            ));
+        }
+    }
     for part in all.chunks(40) {
         let mut it = part.iter().cloned().map(Change::Upsert);
         index.apply(&mut it).expect("apply");
@@ -921,25 +1010,28 @@ fn a_page_that_ends_inside_a_tie_on_sixteen_bytes_is_still_the_page() {
         "the fixture is supposed to be fragmented"
     );
 
-    for sort in [SortKey::Name, SortKey::Path, SortKey::Ext] {
-        for desc in [true, false] {
-            // Every edge of the group: just before it, its first row, inside
-            // it, its last row, and past it.
-            for limit in [1, 19, 20, 21, 25, 120, 269, 270, 290] {
-                assert_eq!(
-                    f.search("", sort, desc, limit),
-                    f.expected("", sort, desc, limit),
-                    "first {limit} by {sort:?} (desc={desc}) disagrees where sixteen bytes tie"
-                );
-            }
-            // And the pages of it, where the edge of a page meets the edge of
-            // the group from the other side.
-            for offset in [0, 1, 19, 20, 39, 120, 250, 289] {
-                assert_eq!(
-                    f.paged("", sort, desc, offset, 20),
-                    f.expected("", sort, desc, offset + 20)[offset..].to_vec(),
-                    "page at {offset} by {sort:?} (desc={desc}) disagrees where sixteen bytes tie"
-                );
+    // The stored orders, and a walk that keeps a page: `s` is in every name.
+    for q in ["", "s", "ext:rs !aaa"] {
+        for sort in [SortKey::Name, SortKey::Path, SortKey::Ext] {
+            for desc in [true, false] {
+                // Every edge of the groups: just before one, its first row,
+                // inside it, its last row, and past it.
+                for limit in [1, 19, 20, 21, 35, 50, 65, 110, 120, 270, 340, 380] {
+                    assert_eq!(
+                        f.search(q, sort, desc, limit),
+                        f.expected(q, sort, desc, limit),
+                        "first {limit} of {q:?} by {sort:?} (desc={desc}) disagrees"
+                    );
+                }
+                // And the pages of them, where the edge of a page meets the edge
+                // of a group from the other side.
+                for offset in [0, 1, 19, 20, 39, 65, 95, 120, 250, 289] {
+                    assert_eq!(
+                        f.paged(q, sort, desc, offset, 20),
+                        f.expected(q, sort, desc, offset + 20)[offset..].to_vec(),
+                        "page at {offset} of {q:?} by {sort:?} (desc={desc}) disagrees"
+                    );
+                }
             }
         }
     }

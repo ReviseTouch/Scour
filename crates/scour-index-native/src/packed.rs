@@ -20,21 +20,58 @@ pub(crate) fn len(count: usize, width: u32) -> Option<usize> {
 /// Append `values`, each `width` bits, low bits first. A value wider than
 /// that loses its high bits; the caller chose the width for its values.
 pub(crate) fn pack(values: impl IntoIterator<Item = u64>, width: u32, out: &mut Vec<u8>) {
-    debug_assert!((1..=MAX_WIDTH).contains(&width));
-    let mask = (1u64 << width) - 1;
-    // Fewer than eight bits are held between values, so the next always fits.
-    let (mut acc, mut held) = (0u64, 0u32);
-    for v in values {
-        acc |= (v & mask) << held;
-        held += width;
-        while held >= 8 {
-            out.push(acc as u8);
-            acc >>= 8;
-            held -= 8;
+    let mut packer = Packer::new(width, std::mem::take(out));
+    values.into_iter().for_each(|v| packer.push(v));
+    *out = packer.finish();
+}
+
+/// [`pack`] for values that come one at a time.
+pub(crate) struct Packer {
+    width: u32,
+    /// Bits not yet written, and how many: fewer than eight between values, so
+    /// the next always fits.
+    acc: u64,
+    held: u32,
+    out: Vec<u8>,
+}
+
+impl Packer {
+    /// Goes on from the end of `out`.
+    pub(crate) fn new(width: u32, out: Vec<u8>) -> Packer {
+        debug_assert!((1..=MAX_WIDTH).contains(&width));
+        Packer {
+            width,
+            acc: 0,
+            held: 0,
+            out,
         }
     }
-    if held > 0 {
-        out.push(acc as u8);
+
+    #[inline]
+    pub(crate) fn push(&mut self, value: u64) {
+        self.acc |= (value & ((1u64 << self.width) - 1)) << self.held;
+        self.held += self.width;
+        let whole = self.held / 8;
+        self.out
+            .extend_from_slice(&self.acc.to_le_bytes()[..whole as usize]);
+        self.acc = self.acc.checked_shr(whole * 8).unwrap_or(0);
+        self.held -= whole * 8;
+    }
+
+    pub(crate) fn extend(&mut self, rows: &[u32]) {
+        rows.iter().for_each(|&row| self.push(u64::from(row)));
+    }
+
+    /// What is written so far, for a header filled in as the values come.
+    pub(crate) fn written(&mut self) -> &mut [u8] {
+        &mut self.out
+    }
+
+    pub(crate) fn finish(mut self) -> Vec<u8> {
+        if self.held > 0 {
+            self.out.push(self.acc as u8);
+        }
+        self.out
     }
 }
 

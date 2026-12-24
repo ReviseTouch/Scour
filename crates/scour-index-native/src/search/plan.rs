@@ -3,6 +3,7 @@
 use super::*;
 use crate::columns::{BLOCK, Field};
 use scour_core::Ast;
+use std::borrow::Cow;
 
 /// The blocks a search has to look at, if the trigram index can say. Only a
 /// clause that is one plain `NameHas` counts — an OR needs a union and a negation
@@ -20,7 +21,7 @@ fn narrow_to_blocks(clauses: &[Clause], seg: &Segment<'_>) -> Option<Vec<u32>> {
             continue;
         };
         let blocks = match test {
-            Test::NameNear(near) => near.blocks(&seg.tri),
+            Test::NameNear { near, .. } => near.blocks(&seg.tri),
             test => filterable(test).and_then(|needle| seg.tri.candidates(&needle)),
         };
         let Some(blocks) = blocks else {
@@ -38,9 +39,9 @@ fn narrow_to_blocks(clauses: &[Clause], seg: &Segment<'_>) -> Option<Vec<u32>> {
 /// the only thing claimed: over-narrowing loses files and reports nothing.
 fn filterable(test: &Test) -> Option<Vec<u8>> {
     match test {
-        Test::NameHas(n) | Test::NameHasCased { folded: n, .. } => Some(n.folded().to_vec()),
-        Test::NameHasMarked(m) => Some(m.folded.folded().to_vec()),
-        Test::NameEndsWith(s) if s.len() >= 3 => Some(s.to_vec()),
+        Test::NameHas(n) => Some(n.folded().to_vec()),
+        Test::NameHasMarked(m) | Test::NameHasCased(m) => Some(m.folded.folded().to_vec()),
+        Test::NameEndsWith(end) if end.bytes().len() >= 3 => Some(end.bytes().to_vec()),
         // A name with extension `pdf` contains `.pdf`. One extension only: a list
         // would need the union of its lists, not the intersection.
         Test::Ext { list, .. } => match &list[..] {
@@ -48,12 +49,12 @@ fn filterable(test: &Test) -> Option<Vec<u8>> {
             _ => None,
         },
         // A name matching `rap*or` contains `rap` and contains `or`. The
-        // longest run is the most selective of them.
-        Test::NameGlob(p) | Test::NameGlobMarked { folded: p, .. } => p
-            .split(['*', '?'])
-            .max_by_key(|run| run.len())
-            .filter(|run| run.len() >= 3)
-            .map(|run| run.as_bytes().to_vec()),
+        // longest is the most selective of them.
+        Test::NameGlob(wild) | Test::NameGlobMarked { folded: wild, .. } => wild
+            .pieces
+            .first()
+            .filter(|piece| piece.folded().len() >= 3)
+            .map(|piece| piece.folded().to_vec()),
         _ => None,
     }
 }
@@ -76,13 +77,13 @@ fn intersect_blocks(a: &[u32], b: &[u32]) -> Vec<u32> {
 }
 
 /// Alternatives ORed together; `bool` is negation.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(super) struct Clause {
     pub(super) alts: Vec<(bool, Test)>,
 }
 
 /// A query, compiled.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, Clone)]
 pub struct Plan {
     pub(super) clauses: Vec<Clause>,
     /// Blocks the walk has to visit, when the trigram index could say.
@@ -118,6 +119,16 @@ impl Plan {
 
     pub fn is_empty(&self) -> bool {
         self.clauses.is_empty()
+    }
+
+    /// The plan as one thread is to have it. Threads that share an expression
+    /// wait for each other at every name: it has one working memory, a copy its own.
+    pub(super) fn for_one_thread(&self) -> Cow<'_, Plan> {
+        let mut tests = self.clauses.iter().flat_map(|c| &c.alts);
+        match tests.any(|(_, t)| matches!(t, Test::Regex(_) | Test::RegexMarked(_))) {
+            true => Cow::Owned(self.clone()),
+            false => Cow::Borrowed(self),
+        }
     }
 
     /// The blocks the filter chose, for measurement.
@@ -187,11 +198,11 @@ impl Plan {
                     | Test::Own(_)
                     | Test::Regex(_)
                     | Test::NameLen { .. }
-                    | Test::NameHasCased { .. }
+                    | Test::NameHasCased(_)
                     | Test::RegexMarked(_)
                     | Test::NameHasMarked(_)
                     | Test::NameGlobMarked { .. }
-                    | Test::NameNear(_)
+                    | Test::NameNear { .. }
                     | Test::NameLetters(_)
             )
         })
@@ -216,12 +227,15 @@ impl Plan {
         true
     }
 
-    pub(crate) fn score_terms(&self) -> Vec<Vec<u8>> {
+    /// The terms a name is scored by: the merge's terms too, each segment
+    /// picking the best of its own rows by them. `filterable` cannot serve —
+    /// for `ext:rs` it answers `.rs`, which every match holds by definition.
+    pub(crate) fn score_terms(&self) -> Vec<Needle> {
         self.clauses
             .iter()
             .filter_map(|c| match &c.alts[..] {
-                [(false, Test::NameHas(n))] if !n.folded().is_empty() => Some(n.folded().to_vec()),
-                [(false, Test::NameHasMarked(m))] => Some(m.folded.folded().to_vec()),
+                [(false, Test::NameHas(n))] if !n.folded().is_empty() => Some(n.clone()),
+                [(false, Test::NameHasMarked(m))] => Some(m.folded.clone()),
                 _ => None,
             })
             .collect()
@@ -244,24 +258,4 @@ pub(crate) fn blocks_worth_opening(seg: &Segment<'_>, plan: &Plan) -> Vec<u32> {
             .filter(|&b| seg.block_alive(b as usize) && plan.block_possible(seg, b as usize))
             .collect(),
     }
-}
-
-/// Adjacent blocks as row ranges. Coalesced first rather than as the walk goes,
-/// so a dense set costs no more seeking than a full walk, and the backwards walk
-/// can take the same runs from the far end.
-pub(crate) fn runs_of(blocks: &[u32], rows: usize) -> Vec<(usize, usize)> {
-    let mut runs: Vec<(usize, usize)> = Vec::new();
-    let mut i = 0usize;
-    while i < blocks.len() {
-        let mut j = i;
-        while j + 1 < blocks.len() && blocks[j + 1] == blocks[j] + 1 {
-            j += 1;
-        }
-        runs.push((
-            blocks[i] as usize * BLOCK,
-            ((blocks[j] as usize + 1) * BLOCK).min(rows),
-        ));
-        i = j + 1;
-    }
-    runs
 }

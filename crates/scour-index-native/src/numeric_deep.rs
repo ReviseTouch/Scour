@@ -2,7 +2,9 @@
 //! with column zone-map skipping instead of holding every row above the page.
 
 use crate::columns::{BLOCK, Field};
-use crate::search::{Segment, search_threads, zone_key};
+use crate::matched::rows_in;
+use crate::parts::search_threads;
+use crate::search::{Segment, zone_key};
 
 /// Mantissa bits a numeric bin keeps: exact below 4,096 and 1/4,096th above.
 const MANTISSA: u32 = 12;
@@ -155,7 +157,7 @@ fn scan_chunk(
         .folders
         .partition_point(|&(r, _)| (r as usize) < first as usize * BLOCK);
     for &block in sub {
-        let mut left = matching_in(s.bits, block);
+        let mut left = rows_in(s.bits, block as usize);
         while left != 0 {
             let row = block as usize * BLOCK + left.trailing_zeros() as usize;
             left &= left - 1;
@@ -164,20 +166,10 @@ fn scan_chunk(
     }
 }
 
-/// The matching rows of one block, its first row lowest.
-fn matching_in(bits: &[u8], block: u32) -> u32 {
-    let at = block as usize * (BLOCK / 8);
-    let mut word = [0u8; BLOCK / 8];
-    for (to, from) in word.iter_mut().zip(bits.get(at..).unwrap_or_default()) {
-        *to = *from;
-    }
-    u32::from_le_bytes(word)
-}
-
 /// The blocks holding any matching row.
 fn matching_blocks(bits: &[u8]) -> Vec<u32> {
     (0..bits.len().div_ceil(BLOCK / 8) as u32)
-        .filter(|&block| matching_in(bits, block) != 0)
+        .filter(|&block| rows_in(bits, block as usize) != 0)
         .collect()
 }
 

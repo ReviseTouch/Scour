@@ -74,8 +74,39 @@ fn every_position_comes_back_alone_and_in_a_stream() {
         for i in 0..rows {
             let start = (0..=i).rev().find(|&j| groups[j / 8] >> (j % 8) & 1 != 0);
             assert_eq!(stored.group_at_or_before(i), start);
-            assert_eq!(stored.starts_group(i), start == Some(i));
         }
+    }
+}
+
+#[test]
+fn groups_count_the_rows_taken_however_the_chunks_are_shared_out() {
+    let (order, groups) = grouped(5000);
+    let blob = encode(&order, &groups);
+    let stored = ExtensionOrder::open(&blob).expect("open");
+    // Every third row, by the group it is in, and the first of them there.
+    let mut want: std::collections::BTreeMap<usize, (u32, u64)> = Default::default();
+    let mut of = vec![0usize; order.len()];
+    let mut group = 0;
+    for (i, &row) in order.iter().enumerate() {
+        group += usize::from(groups[i / 8] >> (i % 8) & 1 != 0);
+        of[row as usize] = group;
+        if row.is_multiple_of(3) {
+            want.entry(group).or_insert((row, 0)).1 += 1;
+        }
+    }
+    let chunks = stored.chunks();
+    for cut in [0, 1, chunks / 2, chunks - 1, chunks] {
+        let mut got: std::collections::BTreeMap<usize, (u32, u64)> = Default::default();
+        for part in [0..cut, cut..chunks] {
+            stored.groups_in(
+                part,
+                |row| row.is_multiple_of(3),
+                |first, n| {
+                    got.entry(of[first as usize]).or_insert((first, 0)).1 += n;
+                },
+            );
+        }
+        assert_eq!(got, want, "cut at chunk {cut}");
     }
 }
 

@@ -175,3 +175,36 @@ fn an_empty_table_is_readable() {
     assert_eq!(map.candidates(S, "/a").count(), 0);
     assert!(IdMap::open(&[]).is_none());
 }
+
+/// What is wrong in a table is not carried on into the one several make.
+#[test]
+fn a_damaged_table_is_not_merged() {
+    let mut w = IdWriter::new();
+    (0..700u32).for_each(|n| w.push(S, &path(n.into()), n));
+    let bytes = w.finish();
+    let placed = [(0..700).collect::<Vec<u32>>()];
+    let merge = |bytes: &[u8]| merged(&[IdMap::open(bytes).expect("open")], &placed, 700);
+    assert_eq!(merge(&bytes).as_deref(), Some(&bytes[..]));
+    // Where a bucket begins, past every entry.
+    for bucket in 0..=1usize << bucket_bits(700) {
+        let mut bad = bytes.clone();
+        bad[4 + bucket * 4 + 1] ^= 4;
+        assert!(merge(&bad).is_none(), "bucket {bucket}");
+    }
+    // A row twice and another not at all; a digest out of its turn.
+    let written = |of: &dyn Fn(usize, (u32, u32)) -> (u32, u32)| {
+        let mut table = TableWriter::new(700);
+        for (i, entry) in IdMap::open(&bytes).expect("open").iter().enumerate() {
+            let (hash, row) = of(i, entry);
+            table.push(hash, row);
+        }
+        table.finish()
+    };
+    assert_eq!(written(&|_, entry| entry), bytes);
+    assert!(merge(&written(&|_, (hash, row)| (hash, row.max(1)))).is_none());
+    let last_first = |i: usize, (hash, row): (u32, u32)| match i {
+        0 => (hash | low_mask(32 - bucket_bits(700)), row),
+        _ => (hash, row),
+    };
+    assert!(merge(&written(&last_first)).is_none());
+}

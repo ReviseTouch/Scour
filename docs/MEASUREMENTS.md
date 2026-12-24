@@ -2127,6 +2127,282 @@ one of the 2,287,987 rows.
 cargo run --release -p scour-index-native --example own -- <copy of an index>/native 4
 ```
 
+## A query asked of thirty-two rows at a time (2026-12-23)
+
+Which rows of a block match is thirty-two bits, narrowed by one condition after
+another, where each row was asked everything in turn. Mac mini (M6: 2 + 4 + 6
+cores, 16 GB), release builds run turn about while other projects built; two
+runs of each, ms, the median of nine on a clone of a real index (2.36 M entries,
+seven segments) and of five on a synthetic one (8,609,024 entries, two
+segments). Every page and every count is the same before and after, by digest.
+
+| | 2.36 M before | after | 8.6 M before | after |
+|---|---:|---:|---:|---:|
+| `a`, relevance | 14.4–17.0 | **4.1–4.7** | 41.2–41.3 | **10.1–10.2** |
+| `re`, relevance | 10.0–12.9 | **3.0–3.5** | 31.1–31.6 | **8.3–8.4** |
+| `config`, relevance | 3.1–4.2 | **0.4–0.6** | 30.4–30.7 | **3.8** |
+| `readme` / `rapor`, relevance | 1.8–2.3 | **0.4–0.5** | 33.0–35.4 | **4.5–4.8** |
+| `İndex` | 2.5–3.4 | **0.5–0.6** | 30.0–30.5 | **3.8** |
+| `!node_modules lib` | 10.2–13.2 | **1.1–1.4** | 12.4–12.5 | **0.5** |
+| `path:src main` | 1.3–1.7 | **0.3–0.5** | 36.7 | **7.7–7.8** |
+| `*.json` | 1.2–1.3 | **0.2–0.4** | 3.8–4.0 | **0.9–1.1** |
+| `kind:image` | 1.5–2.0 | **0.6–0.7** | 1.6 | **0.9** |
+| `config`, modified ↓ | 2.1–2.9 | **0.4–0.5** | 7.6–7.7 | **0.9–1.0** |
+| `ext:h`, modified ↓ | 8.1–9.5 | **1.2–1.5** | 34.0–35.6 | **2.5–2.6** |
+| `config`, size ↓ | 2.3–3.0 | **0.5–0.6** | 13.2–13.3 | **2.4** |
+| `config`, name ↑ | 3.0–4.0 | **0.7–0.9** | 30.8–31.9 | **4.0–4.1** |
+| `a`, counted to a million | 14.7–17.0 | **4.2–4.7** | 41.2–43.0 | **10.3** |
+| `size:>1mb`, counted to a million | 2.7–3.6 | **0.6–0.8** | 21.6 | **2.0** |
+| (empty) | 0.2–0.3 | 0.2 | 0.7 | 0.5–0.6 |
+
+What a window asks beside its page, from released pages, and what a settled
+query is counted by, median:
+
+| | 2.36 M before | after | 8.6 M before | after |
+|---|---:|---:|---:|---:|
+| the rail's facets | 17.1 | **1.0** | 69.1 | **2.8** |
+| facets on a narrow scope | 32.8 | **3.2** | 117.2 | **6.5** |
+| what each folder holds | 37.2 | **2.7** | 121.1 | **8.0** |
+| folder sizes for a page | 11.6 | **2.0** | 50.3 | **34.5** |
+| first page by size | 50.9 | 45.8 | 160.2 | 135.2 |
+| a settled query's counts, (empty) | 41.8–43.3 | **3.3–5.9** | 189–199 | **9.8–13.3** |
+| a settled query's counts, `a` | 99–103 | **5.5–9.2** | 410–447 | **17.0–22.3** |
+| a settled query's counts, `rapor` | 0.1 | 0.3–0.4 | 188–209 | **7.7–11.1** |
+
+Deep in a result of the 8.6 million, the first of twenty pages, two runs:
+
+| | before | after |
+|---|---:|---:|
+| `a`, relevance, offset 100,000 | 75–111 | **42–49** |
+| `a`, modified ↓, offset 1,000,000 | 27–28 | **6–9** |
+| `a`, name ↑, offset 1,000,000 | 36–83 | **15–20** |
+| `a`, extension ↑, offset 1,000,000 | 14–17 | 11–14 |
+| `config`, path ↑, past its end | 40–55 | **9–11** |
+| `kind:document`, size ↓, offset 300,000 | 25–90 | **10–11** |
+| `rapor`, size ↓, offset 60,000 | 37–41 | **8–9** |
+
+What is asked of a name besides a plain term still went a name at a time. Now
+the block is asked first and the name only where that leaves it in question: a
+wildcard of the names that hold all its pieces, a word with one mistake of those
+that hold one of its halves, a marked or a cased term of those not spelled as
+their fold; how deep a folder is and whose are read for the block. Threads that
+shared a regular expression waited for its working memory at every name, eight
+of them no quicker than one; each has a copy.
+
+| | 2.36 M before | after | 8.6 M before | after |
+|---|---:|---:|---:|---:|
+| `js*` | 87.6–99.4 | **2.8–3.0** | 251–256 | **7.5** |
+| `rapor*` | 0.6–0.7 | **0.1** | 65.2–65.4 | **1.1** |
+| `*rapor*` | 0.6–0.8 | **0.1** | 56.4–56.7 | **1.0** |
+| `c?nfig` | 21.5–25.8 | **0.5–0.6** | 322–360 | **4.6** |
+| `*a*b*` | 38.8–42.0 | **1.5–1.6** | 25.6–25.9 | **1.6** |
+| `rapor*`, name ↑ | 0.6–1.0 | **0.1** | 260–290 | **4.8–4.9** |
+| `ş` | 10.0–10.1 | **3.2–3.3** | 34.6–34.8 | **8.7–8.8** |
+| `case:JS` | 24.2–25.7 | **2.9–3.0** | 61.4–62.5 | **6.9** |
+| `mine: js` | 12.6–12.9 | **2.8–3.0** | 48.6–50.0 | **9.8–10.0** |
+| `depth:<=6 js` | 13.9–14.0 | **1.1** | 40.0–44.9 | **3.8** |
+| `len:>40 js` | 12.3–12.4 | **2.5–2.6** | 35.6–36.6 | **7.3–7.5** |
+| `fuzzy:confg` | 40.9–41.6 | **13.5–14.4** | 13.1–13.4 | **2.8** |
+| `regex:^[0-9]{4}` | 19.9–20.7 | **6.3–6.7** | 9.5–9.6 | **3.1** |
+| `regex:\.rs$` | 21.4–22.6 | **9.3–10.2** | 7.8–7.9 | **2.9** |
+
+Long walks are shared among threads in stretches, the next one to whoever is
+done: with equal shares the quick cores waited for the slowest. The least
+worth sharing was asked again, the sum of 37 queries on the 2.36 million, best
+of three: 47 ms from 128 and from 512 blocks on, 43–49 from **1,024**, 49 from
+2,048, 50–57 from 4,096 (as it was), 156 from 65,536, for the same CPU.
+
+Random queries of every kind the language has, in every order, asked of both
+builds and none answered otherwise: 7,000 of the 2.36 million, 71.5 s in all
+before and **6.1** after, the slowest now 15 ms; 2,000 of the 8.6 million, 87.8
+and **5.1** s, the slowest 41 ms.
+
+```sh
+printf 'relevance desc 10000 a\nmodified desc 10000 ext:h\nsize desc 1000000 config\n' |
+  target/release/examples/querycost <copy>/native 9        # SCOUR_SPLIT_BLOCKS=4096 for the old sharing
+target/release/examples/windowcost <copy>/native $HOME
+target/release/examples/settlecost <copy>/native 8
+echo 'modified desc 1000000 a' | target/release/examples/pagecost <copy>/native
+python3 scripts/alike OLD/querycost NEW/querycost <copy>/native --queries 5000 --seed 1
+```
+
+## An order read from its front, or walked on every thread (2026-12-23)
+
+A page by name, extension or path of a query that reads no name was taken off
+the order the segment keeps, as far as that led: every row somewhere else, on
+one thread, millions of them where matches are rare. A page by a number was one
+thread's walk. Now an order is read for a 128th of its rows at most. Past that,
+and for every number, the blocks are walked on all threads: each holds a page
+that ends no later than the first one's did, and stops counting when all of
+them together have counted enough. The rows of a directory are refused by its
+number, the table being in the order of its paths, where a path was built and
+compared for every match. And a name shorter than its sixteen-byte key is all
+of it: rows with an equal extension were all kept, to be compared in full.
+
+| | 2.36 M before | after | 8.6 M before | after |
+|---|---:|---:|---:|---:|
+| `depth:=5`, name ↑ | 21.8–22.0 | **1.1** | 152–278 | **4.4–5.8** |
+| `folder:`, name ↑ | 7.8 | **0.4–0.5** | 21.6–23.1 | **6.1–7.1** |
+| `ext:rs`, name ↑ | 0.6 | **0.4** | 30.7–33.5 | **8.8–9.2** |
+| `config`, name ↑ | 2.9–3.0 | **0.6** | 32.4–34.9 | **4.5–4.7** |
+| `depth:=5`, extension ↑ | 27.4 | **1.2** | 104–112 | **3.5–3.6** |
+| `ext:rs`, extension ↑ | 6.5–6.6 | **0.3** | 220–222 | **8.9** |
+| `ext:rs\|js`, extension ↑ | 48.9–50.4 | **2.8** | 233–236 | **13.9–16.5** |
+| `depth:=5`, path ↑ | 22.8–23.0 | **1.2–1.3** | 102–109 | **4.1–6.7** |
+| `ext:rs`, path ↑ | 1.7 | **0.5** | 53.8–58.9 | **9.5–11.9** |
+| `config`, path ↓ | 5.7 | **1.1** | 49.5–55.1 | **4.7–5.0** |
+| `folder:`, size ↓ | 11.8–12.0 | **1.0** | 86.9–98.1 | **4.2–4.4** |
+| `size:<1kb`, size ↓ | 24.7–25.0 | **1.3** | 185–246 | **5.5–5.9** |
+| `len:>60`, size ↓ | 24.1–24.3 | **3.1–3.2** | 182–190 | **18.0–18.6** |
+| `kind:image`, size ↑ | 6.9–7.1 | **0.8** | 72.3–76.8 | **3.8** |
+| `*.p?f`, size ↑ | 316–317 | **3.5** | 1006–1073 | **12.8** |
+| `é`, kind ↑ | 38.3–38.4 | **3.4** | 203–228 | **8.7–9.3** |
+| `depth:=5`, created ↓ | 21.2–21.6 | **1.1** | 98.5–109 | **3.6** |
+| `len:>60`, created ↓ | 23.5–23.7 | **2.8** | 192–223 | **18.2–18.3** |
+
+How far to read an order was asked of 21 queries by name, extension and path on
+the 8.6 million: 82 ms in all for a 32nd of its rows, 74 for a 64th, **70** for
+a 128th, 66 for a 256th, which is too few rows for a window's page of two
+hundred. What one thread reads before others are started, 25 queries by date and
+by size, 8.6 and 2.36 million: 38 and 19 ms for 256 blocks, 40 and 19 for
+**1,024**, 42 and 20 for 4,096, 43 and 21 for a sixteenth of them (as it was).
+
+```sh
+printf 'name asc 10000 depth:=5\nsize desc 10000 size:<1kb\npath desc 10000 config\n' |
+  target/release/examples/querycost <copy>/native 9
+```
+
+## A fold as a merge of its segments (2026-12-23)
+
+Every row became an entry for a fold: its path joined, its digest made, its
+strings compared. All of it is in the segments already. The 8,609,024 entries
+rebuilt, turn about, other projects building; all eleven files are the same to
+the byte.
+
+| | before | after |
+|---|---:|---:|
+| wall | 38.8 s | **8.1–8.2 s** |
+| CPU | 32.9 s | **6.2–6.6 s** |
+| peak footprint | 745 MB | **428–429 MB** |
+
+The new footprint is with `MallocLargeCache=0`. Without it the merge peaks at
+822 MB and stays there with 43 in use: a Mac's allocator keeps the large blocks
+a program frees and the system counts them as the program's. Six of 64 MB
+filled and freed leave 412 MB in the footprint, with the setting 6, and neither
+`malloc_zone_pressure_relief` nor `MADV_FREE` changes the first. It is read when
+a program starts, so what starts the service sets it.
+
+A damaged segment is not made worse. A name whose bytes are damaged costs its
+own row: 200 flipped bits in the names of 31,021 rows cost 86 to 109 of them,
+the medians of three sets of copies, where the fold before lost 2,834 to 2,948
+and once 26,298.
+An id map is taken over only where its entries are in order and each row is in
+it once, or else the digests are made again. That found 40 of 74 maps with one
+bit flipped, 64 of 66 with eight and 67 of 67 with 200; what it misses is a path
+the next whole walk puts right.
+
+```sh
+MallocLargeCache=0 /usr/bin/time -l target/release/examples/compact_cost <copy of an index> rebuild
+```
+
+## What a flush costs on a Mac (2026-12-23)
+
+`File::sync_all` is `F_FULLFSYNC`, which empties the drive's cache with
+everybody's writes in it; a commit asked for it fourteen times. The order of
+the writes is all an index needs, which is a barrier. Forty files each, ms,
+three runs, one other project building:
+
+| | median | 90th | worst |
+|---|---:|---:|---:|
+| 4 KB, `F_FULLFSYNC` | 3.1–3.9 | 3.9–4.1 | 2,040 |
+| 4 KB, `F_BARRIERFSYNC` | **0.38–0.46** | 0.52–0.64 | 0.83 |
+| 1 MB, `F_FULLFSYNC` | 4.0–4.3 | 4.3–87 | 138 |
+| 1 MB, `F_BARRIERFSYNC` | **0.52–0.61** | 0.62–0.68 | 0.84 |
+
+With several builds writing at once the full one had medians of 21.6 and
+39.1 ms, the barrier of 0.43 and 0.47.
+
+```sh
+python3 - <<'E'
+import fcntl, os, time
+for name, how in (('full', 51), ('barrier', 85)):
+    took = []
+    for i in range(40):
+        f = os.open('x', os.O_CREAT | os.O_WRONLY | os.O_TRUNC); os.write(f, os.urandom(4096))
+        t = time.perf_counter(); fcntl.fcntl(f, how); took.append((time.perf_counter() - t) * 1e3); os.close(f)
+    took.sort(); print(name, *(f'{took[i]:.2f}' for i in (20, 36, 39)), 'ms')
+os.unlink('x')
+E
+```
+
+## Changes a Mac did not pass on (2026-12-23)
+
+In a burst of changes macOS drops some for a listener and says only
+`MustScanSubDirs | UserDropped` for the whole root, which the service answered
+with a walk of it. Watched from outside while other projects built: five walks
+of a home of 2.3 million files in seven minutes, 255 s of the 427 and 126 s of
+CPU, none of them in the log.
+
+What was dropped is in the system's record under the numbers it would have had.
+A stream opened after the burst from before the loss gives all of it back:
+
+| files and folders | dropped | given back | in |
+|---|---:|---:|---:|
+| 30,300 in 0.5 s, a listener that keeps up | 24 | all | 0.17 s |
+| 60,000 in one folder in 1.0 s, the same | 2,474 | all | 0.33 s |
+| 30,300, a listener away for five seconds | 29,674–29,677 | all | 0.17–0.18 s |
+| 60,600, the same | 59,975 | all | 0.35 s |
+
+Opened in the middle of a burst, 27 such streams missed nothing numbered before
+their opening, and their own losses began 2,738 numbers after it or later. So
+one reading beside the stream that listens brings back a loss, and what is lost
+after it was opened is the next one's. The record has no mount of another disk:
+of 9.3 million entries three were mounts, each of the disk itself, as `/`,
+though other volumes had come and gone. So its mounts are not acted on.
+
+What bursts cost the service, an open window waiting: three of them three
+seconds apart, the binaries run turn about, the new one started as
+`scour-launch` starts it (without `MallocLargeCache=0` it keeps 53 MB).
+
+| | before | after |
+|---|---:|---:|
+| 3 × 15,000 files, 100 a folder: CPU | 1.34–1.69 s | **0.42–0.53 s** |
+| the last file of each found after | 0.55–0.66 s | 0.75–0.97 s |
+| memory of its own, at most | 56–74 MB | **36 MB** |
+| CPU of `fseventsd` | 1.8–1.9 s | 2.0–2.4 s |
+| 3 × 10,000 files, 10 a folder: CPU | 0.97–1.42 s | **0.38–0.39 s** |
+| the last file of each found after | 0.59–0.64 s | 0.82–0.88 s |
+| memory of its own, at most | 46–64 MB | **25 MB** |
+| CPU of `fseventsd` | 1.3 s | 1.4 s |
+
+These trees are of a hundred thousand files, walked in a tenth of a second. The
+home above took 51 s a walk, and what was new in it waited for that.
+
+Of 1,047 ms on a processor in nine seconds of the first, 517 were the walks and
+309 a list of files to look at again that was gone through whole at every
+change. 286 are left, half of them one `lstat` a file.
+
+Tried and left: one stream put in the place of the other to read the record
+costs the same, but everything new waits for the record, and the last file was
+found after 0.9–3.0 s. An event for a row that is as it was is 2.3% of 13,186
+in 100 s of builds, too few to look for. Folders described by `getattrlistbulk`
+as their files are gained a walk nothing; what is left in it is that each folder
+is listed twice, by the walker for its names and by Scour for what they are. One
+listing would save 7 to 20% of the listing alone: 683–806 ms to 600–645 for
+170,653 entries on one thread, the cache warm. Not worth a second way to walk.
+
+macOS 27.3 can end a listing early where a name takes more than 765 bytes with
+its letters taken apart, a Korean one of 128 syllables or more: `readdir` gave
+6,036 of 8,445 names in 84 folders with such names, short ones among the lost.
+The walker does not notice; the folder's own count of entries would tell.
+
+```sh
+python3 scripts/fsevents-record --held 5
+python3 scripts/fsevents-record --files 60000 --during .25
+python3 scripts/burst-cost OLD/scourd 'env MallocLargeCache=0 NEW/scourd'
+python3 scripts/burst-cost OLD/scourd 'env MallocLargeCache=0 NEW/scourd' --folder 10 --base 60000 --files 10000
+```
+
 ## Reproducing
 
 ```sh
@@ -2135,4 +2411,7 @@ cargo run --release -p scour-index-native --example searchcost
 cargo run --release -p scour-index-native --example build_cost -- segment 1000000
 cargo run --release -p scour-index-native --example settlecost -- /var/tmp/idx/native 8   # a settled query: six walks against one
 python3 scripts/reliability-probe.py 2000     # 2,000 files: create, mutate, replace; checks convergence
+python3 scripts/alike OLD NEW <copy>/native   # random queries asked of two builds of `querycost`: answers and cost
+python3 scripts/burst-cost OLD NEW            # bursts of new files, two services turn about: CPU, memory, when all is found
+python3 scripts/fsevents-record               # macOS: what a burst drops for a listener, and what the record gives back
 ```
