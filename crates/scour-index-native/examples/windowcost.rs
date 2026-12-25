@@ -1,8 +1,10 @@
 //! What a window costs the service as it opens on the empty query: the
 //! narrowing line's facets and usage, the rail's facets, and a first page by
 //! size. Each one from released pages, with what it read and what it held, and
-//! its answer printed so two builds can be diffed. Use a copy — opening takes
-//! the writer lock:
+//! its answer printed so two builds can be diffed. Then a word typed into a
+//! window on a service just started, letter by letter: what the opening left
+//! mapped, and what the letters cost. Use a copy — opening takes the writer
+//! lock:
 //!
 //!   cargo run --release -p scour-index-native --example windowcost -- /var/tmp/idx/native /home/hasan
 
@@ -109,6 +111,56 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
                 .join("\n"))
         })?;
     }
+    drop(index);
+    for word in ["rapor", "config", "fatura", "main.rs"] {
+        typed(&dir, &home, word)?;
+    }
+    Ok(())
+}
+
+/// Open the index as a service starting does, a window on it, and type a word.
+fn typed(dir: &str, home: &str, word: &str) -> Result<(), Box<dyn std::error::Error>> {
+    let index = NativeIndex::open_or_create(std::path::Path::new(dir))?;
+    let page = |query: &str, limit: u32| {
+        index.search(&SearchRequest {
+            query: scour_query::parse(query),
+            sort: SortKey::Modified,
+            descending: true,
+            page: Page {
+                offset: 0,
+                limit,
+                count_cap: 1_000,
+            },
+        })
+    };
+    page("", 200)?;
+    index.subtree_sizes(&[home.to_owned()])?;
+    let first = Instant::now();
+    index.facets(&FacetRequest {
+        query: scour_query::parse(""),
+        by: vec![
+            FacetBy::Kind,
+            FacetBy::Ext { top: 6 },
+            FacetBy::Age { edges: vec![7] },
+        ],
+    })?;
+    let first = first.elapsed();
+    index.usage(&UsageRequest {
+        path: home.to_owned(),
+        top: 8,
+        query: scour_query::parse(""),
+    })?;
+    let (rss, anon) = memory();
+    let letters = Instant::now();
+    for (at, letter) in word.char_indices() {
+        page(&word[..at + letter.len_utf8()], 20)?;
+    }
+    eprintln!(
+        "`{word}` typed: first count {:5.1} ms · opened, {:4} MiB of file pages · letters {:5.2} ms",
+        first.as_secs_f64() * 1_000.0,
+        (rss - anon) / 1024,
+        letters.elapsed().as_secs_f64() * 1_000.0,
+    );
     Ok(())
 }
 

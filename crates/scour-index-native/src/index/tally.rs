@@ -68,6 +68,7 @@ pub(super) struct Asked<'r> {
 /// Count a segment's matches. All of them are counted on several threads; up
 /// to so many, in row order on one, which decides the same rows every time.
 pub(super) fn count(
+    live: &Live,
     seg: &Segment<'_>,
     plan: &Plan,
     doomed: &Doomed<'_>,
@@ -119,7 +120,7 @@ pub(super) fn count(
         }
     }
     if wants_ext {
-        let found = extensions(seg, &files);
+        let found = extensions(live, seg, &files);
         for (by, count) in asked.by.iter().zip(&mut all.counts) {
             if let (FacetBy::Ext { .. }, Count::Keyed(n)) = (by, count) {
                 for (ext, files) in &found {
@@ -254,7 +255,7 @@ const ORDER_SHARE: usize = 16;
 
 /// How many of `files` are under each extension; an extension may come more
 /// than once.
-fn extensions(seg: &Segment<'_>, files: &[AtomicU32]) -> Vec<(String, u64)> {
+fn extensions(live: &Live, seg: &Segment<'_>, files: &[AtomicU32]) -> Vec<(String, u64)> {
     let of = |block: usize| files[block].load(Ordering::Relaxed);
     let matched: usize = (0..files.len()).map(|b| of(b).count_ones() as usize).sum();
     if matched == 0 {
@@ -263,7 +264,6 @@ fn extensions(seg: &Segment<'_>, files: &[AtomicU32]) -> Vec<(String, u64)> {
     let order = seg
         .eorder
         .filter(|order| order.rows() == seg.rows() && matched * ORDER_SHARE >= seg.rows());
-    let name = |ext: &[u8]| String::from_utf8_lossy(ext).into_owned();
     let Some(order) = order else {
         let parts = shared(files.len(), |stretches| {
             let mut cut = Cut::new(seg.folded);
@@ -285,22 +285,20 @@ fn extensions(seg: &Segment<'_>, files: &[AtomicU32]) -> Vec<(String, u64)> {
         let counts = parts.into_iter().flatten();
         return counts
             .filter(|(ext, _)| !ext.is_empty())
-            .map(|(ext, n)| (name(ext), n))
+            .map(|(ext, n)| (String::from_utf8_lossy(ext).into_owned(), n))
             .collect();
     };
-    // The rows of an extension are one group there: a group is counted on the
-    // matching bits and named by the folded name of its first matching row —
-    // folding is by character and the dot is its own, so the extension of the
-    // fold is the fold of the extension.
-    let takes = |row: u32| of(row as usize / BLOCK) >> (row as usize % BLOCK) & 1 != 0;
+    // The rows of an extension are one group there, counted on the matching
+    // bits. Folding is by character and the dot is its own, so the extension of
+    // the fold, which names it, is the fold of the extension.
+    let names = live.extension_names(seg, &order);
     let parts = shared(order.chunks(), |stretches| {
         let mut found: Vec<(String, u64)> = Vec::new();
         while let Some(chunks) = stretches.next() {
-            order.groups_in(chunks, takes, |first, n| {
-                let folded = seg.folded.get(first as usize).unwrap_or_default();
-                let ext = folded_extension(seg, first as usize, folded.as_bytes());
+            order.groups_in(chunks, files, |at, n| {
+                let ext = names.at(at);
                 if !ext.is_empty() {
-                    found.push((name(ext), n));
+                    found.push((ext.to_owned(), n));
                 }
             });
         }
