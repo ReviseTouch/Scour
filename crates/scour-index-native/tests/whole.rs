@@ -5654,6 +5654,10 @@ fn spellings_survive_the_fold_they_are_stored_against() {
     drop(index);
     let index = NativeIndex::open_or_create(tmp.path()).expect("reopen");
     check(&index, "reopened");
+    assert_eq!(counted(&index, ""), want, "reopened");
+    // The extensions are named once a segment: again with its pages let go.
+    index.release_memory(false);
+    assert_eq!(counted(&index, ""), want, "named before");
 }
 
 /// Each of these is read for every row and is a fixed length for its rows: a

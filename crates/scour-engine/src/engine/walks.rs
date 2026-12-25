@@ -280,7 +280,7 @@ pub(super) fn scan(
         );
         // Recognising a whole source's unchanged rows read the index end to end:
         // 162 MB left resident after a startup that nothing looked at again.
-        shared.index.release_memory();
+        shared.release_index(Instant::now());
     }
 
     // Refusals and vanished directories leave a walk finished: a retry would
@@ -502,7 +502,7 @@ fn scan_lanes(
             !w.failed && ended && finished && could_look && all_roots,
         ));
     }
-    shared.index.release_memory();
+    shared.release_index(Instant::now());
     shared.scanning.store(false, Ordering::Relaxed);
     let mut st = shared.status.write();
     st.scanning_source = None;

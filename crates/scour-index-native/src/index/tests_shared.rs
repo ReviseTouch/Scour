@@ -165,9 +165,51 @@ fn kept_rows_answer_only_for_what_they_were_made_of() {
     check(&index);
     publish_rows(&index, (90_000..90_300).map(|n| row(0, &name(n), n)));
     check(&index);
-    index.release_memory();
+    index.release_memory(false);
     index.maintain(Maintenance::Rebuild).expect("rebuild");
     check(&index);
+}
+
+/// A release while a page is in use keeps the folders' sums it reads and lets
+/// the rest of the tables go; one no folder was asked about since keeps none.
+#[test]
+fn a_release_keeps_the_sums_of_a_page_in_use() {
+    let tmp = tempfile::tempdir().expect("tmpdir");
+    let index = NativeIndex::open_or_create(tmp.path()).expect("open");
+    let folder = |n: i64| Entry {
+        is_dir: true,
+        ..row(0, &format!("/w/d{n}"), 4_096)
+    };
+    commit_rows(&index, (0..9).map(folder));
+    commit_rows(
+        &index,
+        (0..500).map(|n| Entry {
+            meta: scour_core::Meta {
+                disk: n * 512,
+                ..row(0, "/", n).meta
+            },
+            ..row(0, &format!("/w/d{}/{n}.txt", n % 9), n)
+        }),
+    );
+    let asked = ["/w".to_owned(), "/w/d3".to_owned()];
+    let held = || index.sizes.read().bytes();
+    let weighed = index.subtree_sizes(&asked).expect("sizes");
+    assert!(weighed[1].is_some_and(|(disk, files)| disk > 0 && files > 50));
+    let sums = held();
+    let by_size = page(&index, "", SortKey::Size, true, 0);
+    assert!(held() > sums, "an order by size reads the rows' totals");
+
+    index.release_memory(true);
+    assert_eq!(held(), sums, "the sums and nothing else");
+    assert_eq!(index.subtree_sizes(&asked).expect("sizes"), weighed);
+    assert_eq!(page(&index, "", SortKey::Size, true, 0), by_size);
+    index.release_memory(true);
+    assert_eq!(held(), sums, "asked about since");
+    index.release_memory(true);
+    assert_eq!(held(), 0, "and not since then");
+    assert_eq!(index.subtree_sizes(&asked).expect("sizes"), weighed);
+    index.release_memory(false);
+    assert_eq!(held(), 0, "nobody is reading");
 }
 
 /// A segment built with the lock let go, and one of its rows written again and

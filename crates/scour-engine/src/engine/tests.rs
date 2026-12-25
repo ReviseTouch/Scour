@@ -29,6 +29,72 @@ fn a_disk_with_no_rows_is_a_first_walk_beside_one_that_has_them() {
 }
 use std::time::{Duration, Instant};
 
+/// A release keeps the tables of a face told as the index moves, and lets them
+/// go once it has not been told for as long as anything read is held.
+#[test]
+fn a_release_keeps_the_tables_of_a_face_that_follows() {
+    use scour_core::{Change, Entry, EntryId, Index, Meta, Page, SortKey, SourceId};
+    let dir = tempfile::tempdir().expect("temp");
+    let index = scour_index_native::NativeIndex::open_or_create(dir.path()).expect("index");
+    let rows = ["/w/a.bin", "/w/b.bin"].map(|path| {
+        Change::Upsert(Entry {
+            id: EntryId::path_hash(SourceId(0), path),
+            path: path.into(),
+            is_dir: false,
+            meta: Meta {
+                size: 3_000,
+                ..Meta::UNKNOWN
+            },
+        })
+    });
+    index.apply(&mut rows.into_iter()).expect("apply");
+    index.publish().expect("publish");
+    let engine = super::Engine::new(
+        Vec::new(),
+        std::sync::Arc::new(index),
+        super::EngineOptions::default(),
+    );
+    engine.set_twins(Some(1));
+    let sharing = || {
+        let page = engine.search("ext:bin", SortKey::Name, false, Page::new(0, 10));
+        page.expect("search").hits[0].twins
+    };
+    // The first page asks for the count; a later one carries it.
+    let began = Instant::now();
+    while sharing() == 0 {
+        assert!(began.elapsed() < Duration::from_secs(20), "never counted");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let seen = engine.status().revision;
+    let shared = &engine.shared;
+
+    // Waited, and nothing moved: there is no page to read again.
+    engine.await_change(seen, Duration::from_millis(5));
+    let now = Instant::now();
+    assert!(!shared.release_due(now), "only just read");
+    let later = now + super::release_after();
+    assert!(shared.release_due(later));
+    shared.release(now);
+    assert!(!shared.release_due(later), "nothing left to give back");
+    assert_eq!(sharing(), 0, "let go, and counted again behind the page");
+
+    let began = Instant::now();
+    while sharing() == 0 {
+        assert!(began.elapsed() < Duration::from_secs(20), "never counted");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    // Told that it moved: the next page is coming.
+    engine.await_change(seen.wrapping_sub(1), Duration::from_secs(20));
+    let now = Instant::now();
+    shared.release(now);
+    assert_eq!(sharing(), 2, "kept for the next page");
+    assert!(!shared.release_due(now));
+    let later = Instant::now() + super::release_after();
+    assert!(shared.release_due(later), "nobody has been told since");
+    shared.release(later);
+    assert_eq!(sharing(), 0);
+}
+
 fn c(v: &[&str]) -> Vec<String> {
     coalesce(v.iter().map(|s| (*s).to_owned()).collect())
 }

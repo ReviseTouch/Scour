@@ -5,7 +5,7 @@
 //! live — a bit a row, so deleting a million files touches 125 KB.
 
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 use crate::durable::{replace_synced, write_synced};
 use memmap2::Mmap;
@@ -14,6 +14,7 @@ use scour_core::{Entry, Error, Result, SourceId};
 use crate::build::{File, SegmentBytes};
 use crate::columns::ColumnBlocks;
 use crate::dirs::DirTable;
+use crate::extension_names::ExtensionNames;
 use crate::extension_order::ExtensionOrder;
 use crate::ids::IdMap;
 use crate::name_order::NameOrder;
@@ -53,6 +54,28 @@ impl Part {
 
     fn owned(v: Vec<u8>) -> Part {
         Part::Owned(Arc::new(v))
+    }
+
+    /// Hand its mapped pages back to the kernel's cache: the process stops
+    /// counting them, and the next read maps them again at a minor fault.
+    fn let_go(&self) {
+        let Part::Mapped(m) = self else { return };
+        // SAFETY: a shared, read-only mapping of a file nobody rewrites (see
+        // `Live::open`): dropped pages come back with the same bytes, so a
+        // reader holding a slice sees nothing change.
+        #[cfg(unix)]
+        let _ = unsafe { m.unchecked_advise(memmap2::UncheckedAdvice::DontNeed) };
+        // Windows has no DONTNEED for a view. Unlocking a range that was never
+        // locked takes its pages out of the working set, which is the same: a
+        // clean file page leaves, and a later read faults it back from the file.
+        #[cfg(windows)]
+        if !m.is_empty() {
+            // SAFETY: the range is this mapping's own; unlocking changes
+            // residency only, never the bytes.
+            unsafe {
+                windows_sys::Win32::System::Memory::VirtualUnlock(m.as_ptr().cast(), m.len());
+            }
+        }
     }
 }
 
@@ -95,6 +118,7 @@ pub struct Live {
     /// unchanged, in `O(1)`. Zero at open, as a derived table is too.
     deaths: u64,
     paths: Arc<crate::search::PathCache>,
+    extensions: Arc<OnceLock<ExtensionNames>>,
 }
 
 /// Why a part the manifest names could not be read. One that is not there is a
@@ -320,48 +344,36 @@ impl Live {
         }
     }
 
-    /// Hand the mapped pages back to the kernel's cache: the process stops
-    /// counting them, and the next read maps them again at a minor fault. A walk
-    /// that recognised four million unchanged rows left 162 MB of the index
-    /// resident that no query of the day came back for.
+    /// Let go of every mapped page. A walk that recognised four million
+    /// unchanged rows left 162 MB of the index resident that no query of the
+    /// day came back for.
     pub fn release_pages(&self) {
         self.paths.clear();
-        #[cfg(unix)]
-        for part in self
-            .maps
-            .iter()
-            .chain(self.porder.iter())
-            .chain(self.norder.iter())
-            .chain(self.eorder.iter())
-        {
-            if let Part::Mapped(m) = part {
-                // SAFETY: a shared, read-only mapping of a file nobody rewrites
-                // (see `open`): dropped pages come back with the same bytes, so
-                // a reader holding a slice sees nothing change.
-                let _ = unsafe { m.unchecked_advise(memmap2::UncheckedAdvice::DontNeed) };
-            }
+        let orders = [&self.porder, &self.norder, &self.eorder];
+        for part in self.maps.iter().chain(orders.into_iter().flatten()) {
+            part.let_go();
         }
-        // Windows has no DONTNEED for a view. Unlocking a range that was never
-        // locked takes its pages out of the working set, which is the same: a
-        // clean file page leaves, and a later read faults it back from the file.
-        #[cfg(windows)]
-        for part in self
-            .maps
-            .iter()
-            .chain(self.porder.iter())
-            .chain(self.norder.iter())
-            .chain(self.eorder.iter())
-        {
-            if let Part::Mapped(m) = part
-                && !m.is_empty()
-            {
-                // SAFETY: the range is this mapping's own; unlocking changes
-                // residency only, never the bytes.
-                unsafe {
-                    windows_sys::Win32::System::Memory::VirtualUnlock(m.as_ptr().cast(), m.len());
-                }
-            }
-        }
+    }
+
+    /// The same for the path digests: 51 MB for ten million rows, read end to
+    /// end for the folder rows' table and then by no question at all.
+    pub(crate) fn release_ids(&self) {
+        self.maps[3].let_go();
+    }
+
+    /// The names of the extension order's groups, read at the first count that
+    /// wants them. The arena's pages go again with that: a name here and one
+    /// there had mapped most of it.
+    pub(crate) fn extension_names(
+        &self,
+        seg: &Segment<'_>,
+        order: &ExtensionOrder<'_>,
+    ) -> &ExtensionNames {
+        self.extensions.get_or_init(|| {
+            let names = ExtensionNames::read(seg, order);
+            self.maps[6].let_go();
+            names
+        })
     }
 
     /// Take on another copy's live bits and its death count: the same segment,
@@ -577,6 +589,7 @@ impl Live {
             dirs,
             deaths: 0,
             paths: Arc::default(),
+            extensions: Arc::default(),
         })
     }
 

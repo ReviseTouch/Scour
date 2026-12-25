@@ -6,6 +6,8 @@
 //! order, so the rows climb in small steps and are stored as those: 4.4 MB for
 //! five million rows where a packed row number each is 15.2.
 
+mod groups;
+
 use crate::names::Names;
 use crate::packed;
 
@@ -82,50 +84,18 @@ impl<'a> ExtensionOrder<'a> {
         self.rows.div_ceil(CHUNK)
     }
 
-    /// The groups met in these chunks, each as the first of its rows that
-    /// `takes` and how many it takes; one taken none of is left out, and one
-    /// that runs on past either end is given by the part of it here.
-    pub(crate) fn groups_in(
-        &self,
-        chunks: std::ops::Range<usize>,
-        takes: impl Fn(u32) -> bool,
-        mut each: impl FnMut(u32, u64),
-    ) {
-        let mut rows = [0u32; CHUNK];
-        let (mut first, mut count) = (0u32, 0u64);
-        for chunk in chunks {
-            let from = chunk * CHUNK;
-            let n = self.rows.saturating_sub(from).min(CHUNK);
-            // A chunk that cannot be read holds no row, but its groups end.
-            if self.decode(chunk, &mut rows).is_none() {
-                rows.fill(u32::MAX);
-            }
-            let starts = crate::matched::rows_in(self.groups, chunk);
-            for (i, &row) in rows[..n].iter().enumerate() {
-                if starts >> i & 1 != 0 && count > 0 {
-                    each(first, count);
-                    count = 0;
-                }
-                if (row as usize) < self.rows && takes(row) {
-                    if count == 0 {
-                        first = row;
-                    }
-                    count += 1;
-                }
-            }
-        }
-        if count > 0 {
-            each(first, count);
-        }
-    }
-
-    /// The rows of one chunk, or nothing where its bytes do not hold them.
-    fn decode(&self, chunk: usize, out: &mut [u32; CHUNK]) -> Option<()> {
+    /// The bytes of one chunk.
+    fn body(&self, chunk: usize) -> Option<&'a [u8]> {
         let offset = |c: usize| -> Option<usize> {
             let b = self.offsets.get(c * 4..c * 4 + 4)?;
             Some(u32::from_le_bytes([b[0], b[1], b[2], b[3]]) as usize)
         };
-        let bytes = self.chunks.get(offset(chunk)?..offset(chunk + 1)?)?;
+        self.chunks.get(offset(chunk)?..offset(chunk + 1)?)
+    }
+
+    /// The rows of one chunk, or nothing where its bytes do not hold them.
+    fn decode(&self, chunk: usize, out: &mut [u32; CHUNK]) -> Option<()> {
+        let bytes = self.body(chunk)?;
         let n = CHUNK.min(self.rows.checked_sub(chunk * CHUNK)?);
         let (&kind, rest) = bytes.split_first()?;
         if kind == RAW {

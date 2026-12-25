@@ -72,8 +72,10 @@ pub trait Index: Send + Sync + Debug {
     }
 
     /// Stop holding memory a later read can have back cheaply — for an index of
-    /// mapped files, the pages a walk read end to end. Nothing is lost.
-    fn release_memory(&self) {}
+    /// mapped files, the pages a walk read end to end. Nothing is lost. While
+    /// somebody reads a page again and again, `in_use`, what each one asks for
+    /// is kept.
+    fn release_memory(&self, _in_use: bool) {}
 
     /// How many rows a pass wrote as new or changed — what it found that was not
     /// already known. Beside a sweep's count, it says whether a walk was needed.

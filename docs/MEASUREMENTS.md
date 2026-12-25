@@ -774,6 +774,67 @@ table is built again after every release, 300 ms; the opening walk peaks at
 cargo run --release -p scour-index-native --example windowcost -- /var/tmp/idx/native /home/hasan
 ```
 
+## What an open window keeps in memory (2026-12-25)
+
+Half of what a window left mapped was file names. Counting by extension read
+one name an extension, from all over the arena: 10,132 names in 10.9 million
+rows, and up to 178 MB of pages mapped for them at every count. A segment's rows
+never change, so the names of its extensions are read at the first count and
+kept, some fourteen bytes each, and the arena's pages go again.
+
+A fresh service each round, two builds turn about, over two copies of one index
+that stay in the page cache and are swapped every two rounds. Medians of ten;
+"held" is the service's own memory and the index's pages after the answer.
+
+| asked in this order | ms | CPU, ms | held, MB |
+|---|---:|---:|---:|
+| newest 200 | 2.8 → 2.9 | 3 → 3 | 148 → 148 |
+| the rail's and the line's counts | 17.7 → 18.2 | 105 → **88** | 294 → **174** |
+| usage under home | 20.7 → 21.0 | 64 → 63 | 308 → **189** |
+| `r` to `rapor`, five letters | 6.1 → 6.3 | 7 → 7 | 316 → **211** |
+| the counts of `rapor` | 4.7 → 4.8 | 19 → 21 | 334 → **249** |
+| (empty), size ↓ | 319 → 315 | 331 → 328 | 453 → **330** |
+| `kind:image`, size ↓ | 5.6 → 5.5 | 19 → 18 | 460 → **344** |
+| `e` by relevance, which reads every name | 20.7 → 21.1 | 139 → 142 | 550 → **499** |
+
+**The tables stay while a window follows.** A release dropped the folders' sums
+and the ×N counts with the pages, once a minute, and the next page of a window
+left open made them again from some 60 MB of columns. They stay now while a
+waiting face was told of a change within the time a release waits, 30 s at
+least. With no window open, or nothing changing, all of it goes as before. A
+real window in a headless GNOME, files arriving, `memory` set to `now`, two runs
+each:
+
+| | before | after |
+|---|---:|---:|
+| the most the service held | 279–281 MB | **216 MB** |
+| held between two pages | 107–141 MB | **53–55 MB** |
+| the page read again after a release | 15.5–26.1 ms | **2.9–5.4 ms** |
+
+**What it costs**: 0.1 to 0.3 ms in all for the first word typed after an
+opening, whose letters map the names they read themselves. The command below,
+three runs of four words each, every word on an index just opened:
+
+| | before | after |
+|---|---:|---:|
+| first count by kind, extension and age | 13.3–16.1 ms | **11.4–13.6 ms** |
+| index pages once opened | 323 MB | **146 MB** |
+| the letters of `rapor` | 3.68–3.78 ms | 3.82–3.91 ms |
+| of `config` | 5.07–5.36 ms | 5.19–5.38 ms |
+
+The newest 8 or 16 MB of the names kept mapped did not win that back. Nor is a
+release sooner than a minute the default: the first question after one pays 0.1
+to 3.3 ms to map again what it reads.
+
+Every answer is the same: 500 random searches, and the counts of 70 queries with
+every extension named. 300 random searches, each one's fastest of five, are
+1,670 ms before and 1,599 after.
+
+```sh
+cargo run --release -p scour-index-native --example windowcost -- <copy>/native <home>
+python3 scripts/alike OLD NEW <copy>/native --queries 500 --seed 11
+```
+
 ## Streaming SIMD grep inside ZIP, Office and UYAP `.udf` documents (2026-11-23)
 
 `scour-grep` inspects `PK\x03\x04` containers in memory when they fit the

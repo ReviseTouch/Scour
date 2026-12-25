@@ -93,7 +93,7 @@ impl NativeIndex {
                 now,
                 room: if cap == AGE_SCAN_CAP { cap } else { cap - seen },
             };
-            let found = tally::count(&seg, &plan, &doomed, &asked);
+            let found = tally::count(live, &seg, &plan, &doomed, &asked);
             seen += found.seen;
             for (all, some) in counts.iter_mut().zip(found.counts) {
                 all.add(some);

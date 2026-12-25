@@ -218,6 +218,9 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
                         }
                         match shared.index.maintain(level) {
                             Ok(_) => {
+                                if level == Maintenance::Idle {
+                                    shared.release(Instant::now());
+                                }
                                 shared.touched();
                                 shared.pending.store(0, Ordering::Relaxed);
                                 dirty = false;
@@ -511,15 +514,9 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
         }
 
         // A minute after the last heavy query, the pages it read go back to the kernel.
-        if shared.read_since_release.load(Ordering::Relaxed)
-            && shared.last_read.lock().elapsed() >= release_after()
-        {
-            shared.read_since_release.store(false, Ordering::Relaxed);
-            *shared.prepared.write() = None;
-            *shared.similar.lock() = None;
-            shared.twins.lock().release_memory();
-            shared.zips.release_memory();
-            shared.index.release_memory();
+        let now = Instant::now();
+        if shared.release_due(now) {
+            shared.release(now);
         }
 
         // Volumes that were not there when they were last asked about.
@@ -572,15 +569,12 @@ pub(super) fn run(shared: Arc<Shared>, jobs: Receiver<Job>, changes: Receiver<Bo
             // Stop holding a write buffer: on an idle machine that is hundreds of
             // megabytes of a service left running.
             // Which writes down whatever publishing kept in memory.
-            *shared.prepared.write() = None;
-            *shared.similar.lock() = None;
-            shared.twins.lock().release_memory();
-            shared.zips.release_memory();
             if shared.index.maintain(Maintenance::Idle).is_ok() {
                 published = false;
                 last_persist = Instant::now();
                 written(&shared, &mut walked);
             }
+            shared.release(Instant::now());
             if shared.watchers.load(Ordering::Relaxed) > 0 {
                 let _ = shared.index.subtree_sizes(&[]);
                 // Counted from now, or it is let go of before anybody asks for it.

@@ -16,6 +16,7 @@ mod deep;
 mod directory_bytes;
 mod dirs;
 mod durable;
+mod extension_names;
 mod extension_order;
 mod ids;
 mod index;

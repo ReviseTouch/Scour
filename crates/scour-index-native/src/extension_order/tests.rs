@@ -1,3 +1,5 @@
+use std::sync::atomic::AtomicU32;
+
 use super::*;
 use crate::names::NameWriter;
 
@@ -42,6 +44,12 @@ fn grouped(rows: usize) -> (Vec<u32>, Vec<u8>) {
     if let Some(last) = group_of.last_mut() {
         *last = 41;
     }
+    ordered(&group_of)
+}
+
+/// The order of rows whose groups these are, and where each group starts.
+fn ordered(group_of: &[usize]) -> (Vec<u32>, Vec<u8>) {
+    let rows = group_of.len();
     let mut order: Vec<u32> = (0..rows as u32).collect();
     order.sort_by_key(|&row| (group_of[row as usize], row));
     let mut groups = vec![0u8; rows.div_ceil(8)];
@@ -80,31 +88,38 @@ fn every_position_comes_back_alone_and_in_a_stream() {
 
 #[test]
 fn groups_count_the_rows_taken_however_the_chunks_are_shared_out() {
-    let (order, groups) = grouped(5000);
+    counted_in_parts(grouped(5000));
+    // A hundred rows of one group after another: whole chunks that follow on.
+    counted_in_parts(ordered(
+        &(0..5000).map(|row| row / 100 % 7).collect::<Vec<_>>(),
+    ));
+}
+
+fn counted_in_parts((order, groups): (Vec<u32>, Vec<u8>)) {
     let blob = encode(&order, &groups);
     let stored = ExtensionOrder::open(&blob).expect("open");
-    // Every third row, by the group it is in, and the first of them there.
+    // Every third row, by the group it is in, and where the first of them is.
     let mut want: std::collections::BTreeMap<usize, (u32, u64)> = Default::default();
     let mut of = vec![0usize; order.len()];
     let mut group = 0;
     for (i, &row) in order.iter().enumerate() {
         group += usize::from(groups[i / 8] >> (i % 8) & 1 != 0);
-        of[row as usize] = group;
+        of[i] = group;
         if row.is_multiple_of(3) {
-            want.entry(group).or_insert((row, 0)).1 += 1;
+            want.entry(group).or_insert((i as u32, 0)).1 += 1;
         }
     }
+    let third = |word: u32| (0..32).filter(move |i| (word * 32 + i).is_multiple_of(3));
+    let taken: Vec<AtomicU32> = (0..5000u32.div_ceil(32))
+        .map(|word| AtomicU32::new(third(word).map(|i| 1 << i).sum()))
+        .collect();
     let chunks = stored.chunks();
     for cut in [0, 1, chunks / 2, chunks - 1, chunks] {
         let mut got: std::collections::BTreeMap<usize, (u32, u64)> = Default::default();
         for part in [0..cut, cut..chunks] {
-            stored.groups_in(
-                part,
-                |row| row.is_multiple_of(3),
-                |first, n| {
-                    got.entry(of[first as usize]).or_insert((first, 0)).1 += n;
-                },
-            );
+            stored.groups_in(part, &taken, |first, n| {
+                got.entry(of[first as usize]).or_insert((first, 0)).1 += n;
+            });
         }
         assert_eq!(got, want, "cut at chunk {cut}");
     }
