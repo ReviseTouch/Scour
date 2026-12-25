@@ -5656,7 +5656,7 @@ fn spellings_survive_the_fold_they_are_stored_against() {
     check(&index, "reopened");
     assert_eq!(counted(&index, ""), want, "reopened");
     // The extensions are named once a segment: again with its pages let go.
-    index.release_memory();
+    index.release_memory(false);
     assert_eq!(counted(&index, ""), want, "named before");
 }
 

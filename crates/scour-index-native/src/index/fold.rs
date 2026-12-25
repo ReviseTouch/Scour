@@ -336,8 +336,6 @@ impl NativeIndex {
                     inner.staged.shrink_to_fit();
                     inner.staged_at.shrink_to_fit();
                 }
-                // And the mapped pages whatever came before touched.
-                self.release_memory();
             }
             // Fold the head; leave the body alone. A search pays for the *number*
             // of segments: at 1,083,334 entries one answers `"rapor"` in 1.11 ms

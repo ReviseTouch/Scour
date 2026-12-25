@@ -6,6 +6,7 @@ mod lanes;
 mod merging;
 mod questions;
 mod reading;
+mod releasing;
 mod search;
 mod sources;
 mod twins;
@@ -108,9 +109,13 @@ struct Shared {
     /// after the last one, rather than kept resident by one burst of typing.
     last_read: Mutex<Instant>,
     read_since_release: std::sync::atomic::AtomicBool,
+    /// Whether a release has kept the tables. See [`Shared::release`].
+    kept: AtomicBool,
     /// How many of them there are. Read by the commit clock: zero means nobody is
     /// looking and the batching stands.
     watchers: AtomicU32,
+    /// When one of them was last told that the index moved.
+    told: Mutex<Option<Instant>>,
     /// The reading behind a query with `content:` in it.
     contents: Arc<crate::content::Contents>,
     /// Persistent Central Directory cache for opt-in `zip:` queries.
@@ -291,6 +296,8 @@ impl Engine {
             ),
             wake_owed: AtomicBool::new(false),
             watchers: AtomicU32::new(0),
+            told: Mutex::new(None),
+            kept: AtomicBool::new(false),
             contents: Arc::default(),
             zips: Arc::new(scour_zipcache::ZipCache::new()),
             enter: RwLock::new(None),
@@ -402,6 +409,9 @@ impl Engine {
                     break;
                 }
             }
+        }
+        if self.shared.revision.load(Ordering::Acquire) != since {
+            *self.shared.told.lock() = Some(Instant::now());
         }
         self.shared.watchers.fetch_sub(1, Ordering::Relaxed);
         self.status()

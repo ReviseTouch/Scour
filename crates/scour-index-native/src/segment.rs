@@ -355,6 +355,12 @@ impl Live {
         }
     }
 
+    /// The same for the path digests: 51 MB for ten million rows, read end to
+    /// end for the folder rows' table and then by no question at all.
+    pub(crate) fn release_ids(&self) {
+        self.maps[3].let_go();
+    }
+
     /// The names of the extension order's groups, read at the first count that
     /// wants them. The arena's pages go again with that: a name here and one
     /// there had mapped most of it.

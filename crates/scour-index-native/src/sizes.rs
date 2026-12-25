@@ -131,14 +131,15 @@ impl Prefix {
         }
         // The rows' totals wait for an order that reads them: building them
         // decodes a path a directory, and a page of folders needs none of it.
-        self.by_row.clear();
-        self.by_row.shrink_to_fit();
-        self.scopes.clear();
-        self.scopes.shrink_to_fit();
-        self.rows_ready = false;
-
+        self.forget_rows();
         self.deaths = deaths;
         self.rows_deaths = deaths;
+    }
+
+    fn forget_rows(&mut self) {
+        self.by_row = Vec::new();
+        self.scopes = Vec::new();
+        self.rows_ready = false;
     }
 
     /// What each directory row has under it, for an order by size: its scope
@@ -340,12 +341,15 @@ impl Prefix {
 pub struct Cache {
     /// By segment number, which is stable: a segment is never renumbered.
     per_segment: HashMap<u64, Prefix>,
+    /// Whether a folder was asked about since the last [`Cache::trim`].
+    asked: bool,
 }
 
 impl Cache {
     /// Bring the cache up to date, then answer for each path: bytes on disk and
     /// file count. One call, because a page asks about thirty folders at once.
     pub fn subtrees(&mut self, segments: &[Live], paths: &[String]) -> Vec<(u64, u64)> {
+        self.asked |= !paths.is_empty();
         // Retire folded-away segments before allocating their replacements.
         // One numbered past them all is newer than this snapshot.
         let newest = segments.iter().map(|live| live.number).max();
@@ -386,6 +390,7 @@ impl Cache {
                 prefix.refresh_rows();
             } else {
                 prefix.build_rows(&seg, live.ids().ok().as_ref());
+                live.release_ids();
             }
         }
     }
@@ -401,6 +406,15 @@ impl Cache {
     pub fn rows_stamp(&self, segment: u64) -> Option<u64> {
         let prefix = self.per_segment.get(&segment)?;
         prefix.rows_ready.then_some(prefix.rows_deaths)
+    }
+
+    /// Drop what a page of folders does not read: the rows' totals, two thirds
+    /// of the tables, and the sums too if no page since the last time had one.
+    pub fn trim(&mut self) {
+        if !std::mem::take(&mut self.asked) {
+            return self.clear();
+        }
+        self.per_segment.values_mut().for_each(Prefix::forget_rows);
     }
 
     /// Drop every table; the next question builds what it needs.

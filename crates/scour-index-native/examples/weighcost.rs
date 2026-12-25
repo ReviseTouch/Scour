@@ -28,7 +28,7 @@ fn main() {
         );
     };
     time("folder table, built", &|| {
-        index.release_memory();
+        index.release_memory(false);
         format!(
             "{:?}",
             index

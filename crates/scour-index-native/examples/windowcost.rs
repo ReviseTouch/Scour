@@ -174,7 +174,7 @@ fn measure(
     // Not before the size page: a release takes the folder table with it now,
     // and the page is measured as a window meets it, after the folder sizes.
     if what != "first page by size" {
-        index.release_memory();
+        index.release_memory(false);
     }
     let before = memory();
     let running = Arc::new(AtomicBool::new(true));

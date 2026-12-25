@@ -235,3 +235,9 @@ pass's cost. The privileged `scour-watch` helper places the
 `fanotify` marks, drops privilege and execs the daemon — one
 `scour@<user>.service` instance per account, its roots in
 `/etc/scour/<user>.conf`, its socket in that account's runtime directory.
+
+What a question brought into memory — the index's pages, the folder table —
+is given back a minute after the last one, or as the `memory` setting says. A
+face that waits with `await` reads its page again whenever the index moves;
+while one does, the release says so (`Index::release_memory(in_use)`) and the
+index keeps the tables that page asks for.

@@ -645,7 +645,7 @@ impl Index for NativeIndex {
             .sum()
     }
 
-    fn release_memory(&self) {
+    fn release_memory(&self, in_use: bool) {
         for live in &self.snapshot().segments {
             live.release_pages();
         }
@@ -658,11 +658,13 @@ impl Index for NativeIndex {
                 inner.seen.shrink_to_fit();
             }
         }
-        // And the folder totals, 20 MB on this machine once anything was
-        // ordered by size: rebuilt in a third of a second when next asked,
-        // which an idle service can afford and a small machine cannot the
-        // other way round.
-        self.sizes.write().clear();
+        // And the folder tables, 20 MB once anything was ordered by size. A page
+        // in use keeps the sums it asks for: made again, they were most of the
+        // 16 to 26 ms it then took, against 3 to 5 with them.
+        match in_use {
+            true => self.sizes.write().trim(),
+            false => self.sizes.write().clear(),
+        }
         *self.matching.lock() = None;
         // And what a query's buffers left in glibc's arenas, freed but kept.
         trim_allocator();

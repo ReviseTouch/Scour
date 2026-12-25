@@ -132,7 +132,8 @@ static FRESH_WITHIN_MS: AtomicU64 = AtomicU64::new(0);
 pub struct Tuning {
     /// How long after the last query the index's mapped pages and the folder
     /// table are released. A minute by default: typing never pays for it, and
-    /// a burst of searching is not kept resident for the rest of the day.
+    /// a burst of searching is not kept resident for the rest of the day. The
+    /// table stays while a face reads its page again as the index moves.
     pub release_after: Duration,
     /// How stale the index may get while nothing is watching it; `None` keeps
     /// the configuration's `commit_idle`.
