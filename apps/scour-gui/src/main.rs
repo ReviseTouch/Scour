@@ -989,7 +989,8 @@ fn main() -> Result<()> {
     // opens it is held by it. Out of sight from the start, at login.
     #[cfg(target_os = "macos")]
     {
-        let _held = resident::keep(&window, quiet);
+        let the_one = resident::is_the_one(args.socket.as_deref(), &config.socket());
+        let _held = resident::keep(&window, quiet, the_one);
         let weak = window.as_weak();
         window.on_title_double_clicked(move || {
             if let Some(w) = weak.upgrade() {

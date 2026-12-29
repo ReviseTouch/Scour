@@ -8,8 +8,13 @@
 //! In the Dock and under ⌘⇥ while there is a window, and in neither once it
 //! is closed: what is left then is the key. Hidden with ⌘H or put in the Dock
 //! it stays there, since that is where it is looked for.
+//!
+//! One window holds the key: the one a plain start opens. A window told of
+//! another service — a build being tried, beside the Scour in use — leaves it
+//! alone and ends when it is closed ([`is_the_one`]).
 
 use std::cell::RefCell;
+use std::path::Path;
 use std::ptr::NonNull;
 use std::time::{Duration, Instant};
 
@@ -30,25 +35,41 @@ thread_local! {
     static WINDOW: RefCell<Option<slint::Weak<MainWindow>>> = const { RefCell::new(None) };
 }
 
-/// Hold the key, hide on closing, show when Scour is brought forward — from
-/// the Dock, Finder or ⌘⇥. `quiet`: started out of sight, at login. The timer
-/// that keeps the key current is returned, to live as long as the window.
-pub fn keep(w: &MainWindow, quiet: bool) -> slint::Timer {
+/// Whether a window asked to talk to `asked` is the one this account's key
+/// opens: it was told nothing, or told the socket it would ask anyway. As the
+/// path is written, not where it leads: that is what a window claims
+/// (`start::only_one`), so a link to the service's socket is a second window
+/// beside the first, and Carbon tells every program that registered a key of
+/// a press — both would open.
+pub fn is_the_one(asked: Option<&str>, own: &str) -> bool {
+    asked.is_none_or(|asked| Path::new(asked) == Path::new(own))
+}
+
+/// Show when Scour is brought forward — from the Dock, Finder or ⌘⇥ — and,
+/// for `the_one` ([`is_the_one`]), hold the key and hide on closing. `quiet`:
+/// started out of sight, at login. The timer that keeps the key current is
+/// returned, to live as long as the window.
+pub fn keep(w: &MainWindow, quiet: bool, the_one: bool) -> slint::Timer {
     WINDOW.with(|cell| *cell.borrow_mut() = Some(w.as_weak()));
     if quiet {
         in_the_dock(false);
     }
     // Closed, the window goes and the keyboard goes back to the program that
-    // was in front before it.
-    w.window().on_close_requested(|| {
-        hide();
+    // was in front before it. One with no key has nothing to come back by, and
+    // would run on unseen: it ends.
+    w.window().on_close_requested(move || {
+        if the_one {
+            hide();
+        } else {
+            let _ = slint::quit_event_loop();
+        }
         slint::CloseRequestResponse::HideWindow
     });
     on_brought_forward(quiet.then(Instant::now));
     // Once AppKit has put its own handlers in place, which it does as it starts.
     let _ = slint::invoke_from_event_loop(on_opened_again);
     let timer = slint::Timer::default();
-    if let Some(file) = scour_hotkey::Hotkey::detect().tools().kept.clone() {
+    if the_one && let Some(file) = scour_hotkey::Hotkey::detect().tools().kept.clone() {
         let held = RefCell::new(scour_hotkey::Held::default());
         held.borrow_mut().hold(&file, pressed);
         timer.start(
@@ -252,5 +273,25 @@ fn on_brought_forward(quiet_since: Option<Instant>) {
                 &block,
             );
         std::mem::forget(observer);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_the_one;
+
+    /// A preview was left running on a link to the service's own socket, and
+    /// the key opened two windows.
+    #[test]
+    fn only_the_window_of_the_accounts_own_socket_takes_the_key() {
+        let own = "/Users/x/Library/Application Support/scour/scour.sock";
+        assert!(is_the_one(None, own));
+        assert!(is_the_one(Some(own), own));
+        assert!(is_the_one(
+            Some("/Users/x/Library/Application Support//scour/scour.sock"),
+            own
+        ));
+        assert!(!is_the_one(Some("/tmp/scour-preview/service"), own));
+        assert!(!is_the_one(Some(""), own));
     }
 }
