@@ -236,10 +236,10 @@
      set no title of their own: the date and the folder size keep theirs. */
   body.addEventListener("mouseover", (e) => {
     const td = e.target.closest && e.target.closest("td");
-    if (!td || (td.title && !td.dataset.tip)) return;
+    if (!td || (td.title && !td.dataset.cut)) return;
     const el = td.querySelector(".path") || td;
-    if (el.scrollWidth > el.clientWidth) { td.title = el.textContent; td.dataset.tip = "1"; }
-    else if (td.dataset.tip) { td.removeAttribute("title"); delete td.dataset.tip; }
+    if (el.scrollWidth > el.clientWidth) { td.title = el.textContent; td.dataset.cut = "1"; }
+    else if (td.dataset.cut) { td.removeAttribute("title"); delete td.dataset.cut; }
   });
   body.addEventListener("click", (e) => {
     const tr = e.target.closest("tr[data-path]");
@@ -532,16 +532,18 @@
         if (row && row.size !== undefined && row.size !== null) toggleTerm("size:=" + row.size);
         return;
       }
-      case "usage":
-        toggleTerm("under:" + p);
-        document.getElementById("tab-report").click();
+      case "usage": {
+        const term = "under:" + quoteIf(homeForm(p));
+        // Put in, never taken out: a second press asks the same thing.
+        if (!wordsOf(q.value).includes(term)) toggleTerm(term);
+        window.SCOUR.weigh(p);
         return;
+      }
       case "skip": {
-        rulesBtn.click();
         /* The name, not the path, and left unsent: a menu press must not add
            a rule by itself. */
-        const field = rulesPanel.querySelector('input[type="text"]');
-        if (field) { field.value = leaf(p); field.focus(); field.select(); }
+        RULE_OFFERED = leaf(p);
+        rulesBtn.click();
         return;
       }
 

@@ -642,7 +642,7 @@
 
   // Clicking a filter adds the term to the *text*, not to hidden state.
   function toggleTerm(term) {
-    const parts = q.value.trim().split(/\s+/).filter(Boolean);
+    const parts = wordsOf(q.value);
     /* A question about the field, not its spelling: `tur:image` and
      * `kind:image` left as two terms match no file at all. */
     const mine = term.slice(0, Math.max(0, term.indexOf(":")));
@@ -670,7 +670,7 @@
   });
   bars.addEventListener("click", (e) => {
     const b = e.target.closest("button");
-    if (b) toggleTerm("dm:" + b.dataset.days + "d");
+    if (b) toggleTerm(b.dataset.term);
   });
   document.querySelector("thead").addEventListener("click", (e) => {
     const th = e.target.closest("th[data-sort]");

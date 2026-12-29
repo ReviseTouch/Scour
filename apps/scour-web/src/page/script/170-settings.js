@@ -455,6 +455,10 @@
     fmt: (n) => fmt(n),
     /* The report's redraw, called from `applyLanguage`. Null until it runs. */
     relabel: null,
+    /* The report opened on one folder. Null until it runs. */
+    weigh: null,
+    /* A value as a term holds it, quoted when a space would cut it. */
+    quote: (v) => quoteIf(v),
     /* One menu for the whole page: the report's duplicate rows open the very
        list the search rows do, and hand over what to redraw afterwards. */
     rowMenu: (event, path, row, after) => openRowMenu(event, path, row, after),

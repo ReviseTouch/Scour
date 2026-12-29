@@ -278,7 +278,7 @@ pub(crate) fn wire(wiring: &Wiring) {
                     }
                 }
                 "usage" => {
-                    w.invoke_query_changed(format!("under:{path}").into());
+                    w.invoke_query_changed(scour_ui::query::of_place(&path).into());
                     w.set_tab("report".into());
                 }
                 "skip" => {

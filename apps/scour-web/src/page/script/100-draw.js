@@ -212,10 +212,10 @@
     const edges = [...BAR_EDGES].reverse();
     bars.innerHTML = counts.map((v, i) => {
       const h = v === 0 ? 2 : Math.max(3, Math.round((v / max) * 24));
-      const days = edges[i];
+      /* The oldest bar holds all the next one leaves out: `dm:<`, that edge. */
       const oldest = i === 0;
+      const days = edges[oldest ? 1 : i];
       const c = v === 0 ? "--line" : bandOf(now - days * DAY);
-      /* The oldest bar has no upper bound: `dm:730d` would be everything. */
       const span = oldest
         ? T("older than {days} days", { days })
         : T("up to {days} days", { days });
@@ -224,7 +224,7 @@
       const label = oldest
         ? T("{n} results, older than {days} days", { n: v, days })
         : T("{n} results, the last {days} days", { n: v, days });
-      return `<button type="button" ${oldest ? "" : `data-days="${days}"`}
+      return `<button type="button" data-term="dm:${oldest ? "&lt;" : ""}${days}d"
                 title="${escape_(title)}"
                 aria-label="${escape_(label)}">
                 <i style="height:${h}px;background:var(${c})"></i></button>`;
@@ -269,7 +269,7 @@
         return facetRow(tr, "kind:" + key, n, n === null ? 0 : n / top, p.kind === key, key);
       }).join("");
     document.getElementById("scopes").innerHTML =
-      SCOPES.map(([tr, path, n]) => facetRow(tr, "under:" + path, n, 0, p.under === path, "folder")).join("");
+      SCOPES.map(([tr, path, n]) => facetRow(tr, "under:" + quoteIf(path), n, 0, p.under === path, "folder")).join("");
     document.getElementById("sizes").innerHTML =
       SIZES.map(([tr, v, n]) => facetRow(tr, "size:" + v, n, 0, p.size === v, "size")).join("");
   }

@@ -53,8 +53,16 @@
             rulesOf(RULES.builtin), false);
   };
 
+  /* A name to stand in the field once the rules are drawn, which draws the
+     field itself anew. */
+  let RULE_OFFERED = "";
   const loadRules = () =>
-    SERVICE.get("rules", {}).then((r) => { RULES = r; drawRules(); }).catch(() => {});
+    SERVICE.get("rules", {}).then((r) => {
+      RULES = r;
+      drawRules();
+      const field = RULE_OFFERED && rulesPanel.querySelector('input[type="text"]');
+      if (field) { field.value = RULE_OFFERED; field.focus(); field.select(); }
+    }).catch(() => {}).then(() => { RULE_OFFERED = ""; });
 
   /* A press arms a row; the button beside the sentence starts anything. */
   const facesPanel = document.getElementById("faces-panel");
@@ -445,6 +453,8 @@
     }).join("");
   }
 
+  /* One timer, however many ask: each answer puts the next one off. */
+  let disksTimer = 0;
   const loadDisks = () =>
     SERVICE.volumes()
       .then((r) => {
@@ -458,7 +468,8 @@
            the line beside it says when the walk ends. */
         const walking = DISK_LIST.some((d) => d.seen && d.seen.walking) ||
           (FOLDER_LIST || []).some((f) => f.walking);
-        if (walking && (!settingsBox.hidden || !disksPanel.hidden)) setTimeout(loadDisks, 1500);
+        clearTimeout(disksTimer);
+        if (walking && (!settingsBox.hidden || !disksPanel.hidden)) disksTimer = setTimeout(loadDisks, 1500);
       })
       .catch(() => {});
 

@@ -2749,3 +2749,127 @@ test('the only tab shows reset instead of close and clears query, sort and conte
   assert.ok(lensClosed > 0 && selCleared > 0 && rendered > 0);
   assert.deepEqual(kept, { tabs: [{ query: '', sort: 'modified', descending: true, content: '' }], tab: 0 });
 });
+
+// The page's words and its toggle, over a plain box.
+function toggleContext(text) {
+  const c = context();
+  Object.assign(c, { q: { value: text, focus() {} }, render() {},
+    field: (n) => ({ under: 'u', in: 'u', kind: 'k', dm: 'd' })[n] || null });
+  vm.runInContext(section('  const wordsOf = ', '\n  // The page\'s own reading'), c);
+  vm.runInContext(section('  function toggleTerm(term) {', '\n  document.querySelector(".rail")'), c);
+  return c;
+}
+const toggled = (text, term) => { const c = toggleContext(text); c.toggleTerm(term); return c.q.value; };
+
+test('a filter is toggled as a term, quotes and all (scour_ui::query::toggle)', () => {
+  assert.equal(toggled('rapor', 'kind:doc'), 'rapor kind:doc');
+  assert.equal(toggled('rapor kind:doc', 'kind:image'), 'rapor kind:image');
+  assert.equal(toggled('rapor kind:doc', 'kind:doc'), 'rapor');
+  assert.equal(toggled('rapor', 'under:~/a'), 'under:~/a rapor');
+  assert.equal(toggled('under:"~/a b" x', 'under:~/c'), 'under:~/c x');
+  assert.equal(toggled('under:"~/a b" x', 'under:"~/a b"'), 'x');
+  assert.equal(toggled('', 'under:~/c'), 'under:~/c');
+});
+
+test('every bar of the time ribbon writes a time, the oldest one what is older', () => {
+  const c = context();
+  Object.assign(c, { bars: {}, T: (s) => s, fmt: String, bandOf: () => '--x', now: 0, DAY: 86400, escape_: String });
+  vm.runInContext(section('  const BAR_COUNT = 24;', '\n  /* `glyph` is a kind'), c);
+  c.paintBars(Array(24).fill(1), false);
+  const terms = [...c.bars.innerHTML.matchAll(/data-term="([^"]*)"/g)].map((m) => m[1]);
+  assert.equal(terms.length, 24);
+  assert.equal(terms[0], terms[1].replace('dm:', 'dm:&lt;'));
+  assert.ok(terms.slice(1).every((t) => /^dm:\d+d$/.test(t)), terms.join(' '));
+});
+
+test('a cut cell is marked by a name of its own, not the key tips\'', () => {
+  let over;
+  const c = context();
+  c.body = { addEventListener(_, fn) { over = fn; } };
+  vm.runInContext(section('  body.addEventListener("mouseover"', '\n  body.addEventListener("click"'), c);
+  const td = { title: '', dataset: {}, textContent: 'long', scrollWidth: 9, clientWidth: 5,
+    querySelector: () => null, removeAttribute() { td.title = ''; } };
+  over({ target: { closest: () => td } });
+  assert.equal(td.title, 'long');
+  assert.ok(!('tip' in td.dataset));
+  td.scrollWidth = 5;
+  over({ target: { closest: () => td } });
+  assert.equal(td.title, '');
+});
+
+test('a name offered as a rule stands in the field the rules draw, once', async () => {
+  const c = context();
+  let field = null;
+  Object.assign(c, {
+    drawRules() { field = { value: '', focus() {}, select() {} }; },
+    rulesPanel: { querySelector: () => field }, SERVICE: { get: async () => ({}) }, RULES: null,
+  });
+  vm.runInContext(section('  let RULE_OFFERED = "";', '\n  /* A press arms a row'), c);
+  vm.runInContext('RULE_OFFERED = "target"; loadRules()', c); await turns();
+  assert.equal(field.value, 'target');
+  vm.runInContext('loadRules()', c); await turns();
+  assert.equal(field.value, '');
+});
+
+test('a walk is asked after by one timer, however many asked', async () => {
+  const c = context();
+  let asked = 0;
+  Object.assign(c, {
+    SERVICE: { volumes: async () => { asked++; return { disks: [{ seen: { walking: true } }] }; } },
+    DISK_LIST: [], FOLDER_LIST: null, placeHeard() {}, drawFolders() {}, drawAsk() {}, drawDisks() {},
+    settingsBox: { hidden: false }, disksPanel: { hidden: false },
+  });
+  vm.runInContext(section('  let disksTimer = 0;', '\n  function disksMoved('), c);
+  vm.runInContext('loadDisks(); loadDisks(); loadDisks()', c); await turns();
+  assert.equal(asked, 3);
+  c.advance(1500); await turns();
+  assert.equal(asked, 4);
+});
+
+function reportContext() {
+  const c = context();
+  const nodes = {}, sent = [];
+  const ask = (q) => new Promise((resolve) => sent.push({ q, resolve }));
+  Object.assign(c, {
+    sent, nodes, BIG_FILES: 6, KEPT_KINDS: 6, box: 'rapor', shown: '',
+    document: { documentElement: { lang: 'en' },
+      getElementById: (id) => (id === 'q' ? c.qEl : (nodes[id] ||= {})) },
+    qEl: { value: '', dispatchEvent() {} }, Event: class {}, show(w) { c.shown = w; },
+    filter: () => 'rapor', barEdges: () => [], kinds: () => [], T: (s) => s, fmt: String,
+    fold: (all) => ({ kept: all, rest: null }), shares: (v) => v, ringHtml: () => 'ring',
+    legendHtml: (rows) => rows.map((r) => r.key).join(), escape_: String, bytes: String, shorten: String,
+    SERVICE: { sidebar: ask, search: ask },
+  });
+  vm.runInContext('window = { SCOUR: {} };' + section('  const quoteIf = ', '\n  const neg = ') +
+    'window.SCOUR.quote = quoteIf;', c);
+  vm.runInContext(section('  let scope = "";', '\n  /* How many folders get a row'), c);
+  vm.runInContext(section('  async function drawKinds(', '\n  /* The same menu the search list'), c);
+  vm.runInContext(section('  function toSearch(extra) {', '\n  function drawJump()'), c);
+  vm.runInContext(section('  window.SCOUR.weigh = ', '\n  /* `show("report")` redraws'), c);
+  return c;
+}
+
+test('the report asks of a folder with a space as one term, and says so to the search', () => {
+  const c = reportContext();
+  vm.runInContext('scope = "/home/u/My Files"; drawKinds(drawing); drawBiggest()', c);
+  assert.deepEqual(c.sent.map((s) => s.q),
+    ['under:"/home/u/My Files" rapor', 'under:"/home/u/My Files" file: rapor']);
+  c.qEl.value = 'under:"~/a b" kind:doc rapor';
+  c.toSearch('kind:image');
+  assert.equal(c.qEl.value, 'under:"/home/u/My Files" kind:image rapor');
+  vm.runInContext('window.SCOUR.weigh("/b"); drawKinds(drawing)', c);
+  assert.equal(c.shown, 'report');
+  assert.equal(c.sent.at(-1).q, 'under:/b rapor');
+});
+
+test('a slower answer for the folder before is not drawn over this one', async () => {
+  const c = reportContext();
+  const kinds = (key) => ({ groups: [{ by: 'kind', facets: [{ key, count: 1 }] }] });
+  const files = (name) => ({ rows: [{ dir: '/d', name, size: 1 }] });
+  vm.runInContext('drawing = 1; drawKinds(1); drawBiggest(1); drawing = 2; drawKinds(2); drawBiggest(2)', c);
+  c.sent[2].resolve(kinds('new')); c.sent[3].resolve(files('new')); await turns();
+  c.sent[0].resolve(kinds('old')); c.sent[1].resolve(files('old')); await turns();
+  assert.equal(c.nodes['p-kind'].innerHTML, 'new');
+  assert.match(c.nodes['p-big'].innerHTML, /new/);
+  assert.doesNotMatch(c.nodes['p-big'].innerHTML, /old/);
+});
