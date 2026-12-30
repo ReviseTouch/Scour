@@ -7,13 +7,14 @@ use std::sync::{Arc, OnceLock};
 use regex::bytes::{Regex, RegexBuilder};
 
 use crate::excerpt::Kind;
+use crate::line_regex::LineRegex;
 
 /// What was asked for.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum Needle {
     /// These characters, as they are.
     Text(String),
-    /// A regular expression over the bytes of each line.
+    /// A regular expression over each line: no find goes past a line's end.
     Regex(String),
     /// These bytes, wherever they are.
     Bytes(Vec<u8>),
@@ -86,6 +87,8 @@ impl std::error::Error for BadPattern {}
 #[derive(Debug, Clone)]
 pub struct Pattern {
     narrow: Regex,
+    /// A regular expression's own reader; `narrow` is unused beside it.
+    lines: Option<Arc<LineRegex>>,
     /// The needle's UTF-8 spelling alone, for a buffer that is UTF-8 — nearly
     /// every one. Not `narrow` with its code-page spelling beside it: that
     /// alternation stops the engine's literal search, and `aile` in Turkish
@@ -188,6 +191,7 @@ impl Pattern {
             Needle::Text(text) => Self::any_text(std::slice::from_ref(text), letters),
             Needle::Bytes(bytes) => Ok(Pattern {
                 narrow: raw(&escaped(bytes))?,
+                lines: None,
                 unicode: None,
                 words: false,
                 wide: None,
@@ -206,6 +210,7 @@ impl Pattern {
                 }
                 Ok(Pattern {
                     narrow: raw(&expr)?,
+                    lines: None,
                     unicode: None,
                     words: false,
                     wide: None,
@@ -215,12 +220,11 @@ impl Pattern {
                     pieces: None,
                 })
             }
-            Needle::Regex(text) => RegexBuilder::new(text)
-                .case_insensitive(!exact_case)
-                .multi_line(true)
-                .build()
-                .map(|narrow| Pattern {
-                    narrow,
+            Needle::Regex(text) => {
+                let lines = LineRegex::new(text, exact_case)?;
+                Ok(Pattern {
+                    narrow: lines.whole().clone(),
+                    lines: Some(Arc::new(lines)),
                     unicode: None,
                     words: false,
                     wide: None,
@@ -229,7 +233,7 @@ impl Pattern {
                     bodies: None,
                     pieces: None,
                 })
-                .map_err(|e| BadPattern::Regex(e.to_string())),
+            }
         }
     }
 
@@ -317,6 +321,7 @@ impl Pattern {
                 Some(raw(&utf8)?)
             },
             narrow: raw(&narrow)?,
+            lines: None,
             words: false,
             raw_bytes: false,
             at_start: false,
@@ -381,6 +386,22 @@ impl Pattern {
 
     /// The span of every find in `hay` read as `kind`, in order.
     pub(crate) fn finds<'a>(
+        &'a self,
+        kind: Kind,
+        hay: &'a [u8],
+    ) -> impl Iterator<Item = (usize, usize)> + 'a {
+        let by_line = self
+            .lines
+            .as_ref()
+            .map(|lines| lines.finds(kind, hay, self.words));
+        let spelled = self.lines.is_none().then(|| self.spelled_finds(kind, hay));
+        by_line
+            .into_iter()
+            .flatten()
+            .chain(spelled.into_iter().flatten())
+    }
+
+    fn spelled_finds<'a>(
         &'a self,
         kind: Kind,
         hay: &'a [u8],
@@ -463,7 +484,7 @@ impl Term {
 /// Whether every byte of `hay` is UTF-8, a character the read cut at either
 /// end counted whole. `simdutf8` checks Turkish text at 16 GB/s; `std`'s
 /// check, at 0.9, would be slower than the search it decides.
-fn is_utf8(hay: &[u8]) -> bool {
+pub(crate) fn is_utf8(hay: &[u8]) -> bool {
     let cut = hay
         .iter()
         .take(3)

@@ -24,6 +24,7 @@ scour-formats = { workspace = true }
 # A song's and a film's words: their tags, read without their bodies.
 scour-tags = { workspace = true }
 regex    = { workspace = true }
+regex-syntax = { workspace = true }
 memchr   = { workspace = true }
 simdutf8 = { workspace = true }
 surefoot = { workspace = true }

@@ -186,6 +186,9 @@ flate2      = { version = "1.1", default-features = false, features = ["zlib-rs"
 # For `regex:` terms in a query. Its engine, regex-automata and regex-syntax,
 # is here for this alone since the walker stopped being `ignore`.
 regex       = "1"
+# Its parser: a line expression is rid of its line breaks, and the letters it
+# must hold are taken out of it, before it is compiled.
+regex-syntax = "0.8"
 # Whether a buffer is UTF-8, at the speed of the search that follows: `std`'s
 # check reads Turkish text at 0.9 GB/s, slower than the search it decides.
 # Already here under `encoding_rs`.

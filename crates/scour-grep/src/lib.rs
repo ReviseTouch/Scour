@@ -10,6 +10,8 @@ mod database;
 mod excerpt;
 mod expr;
 mod ground;
+mod inner;
+mod line_regex;
 mod media;
 mod member;
 mod near;
@@ -20,6 +22,7 @@ mod quiet;
 mod raw;
 mod read;
 mod scan;
+mod seam;
 mod texts;
 mod zip;
 

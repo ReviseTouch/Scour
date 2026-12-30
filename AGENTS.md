@@ -134,7 +134,10 @@ it bears — the walk asks the same question — and the disks side by side. It
 is bounded like everything else: `-n` files, `--budget-mb`, `--seconds`, and a
 `--from` to go on with. What it finds goes to standard output, the tally and
 what it skipped to standard error. A space in a phrase matches any run of
-blanks and line breaks, no-break and typographic spaces included. `~word`
+blanks and line breaks, no-break and typographic spaces included. An
+`--regex` is read a line at a time: no find goes past its line, `$` is before
+`\r\n` as well as `\n`, `^` after a byte-order mark, and UTF-16 and Windows-1254
+text is read as its characters; `\n` in one is refused. `~word`
 also finds the word a letter wrong, missing, extra or swapped, by the rule of
 `fuzzy:`; the engine hands `scour-grep` that rule, which knows nothing of it.
 
