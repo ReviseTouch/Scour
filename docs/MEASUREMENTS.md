@@ -2554,3 +2554,35 @@ python3 scripts/alike OLD NEW <copy>/native   # random queries asked of two buil
 python3 scripts/burst-cost OLD NEW            # bursts of new files, two services turn about: CPU, memory, when all is found
 python3 scripts/fsevents-record               # macOS: what a burst drops for a listener, and what the record gives back
 ```
+
+## A regular expression a line at a time (2026-12-30)
+
+An expression is now looked for only on the lines that hold what every match
+of it must (`_unchecked` in `[a-z]+_[a-z]+_unchecked\b`), as ripgrep does.
+Two release binaries of `scan`, before and after, and `rg -i -l --crlf
+--no-ignore --hidden -j10`, alternated three times, warm; medians, seconds
+and user CPU seconds of the whole process (rg's with `xargs`). 40,000 Rust
+files (621 MiB), and 40,000 of txt, md, json, xml, js, h, ini, csv and ps1:
+
+| files, expression | before | after | rg |
+|---|---:|---:|---:|
+| Rust, `[a-z]+_[a-z]+_unchecked\b` | 0.62 / 5.59 | 0.11 / 0.21 | 0.26 / 0.24 |
+| Rust, `"[^"]*error[^"]*"` | 0.16 / 0.71 | 0.11 / 0.26 | 0.25 / 0.22 |
+| Rust, `\w+ing\b.*\w+ed\b` | 0.45 / 3.80 | 0.14 / 0.49 | 0.35 / 0.36 |
+| mixed, `[a-z]+_[a-z]+_unchecked\b` | 1.47 / 13.74 | 0.13 / 0.31 | 0.33 / 0.33 |
+| mixed, `"[^"]*error[^"]*"` | 0.21 / 1.34 | 0.13 / 0.39 | 0.37 / 0.61 |
+| mixed, `\w+ing\b.*\w+ed\b` | 1.80 / 16.72 | 0.45 / 3.10 | 1.60 / 2.71 |
+
+An expression with no such letters gains nothing: `\w{5}\s+\w{5}\s+\w{5}`
+stays at 0.17 / 0.78.
+
+Twelve expressions over both lists name the same files as rg but for: `^$`,
+an empty find, which is none here; text in Windows-1254, which rg reads only
+when told to; UTF-16 with no byte-order mark, which is binary here; and a
+find longer than the megabyte read at once (one line of 1.1 MB).
+
+```sh
+derle cargo build --release -p scour-grep --example scan   # once at each commit
+A --regex --list '[a-z]+_[a-z]+_unchecked\b' < files.txt; B …
+tr '\n' '\0' < files.txt | xargs -0 rg --crlf -j10 -i -l --no-ignore --hidden -- '…'
+```

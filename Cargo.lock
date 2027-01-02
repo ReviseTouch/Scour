@@ -5929,6 +5929,7 @@ dependencies = [
  "libc",
  "memchr",
  "regex",
+ "regex-syntax",
  "scour-core",
  "scour-extract",
  "scour-formats",
