@@ -30,15 +30,13 @@ pub struct Places {
     pub mounts: Vec<Mount>,
 }
 
-/// Ask the machine.
-pub fn look() -> Places {
-    let home = std::env::var("HOME").unwrap_or_default();
+/// Ask the machine about the person whose home this is: a service of the
+/// system has one of its own, and it is nobody's.
+pub fn look(home: &str) -> Places {
     Places {
-        places: places_of(&home, &user_dirs(&home), |p| {
-            std::path::Path::new(p).is_dir()
-        }),
+        places: places_of(home, &user_dirs(home), |p| std::path::Path::new(p).is_dir()),
         mounts: mounts_from(&read_mounts()),
-        home,
+        home: home.to_owned(),
     }
 }
 
@@ -48,7 +46,9 @@ fn user_dirs(home: &str) -> String {
     }
     #[cfg(target_os = "macos")]
     return MAC_DIRS.to_owned();
-    #[cfg(not(target_os = "macos"))]
+    #[cfg(windows)]
+    return WINDOWS_DIRS.to_owned();
+    #[cfg(not(any(target_os = "macos", windows)))]
     std::fs::read_to_string(std::path::Path::new(home).join(".config/user-dirs.dirs"))
         .unwrap_or_default()
 }
@@ -65,6 +65,18 @@ XDG_MUSIC_DIR=\"$HOME/Music\"
 XDG_PICTURES_DIR=\"$HOME/Pictures\"
 XDG_VIDEOS_DIR=\"$HOME/Movies\"
 XDG_PUBLICSHARE_DIR=\"$HOME/Public\"
+";
+
+/// The same for Windows, whose names are fixed on disk too. A folder moved
+/// elsewhere, into OneDrive say, is not at its name here and is left out.
+#[cfg(any(test, windows))]
+const WINDOWS_DIRS: &str = "\
+XDG_DESKTOP_DIR=\"$HOME/Desktop\"
+XDG_DOCUMENTS_DIR=\"$HOME/Documents\"
+XDG_DOWNLOAD_DIR=\"$HOME/Downloads\"
+XDG_MUSIC_DIR=\"$HOME/Music\"
+XDG_PICTURES_DIR=\"$HOME/Pictures\"
+XDG_VIDEOS_DIR=\"$HOME/Videos\"
 ";
 
 fn read_mounts() -> String {
@@ -95,9 +107,8 @@ pub fn download_dir(home: &str, text: &str) -> Option<String> {
 }
 
 /// The same, read off this machine.
-pub fn downloads() -> Option<String> {
-    let home = std::env::var("HOME").ok()?;
-    download_dir(&home, &user_dirs(&home))
+pub fn downloads(home: &str) -> Option<String> {
+    download_dir(home, &user_dirs(home))
 }
 
 /// The folders named in `user-dirs.dirs`, in the desktop's own words. The format
@@ -217,6 +228,27 @@ mod tests {
         assert_eq!(
             download_dir("/Users/u", MAC_DIRS).as_deref(),
             Some("/Users/u/Downloads")
+        );
+    }
+
+    #[test]
+    fn windows_has_them_too_under_the_person_s_own_folder() {
+        let p = places_of("C:/Users/u", WINDOWS_DIRS, |p| !p.ends_with("Music"));
+        let paths: Vec<&str> = p.iter().map(|p| p.path.as_str()).collect();
+        assert_eq!(
+            paths,
+            [
+                "C:/Users/u/Desktop",
+                "C:/Users/u/Documents",
+                "C:/Users/u/Downloads",
+                "C:/Users/u/Pictures",
+                "C:/Users/u/Videos"
+            ],
+            "a folder that is not there is not offered"
+        );
+        assert_eq!(
+            download_dir("C:/Users/u", WINDOWS_DIRS).as_deref(),
+            Some("C:/Users/u/Downloads")
         );
     }
 

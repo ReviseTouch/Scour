@@ -98,6 +98,7 @@ pub(crate) fn wire(wiring: &Wiring) {
             let Some(path) = path_of(&rows, i) else {
                 return;
             };
+            let path = scour_core::path::native(&path);
             match scour_clip::text(&path) {
                 Ok(()) => {
                     if let Some(w) = weak.upgrade() {

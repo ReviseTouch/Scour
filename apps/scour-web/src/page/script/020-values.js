@@ -141,9 +141,13 @@
      stays `mtime`: that is a column, not an order. */
   let sortKey = "modified", sortDesc = true;
 
+  /* A query's terms as typed, `scour_ui::query::terms`: split on spaces outside
+     double quotes, so `under:"~/My Files"` is one. */
+  const wordsOf = (text) => text.match(/(?:"[^"]*(?:"|$)|[^\s"])+/g) || [];
+
   // The page's own reading of the query, copied from `scour-query`.
   function parse(text) {
-    const terms = text.trim().split(/\s+/).filter(Boolean);
+    const terms = wordsOf(text);
     const out = { text: [], not: [], letters: [], fuzzy: [], kind: null, under: null, parent: null,
                   size: null, band: null, ext: null, path: null, isDir: null };
     for (const raw of terms) {
@@ -160,7 +164,7 @@
       const v = sp[1];
       switch (f.name) {
         case "kind":    out.kind    = fold(v); break;
-        case "under":   out.under   = v;       break;
+        case "under":   out.under   = v.replace(/"/g, ""); break;
         case "parent":  out.parent  = v.replace(/\/$/, ""); break;
         case "size":    out.size    = fold(v); break;
         case "ext":     out.ext     = fold(v); break;

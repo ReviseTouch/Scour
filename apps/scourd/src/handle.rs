@@ -59,6 +59,28 @@ impl Kept {
         crate::disks::plan(&self.config, &volumes, &settings, &later)
     }
 
+    /// Change what is remembered. Written where the change happens, not at
+    /// shutdown: a killed process never gets to write anything. What could not
+    /// be written is not in force either, or it would be gone at the next start
+    /// without a word.
+    pub fn remember(
+        &self,
+        held: &mut scour_settings::Settings,
+        change: impl FnOnce(&mut scour_settings::Settings),
+    ) -> scour_core::Result<()> {
+        let mut next = held.clone();
+        change(&mut next);
+        next.save(&self.dir).map_err(|e| {
+            scour_core::note!("scourd: settings could not be written: {e}");
+            // Not `Io`, which a face takes for the service gone.
+            scour_core::Error::Config {
+                detail: format!("the settings could not be saved: {e}"),
+            }
+        })?;
+        *held = next;
+        Ok(())
+    }
+
     /// See [`crate::wire::apply_reading`].
     pub fn apply_reading(&self, engine: &scour_engine::Engine) {
         crate::wire::apply_reading(
@@ -226,16 +248,18 @@ fn run(
                 .unwrap_or_else(|p| p.into_inner())
                 .clone(),
         )),
-        Request::SetSettings { change } => set_settings(engine, live, kept, change),
+        Request::SetSettings { change } => set_settings(engine, live, kept, change)?,
         Request::Rules {} => rules(kept),
-        Request::Places {} => Response::Places(scour_places::look()),
+        Request::Places {} => {
+            Response::Places(scour_places::look(&scour_query::home().unwrap_or_default()))
+        }
         Request::Volumes {} => volumes(engine, live, kept),
         Request::Postpone { volume } => {
             live.postpone(kept, volume);
             Response::Accepted
         }
         Request::Choose { volume, index } => {
-            live.choose(kept, &volume, index);
+            live.choose(kept, &volume, index)?;
             Response::Accepted
         }
         // `stat` first, and that is the fence: only a path under a source's
@@ -531,6 +555,27 @@ mod tests {
     use super::*;
     use scour_core::ScanOptions;
 
+    /// A full disk, or a folder that cannot be made: a file stands in its place.
+    #[test]
+    fn a_setting_that_cannot_be_written_is_refused_and_not_in_force() {
+        let dir = tempfile::tempdir().expect("temp");
+        let change = |to: &mut scour_settings::Settings| to.theme = "dark".into();
+
+        let kept = Kept::open(dir.path().join("state"), scour_config::Config::default());
+        let mut held = kept.settings.lock().unwrap();
+        kept.remember(&mut held, change).expect("written");
+        assert_eq!(held.theme, "dark");
+        assert_eq!(scour_settings::Settings::load(&kept.dir), *held);
+
+        let blocked = dir.path().join("blocked");
+        std::fs::write(&blocked, "").expect("file");
+        let kept = Kept::open(blocked, scour_config::Config::default());
+        let mut held = kept.settings.lock().unwrap();
+        let refused = kept.remember(&mut held, change).expect_err("refused");
+        assert_eq!(refused.code(), "config");
+        assert_eq!(*held, scour_settings::Settings::default());
+    }
+
     fn opts(paths: &[&str], dirs: &[&str], allow: &[&str]) -> ScanOptions {
         ScanOptions {
             exclude_paths: paths.iter().map(|s| s.to_string()).collect(),
@@ -538,6 +583,46 @@ mod tests {
             allow: allow.iter().map(|s| s.to_string()).collect(),
             ..Default::default()
         }
+    }
+
+    /// A path typed where a name goes, and slashes as people leave them.
+    #[test]
+    fn what_was_typed_is_what_the_walk_can_match() {
+        let held = scour_settings::Settings {
+            exclude_paths: vec!["/old".into()],
+            folders: vec!["/kept/as/it/is/".into()],
+            ..Default::default()
+        };
+        let list = |of: &[&str]| Some(of.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let read = as_walked(
+            scour_settings::Change {
+                exclude_dirs: list(&["node_modules", "/home/u/tmp/", ".git/objects"]),
+                folders: list(&["/kept/as/it/is/", "/new/one/", "/"]),
+                ..Default::default()
+            },
+            &held,
+        );
+        assert_eq!(read.exclude_dirs, list(&["node_modules", ".git/objects"]));
+        assert_eq!(read.exclude_paths, list(&["/old", "/home/u/tmp"]));
+        assert_eq!(read.folders, list(&["/kept/as/it/is/", "/new/one", "/"]));
+        assert_eq!(read.folders_off, None);
+    }
+
+    #[test]
+    #[cfg(windows)]
+    fn a_drive_and_a_path_of_windows_are_read_as_such() {
+        let list = |of: &[&str]| Some(of.iter().map(|s| s.to_string()).collect::<Vec<_>>());
+        let read = as_walked(
+            scour_settings::Change {
+                exclude_dirs: list(&["target", r"c:\windows\TEMP"]),
+                folders: list(&["C:", r"\\server\share\"]),
+                ..Default::default()
+            },
+            &scour_settings::Settings::default(),
+        );
+        assert_eq!(read.exclude_dirs, list(&["target"]));
+        assert_eq!(read.exclude_paths, list(&["C:/Windows/Temp"]));
+        assert_eq!(read.folders, list(&["C:/", "//server/share"]));
     }
 
     /// Tightening asks for no walk at all — the common case by a wide margin.

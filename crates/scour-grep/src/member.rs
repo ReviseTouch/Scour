@@ -3,12 +3,13 @@
 //! and multi-term highlighting rules.
 
 use flate2::{Decompress, FlushDecompress, Status};
-use memchr::{memchr_iter, memrchr};
+use memchr::memchr_iter;
 
 use crate::excerpt::{Hit, Kind, around};
 use crate::expr::Expr;
 use crate::pattern::Pattern;
 use crate::scan::{Options, Outcome};
+use crate::seam::seam;
 
 const WINDOW: usize = 256 << 10;
 const KEEP: usize = 32 << 10;
@@ -159,15 +160,7 @@ impl Expr {
             if k == Kind::Binary && !options.binary {
                 return false;
             }
-            let cut = if eof {
-                filled
-            } else {
-                let floor = filled.saturating_sub(KEEP);
-                match memrchr(b'\n', hay) {
-                    Some(i) if k == Kind::Text && i + 1 >= floor => i + 1,
-                    _ => floor,
-                }
-            };
+            let cut = if eof { filled } else { seam(hay, k, KEEP) };
             if !self.feed_chunk(hay, cut, eof, base, lines_before, k, options, state) {
                 return false;
             }

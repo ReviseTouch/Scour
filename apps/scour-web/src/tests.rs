@@ -1936,3 +1936,17 @@ fn the_page_pairs_as_the_crate_does() {
     }
     assert!(n > 100, "only {n} cases were answered by a pair");
 }
+
+/// A page already open holds the usual port. The one asked for now gets a port
+/// of its own; a port named by hand is that one or nothing.
+#[test]
+fn a_taken_port_is_passed_over_only_when_nobody_named_it() {
+    let held = listen(Some(0)).expect("a free port");
+    let taken = held.local_addr().expect("bound").port();
+    assert!(listen(Some(taken)).is_err());
+
+    let first = listen(None).expect("the usual one, or a free one");
+    let second = listen(None).expect("a free one");
+    let port = |l: &std::net::TcpListener| l.local_addr().expect("bound").port();
+    assert_ne!(port(&first), port(&second));
+}

@@ -54,6 +54,8 @@ mod keys;
 mod link;
 mod media;
 mod media_facts;
+#[cfg(any(test, target_os = "macos"))]
+mod menubar;
 mod panelact;
 mod panelwire;
 mod paste;
@@ -989,7 +991,8 @@ fn main() -> Result<()> {
     // opens it is held by it. Out of sight from the start, at login.
     #[cfg(target_os = "macos")]
     {
-        let _held = resident::keep(&window, quiet);
+        let the_one = resident::is_the_one(args.socket.as_deref(), &config.socket());
+        let _held = resident::keep(&window, quiet, the_one);
         let weak = window.as_weak();
         window.on_title_double_clicked(move || {
             if let Some(w) = weak.upgrade() {
@@ -1099,6 +1102,15 @@ fn apply(
                 ReplyRevision::Await => {
                     state.borrow_mut().await_armed = false;
                     schedule_reconnect(state, link);
+                    return;
+                }
+                ReplyRevision::Press => {
+                    told(
+                        w,
+                        t(cat, "Could not do it: {why}")
+                            .replace("{why}", &why)
+                            .into(),
+                    );
                     return;
                 }
                 ReplyRevision::Query(query_revision) => {

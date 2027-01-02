@@ -68,53 +68,74 @@ impl Pool {
     }
 
     /// The text of a document's `bytes`; `extension` tells `.doc` from `.xls`.
-    pub(crate) fn extract(&self, extension: &str, bytes: &[u8]) -> Answer {
-        let Some(mut worker) = self.take() else {
-            return Answer::Failed("the extractor could not be started".into());
-        };
+    /// None when no reader could be started, which says nothing of the document.
+    pub(crate) fn extract(&self, extension: &str, bytes: &[u8]) -> Option<Answer> {
         let cap = cap_for(bytes.len());
-        let answer = match wire::write_request(&mut worker.input, extension, cap, bytes) {
-            Ok(()) => wait(&worker.answers, worker.child.id(), MEMORY),
-            Err(e) => Ok(Err(e)),
-        };
-        match answer {
-            Ok(Ok(mut answer)) => {
-                self.give_back(worker);
-                // Held to the bound here too: the extractor is not trusted to.
-                if let Answer::Words(words) = &mut answer {
-                    cut(words, cap as usize);
+        let mut anew = false;
+        loop {
+            let (mut worker, waited) = self.take(anew)?;
+            let answer = match wire::write_request(&mut worker.input, extension, cap, bytes) {
+                Ok(()) => wait(&worker.answers, worker.child.id(), MEMORY),
+                Err(e) => Ok(Err(e)),
+            };
+            return Some(match answer {
+                Ok(Ok(mut answer)) => {
+                    self.give_back(worker);
+                    // Held to the bound here too: the extractor is not trusted to.
+                    if let Answer::Words(words) = &mut answer {
+                        cut(words, cap as usize);
+                    }
+                    answer
                 }
-                answer
-            }
-            // Dead, hung or speaking nonsense: it goes, and this document failed.
-            Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => {
-                self.lose(worker);
-                Answer::Failed("the extractor stopped".into())
-            }
-            Err(RecvTimeoutError::Timeout) => {
-                self.lose(worker);
-                Answer::Failed("the extractor took too long".into())
-            }
+                // Dead, or speaking nonsense. One that had been waiting may have
+                // died there, of nothing in this document: a new one says.
+                Ok(Err(_)) | Err(RecvTimeoutError::Disconnected) => {
+                    self.lose(worker);
+                    if waited {
+                        anew = true;
+                        continue;
+                    }
+                    Answer::Failed("the extractor stopped".into())
+                }
+                Err(RecvTimeoutError::Timeout) => {
+                    self.lose(worker);
+                    Answer::Failed("the extractor took too long".into())
+                }
+            });
         }
     }
 
-    fn take(&self) -> Option<Worker> {
+    /// A reader, and whether it had been waiting for work. `anew` asks for one
+    /// just started, in the place of a waiting one when there is no other.
+    fn take(&self, anew: bool) -> Option<(Worker, bool)> {
         let mut idle = self.held.idle.lock();
         loop {
-            if let Some((w, _)) = idle.workers.pop() {
-                return Some(w);
+            if let Some((worker, _)) = idle.workers.pop() {
+                if !anew {
+                    return Some((worker, true));
+                }
+                drop(idle);
+                end(worker);
+                return self.started();
             }
             if idle.count < self.most {
                 idle.count += 1;
                 drop(idle);
-                let started = start(&self.exe);
-                if started.is_none() {
-                    self.held.idle.lock().count -= 1;
-                }
-                return started;
+                return self.started();
             }
             self.held.freed.wait(&mut idle);
         }
+    }
+
+    /// A reader started in a place already counted; the place is given up, and
+    /// whoever waits for one told, when it does not start.
+    fn started(&self) -> Option<(Worker, bool)> {
+        let started = start(&self.exe);
+        if started.is_none() {
+            self.held.idle.lock().count -= 1;
+            self.held.freed.notify_one();
+        }
+        started.map(|worker| (worker, false))
     }
 
     fn give_back(&self, worker: Worker) {
@@ -373,7 +394,45 @@ mod tests {
     #[test]
     fn a_missing_extractor_fails_the_document_not_the_service() {
         let pool = Pool::new("/nonexistent/scour-extractor".into(), 2);
-        assert!(matches!(pool.extract("pdf", b"%PDF"), Answer::Failed(_)));
-        assert!(matches!(pool.extract("pdf", b"%PDF"), Answer::Failed(_)));
+        assert_eq!(pool.extract("pdf", b"%PDF"), None);
+        assert_eq!(pool.extract("pdf", b"%PDF"), None);
+    }
+
+    /// Readers made of shell: each takes one request of this size, `pdf` and
+    /// four bytes, and does as `then` says.
+    #[cfg(unix)]
+    fn pool_of(dir: &std::path::Path, then: &str) -> Pool {
+        use std::os::unix::fs::PermissionsExt;
+        let exe = dir.join("reader");
+        let script = format!("#!/bin/sh\n/usr/bin/head -c 31 >/dev/null\n{then}\n");
+        std::fs::write(&exe, script).expect("script");
+        std::fs::set_permissions(&exe, PermissionsExt::from_mode(0o755)).expect("mode");
+        Pool::new(exe, 1)
+    }
+
+    /// One the system ended while it waited is not the next document's fault.
+    #[cfg(unix)]
+    #[test]
+    fn a_reader_that_died_waiting_is_replaced_and_the_document_read() {
+        let dir = tempfile::tempdir().expect("dir");
+        // `NoText`, and gone.
+        let pool = pool_of(dir.path(), r"printf '\001\000\000\000\000\000\000\000\000'");
+        for _ in 0..3 {
+            assert_eq!(pool.extract("pdf", b"%PDF"), Some(Answer::NoText));
+        }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_document_that_ends_its_reader_fails_once_and_holds_nobody_up() {
+        let dir = tempfile::tempdir().expect("dir");
+        let pool = pool_of(dir.path(), "exit 1");
+        for _ in 0..3 {
+            assert!(matches!(
+                pool.extract("pdf", b"%PDF"),
+                Some(Answer::Failed(_))
+            ));
+        }
+        assert_eq!(pool.held.idle.lock().count, 0);
     }
 }

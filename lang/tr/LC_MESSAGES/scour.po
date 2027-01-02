@@ -5768,3 +5768,67 @@ msgstr "Açılan dosyanın bulunduğu klasörü altta yatay şerit olarak göste
 
 msgid "By button"
 msgstr "Düğmeyle"
+
+# --- a Mac's menu bar, in macOS's own words where it has them. ---
+msgid "About Scour"
+msgstr "Scour hakkında"
+
+msgid "Settings…"
+msgstr "Ayarlar…"
+
+msgid "Services"
+msgstr "Servisler"
+
+msgid "Hide Scour"
+msgstr "Scour'u gizle"
+
+msgid "Hide the others"
+msgstr "Diğerlerini gizle"
+
+msgid "Show all"
+msgstr "Tümünü göster"
+
+msgid "Quit Scour"
+msgstr "Scour'dan çık"
+
+msgid "Edit"
+msgstr "Düzen"
+
+msgid "View"
+msgstr "Görüntü"
+
+msgid "Close the window"
+msgstr "Pencereyi kapat"
+
+msgid "Redo"
+msgstr "Yinele"
+
+msgid "Go to the query"
+msgstr "Sorguya git"
+
+msgid "Only my files"
+msgstr "Yalnız dosyalarım"
+
+msgid "Bigger"
+msgstr "Büyüt"
+
+msgid "Smaller"
+msgstr "Küçült"
+
+msgid "The usual size"
+msgstr "Olağan boyut"
+
+msgid "Enter full screen"
+msgstr "Tam ekrana geç"
+
+msgid "Minimize"
+msgstr "Simge durumuna küçült"
+
+msgid "Zoom the window"
+msgstr "Pencereyi büyüt"
+
+msgid "Bring all to front"
+msgstr "Tümünü öne getir"
+
+msgid "Keys and what you can type"
+msgstr "Kısayollar ve yazabilecekleriniz"

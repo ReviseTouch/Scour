@@ -45,24 +45,26 @@ enum ReaderKind {
 }
 
 fn classify_member(c: &Candidate, options: &Options) -> (String, ReaderKind) {
+    // What it takes in the archive is read whole, whatever it says it opens to.
+    let size = c.uncomp_size.max(c.comp_size);
     if c.hit.is_dir
         || c.encrypted
         || !matches!(c.method, 0 | 8)
-        || (options.max_size > 0 && c.uncomp_size > options.max_size)
+        || (options.max_size > 0 && size > options.max_size)
     {
         return (String::new(), ReaderKind::Skip);
     }
     let ext = ext_of(c.hit.name());
     let inner_path = Path::new(&c.inner);
     if reads_document(inner_path) {
-        if c.uncomp_size as usize > MAX_DOC_BYTES {
+        if size > MAX_DOC_BYTES as u64 {
             return (ext, ReaderKind::Skip);
         }
         return (ext, ReaderKind::InProcessDoc);
     }
     if let Some(fmt) = scour_formats::of(&ext) {
         if fmt.handed_over() {
-            if c.uncomp_size as usize > MAX_DOC_BYTES {
+            if size > MAX_DOC_BYTES as u64 {
                 return (ext, ReaderKind::Skip);
             }
             return (ext, ReaderKind::HandedOverDoc);

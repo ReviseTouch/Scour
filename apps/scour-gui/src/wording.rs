@@ -384,12 +384,11 @@ pub(super) fn folder_to_add(typed: &str, have: &[String]) -> Result<String, &'st
     if !native.is_dir() {
         return Err("There is no folder there.");
     }
-    let path = scour_core::path::from_path(native);
-    let path = path.trim_end_matches('/').to_owned();
+    let path = scour_core::path::folder_named(&scour_core::path::from_path(native));
     if have.contains(&path) {
         return Err("That folder is already in the list.");
     }
-    Ok(if path.is_empty() { "/".into() } else { path })
+    Ok(path)
 }
 
 pub(super) fn words(window: &MainWindow, cat: &Catalogue) {

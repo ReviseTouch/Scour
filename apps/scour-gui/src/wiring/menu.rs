@@ -278,7 +278,7 @@ pub(crate) fn wire(wiring: &Wiring) {
                     }
                 }
                 "usage" => {
-                    w.invoke_query_changed(format!("under:{path}").into());
+                    w.invoke_query_changed(scour_ui::query::of_place(&path).into());
                     w.set_tab("report".into());
                 }
                 "skip" => {
@@ -302,9 +302,9 @@ pub(crate) fn wire(wiring: &Wiring) {
                                 folders.push(f);
                             }
                         }
-                        folders.join("\n")
+                        scour_core::path::native(&folders.join("\n"))
                     } else {
-                        chosen.join("\n")
+                        scour_core::path::native(&chosen.join("\n"))
                     };
                     match scour_clip::text(&text) {
                         Ok(()) => say(&w, t(&cat_now, "path copied")),

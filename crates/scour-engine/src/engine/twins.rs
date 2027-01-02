@@ -163,26 +163,14 @@ impl Engine {
         others.truncate(COPIES_LISTED as usize);
         let total = found.total.saturating_sub(u64::from(mine));
         let (verdicts, bytes) = if read && !others.is_empty() {
-            let enter = self.shared.enter.read().clone();
             let one_os = scour_core::path::to_path(path);
             let others_os: Vec<std::path::PathBuf> = others
                 .iter()
                 .map(|p| scour_core::path::to_path(p))
                 .collect();
-            std::thread::scope(|s| {
-                s.spawn(|| {
-                    // Held until the thread ends: the reading is the asker's.
-                    let _as = match enter.as_ref().map(|enter| enter()) {
-                        Some(Err(())) => {
-                            return (vec![scour_dupes::Verdict::Unreadable; others.len()], 0);
-                        }
-                        Some(Ok(held)) => held,
-                        None => None,
-                    };
-                    scour_dupes::against_paths(&one_os, &others_os, COPIES_BUDGET)
-                })
-                .join()
-                .unwrap_or_else(|_| (vec![scour_dupes::Verdict::Unreadable; others.len()], 0))
+            self.as_asker(|may_read| match may_read {
+                true => scour_dupes::against_paths(&one_os, &others_os, COPIES_BUDGET),
+                false => (vec![scour_dupes::Verdict::Unreadable; others_os.len()], 0),
             })
         } else {
             (Vec::new(), 0)

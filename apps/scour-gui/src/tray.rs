@@ -105,14 +105,5 @@ pub fn run(asked: &[String], config: &scour_config::Config) -> Result<()> {
 
 /// `~/Belgeler` rather than `/home/hasan/Belgeler`: read in passing.
 pub(crate) fn home_tilde(folder: &str) -> String {
-    match std::env::var("HOME") {
-        Ok(home) if !home.is_empty() && folder.starts_with(&home) => {
-            let rest = &folder[home.len()..];
-            if rest.is_empty() || rest.starts_with('/') {
-                return format!("~{rest}");
-            }
-            folder.to_owned()
-        }
-        _ => folder.to_owned(),
-    }
+    scour_ui::path::home_form(&crate::qwire::home(), folder)
 }

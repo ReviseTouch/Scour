@@ -6,8 +6,15 @@
 use super::*;
 use scour_ui::faces::Face;
 use scour_ui::shortcuts::{self, Custom};
+use std::cell::Cell;
+
+/// The text of a press that stands for a line of the table and not for a key:
+/// of Slint's private characters, and no key's ([`name`] passes them over).
+const ASKED: &str = "\u{F8FE}";
 
 thread_local! {
+    /// The line an [`ASKED`] press stands for.
+    static LINE: Cell<&'static str> = const { Cell::new("") };
     /// The window's moved keys, as the service keeps them under `window`.
     static CUSTOM: RefCell<Custom> = const { RefCell::new(Custom::new()) };
     /// The last thing the screen said about a move, and whether it was a no.
@@ -87,6 +94,63 @@ fn chord_of(text: &str, ctrl: bool, alt: bool, shift: bool) -> Option<String> {
     name(text).map(|key| shortcuts::chord(ctrl, alt, shift, &key))
 }
 
+/// Which line a press is, which the query's key handler asks first.
+pub(crate) fn act_of(
+    text: slint::SharedString,
+    ctrl: bool,
+    alt: bool,
+    shift: bool,
+) -> slint::SharedString {
+    if text == ASKED {
+        return LINE.get().into();
+    }
+    chord_of(&text, ctrl, alt, shift)
+        .and_then(|chord| CUSTOM.with(|c| shortcuts::action(Face::Window, &c.borrow(), &chord)))
+        .unwrap_or("")
+        .into()
+}
+
+/// Do a line of the table as a press of its key does it, whatever its key is
+/// now, or with none. Ctrl is held through it, or the field takes the press
+/// for a character typed.
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) fn ask(w: &MainWindow, line: &'static str) {
+    LINE.set(line);
+    w.invoke_focus_query();
+    pressed(w, &[slint::platform::Key::Control], ASKED);
+}
+
+/// A key that types, as the table writes it, pressed and let go in the field
+/// in use.
+#[cfg(any(test, target_os = "macos"))]
+pub(crate) fn press(w: &MainWindow, chord: &str) {
+    use slint::platform::Key;
+    let (ctrl, alt, shift, key) = shortcuts::held_of(chord);
+    let held: Vec<Key> = [(ctrl, Key::Control), (alt, Key::Alt), (shift, Key::Shift)]
+        .into_iter()
+        .filter_map(|(is, key)| is.then_some(key))
+        .collect();
+    pressed(w, &held, &key.to_lowercase());
+}
+
+#[cfg(any(test, target_os = "macos"))]
+fn pressed(w: &MainWindow, held: &[slint::platform::Key], text: &str) {
+    use slint::platform::WindowEvent;
+    let window = w.window();
+    for key in held {
+        window.dispatch_event(WindowEvent::KeyPressed {
+            text: (*key).into(),
+        });
+    }
+    window.dispatch_event(WindowEvent::KeyPressed { text: text.into() });
+    window.dispatch_event(WindowEvent::KeyReleased { text: text.into() });
+    for key in held.iter().rev() {
+        window.dispatch_event(WindowEvent::KeyReleased {
+            text: (*key).into(),
+        });
+    }
+}
+
 /// The window's moved keys, as they stand.
 pub(crate) fn custom() -> Custom {
     CUSTOM.with(|c| c.borrow().clone())
@@ -134,6 +198,8 @@ pub(crate) fn draw(w: &MainWindow, cat: &Catalogue) {
         w.set_keys_told(said.as_str().into());
         w.set_keys_told_bad(*bad);
     });
+    #[cfg(target_os = "macos")]
+    crate::menubar::draw(cat);
 }
 
 /// Keep the window's map with the service, whole: the change replaces this
@@ -159,16 +225,7 @@ pub(crate) fn wire(wiring: &Wiring) {
     CUSTOM.with(|c| *c.borrow_mut() = kept.keys.get("window").cloned().unwrap_or_default());
     draw(window, &cat.borrow());
 
-    // The query's key handler asks this first: which line a press is.
-    window.on_key_act(|text, ctrl, alt, shift| {
-        let Some(chord) = chord_of(&text, ctrl, alt, shift) else {
-            return slint::SharedString::new();
-        };
-        CUSTOM
-            .with(|c| shortcuts::action(Face::Window, &c.borrow(), &chord))
-            .unwrap_or("")
-            .into()
-    });
+    window.on_key_act(act_of);
     window.on_key_tip(|id, held| {
         shortcuts::shown(&CUSTOM.with(|c| shortcuts::tip(Face::Window, &c.borrow(), &id, &held)))
             .into()

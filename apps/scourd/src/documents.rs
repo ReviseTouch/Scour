@@ -271,7 +271,7 @@ impl scour_preview::answer::Documents for Documents {
             return None;
         }
         let bytes = std::fs::read(path).ok()?;
-        match self.pool.extract(&extension, &bytes) {
+        match self.pool.extract(&extension, &bytes)? {
             Answer::Words(words) => Some(scour_extract::composed(&words)),
             _ => None,
         }
@@ -340,7 +340,8 @@ impl Documents {
     }
 
     fn ask(&self, format: &str, bytes: &[u8]) -> Result<scour_flow::Flow, String> {
-        match self.pool.extract(format, bytes) {
+        let answer = self.pool.extract(format, bytes);
+        match answer.ok_or("the extractor could not be started")? {
             Answer::Flow(json) => serde_json::from_str::<scour_flow::Flow>(&json)
                 .map(scour_flow::Flow::bounded)
                 .map_err(|e| e.to_string()),
@@ -412,7 +413,11 @@ impl Texts for Documents {
 
     fn read(&self, doc: &Doc<'_>, bytes: &[u8]) -> DocText {
         self.read_now.fetch_add(1, Ordering::Relaxed);
-        let (text, kept) = match self.pool.extract(doc.extension, bytes) {
+        // No reader to be had is the machine's trouble, and passes: not kept.
+        let Some(answer) = self.pool.extract(doc.extension, bytes) else {
+            return DocText::Broken;
+        };
+        let (text, kept) = match answer {
             Answer::Words(words) => {
                 let words = scour_extract::composed(&words);
                 (DocText::Words(words.clone()), Kept::Words(words))

@@ -47,6 +47,11 @@ pub(crate) fn for_a_read() -> Result<Option<Box<dyn std::any::Any + Send>>, ()> 
     imp::become_owner(owner).map(Some).ok_or(())
 }
 
+/// The home of the account `sid`, whether or not it is logged on now.
+pub(crate) fn home_of(sid: &str) -> Option<String> {
+    imp::home_of(sid)
+}
+
 #[cfg(windows)]
 mod imp {
     use std::any::Any;
@@ -74,6 +79,35 @@ mod imp {
                 CloseHandle(self.0 as HANDLE);
             }
         }
+    }
+
+    /// What the system keeps for every account that has ever logged on here.
+    pub(super) fn home_of(sid: &str) -> Option<String> {
+        use windows_sys::Win32::System::Registry::{
+            HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ, RegGetValueW,
+        };
+        let wide = |s: &str| s.encode_utf16().chain([0]).collect::<Vec<u16>>();
+        let key = wide(&format!(
+            r"SOFTWARE\Microsoft\Windows NT\CurrentVersion\ProfileList\{sid}"
+        ));
+        let value = wide("ProfileImagePath");
+        let mut text = [0u16; 1024];
+        let mut bytes = std::mem::size_of_val(&text) as u32;
+        // SAFETY: null-terminated names, and a buffer of the size given. Asked
+        // for as a plain string, so `%SystemDrive%` arrives filled in.
+        let failed = unsafe {
+            RegGetValueW(
+                HKEY_LOCAL_MACHINE,
+                key.as_ptr(),
+                value.as_ptr(),
+                RRF_RT_REG_SZ,
+                std::ptr::null_mut(),
+                text.as_mut_ptr() as *mut c_void,
+                &mut bytes,
+            )
+        };
+        let end = text.iter().position(|&c| c == 0)?;
+        (failed == 0 && end > 0).then(|| String::from_utf16_lossy(&text[..end]))
     }
 
     pub(super) fn become_owner(owner: &str) -> Option<Box<dyn Any + Send>> {
@@ -160,7 +194,27 @@ mod imp {
 
 #[cfg(not(windows))]
 mod imp {
+    pub(super) fn home_of(_: &str) -> Option<String> {
+        None
+    }
+
     pub(super) fn become_owner(_: &str) -> Option<Box<dyn std::any::Any + Send>> {
         None
+    }
+}
+
+#[cfg(all(test, windows))]
+mod tests {
+    /// The system's own account is on every machine, and its home is not a
+    /// person's: what `~` was before the owner's was asked for.
+    #[test]
+    fn an_account_s_home_is_found_by_its_sid() {
+        let home = super::home_of("S-1-5-18").expect("the system's");
+        assert!(!home.contains('%'), "{home}");
+        assert!(
+            home.to_lowercase().ends_with(r"config\systemprofile"),
+            "{home}"
+        );
+        assert_eq!(super::home_of("S-1-5-21-0-0-0-0"), None);
     }
 }

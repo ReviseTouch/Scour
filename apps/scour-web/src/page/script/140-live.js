@@ -159,6 +159,10 @@
       (hadAt >= 0 && rowVisibleAt(hadAt)) ||
       (document.activeElement && body.contains(document.activeElement))
     ));
+    /* Another question while this one is out: its rows are not these rows. */
+    const { query, sort, desc } = LIST, asked = generation;
+    const passed = () => asked !== generation || query !== LIST.query ||
+      sort !== LIST.sort || desc !== LIST.desc;
     SHOWING = REV;
     await fillWindow();
     if (SEL.size) {
@@ -171,7 +175,7 @@
       }
       drawSelBar();
     }
-    if (!follow || LIST.query === null) return;
+    if (!follow || passed()) return;
     let at = indexOfPath(pin);
     if (at < 0 && hadAt >= 0) {
       const base = Math.floor(hadAt / WINDOW);
@@ -179,8 +183,8 @@
         const next = (base + step) * WINDOW;
         if (next >= reach() || LIST.at.get(next) === SHOWING) continue;
         try {
-          const res = await SERVICE.search(LIST.query, LIST.sort, LIST.desc, WINDOW, next);
-          if (LIST.query === null) return;
+          const res = await SERVICE.search(query, sort, desc, WINDOW, next);
+          if (passed()) return;
           putRows(next, res.rows.map(fromService), true);
           keepWindow(next, SHOWING);
           at = indexOfPath(pin);

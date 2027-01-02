@@ -53,8 +53,16 @@
             rulesOf(RULES.builtin), false);
   };
 
+  /* A name to stand in the field once the rules are drawn, which draws the
+     field itself anew. */
+  let RULE_OFFERED = "";
   const loadRules = () =>
-    SERVICE.get("rules", {}).then((r) => { RULES = r; drawRules(); }).catch(() => {});
+    SERVICE.get("rules", {}).then((r) => {
+      RULES = r;
+      drawRules();
+      const field = RULE_OFFERED && rulesPanel.querySelector('input[type="text"]');
+      if (field) { field.value = RULE_OFFERED; field.focus(); field.select(); }
+    }).catch(() => {}).then(() => { RULE_OFFERED = ""; });
 
   /* A press arms a row; the button beside the sentence starts anything. */
   const facesPanel = document.getElementById("faces-panel");
@@ -303,13 +311,21 @@
     }
   });
 
-  /* A name goes to `exclude_dirs`; a leading slash makes it a path. */
+  /* Windows writes `C:\x` and `\\server\share`; the index writes forward. */
+  const asPath = (v) => (/^([A-Za-z]:([\\/]|$)|\\\\)/.test(v) ? v.replace(/\\/g, "/") : v);
+  const fullPathTyped = (v) => v.startsWith("/") || /^[A-Za-z]:(\/|$)/.test(v);
+  /* Without the slash at its end, except where that slash is the folder. */
+  const folderNamed = (v) => {
+    const bare = v.replace(/\/+$/, "");
+    return bare ? (/^[A-Za-z]:$/.test(bare) ? `${bare}/` : bare) : "/";
+  };
+  /* A name goes to `exclude_dirs`; a full path is a path. */
   rulesPanel.addEventListener("submit", (e) => {
     e.preventDefault();
     const box = e.target.querySelector("input");
-    const v = box.value.trim();
+    const v = asPath(box.value.trim());
     if (!v || !RULES) return;
-    const key = v.startsWith("/") ? "paths" : "dirs";
+    const key = fullPathTyped(v) ? "paths" : "dirs";
     const next = [...RULES.added[key], v];
     RULES.added[key] = next;
     SERVICE.saveSettings({ ["exclude_" + key]: next });
@@ -445,6 +461,8 @@
     }).join("");
   }
 
+  /* One timer, however many ask: each answer puts the next one off. */
+  let disksTimer = 0;
   const loadDisks = () =>
     SERVICE.volumes()
       .then((r) => {
@@ -458,7 +476,8 @@
            the line beside it says when the walk ends. */
         const walking = DISK_LIST.some((d) => d.seen && d.seen.walking) ||
           (FOLDER_LIST || []).some((f) => f.walking);
-        if (walking && (!settingsBox.hidden || !disksPanel.hidden)) setTimeout(loadDisks, 1500);
+        clearTimeout(disksTimer);
+        if (walking && (!settingsBox.hidden || !disksPanel.hidden)) disksTimer = setTimeout(loadDisks, 1500);
       })
       .catch(() => {});
 

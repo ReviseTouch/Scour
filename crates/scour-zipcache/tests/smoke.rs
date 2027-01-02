@@ -267,6 +267,24 @@ fn streams_deflate_text_and_caches_nested_documents_across_searches() {
     );
     assert_eq!(texts.reads.load(Ordering::SeqCst), 1);
 
+    // One that says it opens to a byte is measured by what it takes.
+    let mut lying = candidates
+        .iter()
+        .find(|c| c.inner.ends_with(".txt"))
+        .cloned()
+        .unwrap();
+    lying.uncomp_size = 1;
+    for (most, read) in [(lying.comp_size, 1), (lying.comp_size - 1, 0)] {
+        let opts = Options {
+            max_size: most,
+            ..opts.clone()
+        };
+        let only = std::slice::from_ref(&lying);
+        let no_bound = Budget::unlimited();
+        let (_, hits) = scan_candidates(&expr, &opts, &ground, None, None, &no_bound, only);
+        assert_eq!(hits.len(), read, "at most {most}");
+    }
+
     // Delete the .zip on disk: the second document search for `.docx` and `.pdf`
     // answers entirely from `Texts::kept` without touching `dava.zip`!
     std::fs::remove_file(&zip_os).unwrap();

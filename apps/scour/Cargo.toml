@@ -33,8 +33,11 @@ scour-i18n   = { workspace = true }
 # Scour's: a key binding is the desktop's business, and this is the one face
 # that can set it without a window open.
 scour-hotkey = { workspace = true }
-# For `rule_id` alone. A switched-off rule is named the same way wherever the
-# name is built; two spellings of one id is a switch that silently misses.
+# `scour faces tui`: the other faces are started the way they start each other.
+scour-launch = { workspace = true }
+# For `rule_id`, and the change `scour faces` keeps. A switched-off rule is
+# named the same way wherever the name is built; two spellings of one id is a
+# switch that silently misses.
 scour-settings = { workspace = true }
 anyhow       = { workspace = true }
 clap         = { workspace = true }

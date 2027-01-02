@@ -33,17 +33,15 @@ source shows the `type: git` form that replaces it there.
 
 A Flathub build has no network, so every crate of `Cargo.lock` is fetched
 beforehand as its own archive. `cargo-sources.json` holds that list and is
-regenerated whenever `Cargo.lock` changes:
+written again whenever `Cargo.lock` changes:
 
 ```bash
-curl -O https://raw.githubusercontent.com/flatpak/flatpak-builder-tools/master/cargo/flatpak-cargo-generator.py
-pip install aiohttp PyYAML tomlkit        # in a virtualenv
-python3 flatpak-cargo-generator.py Cargo.lock \
-    -o packaging/flatpak/cargo-sources.json
+scripts/flatpak-sources
 ```
 
-The build runs `cargo --frozen`, so a stale `cargo-sources.json` fails the
-build instead of quietly reaching for the network.
+`scripts/check` fails while the two disagree. The build runs `cargo --frozen`,
+so a stale `cargo-sources.json` fails it instead of quietly reaching for the
+network.
 
 ## What the sandbox can and cannot do
 
@@ -56,8 +54,8 @@ the command line and the MCP server, run inside the sandbox.
 
 Verified on this machine against the 25.08 runtime: `scourd` started, indexed
 and listened; `scour` searched it; `flatpak run com.revisetouch.Scour` ran
-`scour-open`, which exec'd `scour-gui` and opened a window; all seven binaries
-answered `--version`. The service's own message names the missing mark:
+`scour-open`, which exec'd `scour-gui` and opened a window; every binary of
+that release answered `--version`. The service's own message names the missing mark:
 "no fanotify mark for … it will not be watched live", and `scour status`
 reports `watched 0`.
 

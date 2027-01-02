@@ -685,7 +685,7 @@ impl App {
     /// Write the whole result to a spreadsheet in the download folder, and say
     /// where it went: a file that appears silently is one nobody finds.
     pub fn write_sheet(&mut self) -> Want {
-        let dir = scour_places::downloads()
+        let dir = scour_places::downloads(&crate::v2::home())
             .filter(|d| !d.is_empty())
             .unwrap_or_else(crate::v2::home);
         let stamp = std::time::SystemTime::now()

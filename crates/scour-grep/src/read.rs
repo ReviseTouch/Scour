@@ -4,13 +4,14 @@ use std::fs::File;
 use std::io::{Cursor, ErrorKind, Read};
 use std::path::Path;
 
-use memchr::{memchr_iter, memrchr};
+use memchr::memchr_iter;
 use scour_extract::rtf_text;
 
 use crate::class::{Signature, signature};
 use crate::excerpt::{Hit, Kind, around};
 use crate::pattern::Pattern;
 use crate::scan::{Options, Outcome, Skip, outcome_of};
+use crate::seam::seam;
 use crate::texts::{Doc, Texts, extension_of, handed_over};
 use crate::zip::{ZipScratch, search_whole};
 
@@ -182,7 +183,7 @@ impl Reader {
             if kind == Kind::Binary && !opts.binary && !pattern.is_raw_bytes() {
                 return Some((Outcome::Skipped(Skip::Binary), total));
             }
-            let cut = if eof { filled } else { seam(hay, kind) };
+            let cut = if eof { filled } else { seam(hay, kind, KEEP) };
             for (start, end) in pattern.finds(kind, hay) {
                 // Past the seam it is found again, whole, in the next read.
                 if start >= cut && !eof {
@@ -366,16 +367,6 @@ impl Reader {
         let mut text = String::new();
         rtf_text(&whole, &mut text, RTF_TEXT);
         (search_whole(&text, pattern, opts), extra)
-    }
-}
-
-/// Where a full buffer is divided: after its last line when that is near the
-/// end, so no line is searched in two halves; otherwise `KEEP` from the end.
-fn seam(hay: &[u8], kind: Kind) -> usize {
-    let floor = hay.len() - KEEP;
-    match memrchr(b'\n', hay) {
-        Some(i) if kind == Kind::Text && i + 1 >= floor => i + 1,
-        _ => floor,
     }
 }
 

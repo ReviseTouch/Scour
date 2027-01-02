@@ -82,7 +82,7 @@ pub(super) fn heard(w: &MainWindow, cat: &Catalogue, path: &str, reply: Response
     // Stable: within a verdict the paths stay in the index's order, and the
     // same files come first, so the ones that matter are the ones in sight.
     others.sort_by_key(|o| copies::rank(&o.verdict));
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::qwire::home();
     let lines: Vec<PeekCopy> = others
         .iter()
         .take(SHOWN)

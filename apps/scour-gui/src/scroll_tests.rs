@@ -19,7 +19,7 @@ impl Platform for Hidden {
 }
 
 /// So many rows, none of them made until it is asked for.
-struct Many(std::cell::Cell<usize>, ModelNotify);
+pub(crate) struct Many(std::cell::Cell<usize>, ModelNotify);
 
 impl Model for Many {
     type Data = Row;
@@ -55,7 +55,8 @@ impl Model for ManyLines {
     }
 }
 
-fn window() -> (MainWindow, Rc<Many>) {
+/// A window drawn nowhere, and the rows it was given.
+pub(crate) fn window() -> (MainWindow, Rc<Many>) {
     let hidden = MinimalSoftwareWindow::new(RepaintBufferType::NewBuffer);
     slint::platform::set_platform(Box::new(Hidden(hidden))).expect("a platform of its own");
     let w = MainWindow::new().expect("window");

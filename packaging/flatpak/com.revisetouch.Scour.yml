@@ -90,7 +90,7 @@ runtime-version: '25.08'
 sdk: org.freedesktop.Sdk
 
 # Rust is not in the base SDK. The extension tracks stable; the workspace
-# needs 1.88 or later (edition 2024, let-chains).
+# needs the release `rust-version` names in Cargo.toml, or a later one.
 sdk-extensions:
   - org.freedesktop.Sdk.Extension.rust-stable
 
@@ -133,16 +133,17 @@ finish-args:
   # The browser face serves one page on 127.0.0.1 with a token per run, and
   # then asks the desktop to open that URL. The browser is outside the
   # sandbox; without a shared network namespace it would be looking at its own
-  # loopback and find nothing listening. Scour opens no outbound connection:
-  # the bridge binds 127.0.0.1 only, checks `Origin`, and there is no updater
-  # and no telemetry.
+  # loopback and find nothing listening. The bridge binds 127.0.0.1 only and
+  # checks `Origin`. What goes out is one request a day to GitHub, asking
+  # whether there is a newer release, which Settings switches off: no
+  # telemetry, and nothing is fetched or installed.
   - --share=network
 
 build-options:
   append-path: /usr/lib/sdk/rust-stable/bin
   env:
     # Where the generated sources put the vendored registry, and where
-    # `cargo/config` — written by the last entry of cargo-sources.json —
+    # `cargo/config.toml` — written by the last entry of cargo-sources.json —
     # points `source.vendored-sources` at. The module is named `scour`, so
     # this is its build directory.
     CARGO_HOME: /run/build/scour/cargo
@@ -158,7 +159,7 @@ modules:
       # drifted apart. Regenerate with the command in README.md when they do.
       - cargo --frozen build --release --workspace
 
-      # The seven binaries of a release, and the two scripts beside them.
+      # The eight binaries of a release, and the two scripts beside them.
       # `scour-watch` is the privileged fanotify helper: it is installed for
       # parity with the tarball and cannot do its job here, since the sandbox
       # grants no `CAP_SYS_ADMIN`. Keeping it means `scour where` and the
@@ -170,6 +171,9 @@ modules:
       - install -Dm755 target/release/scour-web   /app/bin/scour-web
       - install -Dm755 target/release/scour-mcp   /app/bin/scour-mcp
       - install -Dm755 target/release/scour-watch /app/bin/scour-watch
+      # Beside `scourd`, which starts it: without it no PDF and no old Office
+      # document is searched inside.
+      - install -Dm755 target/release/scour-extractor /app/bin/scour-extractor
       - install -Dm755 scripts/scour-open         /app/bin/scour-open
       # Not `scripts/scour-app`: that one needs a browser inside the sandbox
       # to host a window with. See the header of the replacement.
@@ -212,7 +216,7 @@ modules:
           - build-dir
           - .flatpak-builder
 
-      # Every crate of Cargo.lock as its own archive, plus the `cargo/config`
-      # that points cargo at them. Generated — never edited by hand — by
-      # flatpak-builder-tools; see README.md for the command.
+      # Every crate of Cargo.lock as its own archive, plus the
+      # `cargo/config.toml` that points cargo at them. Written by
+      # `scripts/flatpak-sources`, never by hand.
       - cargo-sources.json

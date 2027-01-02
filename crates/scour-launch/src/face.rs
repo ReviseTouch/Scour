@@ -1,10 +1,9 @@
 //! Starting another face: the window, the browser, the terminal.
 //!
-//! On Unix through `scour-open`, the one script that knows nine terminals and
-//! the browser's app window. On Windows that script does not exist, and there
-//! was nothing in its place: the faces would not open from each other (PC2,
-//! 17 November). There each face's own program is started — the terminal one
-//! in a console of its own, since it needs one.
+//! On Linux through `scour-open`, the one script that knows nine terminals and
+//! the browser's app window. Windows and a Mac have neither the script nor a
+//! need for it: each face's own program is started, the terminal one in a
+//! console of its own or in whatever the Mac opens a program with.
 
 use std::path::{Path, PathBuf};
 use std::process::Command;
@@ -40,28 +39,29 @@ pub fn program(name: &str) -> Option<PathBuf> {
 /// from the one asking, or None when it is not installed. Not spawned: a
 /// caller may add to its environment first.
 pub fn face(face: &str) -> Option<Command> {
-    if cfg!(windows) {
-        let name = match face {
-            "window" => "scour-gui",
-            "browser" | "web" => "scour-web",
-            "tui" => "scour-tui",
-            _ => return None,
-        };
-        let mut command = Command::new(program(name)?);
-        detach(&mut command, face == "tui");
-        return Some(command);
-    }
+    let scripted = cfg!(not(any(windows, target_os = "macos")));
     let mut command = match face {
         "window" => Command::new(program("scour-gui")?),
-        "browser" | "web" | "tui" => {
+        "browser" | "web" | "tui" if scripted => {
             let mut c = Command::new(program("scour-open")?);
             c.arg(if face == "tui" { "tui" } else { "browser" });
             c
         }
+        "browser" | "web" => Command::new(program("scour-web")?),
+        "tui" if cfg!(windows) => Command::new(program("scour-tui")?),
+        "tui" => opened(&program("scour-tui")?),
         _ => return None,
     };
-    detach(&mut command, false);
+    detach(&mut command, cfg!(windows) && face == "tui");
     Some(command)
+}
+
+/// A terminal's program on a Mac: the system starts it in Terminal, or in the
+/// one the person has made its opener.
+fn opened(program: &Path) -> Command {
+    let mut c = Command::new("/usr/bin/open");
+    c.arg(program);
+    c
 }
 
 /// Its own process group, no streams of ours, and on Windows no console —
@@ -101,5 +101,13 @@ mod tests {
     #[test]
     fn an_unknown_face_is_nothing() {
         assert!(super::face("doom").is_none());
+    }
+
+    #[test]
+    fn a_mac_s_terminal_is_handed_the_program_alone() {
+        let at = std::path::Path::new("/Applications/Scour.app/Contents/MacOS/scour-tui");
+        let c = super::opened(at);
+        assert_eq!(c.get_program(), "/usr/bin/open");
+        assert_eq!(c.get_args().collect::<Vec<_>>(), [at.as_os_str()]);
     }
 }

@@ -25,9 +25,12 @@
   /* A few buttons, side by side, the one in force raised. */
   function seg(id, items, current, pick) {
     const el = document.getElementById(id);
+    /* Drawn again under the key that picked it: the keyboard stays there. */
+    const held = el.contains(document.activeElement);
     el.innerHTML = items.map(([value, label]) =>
       `<button type="button" data-v="${esc(value)}" class="${value === current ? "on" : ""}">` +
       `${esc(label)}</button>`).join("");
+    if (held) el.querySelector("button.on")?.focus();
     el.onclick = (e) => {
       const b = e.target.closest("button[data-v]");
       if (b) pick(b.dataset.v);
@@ -356,14 +359,32 @@
     drawSettings();
   }
 
+  /* The keyboard goes where the eye went, and back to what it was on: the row
+   * it left, or the query, which is where a click on the button leaves it. */
+  let SET_FROM = null;
   function openSettings(sec) {
+    if (settingsBox.hidden) SET_FROM = document.activeElement;
     settingsBox.hidden = false;
     showSection(sec || SECTION);
+    settingsBox.querySelector(".set-nav button.on")?.focus();
   }
   function closeSettings() {
     settingsBox.hidden = true;
     facesPanel.hidden = rulesPanel.hidden = disksPanel.hidden = true;
-    q.focus();
+    const row = SET_FROM && SET_FROM.isConnected && body.contains(SET_FROM) ? SET_FROM : null;
+    SET_FROM = null;
+    (row || q).focus();
+  }
+  /* Tab goes round inside the page: what is behind it cannot be seen. */
+  function tabInside(e) {
+    const can = [...settingsBox.querySelectorAll("button, input, select, textarea, a[href], [tabindex]")]
+      .filter((el) => !el.disabled && el.tabIndex >= 0 && el.getClientRects().length);
+    if (!can.length) return;
+    const at = can.indexOf(document.activeElement);
+    const next = e.shiftKey ? (at <= 0 ? can.length - 1 : -1) : (at < 0 || at === can.length - 1 ? 0 : -1);
+    if (next < 0) return;
+    e.preventDefault();
+    can[next].focus();
   }
 
   settingsBtn.addEventListener("click", () => (settingsBox.hidden ? openSettings() : closeSettings()));
@@ -412,11 +433,9 @@
     let v = box.value.trim();
     if (!v) { err.textContent = T("Type a folder's path first."); return; }
     if (v === "~" || v.startsWith("~/")) v = HOME + v.slice(1);
-    /* Windows writes `C:\x` and `\\server\share`; the index writes forward. */
-    const win = /^[A-Za-z]:[\\/]/.test(v) || /^(\\\\|\/\/)/.test(v);
-    if (win) v = v.replace(/\\/g, "/");
-    if (!v.startsWith("/") && !win) { err.textContent = T("A folder's full path, from the root."); return; }
-    v = v.replace(/\/+$/, "") || "/";
+    v = asPath(v);
+    if (!fullPathTyped(v)) { err.textContent = T("A folder's full path, from the root."); return; }
+    v = folderNamed(v);
     const have = (KEPT && KEPT.folders) || [];
     if (have.includes(v)) { err.textContent = T("That folder is already in the list."); return; }
     KEPT.folders = [...have, v];
@@ -432,6 +451,8 @@
     if (keyIs(e, "settings")) {
       e.preventDefault();
       if (settingsBox.hidden) openSettings(); else closeSettings();
+    } else if (e.key === "Tab" && !settingsBox.hidden && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      tabInside(e);
     } else if (e.key === "Escape" && !settingsBox.hidden) {
       e.stopImmediatePropagation();
       closeSettings();
@@ -455,6 +476,10 @@
     fmt: (n) => fmt(n),
     /* The report's redraw, called from `applyLanguage`. Null until it runs. */
     relabel: null,
+    /* The report opened on one folder. Null until it runs. */
+    weigh: null,
+    /* A value as a term holds it, quoted when a space would cut it. */
+    quote: (v) => quoteIf(v),
     /* One menu for the whole page: the report's duplicate rows open the very
        list the search rows do, and hand over what to redraw afterwards. */
     rowMenu: (event, path, row, after) => openRowMenu(event, path, row, after),

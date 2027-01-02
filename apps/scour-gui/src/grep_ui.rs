@@ -79,8 +79,7 @@ fn meter(w: &MainWindow, s: &State, cat: &Catalogue) {
 }
 
 fn home_form(p: &str) -> String {
-    let home = std::env::var("HOME").unwrap_or_default();
-    crate::qlens::home_path(&home, p)
+    crate::qlens::home_path(&crate::qwire::home(), p)
 }
 
 pub fn trigger(w: &MainWindow, s: &mut State, link: &Link, cat: &Catalogue, append: bool) {

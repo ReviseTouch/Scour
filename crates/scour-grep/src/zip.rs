@@ -12,6 +12,7 @@ use scour_extract::{attribute_values, inflate_whole, strip_xml, udf_cdata};
 use crate::excerpt::{Hit, Kind, around};
 use crate::pattern::Pattern;
 use crate::scan::{Options, Outcome, Skip};
+use crate::seam::seam;
 
 const WINDOW: usize = 256 << 10;
 const KEEP: usize = 32 << 10;
@@ -428,15 +429,7 @@ impl ZipScratch {
                 return;
             }
             tally.text_seen = true;
-            let cut = if eof {
-                filled
-            } else {
-                let floor = filled.saturating_sub(KEEP);
-                match memrchr(b'\n', hay) {
-                    Some(i) if k == Kind::Text && i + 1 >= floor => i + 1,
-                    _ => floor,
-                }
-            };
+            let cut = if eof { filled } else { seam(hay, k, KEEP) };
             collect_in_chunk(
                 hay,
                 cut,

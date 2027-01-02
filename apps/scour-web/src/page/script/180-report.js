@@ -46,6 +46,8 @@
   /* Where the report is looking; empty is everything, as `Usage` reads it. */
   let scope = "";
   let drawing = 0;
+  /* The scope as a term, quoted when it needs to be; nothing for everything. */
+  const placeTerm = () => (scope ? "under:" + window.SCOUR.quote(scope) : "");
 
   /* How many folders get a row, how many kinds get a slice, how many files get
      a bar. The rest of each is one folded line, never dropped. */
@@ -352,8 +354,8 @@
           ? T("In this scope, none of the subfolders has a matching file.")
           : T("There are no further folders to show under this one."))}</div>`;
 
-    drawKinds();
-    drawBiggest();
+    drawKinds(mine);
+    drawBiggest(mine);
     drawJump();
     // Only if opened: drawing this tab must not start a hunt unasked.
     if (window.SCOUR.prefs().dupes_open !== dupesOpen) {
@@ -365,8 +367,8 @@
   /* From the sidebar's own faceting, filter included: a panel beside a filtered
    * headline must not count something else. The age edges travel with it because
    * that is what lifts the 200,000-row sampling cap, so the counts are exact. */
-  async function drawKinds() {
-    const q = ((scope ? `under:${scope} ` : "") + filter()).trim();
+  async function drawKinds(mine) {
+    const q = (placeTerm() + " " + filter()).trim();
     let res;
     try {
       res = await SERVICE.sidebar(q, barEdges());
@@ -374,6 +376,7 @@
       console.error("scour: the kind panel did not load:", e);
       return;
     }
+    if (mine !== drawing) return;
     const g = (res.groups || []).find((x) => x.by === "kind");
     const all = (g ? g.facets : []).filter((f) => f.count > 0);
     const few = fold(all, (x) => x.count, KEPT_KINDS);
@@ -400,9 +403,9 @@
   }
 
   /* An ordinary search: the index sorts by size without walking. */
-  async function drawBiggest() {
+  async function drawBiggest(mine = drawing) {
     const el = document.getElementById("p-big");
-    const q = ((scope ? `under:${scope} ` : "") + "file: " + filter()).trim();
+    const q = (placeTerm() + " file: " + filter()).trim();
     let res;
     try {
       res = await SERVICE.search(q, "size", true, BIG_FILES, 0);
@@ -410,6 +413,7 @@
       console.error("scour: the largest-files panel did not load:", e);
       return;
     }
+    if (mine !== drawing) return;
     const top = Math.max(1, ...res.rows.map((r) => r.size));
     el.innerHTML = res.rows.map((r) => {
       const path = r.dir + "/" + r.name;
@@ -741,10 +745,10 @@
      two would fight; `under:` always does. */
   function toSearch(extra) {
     const box = document.getElementById("q");
-    let rest = box.value.replace(/under:\S+\s*/g, "");
+    let rest = box.value.replace(/(^|\s)under:(?:"[^"]*(?:"|$)|[^\s"])+/g, "$1");
     if (extra) rest = rest.replace(/kind:\S+\s*/g, "");
     const parts = [];
-    if (scope) parts.push("under:" + scope);
+    if (scope) parts.push(placeTerm());
     if (extra) parts.push(extra);
     if (rest.trim()) parts.push(rest.trim());
     box.value = parts.join(" ");
@@ -797,6 +801,11 @@
   }
   document.getElementById("tab-search").onclick = () => show("search");
   document.getElementById("tab-report").onclick = () => show("report");
+
+  window.SCOUR.weigh = (path) => {
+    scope = path;
+    show("report");
+  };
 
   /* `show("report")` redraws the tab when it opens, so only what no later
    * draw rewrites is done here: the floor titles and the show/hide word. */

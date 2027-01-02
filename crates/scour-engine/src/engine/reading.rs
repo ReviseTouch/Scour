@@ -57,6 +57,21 @@ impl Engine {
         *self.shared.enter.write() = Some(enter);
     }
 
+    /// Run `read` on a thread that is the person asking, and tell it whether
+    /// that could be arranged: where it could not, no file is to be opened.
+    pub(super) fn as_asker<T: Send>(&self, read: impl FnOnce(bool) -> T + Send) -> T {
+        let enter = self.shared.enter.read().clone();
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                // Held until the thread ends: the reading is the asker's.
+                let held = enter.as_ref().map(|enter| enter());
+                read(!matches!(held, Some(Err(()))))
+            })
+            .join()
+            .unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+        })
+    }
+
     /// How long since a question last read the index: what "nobody is using
     /// it" means to work that waits for that.
     pub fn idle_for(&self) -> std::time::Duration {

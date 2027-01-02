@@ -5681,6 +5681,7 @@ dependencies = [
  "scour-i18n",
  "scour-icon",
  "scour-ipc",
+ "scour-launch",
  "scour-proto",
  "scour-settings",
  "scour-ui",
@@ -5766,6 +5767,9 @@ dependencies = [
 [[package]]
 name = "scour-clip"
 version = "0.2.0-alpha.14"
+dependencies = [
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "scour-config"
@@ -5929,6 +5933,7 @@ dependencies = [
  "libc",
  "memchr",
  "regex",
+ "regex-syntax",
  "scour-core",
  "scour-extract",
  "scour-formats",

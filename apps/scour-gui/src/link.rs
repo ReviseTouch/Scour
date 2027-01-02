@@ -355,6 +355,23 @@ pub enum ReplyRevision {
     Grep(u64),
     /// The long poll, so a refused wait does not leave the loop unarmed.
     Await,
+    /// Something a person changed or pressed: told whatever is on show.
+    Press,
+}
+
+impl Ask {
+    /// A change a person made, which is otherwise shown as taken.
+    fn is_press(&self) -> bool {
+        matches!(
+            self,
+            Ask::Remember { .. }
+                | Ask::Disk { .. }
+                | Ask::Rescan { .. }
+                | Ask::ForgetTexts
+                | Ask::Reorganize
+                | Ask::Reset
+        )
+    }
 }
 
 pub struct Link {
@@ -737,6 +754,7 @@ fn spawn_lane(
             }
             // Taken before the match consumes the request: an answer for a folder
             // nobody is looking at any more is dropped rather than drawn.
+            let pressed = ask.is_press();
             let weighed = match &ask {
                 Ask::Usage { path }
                 | Ask::Missing { path }
@@ -1205,6 +1223,7 @@ fn spawn_lane(
                             Lane::Grep => ReplyRevision::Grep(revision),
                             Lane::Facets | Lane::Count => ReplyRevision::Query(revision),
                             Lane::Await => ReplyRevision::Await,
+                            _ if pressed => ReplyRevision::Press,
                             Lane::Places
                             | Lane::Rules
                             | Lane::Volumes
