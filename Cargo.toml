@@ -70,7 +70,7 @@ members = [
 # **Alpha, and the number says so.** The Linux side is used daily against
 # millions of entries; the Windows build runs on a few machines and macOS on
 # one. A version without a suffix is a promise about all three.
-version      = "0.2.0-alpha.14"
+version      = "0.2.0-beta.1"
 edition      = "2024"
 rust-version = "1.95"          # Slint 1.19's MSRV, the highest of any dependency
 license      = "MIT OR Apache-2.0"
