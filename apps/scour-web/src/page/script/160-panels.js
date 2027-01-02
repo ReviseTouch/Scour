@@ -311,13 +311,21 @@
     }
   });
 
-  /* A name goes to `exclude_dirs`; a leading slash makes it a path. */
+  /* Windows writes `C:\x` and `\\server\share`; the index writes forward. */
+  const asPath = (v) => (/^([A-Za-z]:([\\/]|$)|\\\\)/.test(v) ? v.replace(/\\/g, "/") : v);
+  const fullPathTyped = (v) => v.startsWith("/") || /^[A-Za-z]:(\/|$)/.test(v);
+  /* Without the slash at its end, except where that slash is the folder. */
+  const folderNamed = (v) => {
+    const bare = v.replace(/\/+$/, "");
+    return bare ? (/^[A-Za-z]:$/.test(bare) ? `${bare}/` : bare) : "/";
+  };
+  /* A name goes to `exclude_dirs`; a full path is a path. */
   rulesPanel.addEventListener("submit", (e) => {
     e.preventDefault();
     const box = e.target.querySelector("input");
-    const v = box.value.trim();
+    const v = asPath(box.value.trim());
     if (!v || !RULES) return;
-    const key = v.startsWith("/") ? "paths" : "dirs";
+    const key = fullPathTyped(v) ? "paths" : "dirs";
     const next = [...RULES.added[key], v];
     RULES.added[key] = next;
     SERVICE.saveSettings({ ["exclude_" + key]: next });

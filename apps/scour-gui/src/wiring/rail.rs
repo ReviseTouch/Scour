@@ -1039,19 +1039,19 @@ pub(crate) fn wire(wiring: &Wiring) {
         });
     }
 
-    // **A rule is added as a name**; one starting with a slash is a path instead.
+    // **A rule is added as a name**; a full path is a path instead.
     {
         let weak = window.as_weak();
         let link = Rc::clone(link);
         let state = Rc::clone(state);
         window.on_rule_added(move |text| {
-            let value = text.trim().to_string();
+            let value = scour_core::path::normalise(text.trim());
             if value.is_empty() {
                 return;
             }
             let change = {
                 let mut s = state.borrow_mut();
-                if value.starts_with('/') {
+                if scour_core::path::is_full(&value) {
                     s.added_paths.push(value);
                     scour_settings::Change {
                         exclude_paths: Some(s.added_paths.clone()),

@@ -369,11 +369,7 @@ impl App {
             self.note = self.say(msgid).into_owned();
             return Want::Nothing;
         }
-        let path = scour_core::path::from_path(native);
-        let path = match path.trim_end_matches('/') {
-            "" => "/".to_owned(),
-            p => p.to_owned(),
-        };
+        let path = scour_core::path::folder_named(&scour_core::path::from_path(native));
         if self.folders.contains(&path) {
             self.note = self.say("That folder is already in the list.").into_owned();
             return Want::Nothing;

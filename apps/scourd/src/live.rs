@@ -74,17 +74,14 @@ impl Live {
         self.replan(kept);
     }
 
-    /// A yes or a lasting no, written where the change happens: a killed
-    /// process never gets to write anything.
-    pub fn choose(&self, kept: &Kept, volume: &str, index: bool) {
+    /// A yes or a lasting no. See [`Kept::remember`].
+    pub fn choose(&self, kept: &Kept, volume: &str, index: bool) -> scour_core::Result<()> {
         {
             let mut held = kept.settings.lock().unwrap_or_else(|p| p.into_inner());
-            held.choose(volume, index);
-            if let Err(e) = held.save(&kept.dir) {
-                scour_core::note!("scourd: settings could not be written: {e}");
-            }
+            kept.remember(&mut held, |to| to.choose(volume, index))?;
         }
         self.replan(kept);
+        Ok(())
     }
 
     /// Look at the disks again, after one came or went or somebody answered.

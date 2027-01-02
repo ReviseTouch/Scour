@@ -1104,6 +1104,15 @@ fn apply(
                 }
                 ReplyRevision::Query(query_revision) => {
                     if query_revision != state.borrow().query_revision {
+                ReplyRevision::Press => {
+                    told(
+                        w,
+                        t(cat, "Could not do it: {why}")
+                            .replace("{why}", &why)
+                            .into(),
+                    );
+                    return;
+                }
                         return;
                     }
                     // Facets and the count refine a list already visible.

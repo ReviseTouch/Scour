@@ -3,14 +3,17 @@
 
 use super::*;
 
-/// A setting changed. Written where the change happens, not at shutdown: a
-/// killed process never gets to write anything.
+/// A setting changed: written, then put in force. See [`Kept::remember`].
 pub(super) fn set_settings(
     engine: &Engine,
     live: &Live,
     kept: &Kept,
     change: scour_settings::Change,
-) -> Response {
+) -> scour_core::Result<Response> {
+    let change = {
+        let held = kept.settings.lock().unwrap_or_else(|p| p.into_inner());
+        as_walked(change, &held)
+    };
     let replan = change.moves_sources();
     let tunes = change.tunes();
     let texts = change.moves_texts();
@@ -19,10 +22,7 @@ pub(super) fn set_settings(
     let before = rules_of(&held);
     // Folded in, not assigned: what it does not name is another
     // frontend's.
-    change.apply(&mut held);
-    if let Err(e) = held.save(&kept.dir) {
-        scour_core::note!("scourd: settings could not be written: {e}");
-    }
+    kept.remember(&mut held, |to| change.apply(to))?;
     if looks {
         crate::update::wake(kept);
     }
@@ -104,7 +104,73 @@ pub(super) fn set_settings(
     if replan {
         live.replan(kept);
     }
-    Response::Accepted
+    Ok(Response::Accepted)
+}
+
+/// What a person typed, as the walk reads it: forward slashes, no slash at a
+/// folder's end, the disk's own capitals, and a full path among the paths
+/// rather than the names, where it would match nothing. Every face sends what
+/// was typed, so here is the one place that has to know.
+pub(super) fn as_walked(
+    mut change: scour_settings::Change,
+    held: &scour_settings::Settings,
+) -> scour_settings::Change {
+    use scour_core::path::{folder_named, is_full, normalise};
+    let place = |p: &str, known: &[String]| {
+        if known.iter().any(|k| k == p) {
+            return p.to_owned();
+        }
+        spelled(folder_named(&normalise(p)))
+    };
+    if let Some(dirs) = &mut change.exclude_dirs {
+        let (full, names): (Vec<String>, Vec<String>) =
+            dirs.drain(..).partition(|d| is_full(&normalise(d)));
+        *dirs = names;
+        if !full.is_empty() {
+            change
+                .exclude_paths
+                .get_or_insert_with(|| held.exclude_paths.clone())
+                .extend(full);
+        }
+    }
+    for (list, known) in [
+        (&mut change.exclude_paths, &held.exclude_paths),
+        (&mut change.folders, &held.folders),
+        (&mut change.folders_off, &held.folders),
+        (&mut change.folders_unwatched, &held.folders),
+    ] {
+        for p in list.iter_mut().flatten() {
+            *p = place(p, known);
+        }
+    }
+    for p in change.exclude_allow.iter_mut().flatten() {
+        *p = normalise(p);
+    }
+    change
+}
+
+/// A folder in the capitals the disk gives it, where capitals do not tell two
+/// names apart: rows carry the disk's, and a rule is compared with rows. A
+/// share is taken as typed, since looking for it can wait on a machine gone.
+#[cfg(any(windows, target_os = "macos"))]
+fn spelled(p: String) -> String {
+    if p.starts_with("//") {
+        return p;
+    }
+    let Ok(real) = std::fs::canonicalize(scour_core::path::to_path(&p)) else {
+        return p;
+    };
+    let real = scour_core::path::from_path(&real);
+    let real = real.strip_prefix("//?/").unwrap_or(&real);
+    match real.to_lowercase() == p.to_lowercase() {
+        true => real.to_owned(),
+        false => p,
+    }
+}
+
+#[cfg(not(any(windows, target_os = "macos")))]
+fn spelled(p: String) -> String {
+    p
 }
 
 /// Three lists, not one: the built-in set is code, `config.toml` is
@@ -181,7 +247,7 @@ pub(super) fn opened_up(
     // `Rules` reads it as a sequence matched wherever it appears, so it costs
     // what a re-admitted name costs rather than naming a directory to walk.
     let admitted = gone(&after.allow, &before.allow);
-    if admitted.iter().any(|v| !v.starts_with('/')) {
+    if admitted.iter().any(|v| !scour_core::path::is_full(v)) {
         return Opened::Everything;
     }
     subtrees.extend(admitted);

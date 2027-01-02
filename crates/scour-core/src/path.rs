@@ -117,6 +117,35 @@ pub fn from_path(p: &Path) -> String {
     from_bytes(&bytes_of(p))
 }
 
+/// A full path rather than a name: from the root, a drive's letter or a share.
+/// Forward slashes, as [`normalise`] leaves them.
+pub fn is_full(p: &str) -> bool {
+    p.starts_with('/') || (cfg!(windows) && drive_of(p).is_some())
+}
+
+/// A folder without the slash at its end, except where that slash is the
+/// folder: `/`, and `C:/`, since `C:` alone is wherever that drive last was.
+pub fn folder_named(p: &str) -> String {
+    let bare = p.trim_end_matches('/');
+    if bare.is_empty() && !p.is_empty() {
+        return "/".to_owned();
+    }
+    match drive_of(bare) {
+        Some("") => format!("{bare}/"),
+        _ => bare.to_owned(),
+    }
+}
+
+/// What follows a drive's letter and colon.
+fn drive_of(p: &str) -> Option<&str> {
+    let (letter, rest) = p.split_at_checked(2)?;
+    let letter = letter.as_bytes();
+    (letter[0].is_ascii_alphabetic()
+        && letter[1] == b':'
+        && (rest.is_empty() || rest.starts_with('/')))
+    .then_some(rest)
+}
+
 /// The same, for a name that is already bytes — a directory entry, say.
 pub fn from_bytes(raw: &[u8]) -> String {
     // The common case is a valid name, and it costs one validation.
@@ -126,13 +155,19 @@ pub fn from_bytes(raw: &[u8]) -> String {
     }
 }
 
-/// Back to something the operating system will accept.
-pub fn to_path(p: &str) -> PathBuf {
-    let p = if cfg!(windows) {
+/// As this system's own programs write it, for a path that leaves Scour as
+/// text: `C:\Users` on Windows, and unchanged elsewhere.
+pub fn native(p: &str) -> String {
+    if cfg!(windows) {
         p.replace('/', "\\")
     } else {
         p.to_owned()
-    };
+    }
+}
+
+/// Back to something the operating system will accept.
+pub fn to_path(p: &str) -> PathBuf {
+    let p = native(p);
     if !p.chars().any(is_escaped) {
         return PathBuf::from(p);
     }
@@ -246,6 +281,35 @@ mod tests {
             assert_eq!(from_path(&to_path(p)), p);
             assert!(!p.chars().any(is_escaped));
         }
+    }
+
+    #[test]
+    fn a_folder_keeps_the_slash_only_where_it_is_the_folder() {
+        for (typed, named) in [
+            ("/", "/"),
+            ("//", "/"),
+            ("/home/u/", "/home/u"),
+            ("C:/", "C:/"),
+            ("C:", "C:/"),
+            ("C:/Users/u//", "C:/Users/u"),
+            ("//server/share/", "//server/share"),
+            ("", ""),
+        ] {
+            assert_eq!(folder_named(typed), named, "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_full_path_is_told_from_a_name() {
+        for full in ["/", "/home/u", "//server/share"] {
+            assert!(is_full(full), "{full}");
+        }
+        for name in ["target", "target/release", ".git/objects", "c", "ç:/x", ""] {
+            assert!(!is_full(name), "{name}");
+        }
+        // A folder may be called `C:` where a drive is not.
+        assert_eq!(is_full("C:/Users/u"), cfg!(windows));
+        assert_eq!(is_full("d:"), cfg!(windows));
     }
 
     #[test]

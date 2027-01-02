@@ -106,10 +106,13 @@
     /* Kept by the service: `localStorage` dies with the process. */
     /* `opened`: as a face opening reads them, `Settings::opened`. */
     settings: (opened) => SERVICE.get("settings", opened ? { opened: 1 } : {}),
+    /* A change not written is told: the page has already drawn it as taken. */
     saveSettings: (s) => fetch(
       `/api/settings?${new URLSearchParams({ set: JSON.stringify(s), t: TOKEN })}`,
       { method: "POST" },
-    ).catch(() => {}),
+    ).then(async (r) => {
+      if (!r.ok) throw new Error((await r.json().catch(() => ({}))).error || r.status);
+    }).catch((e) => flash(T("Could not do it: {why}", { why: e.message || e }))),
     /* The bridge moves them with this user's permissions; the service is only
        told to look again. Paths travel as a JSON array in the body: a name
        may hold a newline, and a list split on one names other files. */

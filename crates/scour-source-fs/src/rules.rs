@@ -5,6 +5,7 @@
 //! code in [`platform_defaults`], so a settings screen can show and edit them.
 
 use scour_core::ScanOptions;
+use scour_core::path::is_full;
 use scour_core::text::{DefaultFolder, Folder};
 
 mod left_out;
@@ -44,6 +45,7 @@ impl Rules {
             .iter()
             .map(|s| DefaultFolder::of(s))
             .collect();
+        let allow = norm(&opts.allow);
         Self {
             paths: norm(&opts.exclude_paths),
             dirs: lower.iter().filter(|d| !d.contains('/')).cloned().collect(),
@@ -62,19 +64,11 @@ impl Rules {
                 .iter()
                 .map(|s| DefaultFolder::of(s))
                 .collect(),
-            allow: norm(
-                &opts
-                    .allow
-                    .iter()
-                    .filter(|a| a.starts_with('/'))
-                    .cloned()
-                    .collect(),
-            ),
-            // Anything that is not an absolute path is a sequence of directory names.
-            allow_seqs: opts
-                .allow
+            allow: allow.iter().filter(|a| is_full(a)).cloned().collect(),
+            // Anything that is not a full path is a sequence of directory names.
+            allow_seqs: allow
                 .iter()
-                .filter(|a| !a.starts_with('/'))
+                .filter(|a| !is_full(a))
                 .map(|a| {
                     a.split('/')
                         .filter(|c| !c.is_empty())

@@ -541,6 +541,11 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
             _ => 0,
         };
         let grep_append = matches!(ask, Ask::Grep { append: true, .. });
+        // A change a person made, which is otherwise shown as taken.
+        let pressed = matches!(
+            ask,
+            Ask::Remember(_) | Ask::OffRules(_) | Ask::Disk { .. } | Ask::Reread(_)
+        );
         let Some(link) = conn.client() else {
             // A msgid, not a sentence: `App::upset` puts it through the
             // catalogue. The socket it failed on is in `SCOUR_TUI_TRACE`.
@@ -930,9 +935,11 @@ fn serve(addr: &str, log: &std::path::Path, inbox: &Receiver<Ask>, out: &Sender<
                 // A refused query and a dead socket arrive the same way, so the
                 // connection goes either way: reconnecting is ~100 µs.
                 conn.lost();
-                let _ = out.send(Got::Trouble {
-                    generation,
-                    why: e.to_string(),
+                let why = e.to_string();
+                let _ = out.send(if pressed {
+                    Got::Failed(why)
+                } else {
+                    Got::Trouble { generation, why }
                 });
             }
         }
