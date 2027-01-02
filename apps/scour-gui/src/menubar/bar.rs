@@ -259,7 +259,8 @@ pub(crate) fn tried(line: &str) {
         };
         menu.update();
         for (i, item) in menu.itemArray().iter().enumerate() {
-            if item.isSeparatorItem() {
+            // AppKit adds lines of its own, some shown only while a key is held.
+            if item.isSeparatorItem() || item.isHidden() || item.isAlternate() {
                 continue;
             }
             let does = does_of(&item);
