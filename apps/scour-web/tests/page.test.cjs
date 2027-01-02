@@ -56,7 +56,7 @@ function listContext() {
   Object.assign(c, {
     WINDOW: 200, KEEP_WINDOWS: 32, AHEAD_WINDOWS: 2, FRESH_MS: 1600,
     LIST: { rows: new Map(), seen: new Map(), at: new Map(), pending: new Map(), total: 20000, exact: true },
-    arrivals: new Map(), fullPath: f => `${f.path}/${f.name}`, armFresh() {},
+    arrivals: new Map(), fullPath: f => `${f.path}/${f.name}`, armFresh() {}, generation: 1,
     reach: () => c.LIST.total, range: [0, 60], visibleRange: () => c.range,
   });
   vm.runInContext(section('  function putRows(start, rows, mark) {', '\n  function setTotal('), c);
@@ -739,6 +739,30 @@ test('a refresh keeps a visible selected row on screen when arrivals push it dow
   await c.refreshRows();
   assert.ok(c.scrollEl.scrollTop > 0, 'scrolled down to keep the selected row visible');
   assert.equal(c.SEL.get('/data/target.docx').size, 250, 'refreshed the selected row metadata');
+});
+
+test('a selected row looked for further on is not looked for in another question\'s rows', async () => {
+  const c = listContext(); const sent = [];
+  Object.assign(c, {
+    document: { hidden: false, activeElement: null }, body: { contains: () => false },
+    SEL: new Map([['/data/target.docx', { path: '/data', name: 'target.docx' }]]),
+    SEL_AT: new Map(), focusPath: '/data/target.docx',
+    SHOWING: 1, REV: 2, PER_ROW: 1, headPx: 33, scrollEl: { scrollTop: 0, clientHeight: 350 },
+    measurePerRow() {}, pitch: () => 31, lineH: () => 31, grid: () => false,
+    drawSelBar() {}, repaint() {}, fromService: (row) => row,
+    fillWindow: async () => c.LIST.rows.clear(),
+    SERVICE: { search: (query) => new Promise((resolve) => sent.push({ query, resolve })) },
+  });
+  Object.assign(c.LIST, { query: '*.docx', sort: 'name', desc: false });
+  c.LIST.rows.set(5, { path: '/data', name: 'target.docx' });
+  vm.runInContext(section('  function indexOfPath(p) {', '\n  function clearSel() {'), c);
+  vm.runInContext(section('  function rowVisibleAt(idx) {', '\n  const SIDEBAR_LIVE_UNDER_MS'), c);
+  const refresh = c.refreshRows(); await turns();
+  assert.deepEqual(sent.map((s) => s.query), ['*.docx']);
+  c.generation++; c.LIST.query = 'something else';
+  sent[0].resolve({ rows: [{ path: '/data', name: 'target.docx' }] }); await refresh;
+  assert.equal(c.LIST.rows.size, 0, 'the old answer stays undrawn');
+  assert.equal(c.scrollEl.scrollTop, 0);
 });
 
 test('clicking the selection bar text scrolls an off-screen selected row into view and focuses it', () => {
@@ -2872,4 +2896,66 @@ test('a slower answer for the folder before is not drawn over this one', async (
   assert.equal(c.nodes['p-kind'].innerHTML, 'new');
   assert.match(c.nodes['p-big'].innerHTML, /new/);
   assert.doesNotMatch(c.nodes['p-big'].innerHTML, /old/);
+});
+
+test('a folder is read the way its machine writes it, and a drive keeps its slash', () => {
+  const c = context();
+  vm.runInContext(section('  const asPath = ', '\n  /* A name goes to `exclude_dirs`'), c);
+  const read = (typed) => {
+    c.typed = typed;
+    return vm.runInContext('[fullPathTyped(asPath(typed)), folderNamed(asPath(typed))]', c);
+  };
+  for (const [typed, full, named] of [
+    ['/', true, '/'], ['/home/u/', true, '/home/u'],
+    ['C:\\', true, 'C:/'], ['c:', true, 'c:/'], ['C:\\Users\\u\\', true, 'C:/Users/u'],
+    ['\\\\server\\share', true, '//server/share'],
+    ['node_modules', false, 'node_modules'], ['.git/objects', false, '.git/objects'],
+    // Legal in a name here, and not a separator.
+    ['odd\\name', false, 'odd\\name'],
+  ]) assert.deepEqual([...read(typed)], [full, named], typed);
+});
+
+test('a path of Windows is copied as Windows writes it, any other as it is', () => {
+  const c = context();
+  vm.runInContext(section('  const nativePath = ', '\n  function copySelected()'), c);
+  for (const [path, copied] of [
+    ['C:/Users/a b.txt', 'C:\\Users\\a b.txt'], ['//server/share/x', '\\\\server\\share\\x'],
+    ['/home/u/C:/x', '/home/u/C:/x'], ['/home/u/a\\b', '/home/u/a\\b'],
+  ]) assert.equal(vm.runInContext(`nativePath(${JSON.stringify(path)})`, c), copied);
+});
+
+function settingsFocus() {
+  const c = context();
+  const at = (id, inside) => ({ id, inside, isConnected: true, tabIndex: 0, getClientRects: () => [1],
+    focus() { c.document.activeElement = this; } });
+  const [q, row, nav, last] = [at('q'), at('row'), at('nav', true), at('last', true)];
+  Object.assign(c, {
+    q, row, nav, last, document: { activeElement: q }, SECTION: 'general', showSection() {},
+    body: { contains: (el) => el === row }, facesPanel: {}, rulesPanel: {}, disksPanel: {},
+    settingsBox: { hidden: true, querySelector: () => nav,
+      querySelectorAll: () => [nav, { ...last, disabled: true }, last] },
+  });
+  vm.runInContext(section('  let SET_FROM = null;', '\n  settingsBtn.addEventListener("click"'), c);
+  c.tab = (shiftKey) => {
+    let held = false;
+    c.tabInside({ shiftKey, preventDefault() { held = true; } });
+    return held;
+  };
+  return c;
+}
+
+test('the settings take the keyboard, keep it, and give it back', () => {
+  const c = settingsFocus();
+  c.openSettings();
+  assert.equal(c.document.activeElement.id, 'nav');
+  assert.ok(!c.tab(false), 'between the ends the browser moves it');
+  c.last.focus();
+  assert.ok(c.tab(false)); assert.equal(c.document.activeElement.id, 'nav');
+  assert.ok(c.tab(true)); assert.equal(c.document.activeElement.id, 'last');
+  c.document.activeElement = {};
+  assert.ok(c.tab(false), 'a button drawn again under the key'); assert.equal(c.document.activeElement.id, 'nav');
+  c.closeSettings();
+  assert.equal(c.document.activeElement.id, 'q');
+  c.row.focus(); c.openSettings(); c.openSettings('rules'); c.closeSettings();
+  assert.equal(c.document.activeElement.id, 'row', 'another section is not another opening');
 });
