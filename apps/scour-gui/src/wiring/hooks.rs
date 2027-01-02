@@ -240,6 +240,13 @@ pub(crate) fn wire(wiring: &Wiring) {
         });
     }
 
+    #[cfg(target_os = "macos")]
+    if let Ok(line) = std::env::var("SCOUR_GUI_BAR") {
+        slint::Timer::single_shot(std::time::Duration::from_millis(1600), move || {
+            menubar::tried(&line);
+        });
+    }
+
     if let Ok(tag) = std::env::var("SCOUR_GUI_LANG") {
         let weak = window.as_weak();
         slint::Timer::single_shot(std::time::Duration::from_millis(1500), move || {

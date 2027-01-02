@@ -94,7 +94,7 @@ fn pressed() {
     });
 }
 
-fn window() -> Option<MainWindow> {
+pub(crate) fn window() -> Option<MainWindow> {
     WINDOW.with(|cell| cell.borrow().as_ref().and_then(slint::Weak::upgrade))
 }
 

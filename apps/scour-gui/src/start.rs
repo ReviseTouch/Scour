@@ -159,6 +159,8 @@ pub(super) fn still_caret(quiet: bool, main_window: bool) -> bool {
     #[cfg(target_os = "macos")]
     if main_window {
         use i_slint_backend_winit::winit::platform::macos::WindowAttributesExtMacOS;
+        // `menubar` has its own.
+        builder = builder.with_default_menu_bar(false);
         builder = builder.with_window_attributes_hook(|attrs| {
             attrs
                 .with_fullsize_content_view(true)

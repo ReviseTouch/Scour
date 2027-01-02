@@ -54,6 +54,8 @@ mod keys;
 mod link;
 mod media;
 mod media_facts;
+#[cfg(any(test, target_os = "macos"))]
+mod menubar;
 mod panelact;
 mod panelwire;
 mod paste;
@@ -1102,8 +1104,6 @@ fn apply(
                     schedule_reconnect(state, link);
                     return;
                 }
-                ReplyRevision::Query(query_revision) => {
-                    if query_revision != state.borrow().query_revision {
                 ReplyRevision::Press => {
                     told(
                         w,
@@ -1113,6 +1113,8 @@ fn apply(
                     );
                     return;
                 }
+                ReplyRevision::Query(query_revision) => {
+                    if query_revision != state.borrow().query_revision {
                         return;
                     }
                     // Facets and the count refine a list already visible.

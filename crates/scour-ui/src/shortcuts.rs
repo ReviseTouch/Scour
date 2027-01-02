@@ -841,8 +841,9 @@ fn mac_token(tok: &str) -> Option<String> {
     })
 }
 
-/// The modifiers a key as the table writes it holds, and what is left.
-fn held_of(chord: &str) -> (bool, bool, bool, &str) {
+/// The modifiers a key as the table writes it holds — Ctrl, Alt, Shift — and
+/// what is left.
+pub fn held_of(chord: &str) -> (bool, bool, bool, &str) {
     let (mut ctrl, mut alt, mut shift) = (false, false, false);
     let mut rest = chord;
     loop {
