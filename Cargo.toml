@@ -67,11 +67,9 @@ members = [
 ]
 
 [workspace.package]
-# **Alpha, and the number says so.** `0.2.0-alpha.1` rather than `0.2.0`:
-# the Linux side is used daily against 4.6 M entries, but the Windows build
-# has had one afternoon on one machine, macOS has never been run, and the
-# performance round that halved the service's CPU landed the same week. A
-# version without a suffix is a promise about all of that.
+# **Alpha, and the number says so.** The Linux side is used daily against
+# millions of entries; the Windows build runs on a few machines and macOS on
+# one. A version without a suffix is a promise about all three.
 version      = "0.2.0-alpha.14"
 edition      = "2024"
 rust-version = "1.95"          # Slint 1.19's MSRV, the highest of any dependency

@@ -16,9 +16,8 @@ Rust and depends on no external search engine or database.
 
 > **Alpha release.** Scour is in daily use on one Linux machine, against an
 > index of 4.8 million entries, and its measurements come from there. The
-> Windows build has been started on one machine and is otherwise untested.
-> macOS has been run on one Mac, from source. The index format may change
-> between releases.
+> Windows build runs on a few machines and the macOS build on one Mac; the
+> tests pass on both. The index format may change between releases.
 
 ```
 $ scour "ext:rs size:>10kb dm:7d"
@@ -89,7 +88,7 @@ cd scour-0.2.0-alpha.14-linux-x86_64
 ./install.sh
 ```
 
-The script does not require a password. It installs seven binaries into
+The script does not require a password. It installs eight binaries into
 `~/.local/bin`, a menu entry and the icon — scalable plus nine raster sizes,
 for the panels that do not draw an SVG — into `~/.local/share`, and on GNOME
 and KDE binds **Super+F** to Scour (`SCOUR_KEY=ctrl+alt+s` selects another
@@ -124,7 +123,7 @@ replaces the old package, and brings Scour back where that happened. Both
 have a `/usr/bin/scour`, so the optimiser and Scour cannot be installed
 together.
 
-Both carry the seven binaries, six in `/usr/bin` and the privileged
+Both carry the eight binaries, seven in `/usr/bin` and the privileged
 `scour-watch` in `/usr/libexec/scour/`, the launchers, the menu entry, the
 icon at four sizes and the user unit in `/usr/lib/systemd/user/`, which the
 package enables for every account and starts in the sessions open while it
@@ -167,10 +166,12 @@ live under `~/.var/app/com.revisetouch.Scour/`, apart from a tarball install.
 **Windows.** The release includes a zip; `install.cmd` in it installs for
 the account, with no administrator: the files to `%LOCALAPPDATA%\Programs\Scour`,
 a Start menu entry, and that folder on PATH. The window asks once whether to
-start Scour with Windows. Every fixed drive is indexed by default. It has been
-run on a few Windows machines and under Wine; network and FAT32 volumes have
-not been tried, and there is no USN journal reader, so the first scan walks
-each drive.
+start Scour with Windows. Every fixed drive is indexed by default, and without
+an administrator each is walked folder by folder the first time. Settings has a
+switch that runs Scour as a Windows service instead: it asks for an
+administrator once, and from then on an NTFS drive is read from its file table
+in seconds and followed through its change journal. It has been run on a few
+Windows machines; FAT32 volumes have not been tried.
 
 **macOS.** There is no release package yet. Build from source (below), then
 `packaging/macos/make-app.sh` puts `Scour.app` in `~/Applications`; the command
@@ -188,13 +189,13 @@ on, so the key works from the moment you log in; Settings has the switch. The
 window's keys are a Mac's: ⌘ where Linux and Windows have Ctrl, the Mac's signs
 on screen, and other keys where macOS keeps one for itself (⌘Space, ⌘H, ⌘Tab,
 F11) or a Mac does it another way (⌥← word by word, ⌘↑ the folder above, ⌘⌫ to
-the trash); F1 lists them.
+the trash); F1 lists them, and the menu bar shows them beside what they do.
 
-A CI job checks that all three targets compile.
+`scripts/check` runs the tests here and checks that the other two compile.
 
 ### From source
 
-Requirements: Rust 1.92 or later ([rustup](https://rustup.rs)), `pkg-config`,
+Requirements: Rust 1.95 or later ([rustup](https://rustup.rs)), `pkg-config`,
 and the fontconfig development headers, which only the window needs:
 
 | distribution | packages |
@@ -214,12 +215,12 @@ cd dist && tar xzf scour-*-linux-x86_64.tar.gz && cd scour-*-linux-x86_64 && ./i
 A clean build takes a few minutes. If a C compiler is present it is used to
 pin two libm symbols so the window also runs on older glibc versions; without
 one the build still completes. To install by hand instead of `install.sh`:
-`install -m755 target/release/scour{,d,-gui,-tui,-web,-watch,-mcp} ~/.local/bin/`
+`install -m755 target/release/scour{,d,-gui,-tui,-web,-watch,-mcp,-extractor} ~/.local/bin/`
 (no menu entry and no shortcut in that case).
 
 A binary's glibc floor is set by the machine that built it, so a tarball built
 on a rolling distribution does not start on Ubuntu 22.04. `scripts/release-build`
-builds the same seven binaries in a Debian 11 container (podman or docker) into
+builds the same eight binaries in a Debian 11 container (podman or docker) into
 `target/container/release` and prints the floor each one asks for;
 `scripts/release --container` packs those.
 
@@ -229,10 +230,12 @@ Any combination can open Scour, and it is set from inside Scour: the window
 and the browser page each have a "Keyboard shortcut" row, and at a terminal
 `scour hotkey set super+f` does the same (`scour hotkey` shows the state,
 `scour hotkey clear` removes it). Combinations are typed in one spelling:
-`super+f`, `ctrl+alt+s`, `super+F2`. On GNOME the key works at once, on KDE
-after the next login. On other desktops, and inside a Flatpak, Scour cannot
-write the binding: it shows the command to bind by hand in the desktop's own
-keyboard settings, `scour-open` or `flatpak run com.revisetouch.Scour`. The
+`super+f`, `ctrl+alt+s`, `super+F2`. On GNOME, Cinnamon, MATE, XFCE, COSMIC,
+Sway, i3 and Hyprland (configured by `hyprland.conf`) the key works at once, on
+KDE after the next login; on Windows and a Mac Scour holds it itself. On other
+desktops, and inside a Flatpak, Scour cannot write the binding: it shows the
+command to bind by hand in the desktop's own keyboard settings, `scour-open` or
+`flatpak run com.revisetouch.Scour`. The
 installer offers Super+F (`SCOUR_KEY=ctrl+alt+s` picks another,
 `SCOUR_KEY=none` skips it), and the window's first run offers it once. The key
 runs the launcher, so it opens whichever face you last switched to; pressed
@@ -378,7 +381,7 @@ unlink. Every path has the search list's own menu. Several names of one file
 
 ## MCP server
 
-`scour-mcp` is a Model Context Protocol server with eleven read-only tools.
+`scour-mcp` is a Model Context Protocol server with twelve read-only tools.
 Every answer is bounded and states when it was truncated: `scour_tree` lists a
 directory of a million entries as quickly as one of ten and reports how many
 entries were omitted; `scour_count` returns a count without a listing;

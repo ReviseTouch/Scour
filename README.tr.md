@@ -17,9 +17,8 @@ değildir.
 
 > **Alfa sürüm.** Scour bir Linux makinesinde, 4,8 milyon kayıtlık bir
 > indeksle günlük kullanımdadır; ölçümler oradan alınmıştır. Windows derlemesi
-> tek bir makinede başlatılmıştır, bunun dışında test edilmemiştir. macOS
-> bir Mac'te kaynaktan çalıştırılmıştır. İndeks biçimi sürümler arasında
-> değişebilir.
+> birkaç makinede, macOS derlemesi bir Mac'te çalışmaktadır; testler ikisinde
+> de geçer. İndeks biçimi sürümler arasında değişebilir.
 
 ```
 $ scour "ext:rs size:>10kb dm:7d"
@@ -87,7 +86,7 @@ cd scour-0.2.0-alpha.14-linux-x86_64
 ./install.sh
 ```
 
-Betik parola istemez. Yedi ikiliyi `~/.local/bin` altına, menü girdisini ve
+Betik parola istemez. Sekiz ikiliyi `~/.local/bin` altına, menü girdisini ve
 simgeyi — SVG çizemeyen paneller için dokuz boyda PNG ile birlikte —
 `~/.local/share` altına kurar; GNOME ve KDE'de **Super+F**'yi Scour'a bağlar
 (`SCOUR_KEY=ctrl+alt+s` başka bir tuş seçer, `SCOUR_KEY=none` bağlamayı atlar).
@@ -121,7 +120,7 @@ küçültücüyü kurdu. `scour-search`'ü kurmak eski paketin yerini alır, bun
 olduğu yerde Scour'u geri getirir. İkisinde de `/usr/bin/scour` olduğu için
 küçültücü ve Scour birlikte kurulamaz.
 
-İkisi de yedi ikiliyi taşır: altısı `/usr/bin`'de, ayrıcalıklı `scour-watch`
+İkisi de sekiz ikiliyi taşır: yedisi `/usr/bin`'de, ayrıcalıklı `scour-watch`
 `/usr/libexec/scour/` altında; başlatıcılar, menü girdisi, dört boyda simge ve
 `/usr/lib/systemd/user/` altında kullanıcı birimi; paket bu birimi her hesap
 için açar ve kurulum sırasında açık olan oturumlarda başlatır: servis her
@@ -163,9 +162,11 @@ kurulumundan ayrı durur. Gerisi `packaging/flatpak/README.md` dosyasındadır.
 istemeden hesaba kurar: dosyaları `%LOCALAPPDATA%\Programs\Scour`'a, Başlat
 menüsüne bir girdi, o klasörü de PATH'e. Pencere bir kez Windows ile birlikte
 başlasın mı diye sorar. Varsayılan olarak bütün sabit sürücüler indekslenir.
-Birkaç Windows makinesinde ve Wine altında çalıştırılmıştır; ağ ve FAT32
-birimleri denenmemiştir, USN günlüğü okuyucusu yoktur, ilk tarama her sürücüyü
-yürür.
+Yönetici izni olmadan her sürücü ilk seferinde klasör klasör yürünür. Ayarlar'da
+Scour'u bunun yerine bir Windows hizmeti olarak çalıştıran bir anahtar vardır:
+bir kez yönetici izni ister, ondan sonra NTFS sürücüler dosya tablosundan
+saniyeler içinde okunur ve değişiklik günlüğünden izlenir. Birkaç Windows
+makinesinde çalıştırılmıştır; FAT32 birimleri denenmemiştir.
 
 **macOS.** Henüz sürüm paketi yoktur. Kaynaktan derleyin (aşağıda), ardından
 `packaging/macos/make-app.sh` `Scour.app`'i `~/Applications`'a koyar; komut
@@ -183,13 +184,14 @@ başlarsa görünmeden başlar ve hep çalışır tutulur, kısayol oturum açar
 çalışır. Ayarlar'da anahtarı vardır. Pencerenin tuşları Mac tuşlarıdır: Linux
 ve Windows'taki Ctrl yerine ⌘, ekranda Mac işaretleri; macOS'un kendine
 ayırdığı (⌘Boşluk, ⌘H, ⌘Tab, F11) ya da Mac'in başka türlü yaptığı yerde (⌥←
-kelime kelime, ⌘↑ üst klasör, ⌘⌫ çöpe) başka tuşlar; F1 hepsini gösterir.
+kelime kelime, ⌘↑ üst klasör, ⌘⌫ çöpe) başka tuşlar; F1 hepsini gösterir,
+menü çubuğu da her birini yaptığı işin yanında.
 
-Bir CI işi üç hedefin de derlendiğini denetler.
+`scripts/check` testleri burada koşar, öbür iki hedefin derlendiğini denetler.
 
 ### Kaynaktan
 
-Gerekenler: Rust 1.92 ya da üstü ([rustup](https://rustup.rs)), `pkg-config`
+Gerekenler: Rust 1.95 ya da üstü ([rustup](https://rustup.rs)), `pkg-config`
 ve yalnız pencerenin istediği fontconfig geliştirme başlıkları:
 
 | dağıtım | paketler |
@@ -209,12 +211,12 @@ cd dist && tar xzf scour-*-linux-x86_64.tar.gz && cd scour-*-linux-x86_64 && ./i
 Temiz derleme birkaç dakika sürer. Bir C derleyicisi varsa, pencerenin daha
 eski glibc sürümlerinde de çalışması için iki libm simgesini sabitlemekte
 kullanılır; yoksa derleme yine tamamlanır. `install.sh` yerine elle kurmak
-için: `install -m755 target/release/scour{,d,-gui,-tui,-web,-watch,-mcp}
+için: `install -m755 target/release/scour{,d,-gui,-tui,-web,-watch,-mcp,-extractor}
 ~/.local/bin/` (bu durumda menü girdisi ve kısayol olmaz).
 
 Bir ikilinin glibc tabanını onu derleyen makine belirler; yuvarlanan bir
 dağıtımda derlenen tarball Ubuntu 22.04'te açılmaz. `scripts/release-build`
-aynı yedi ikiliyi bir Debian 11 konteynerinde (podman ya da docker)
+aynı sekiz ikiliyi bir Debian 11 konteynerinde (podman ya da docker)
 `target/container/release` altına derler ve her birinin istediği tabanı basar;
 `scripts/release --container` onları paketler.
 
@@ -224,10 +226,12 @@ Scour'u her kombinasyon açabilir ve bu Scour'un içinden ayarlanır: pencerede
 ve tarayıcı sayfasında bir "Klavye kısayolu" satırı var; uçbirimde `scour
 hotkey set super+f` aynı işi yapar (`scour hotkey` durumu gösterir, `scour
 hotkey clear` kaldırır). Kombinasyon tek bir yazımla yazılır: `super+f`,
-`ctrl+alt+s`, `super+F2`. GNOME'da tuş hemen çalışır, KDE'de bir sonraki
-oturum açılışında. Diğer masaüstlerinde ve Flatpak içinde Scour bağı
-yazamaz: masaüstünün kendi klavye ayarlarından elle bağlanacak komutu
-gösterir, `scour-open` ya da `flatpak run com.revisetouch.Scour`. Kurucu
+`ctrl+alt+s`, `super+F2`. GNOME, Cinnamon, MATE, XFCE, COSMIC, Sway, i3 ve
+Hyprland'de (`hyprland.conf` ile ayarlanıyorsa) tuş hemen çalışır, KDE'de bir
+sonraki oturum açılışında; Windows'ta ve Mac'te tuşu Scour'un kendisi tutar.
+Diğer masaüstlerinde ve Flatpak içinde Scour bağı yazamaz: masaüstünün kendi
+klavye ayarlarından elle bağlanacak komutu gösterir, `scour-open` ya da
+`flatpak run com.revisetouch.Scour`. Kurucu
 Super+F'yi teklif eder (`SCOUR_KEY=ctrl+alt+s` başka bir tuş seçer,
 `SCOUR_KEY=none` atlar); pencere ilk açılışta bir kez teklif eder. Tuş
 başlatıcıyı çalıştırır, yani en son geçtiğin yüzü açar; Scour açıkken tekrar
@@ -355,7 +359,7 @@ kopya değil tek dosyadır: grupta tek adla yer alır.
 
 ## MCP sunucusu
 
-`scour-mcp`, on bir salt-okunur araçlı bir Model Context Protocol sunucusudur.
+`scour-mcp`, on iki salt-okunur araçlı bir Model Context Protocol sunucusudur.
 Her cevap sınırlıdır ve kesildiğinde bunu söyler: `scour_tree` bir milyon
 girdili dizini on girdili kadar hızlı listeler ve kaç girdiyi dışarıda
 bıraktığını bildirir; `scour_count` listelemeden sayar; `scour_facets` bir

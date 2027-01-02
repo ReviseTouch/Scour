@@ -16,6 +16,10 @@ the index current between windows, and opens nothing at login.
 Every fixed drive is indexed — C:, D: and the rest; USB sticks, DVDs and
 network drives are not. The first scan walks each drive, so it takes a while.
 
+Settings has a switch that runs Scour as a Windows service instead. It asks
+for an administrator once; from then on an NTFS drive is read from its file
+table in seconds, and followed through its change journal.
+
 Without installing: run scour-gui.exe from this folder. It starts the service
 itself.
 
@@ -41,8 +45,6 @@ Run uninstall.cmd in %LOCALAPPDATA%\Programs\Scour. The index and settings
 stay in %LOCALAPPDATA%\scour and %APPDATA%\scour; delete those as well for a
 clean slate.
 
-Untried on Windows: live watching beyond a few machines, network and FAT32
-volumes. There is no USN journal reader yet: searching is as fast as you
-would expect, the first scan is not.
+Untried on Windows: FAT32 volumes.
 
 Licence: MIT or Apache-2.0, both files beside this.

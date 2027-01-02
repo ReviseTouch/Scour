@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Build the seven release binaries against a glibc old enough to ship.
+# Build the eight release binaries against a glibc old enough to ship.
 #
 #   scripts/release-build                  # Debian 11 (glibc 2.31)
 #   scripts/release-build --base docker.io/library/rust:1-bookworm
