@@ -183,8 +183,12 @@
     drawSelBar();
   }
 
+  /* `scour_core::path::native`: a path of Windows, whose service is the one
+     that answers with a drive or a share, leaves as Windows writes it. */
+  const nativePath = (p) => (/^([A-Za-z]:\/|\/\/)/.test(p) ? p.replaceAll("/", "\\") : p);
+
   function copySelected() {
-    const text = [...SEL.keys()].join("\n");
+    const text = [...SEL.keys()].map(nativePath).join("\n");
     navigator.clipboard.writeText(text).then(
       () => flash(T("{n} paths copied", { n: fmt(SEL.size) })),
       () => flash(T("could not copy")));
@@ -502,7 +506,7 @@
       }
 
       case "copy-path":
-        return put(picked.join("\n"), many
+        return put(picked.map(nativePath).join("\n"), many
           ? T("{n} paths copied", { n: fmt(picked.length) })
           : T("path copied"));
       case "copy-name":
@@ -512,7 +516,7 @@
       case "copy-folder": {
         /* The folder on disk: a member of an archive is in the archive's. */
         const folders = [...new Set(picked.map((x) => up(archContainer(x))))];
-        return put(folders.join("\n"), folders.length > 1
+        return put(folders.map(nativePath).join("\n"), folders.length > 1
           ? T("{n} paths copied", { n: fmt(folders.length) })
           : T("path copied"));
       }

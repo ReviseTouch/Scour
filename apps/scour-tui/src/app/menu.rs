@@ -295,7 +295,7 @@ impl App {
                 let text = if line.id == "copy-name" {
                     rows.iter().map(|p| leaf(p)).collect::<Vec<_>>().join("\n")
                 } else {
-                    rows.join("\n")
+                    scour_core::path::native(&rows.join("\n"))
                 };
                 self.note = match scour_clip::text(&text) {
                     Ok(()) => self.say("path copied").into_owned(),

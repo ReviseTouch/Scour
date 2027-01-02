@@ -302,9 +302,9 @@ pub(crate) fn wire(wiring: &Wiring) {
                                 folders.push(f);
                             }
                         }
-                        folders.join("\n")
+                        scour_core::path::native(&folders.join("\n"))
                     } else {
-                        chosen.join("\n")
+                        scour_core::path::native(&chosen.join("\n"))
                     };
                     match scour_clip::text(&text) {
                         Ok(()) => say(&w, t(&cat_now, "path copied")),
