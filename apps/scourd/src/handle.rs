@@ -555,8 +555,6 @@ mod tests {
     use super::*;
     use scour_core::ScanOptions;
 
-    fn opts(paths: &[&str], dirs: &[&str], allow: &[&str]) -> ScanOptions {
-        ScanOptions {
     /// A full disk, or a folder that cannot be made: a file stands in its place.
     #[test]
     fn a_setting_that_cannot_be_written_is_refused_and_not_in_force() {
@@ -578,6 +576,8 @@ mod tests {
         assert_eq!(*held, scour_settings::Settings::default());
     }
 
+    fn opts(paths: &[&str], dirs: &[&str], allow: &[&str]) -> ScanOptions {
+        ScanOptions {
             exclude_paths: paths.iter().map(|s| s.to_string()).collect(),
             exclude_dirs: dirs.iter().map(|s| s.to_string()).collect(),
             allow: allow.iter().map(|s| s.to_string()).collect(),
@@ -585,8 +585,6 @@ mod tests {
         }
     }
 
-    /// Tightening asks for no walk at all — the common case by a wide margin.
-    #[test]
     /// A path typed where a name goes, and slashes as people leave them.
     #[test]
     fn what_was_typed_is_what_the_walk_can_match() {
@@ -627,6 +625,8 @@ mod tests {
         assert_eq!(read.folders, list(&["C:/", "//server/share"]));
     }
 
+    /// Tightening asks for no walk at all — the common case by a wide margin.
+    #[test]
     fn adding_a_rule_opens_nothing() {
         assert_eq!(
             opened_up(&opts(&[], &[], &[]), &opts(&["/a"], &["target"], &[])),
