@@ -417,6 +417,27 @@ fn narrowing_terms_survive_the_round_trip() {
     assert_eq!(q.narrowing_terms(3), vec!["rapor"]);
 }
 
+/// A path pasted from another program of this system finds its files.
+#[test]
+fn a_path_is_searched_as_this_system_writes_it() {
+    let m = |q: &str| parse_at(q, 0).groups;
+    if cfg!(windows) {
+        assert_eq!(m(r"C:\Users\hasan"), m("C:/Users/hasan"));
+        assert_eq!(
+            m(r#""C:\Program Files\a b.txt""#),
+            m(r#""C:/Program Files/a b.txt""#)
+        );
+        assert_eq!(m(r"path:src\main"), m("path:src/main"));
+        assert_eq!(m(r"rapor\eski"), m("rapor/eski"));
+    } else {
+        // A letter a file's name may hold.
+        assert_eq!(
+            m(r"a\b")[0].alts,
+            [(false, Match::NameContains(r"a\b".into()))]
+        );
+    }
+}
+
 /// `app:` is the program files this system starts.
 #[test]
 fn app_is_the_program_files_of_this_system() {

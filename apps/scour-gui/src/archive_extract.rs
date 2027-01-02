@@ -192,7 +192,7 @@ pub(crate) fn start(w: &MainWindow, cat: &Catalogue, archive_path: String, targe
             .parent()
             .filter(|p| p.is_dir())
             .map(Path::to_path_buf)
-            .or_else(|| scour_places::downloads().map(PathBuf::from))
+            .or_else(|| scour_places::downloads(&crate::qwire::home()).map(PathBuf::from))
             .unwrap_or_else(|| PathBuf::from("."));
 
         let Some(into) = rfd::FileDialog::new()

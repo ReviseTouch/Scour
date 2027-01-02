@@ -278,6 +278,9 @@ pub(crate) fn run(args: Args) -> Result<()> {
     after_the_last();
     if let Some(owner) = &args.owner {
         as_owner::set_owner(owner);
+        if let Some(home) = as_owner::home_of(owner) {
+            scour_query::home_is(&home);
+        }
     }
     let (mut config, problem) = match &args.config {
         Some(p) => (Config::load_from(p)?, None),

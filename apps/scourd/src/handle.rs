@@ -250,7 +250,9 @@ fn run(
         )),
         Request::SetSettings { change } => set_settings(engine, live, kept, change)?,
         Request::Rules {} => rules(kept),
-        Request::Places {} => Response::Places(scour_places::look()),
+        Request::Places {} => {
+            Response::Places(scour_places::look(&scour_query::home().unwrap_or_default()))
+        }
         Request::Volumes {} => volumes(engine, live, kept),
         Request::Postpone { volume } => {
             live.postpone(kept, volume);

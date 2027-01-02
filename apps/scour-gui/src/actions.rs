@@ -78,8 +78,8 @@ pub(super) fn export(window: &MainWindow, addr: &str, cat: &Catalogue) {
         .map(|d| d.as_secs())
         .unwrap_or(0);
     // Where a desktop puts downloads, offered rather than decided.
-    let home = std::env::var("HOME").unwrap_or_else(|_| ".".into());
-    let into = scour_places::downloads().unwrap_or(home);
+    let home = crate::qwire::home();
+    let into = scour_places::downloads(&home).unwrap_or(home);
     let name = format!("scour-{stamp}.csv");
     let weak = window.as_weak();
     let addr = addr.to_string();

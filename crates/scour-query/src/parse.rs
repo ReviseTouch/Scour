@@ -92,8 +92,24 @@ pub fn forgiving(input: &str) -> Option<String> {
 /// spells paths, forward slashes and no trailing one. Asked of the system:
 /// Windows sets no `HOME`.
 pub fn home() -> Option<String> {
-    let h = std::env::home_dir()?;
-    let h = h.to_string_lossy().replace('\\', "/");
+    if let Some(home) = HOME.get() {
+        return Some(home.clone());
+    }
+    spelled(&std::env::home_dir()?.to_string_lossy())
+}
+
+/// Whose home `~` is when it is not this process's own: a service run by the
+/// system answers for a person. Said once, before the first query.
+pub fn home_is(home: &str) {
+    if let Some(home) = spelled(home) {
+        let _ = HOME.set(home);
+    }
+}
+
+static HOME: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
+fn spelled(home: &str) -> Option<String> {
+    let h = home.replace('\\', "/");
     let h = h.trim_end_matches('/');
     (!h.is_empty()).then(|| h.to_owned())
 }
@@ -460,7 +476,7 @@ fn parse_alt(raw: &str, now: i64, home: Option<&str>) -> Option<(bool, Match)> {
                     .collect();
                 (!exts.is_empty()).then_some(Match::Ext(exts))
             }
-            Some("path") => Some(Match::PathContains(folded)),
+            Some("path") => Some(Match::PathContains(separated(folded))),
             // Paths are compared as the filesystem stores them: folding would
             // make `under:` disagree with the tokens the index holds.
             Some("under") => (!raw.is_empty()).then(|| Match::Under(trim_dir(&raw, home))),
@@ -527,12 +543,12 @@ fn parse_alt(raw: &str, now: i64, home: Option<&str>) -> Option<(bool, Match)> {
         // text; dropping the term would turn a typo into "everything".
         return Some((
             negated,
-            m.unwrap_or_else(|| name_match(&DefaultFolder::of(&unquote(rest)))),
+            m.unwrap_or_else(|| name_match(&separated(DefaultFolder::of(&unquote(rest))))),
         ));
     }
 
     let quoted = rest.starts_with('"');
-    let text = DefaultFolder::of(&unquote(rest));
+    let text = separated(DefaultFolder::of(&unquote(rest)));
     if text.is_empty() {
         return None;
     }
@@ -679,6 +695,16 @@ mod account {
             }
             return (rc == 0 && !found.is_null()).then_some(entry.gr_gid);
         }
+    }
+}
+
+/// A term as the index spells paths. On Windows `\` is what people type between
+/// folders and what every program copies; elsewhere it is a letter of a name.
+fn separated(text: String) -> String {
+    if cfg!(windows) {
+        text.replace('\\', "/")
+    } else {
+        text
     }
 }
 
@@ -855,10 +881,9 @@ fn unquote(s: &str) -> String {
     s.replace('"', "")
 }
 
-/// A directory path in the form the index stores it: `/`-separated, with no
-/// trailing slash. `/home/u/` and `/home/u` are the same folder.
-/// A directory as typed, spelt the index's way; a lone `~` or a leading `~/`
-/// becomes `home` when one is known. `~x` is a folder named `~x`.
+/// A directory as typed, in the form the index stores it: `/`-separated, with
+/// no trailing slash. A lone `~` or a leading `~/` becomes `home` when one is
+/// known; `~x` is a folder named `~x`.
 fn trim_dir(s: &str, home: Option<&str>) -> String {
     let t = s.replace('\\', "/");
     let trimmed = t.trim_end_matches('/');

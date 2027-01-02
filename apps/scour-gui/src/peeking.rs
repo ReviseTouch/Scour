@@ -545,7 +545,7 @@ fn acts(cat: &Catalogue, is_dir: bool, many: bool, n: usize) -> ModelRc<PeekAct>
 /// The folder as parts, `~` for home, each a press that searches it; on one
 /// line, the head folded into `…` until it fits the panel.
 pub(super) fn crumbs(w: &MainWindow, dir: &str) -> ModelRc<PeekCrumb> {
-    let home = std::env::var("HOME").unwrap_or_default();
+    let home = crate::qwire::home();
     let mut parts: Vec<(String, String)> = Vec::new();
     let (rest, mut at) =
         if !home.is_empty() && (dir == home || dir.starts_with(&format!("{home}/"))) {
