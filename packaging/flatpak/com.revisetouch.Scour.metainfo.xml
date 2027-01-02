@@ -87,9 +87,15 @@
 
   <content_rating type="oars-1.1"/>
 
-  <!-- The tags on the repository. Both are marked development: the project
-       calls itself alpha and neither release claims otherwise. -->
+  <!-- The tags on the repository, all marked development: none claims to be
+       finished. -->
   <releases>
+    <release version="0.2.0-beta.1" date="2027-01-02" type="development">
+      <url type="details">https://github.com/ReviseTouch/Scour/releases/tag/v0.2.0-beta.1</url>
+      <description>
+        <p>Applications are found above the files and started with Enter. One switch hides the system's own folders from the answers. Every key is in one table, under F1, and can be moved. There is a folder tree beside the filters, a size says how many files share it, names inside a zip are found, and the preview draws many more formats. Searches, pages and the sidebar's counts are several times faster on a large index.</p>
+      </description>
+    </release>
     <release version="0.2.0-alpha.14" date="2026-11-30" type="development">
       <url type="details">https://github.com/ReviseTouch/Scour/releases/tag/v0.2.0-alpha.14</url>
       <description>
