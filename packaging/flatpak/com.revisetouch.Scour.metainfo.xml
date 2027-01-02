@@ -87,8 +87,8 @@
 
   <content_rating type="oars-1.1"/>
 
-  <!-- The tags on the repository. Both are marked development: the project
-       calls itself alpha and neither release claims otherwise. -->
+  <!-- The tags on the repository, all marked development: none claims to be
+       finished. -->
   <releases>
     <release version="0.2.0-beta.1" date="2027-01-02" type="development">
       <url type="details">https://github.com/ReviseTouch/Scour/releases/tag/v0.2.0-beta.1</url>
