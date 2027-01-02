@@ -120,9 +120,9 @@ fn source(main: &Path, own: &Path) -> Result<(), Error> {
         return Ok(());
     }
     let gap = if text.ends_with('\n') { "" } else { "\n" };
-    put(
+    crate::wm::add(
         main,
-        &format!("{text}{gap}\n# Scour's key.\nsource = {}\n", own.display()),
+        &format!("{gap}\n# Scour's key.\nsource = {}\n", own.display()),
     )
 }
 

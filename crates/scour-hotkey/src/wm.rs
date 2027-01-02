@@ -166,10 +166,21 @@ fn include(main: &Path, own: &Path) -> Result<(), Error> {
         return Ok(());
     }
     let gap = if text.ends_with('\n') { "" } else { "\n" };
-    put(
+    add(
         main,
-        &format!("{text}{gap}\n# Scour's key.\ninclude {}\n", own.display()),
+        &format!("{gap}\n# Scour's key.\ninclude {}\n", own.display()),
     )
+}
+
+/// Lines at the end of a configuration somebody wrote. What is there is not
+/// written again: a full disk would leave half of it.
+pub(crate) fn add(file: &Path, lines: &str) -> Result<(), Error> {
+    use std::io::Write as _;
+    std::fs::OpenOptions::new()
+        .append(true)
+        .open(file)
+        .and_then(|mut f| f.write_all(lines.as_bytes()))
+        .map_err(|e| Error::Tool(format!("{}: {e}", file.display())))
 }
 
 /// Say it to the running window manager. `false` when there is nobody to
