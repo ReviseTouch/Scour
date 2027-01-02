@@ -14,7 +14,7 @@ const BINARY: () = ();
 use scour_chart::{bar, fold, segment_cells, shares};
 use scour_core::{Catalog, FacetBy, Kind, Role, TreeNode};
 use scour_i18n::Catalogue;
-use scour_proto::Response;
+use scour_proto::{Request, Response};
 
 /// The language this run speaks.
 fn catalogue() -> &'static Catalogue {
@@ -1308,37 +1308,44 @@ fn paint(query: &str, spans: &[scour_core::Span]) -> String {
     out
 }
 
-/// Open another face, or say which one opens. Runs `scour-open`, which owns the
-/// list of terminals and is also what the desktop entry runs.
-pub fn faces(face: Option<&str>) -> anyhow::Result<()> {
-    let dir = std::env::var("XDG_DATA_HOME")
-        .unwrap_or_else(|_| format!("{}/.local/share", std::env::var("HOME").unwrap_or_default()));
-    let settings = format!("{dir}/scour/state/settings.json");
+/// Open another face, or say which one opens when none is named.
+pub fn faces(face: Option<&str>, socket: Option<&str>) -> Result<()> {
+    let config = scour_config::Config::load_or_default().0;
     let Some(face) = face else {
         // Read, not asked over the socket: the answer must exist when nothing
         // is running.
-        let said = std::fs::read_to_string(&settings)
-            .ok()
-            .and_then(|text| {
-                text.split(r#""face""#)
-                    .nth(1)?
-                    .split('"')
-                    .nth(1)
-                    .map(str::to_owned)
-            })
-            .filter(|f| !f.is_empty())
-            .unwrap_or_else(|| "window".into());
-        println!("{said}");
+        let kept = std::fs::read_to_string(config.state_dir().join("settings.json"));
+        println!("{}", kept_face(&kept.unwrap_or_default()));
         return Ok(());
     };
     if !matches!(face, "window" | "tui" | "browser") {
         anyhow::bail!("no such face: {face} — try window, tui or browser");
     }
-    let status = std::process::Command::new("scour-open").arg(face).status();
-    match status {
-        Ok(_) => Ok(()),
-        Err(e) => anyhow::bail!("scour-open: {e}"),
+    let Some(mut command) = scour_launch::face(face) else {
+        anyhow::bail!("{face}: not installed beside this program, nor on the PATH");
+    };
+    command.spawn()?;
+    // Moving to a face is choosing it, as in the faces themselves. With no
+    // service up it is only opened.
+    let addr = socket.map_or_else(|| config.socket(), str::to_owned);
+    if let Ok(mut client) = scour_ipc::Client::connect(&addr) {
+        client.call(Request::SetSettings {
+            change: scour_settings::Change {
+                face: Some(face.to_owned()),
+                ..Default::default()
+            },
+        })?;
     }
+    Ok(())
+}
+
+/// The face settings name, or the window.
+fn kept_face(settings: &str) -> String {
+    serde_json::from_str::<serde_json::Value>(settings)
+        .ok()
+        .and_then(|s| s["face"].as_str().map(str::to_owned))
+        .filter(|f| !f.is_empty())
+        .unwrap_or_else(|| "window".into())
 }
 
 #[cfg(test)]

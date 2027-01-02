@@ -203,7 +203,7 @@ enum Command {
     Syntax,
     /// Open another face — the window, the terminal or the browser.
     ///
-    /// Remembered as the one to open next time, through `scour-open`.
+    /// Remembered as the one to open next time.
     Faces {
         /// `window`, `tui` or `browser`. Left out, it says which is current.
         face: Option<String>,
@@ -466,7 +466,9 @@ fn main() -> Result<()> {
             print!("{}", scour_formats::table());
             return Ok(());
         }
-        Some(Command::Faces { face }) => return render::faces(face.as_deref()),
+        Some(Command::Faces { face }) => {
+            return render::faces(face.as_deref(), args.socket.as_deref());
+        }
         Some(Command::Reset { yes: false }) => {
             eprintln!("{}", render::reset_warning());
             std::process::exit(2);

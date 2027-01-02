@@ -13,6 +13,14 @@ fn a_name_cannot_talk_to_the_terminal_it_is_shown_on() {
     ));
 }
 
+#[test]
+fn the_face_kept_is_read_out_of_the_settings() {
+    assert_eq!(kept_face(r#"{"volume":{"face":"x"},"face":"tui"}"#), "tui");
+    for none in ["", "{}", r#"{"face":""}"#, "not json"] {
+        assert_eq!(kept_face(none), "window", "{none:?}");
+    }
+}
+
 /// The home the report was drawn from: twelve folders of sixty-three, the
 /// live figures `scour-chart`'s own test measures its shares against. Each
 /// folder's bytes sit in one age band, so the table's strip is readable;

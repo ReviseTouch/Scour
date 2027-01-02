@@ -45,9 +45,10 @@ use scour_proto::{Request, Response};
 #[derive(Parser, Debug)]
 #[command(name = "scour-web", about = "Scour in a browser", version)]
 struct Args {
-    /// Which port to listen on. Zero asks the system for a free one.
-    #[arg(long, default_value_t = 7621)]
-    port: u16,
+    /// Which port to listen on, and no other. Zero asks the system for a free
+    /// one. Left out: 7621, or a free one while another bridge holds that.
+    #[arg(long)]
+    port: Option<u16>,
     /// Talk to a service listening here.
     #[arg(long)]
     socket: Option<String>,
@@ -99,8 +100,7 @@ fn main() -> Result<()> {
         Err(_) => start_service(&addr, config.state_dir().join("scourd.log")),
     }
 
-    let listener = TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, args.port)))
-        .with_context(|| format!("cannot listen on 127.0.0.1:{}", args.port))?;
+    let listener = listen(args.port)?;
     let port = listener.local_addr()?.port();
     let token = token();
     let url = format!("http://127.0.0.1:{port}/?t={token}");
@@ -134,7 +134,11 @@ fn main() -> Result<()> {
         ),
     }
     if !args.no_open {
-        open(&url);
+        // What another face asks it to open on, as `scour-app` reads it.
+        match std::env::var("SCOUR_APP_GOTO") {
+            Ok(goto) if !goto.is_empty() => open(&format!("{url}&{goto}")),
+            _ => open(&url),
+        }
     }
 
     // `/api/wait` blocks for half a minute, so it opens its own connection.
@@ -159,6 +163,20 @@ fn main() -> Result<()> {
         });
     }
     Ok(())
+}
+
+/// A second bridge beside a running one is a second page, not a failure: the
+/// face that started it has closed by now, and nobody would read the reason.
+fn listen(asked: Option<u16>) -> Result<TcpListener> {
+    const USUAL: u16 = 7621;
+    let at = |port| {
+        TcpListener::bind(SocketAddr::from((Ipv4Addr::LOCALHOST, port)))
+            .with_context(|| format!("cannot listen on 127.0.0.1:{port}"))
+    };
+    match asked {
+        Some(port) => at(port),
+        None => at(USUAL).or_else(|_| at(0)),
+    }
 }
 
 /// Whether a `Host`, or an `Origin` past its scheme, names this bridge: the

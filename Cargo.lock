@@ -5681,6 +5681,7 @@ dependencies = [
  "scour-i18n",
  "scour-icon",
  "scour-ipc",
+ "scour-launch",
  "scour-proto",
  "scour-settings",
  "scour-ui",
