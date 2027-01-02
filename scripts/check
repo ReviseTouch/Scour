@@ -26,6 +26,9 @@ trap 'rm -f "$tmp" "$tmp.mjs"' EXIT
 step "format"
 cargo fmt --check
 
+# The list a Flatpak build fetches its crates by.
+scripts/flatpak-sources --check
+
 step "lint"
 cargo clippy --workspace --all-targets -- -D warnings
 

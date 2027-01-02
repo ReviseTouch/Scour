@@ -1,0 +1,82 @@
+#!/usr/bin/env python3
+"""Write packaging/flatpak/cargo-sources.json from Cargo.lock.
+
+  scripts/flatpak-sources            write it
+  scripts/flatpak-sources --check    fail when it is not what Cargo.lock says
+
+A Flatpak is built without a network, so every crate is listed as an archive
+of its own for flatpak-builder to fetch beforehand, and laid out as a
+directory `cargo vendor` could have made. Nothing is fetched here.
+"""
+
+import json
+import pathlib
+import sys
+import tomllib
+from urllib.parse import parse_qs, urlsplit
+
+ROOT = pathlib.Path(__file__).resolve().parent.parent
+LISTED = ROOT / "packaging/flatpak/cargo-sources.json"
+CRATES_IO = "registry+https://github.com/rust-lang/crates.io-index"
+
+
+def checksum(dest, package):
+    return {
+        "type": "inline",
+        "contents": json.dumps({"package": package, "files": {}}),
+        "dest": dest,
+        "dest-filename": ".cargo-checksum.json",
+    }
+
+
+def sources(lock):
+    listed, config = [], [
+        '[source.vendored-sources]\ndirectory = "cargo/vendor"\n',
+        '[source.crates-io]\nreplace-with = "vendored-sources"\n',
+    ]
+    for p in lock["package"]:
+        name, version, source = p["name"], p["version"], p.get("source")
+        dest = f"cargo/vendor/{name}-{version}"
+        if source is None:
+            continue
+        if source == CRATES_IO:
+            listed.append({
+                "type": "archive",
+                "archive-type": "tar-gzip",
+                "url": f"https://static.crates.io/crates/{name}/{name}-{version}.crate",
+                "sha256": p["checksum"],
+                "dest": dest,
+            })
+            listed.append(checksum(dest, p["checksum"]))
+        elif source.startswith("git+"):
+            # One crate at the root of its repository, which is all there is here.
+            at = urlsplit(source.removeprefix("git+"))
+            url = at._replace(query="", fragment="").geturl()
+            listed.append({"type": "git", "url": url, "commit": at.fragment, "dest": dest})
+            listed.append(checksum(dest, None))
+            asked = "".join(f'{k} = "{v[0]}"\n' for k, v in parse_qs(at.query).items())
+            spelled = source.split("#")[0]
+            config.append(
+                f'[source."{spelled}"]\ngit = "{url}"\n{asked}replace-with = "vendored-sources"\n'
+            )
+        else:
+            sys.exit(f"flatpak-sources: {name} comes from {source}, which has no rule here")
+    listed.append({
+        "type": "inline",
+        "contents": "\n".join(config),
+        "dest": "cargo",
+        "dest-filename": "config.toml",
+    })
+    return listed
+
+
+def main():
+    lock = tomllib.loads((ROOT / "Cargo.lock").read_text())
+    text = json.dumps(sources(lock), indent=4) + "\n"
+    if "--check" not in sys.argv[1:]:
+        LISTED.write_text(text)
+    elif not LISTED.exists() or LISTED.read_text() != text:
+        sys.exit(f"{LISTED.relative_to(ROOT)} is not what Cargo.lock says: run scripts/flatpak-sources")
+
+
+main()

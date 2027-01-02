@@ -41,7 +41,7 @@
     </p>
     <p>
       The same index is exposed to language models through a Model Context
-      Protocol server with eleven read-only tools, each of which bounds its
+      Protocol server with twelve read-only tools, each of which bounds its
       answer and reports when it was truncated.
     </p>
     <p>
