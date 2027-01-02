@@ -268,12 +268,18 @@ impl Engine {
                 count_cap: CANDIDATES,
             },
         })?;
-        Ok(scour_dupes::find_named(
-            found.hits.into_iter().map(|h| {
-                let (size, links) = (h.meta.size.max(0) as u64, h.meta.links.max(1) as u64);
-                (h.path, size, links)
-            }),
-            opts,
-        ))
+        let files = found.hits.into_iter().map(|h| {
+            let (size, links) = (h.meta.size.max(0) as u64, h.meta.links.max(1) as u64);
+            (h.path, size, links)
+        });
+        // Which files hold the same bytes is for whoever may read them. Without
+        // the asker's identity the answer is the index's alone: sizes.
+        Ok(self.as_asker(|may_read| {
+            let opts = scour_dupes::Options {
+                read_budget: if may_read { opts.read_budget } else { 0 },
+                ..opts.clone()
+            };
+            scour_dupes::find_named(files, &opts)
+        }))
     }
 }
